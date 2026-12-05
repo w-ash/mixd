@@ -1,4 +1,4 @@
-// Mutation testing for the web's pure logic. Run by /ship Step 6 on the release
+// Mutation testing for the web's pure logic. Run by /release Step 6 on the release
 // diff (`pnpm test:mutate --mutate "<changed files>"`), never in CI.
 // Surviving mutants are killed with a test or noted as equivalent; there is no
 // score gate, so `thresholds.break` stays null.

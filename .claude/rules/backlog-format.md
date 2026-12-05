@@ -104,7 +104,7 @@ When the feature closes (`🚀 Shipped` → `✅ Completed`), the epic freezes a
 
 ### Story states
 
-`- [ ]` pending → `- [x]` with `Status: Completed (YYYY-MM-DD)`. `/ship` reconciles first-ship changes against planned stories; revisions land in Post-Deploy Revisions (unless one happens to close a pre-existing story).
+`- [ ]` pending → `- [x]` with `Status: Completed (YYYY-MM-DD)`. `/release` reconciles first-ship changes against planned stories; revisions land in Post-Deploy Revisions (unless one happens to close a pre-existing story).
 
 ### Feature status (README version matrix)
 
@@ -112,10 +112,10 @@ When the feature closes (`🚀 Shipped` → `✅ Completed`), the epic freezes a
 |---|---|---|
 | `🔜 Not Started` | Planned, no code yet | Manual |
 | `🔨 In Progress` | Actively being built | Manual when implementation starts |
-| `🚀 Shipped` | Deployed to prod, may still revise | `/ship` on first ship |
+| `🚀 Shipped` | Deployed to prod, may still revise | `/release` on first ship |
 | `✅ Completed` | User confirmed stable, moved on | Manual after user's OK |
 
-**`/ship` never writes `✅ Completed`.** That transition only happens when the user explicitly confirms a feature is stable.
+**`/release` never writes `✅ Completed`.** That transition only happens when the user explicitly confirms a feature is stable.
 
 ### Release log
 

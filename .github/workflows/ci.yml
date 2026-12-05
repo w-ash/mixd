@@ -64,7 +64,7 @@ jobs:
       # Syntactically vacuous tests (.claude/rules/test-value.md), ratcheted against
       # tests/.vacuity_baseline.json. --base-ref HEAD~1 fails when the baseline lists
       # an id the base commit's baseline does not, so --update-baseline cannot hide a
-      # new offender. Mutation testing and the red check stay in /ship — too slow
+      # new offender. Mutation testing and the red check stay in /release — too slow
       # for every push.
       - name: Test vacuity ratchet
         run: uv run python scripts/check_test_vacuity.py --base-ref HEAD~1

@@ -7,7 +7,7 @@ Usage:
     uv run python scripts/mutmut_run.py show <mutant name>
 
 Drop-in for the ``mutmut`` CLI: every argument goes to mutmut unchanged. Always run
-mutmut through this wrapper; bare ``mutmut`` cannot test this package. ``/ship``
+mutmut through this wrapper; bare ``mutmut`` cannot test this package. ``/release``
 Step 6 runs it on the release diff; CI does not. Results go to ``mutants/``.
 
 Config is ``[tool.mutmut]`` in pyproject.toml:

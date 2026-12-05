@@ -1,12 +1,12 @@
 ---
-name: ship
+name: release
 description: Ship a completed backlog version — reconcile against stories, run all health checks with zero tolerance, bump version, commit, and land the release commit on main so it's ready to deploy. Use after all implementation for a version is done.
 user-invocable: true
 disable-model-invocation: true
 allowed-tools: Bash Read Edit Grep Glob
 ---
 
-# Ship
+# Release
 
 Post-implementation release workflow for a completed backlog version.
 
@@ -19,11 +19,12 @@ Mixd uses `major.minor.feature.revision` — see the `version-management` rule. 
 
 - First ship of a new feature (e.g., `0.7.6`) → bump **feature**, no revision segment.
 - Any ship after that on the same feature, while it's still `🚀 Shipped` in the roadmap (post-deploy fixes, additions discovered during prod testing) → bump **revision** (`0.7.6.1`, `0.7.6.2`, ...).
-- The README row transitions `🔜 Not Started` → `🔨 In Progress` → `🚀 Shipped` via `/ship`. **Promotion to `✅ Completed` is always user-driven**, never something `/ship` decides on its own.
+- The README row transitions `🔜 Not Started` → `🔨 In Progress` → `🚀 Shipped` via `/release`. **Promotion to `✅ Completed` is always user-driven**, never something `/release` decides on its own.
 
 ## Step 0: Pre-flight checks
 
 - Run `git status` to see the current state. If there are unexpected untracked or modified files beyond implementation work, warn the user before proceeding. Note the current branch — ship work usually lives on a `feat/…` branch, and Step 9 lands it on `main` (the deploy source) as part of getting the release ready to deploy.
+- If the current branch has an open pull request (`gh pr view --json state -q .state` prints `OPEN`), stop. Tell the user to merge the PR, then run `/release` on `main`. A local merge bypasses the PR, and a squash merge gives the commit a new hash, so a tag made before the merge marks the wrong commit.
 - Read `docs/backlog/README.md` to identify the current feature row and what comes next.
 - Read `pyproject.toml` to check the current version.
 
@@ -87,7 +88,7 @@ In `docs/backlog/README.md`:
 
 ## Step 3b: Archive completed version file
 
-File archival happens **only when the user explicitly closes out the last feature in a minor series** (see Step 10) — never inside `/ship`'s automatic flow. Skip this step.
+File archival happens **only when the user explicitly closes out the last feature in a minor series** (see Step 10) — never inside `/release`'s automatic flow. Skip this step.
 
 ## Step 3c: Changelog entry
 
@@ -135,10 +136,10 @@ Run ALL health checks before committing. If any check produces errors, warnings,
 
 Run backend and frontend checks in parallel where possible (use parallel Bash calls):
 
-This gate mirrors `.github/workflows/ci.yml`. If you change one, change both — a `/ship` gate weaker than CI means green here and red on the PR.
+This gate mirrors `.github/workflows/ci.yml`. If you change one, change both — a `/release` gate weaker than CI means green here and red on the PR.
 
 **Backend (run in parallel):**
-- `uv run pytest -m "" --cov --cov-report=term-missing --cov-fail-under=80` — the **full** suite including slow (~3.5min), with the coverage floor CI enforces. `/ship` is a release; the fast subset is for iteration, not for shipping.
+- `uv run pytest -m "" --cov --cov-report=term-missing --cov-fail-under=80` — the **full** suite including slow (~3.5min), with the coverage floor CI enforces. `/release` is a release; the fast subset is for iteration, not for shipping.
 - `uv run ruff check . --fix` — lint + autofix
 - `uv run ruff format .` — autoformat
 - `uv run vulture` — dead code. CI runs it and a red step here shipped unnoticed for a month pre-v0.8.17; never skip it.
@@ -160,7 +161,7 @@ This gate mirrors `.github/workflows/ci.yml`. If you change one, change both —
   `docker run --rm -e CI=true -v "$PWD":/work -w /work/web mcr.microsoft.com/playwright:v1.63.0-noble bash -c "corepack enable && corepack prepare pnpm@12.4.2 --activate && pnpm install --frozen-lockfile && pnpm test:e2e"`
   Then rerun `CI=true pnpm --prefix web install` on the host to restore native binaries. `CI=true` is required on both: pnpm 11 prompts before purging a `node_modules` built for another platform and aborts without a TTY.
 
-### Test-value checks (`/ship`-only, not in CI)
+### Test-value checks (`/release`-only, not in CI)
 
 These checks are too slow for every push, so CI does not run them. They cover the release diff: every change since the merge base with `main`, committed or not. Rules are in `.claude/rules/test-value.md`.
 
@@ -197,7 +198,7 @@ If ANY check fails:
 2. **Report the exact errors** — show the actual output, not a summary. The user needs to see what failed.
 3. **Never assume issues are pre-existing.** If it fails now, it blocks now. This is the quality gate.
 4. **Suggest an architectural fix** — propose a solution that addresses the root cause. Do NOT suggest suppressions (`# noqa`, `# type: ignore`, `# pyright: ignore`, `# biome-ignore`). If the check is catching something real, fix the code. If the check is wrong, fix the check's configuration.
-5. **Wait for the user** to decide: fix the issues and re-run `/ship`, or explicitly waive specific failures.
+5. **Wait for the user** to decide: fix the issues and re-run `/release`, or explicitly waive specific failures.
 
 ### On success
 
@@ -256,7 +257,7 @@ If the commit fails (it shouldn't after Step 7c, but just in case):
 
 ## Step 9: Land on main, tag, and deploy
 
-The whole point of `/ship` is to leave the release **ready to deploy**, and `deploy` sources from `main` — so a release commit stranded on a feature branch is not shipped. Land it on `main`, tag the deployable commit, then hand off to `deploy`.
+The whole point of `/release` is to leave the release **ready to deploy**, and `deploy` sources from `main` — so a release commit stranded on a feature branch is not shipped. Land it on `main`, tag the deployable commit, then hand off to `deploy`.
 
 ### 9a: Land the release commit on `main`
 
@@ -290,7 +291,7 @@ Let the user know what's ready and how to deploy when they choose to:
 
 `deploy` is a shell function (defined in `~/.zshrc`) that:
 
-1. Guards against missing tags (must run `/ship` first)
+1. Guards against missing tags (must run `/release` first)
 2. Pushes the commit and tag to origin together
 3. The `v*` tag triggers `.github/workflows/release.yml`, which runs two jobs:
    - **GitHub Release**: publishes the tag's `CHANGELOG.md` section as the release notes (fails if the entry from Step 3c is missing)
@@ -299,9 +300,9 @@ Let the user know what's ready and how to deploy when they choose to:
 5. Fly.io runs `alembic upgrade head` as the release command (before switching traffic)
 6. Health check at `/api/v1/health` gates the traffic cutover
 
-## Step 10: Close out (user-driven, separate from /ship)
+## Step 10: Close out (user-driven, separate from /release)
 
-`/ship` never promotes a feature from `🚀 Shipped` to `✅ Completed`. That happens only when the user explicitly confirms the feature is stable in prod after testing.
+`/release` never promotes a feature from `🚀 Shipped` to `✅ Completed`. That happens only when the user explicitly confirms the feature is stable in prod after testing.
 
 When the user says something like *"v0.7.6 is good, move on"* or *"close out v0.7.6"*:
 
@@ -310,4 +311,4 @@ When the user says something like *"v0.7.6 is good, move on"* or *"close out v0.
 3. Run `uv run python scripts/check_backlog.py` — it flags anything the ritual missed (stale index, broken links, all-✅ series left in root).
 4. No version bump, no commit required on its own — the closeout typically rides along with the next feature's first ship.
 
-Do not initiate closeout inside `/ship`; leave it as an explicit request the user makes when they're ready.
+Do not initiate closeout inside `/release`; leave it as an explicit request the user makes when they're ready.
