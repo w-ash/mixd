@@ -90,7 +90,7 @@ The `slow`/`performance`/`diagnostic` markers are excluded by default — `uv ru
 
 **Before committing**: `uv run pytest` and `pnpm --prefix web test`.
 
-**The full release gate** — slow tests with coverage floor, basedpyright, ruff, vulture, suppression ratchet, backlog hygiene, dead-code, production build, Playwright visual gate — is `/release` Step 6, which mirrors `.github/workflows/ci.yml`. Run that rather than reconstructing the list by hand.
+**The full release gate** is in `.claude/skills/release/gate.md` (`/release` step 6), which mirrors `.github/workflows/ci.yml`. Run that rather than reconstructing the list by hand.
 
 ## Documentation Map
 

@@ -14,7 +14,6 @@ Mixd uses `major.minor.feature.revision` — see the `version-management` rule. 
 ## Step 0: Pre-flight checks
 
 - Run `git status` to see the current state. If there are unexpected untracked or modified files beyond implementation work, warn the user before proceeding. Note the current branch — ship work usually lives on a `feat/…` branch, and Step 9 lands it on `main` (the deploy source) as part of getting the release ready to deploy.
-- If the current branch has an open pull request (`gh pr view --json state -q .state` prints `OPEN`), stop. Tell the user to merge the PR, then run `/release` on `main`. A local merge bypasses the PR, and a squash merge gives the commit a new hash, so a tag made before the merge marks the wrong commit.
 - Read `docs/backlog/README.md` to identify the current feature row and what comes next.
 - Read `pyproject.toml` to check the current version.
 
@@ -67,7 +66,7 @@ In `docs/backlog/README.md`:
 - Transition the feature row from `🔜 Not Started` / `🔨 In Progress` → `🚀 Shipped`.
 - Update the `**Current Version**:` header to the newly shipped version number.
 - Update the `**Next**:` header to the next `🔜 Not Started` feature from the matrix.
-- Add a one-line entry at the top of the "Shipped — current cycle" list: `**vX.Y.Z** (YYYY-MM-DD) — one-sentence user benefit.` Max 1–3 lines — the full entry lives in `CHANGELOG.md` (Step 3c), never a paragraph here.
+- Add a one-line entry at the top of the "Shipped — current cycle" list: `**vX.Y.Z** (YYYY-MM-DD) — one-sentence user benefit.` Max 1–3 lines — the full entry lives in `CHANGELOG.md` (Step 3b), never a paragraph here.
 - **Do not** write `✅ Completed`. That transition is user-driven and happens later, separately, when the user confirms the feature is stable in prod.
 
 **Revision shape:**
@@ -76,11 +75,7 @@ In `docs/backlog/README.md`:
 - Add the same one-line "Shipped" entry for the revision.
 - The `**Next**:` header is unchanged.
 
-## Step 3b: Archive completed version file
-
-File archival happens **only when the user explicitly closes out the last feature in a minor series** (see Step 10) — never inside `/release`'s automatic flow. Skip this step.
-
-## Step 3c: Changelog entry
+## Step 3b: Changelog entry
 
 Add a dated section at the top of `CHANGELOG.md` (repo root, newest first):
 
@@ -102,8 +97,6 @@ Bump according to the shape classified in Step 0:
 - **Revision of the `🚀 Shipped` feature**:
   - If the current version has no revision segment (e.g., `0.7.6`), bump to `0.7.6.1`.
   - If the current version already has a revision segment (e.g., `0.7.6.2`), increment it (`0.7.6.3`).
-  - If the current version is a historical `.postN` form (e.g., `0.7.5.post2`), the next revision starts the new scheme — continue the count: `0.7.5.post2` → `0.7.5.3` (continues from the `.post2` count). Don't reset or re-tag history.
-- Never use `.postN`; it's reserved for metadata-only fixes and mixd doesn't ship those.
 
 Write the new version into `pyproject.toml`.
 
