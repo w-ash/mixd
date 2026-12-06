@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -22,8 +23,20 @@ import type {
 } from '../model/connectorPlaylistBrowseResponse.ts';
 
 import type {
+  ConnectorTokenRequest
+} from '../model/connectorTokenRequest.ts';
+
+import type {
+  ImportConnectorPlaylistsRequest
+} from '../model/importConnectorPlaylistsRequest.ts';
+
+import type {
   OperationStartedResponse
 } from '../model/operationStartedResponse.ts';
+
+import type {
+  PlayPollingRequest
+} from '../model/playPollingRequest.ts';
 
 import type {
   PlayPollingResponse
@@ -40,8 +53,8 @@ import {
 export { getGetConnectorsApiV1ConnectorsGetResponseMock, getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutResponseMock, getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetResponseMock, getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetResponseMock, getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostResponseMock } from './connectors.faker.ts';
 
 
-export const getGetConnectorsApiV1ConnectorsGetMockHandler = (overrideResponse?: ConnectorMetadataSchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ConnectorMetadataSchema[]> | ConnectorMetadataSchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetConnectorsApiV1ConnectorsGetMockHandler = (overrideResponse?: ConnectorMetadataSchema[] | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ConnectorMetadataSchema[]> | ConnectorMetadataSchema[]), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/connectors', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -52,8 +65,8 @@ export const getGetConnectorsApiV1ConnectorsGetMockHandler = (overrideResponse?:
   }, options)
 }
 
-export const getPutConnectorTokenApiV1ConnectorsServiceTokenPutMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/connectors/:service/token', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getPutConnectorTokenApiV1ConnectorsServiceTokenPutMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ service: string }, ConnectorTokenRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.put<{ service: string }, ConnectorTokenRequest>('*/api/v1/connectors/:service/token', async (info: Parameters<HttpResponseResolver<{ service: string }, ConnectorTokenRequest>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -62,8 +75,8 @@ export const getPutConnectorTokenApiV1ConnectorsServiceTokenPutMockHandler = (ov
   }, options)
 }
 
-export const getDeleteConnectorTokenApiV1ConnectorsServiceTokenDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/connectors/:service/token', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteConnectorTokenApiV1ConnectorsServiceTokenDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ service: string }>('*/api/v1/connectors/:service/token', async (info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -72,8 +85,8 @@ export const getDeleteConnectorTokenApiV1ConnectorsServiceTokenDeleteMockHandler
   }, options)
 }
 
-export const getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutMockHandler = (overrideResponse?: PlayPollingResponse | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<PlayPollingResponse> | PlayPollingResponse), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/connectors/:service/play-polling', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutMockHandler = (overrideResponse?: PlayPollingResponse | ((info: Parameters<HttpResponseResolver<{ service: string }, PlayPollingRequest>>[0]) => Promise<PlayPollingResponse> | PlayPollingResponse), options?: RequestHandlerOptions) => {
+  return http.put<{ service: string }, PlayPollingRequest>('*/api/v1/connectors/:service/play-polling', async (info: Parameters<HttpResponseResolver<{ service: string }, PlayPollingRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -84,8 +97,8 @@ export const getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutMockH
   }, options)
 }
 
-export const getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetMockHandler = (overrideResponse?: PlayPollingResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PlayPollingResponse> | PlayPollingResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors/:service/play-polling', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetMockHandler = (overrideResponse?: PlayPollingResponse | ((info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => Promise<PlayPollingResponse> | PlayPollingResponse), options?: RequestHandlerOptions) => {
+  return http.get<{ service: string }>('*/api/v1/connectors/:service/play-polling', async (info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -96,8 +109,8 @@ export const getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetMockH
   }, options)
 }
 
-export const getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetMockHandler = (overrideResponse?: ConnectorPlaylistBrowseResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ConnectorPlaylistBrowseResponse> | ConnectorPlaylistBrowseResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors/:service/playlists', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetMockHandler = (overrideResponse?: ConnectorPlaylistBrowseResponse | ((info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => Promise<ConnectorPlaylistBrowseResponse> | ConnectorPlaylistBrowseResponse), options?: RequestHandlerOptions) => {
+  return http.get<{ service: string }>('*/api/v1/connectors/:service/playlists', async (info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -108,8 +121,8 @@ export const getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetMockHand
   }, options)
 }
 
-export const getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/connectors/:service/playlists/import', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<{ service: string }, ImportConnectorPlaylistsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ service: string }, ImportConnectorPlaylistsRequest>('*/api/v1/connectors/:service/playlists/import', async (info: Parameters<HttpResponseResolver<{ service: string }, ImportConnectorPlaylistsRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

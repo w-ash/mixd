@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -66,6 +66,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -156,6 +176,15 @@ export type GetConnectorsApiV1ConnectorsGetQueryResult = NonNullable<Awaited<Ret
 export type GetConnectorsApiV1ConnectorsGetQueryError = unknown
 
 
+/**
+ * Return rich metadata for every registered connector.
+ *
+ * Merges static registry data (display_name, category, capabilities,
+ * auth_method) with the live status probe (connected, account_name,
+ * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
+ * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * @summary Get Connectors
+ */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -166,6 +195,15 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return rich metadata for every registered connector.
+ *
+ * Merges static registry data (display_name, category, capabilities,
+ * auth_method) with the live status probe (connected, account_name,
+ * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
+ * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * @summary Get Connectors
+ */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -176,14 +214,28 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return rich metadata for every registered connector.
+ *
+ * Merges static registry data (display_name, category, capabilities,
+ * auth_method) with the live status probe (connected, account_name,
+ * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
+ * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * @summary Get Connectors
+ */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Return rich metadata for every registered connector.
+ *
+ * Merges static registry data (display_name, category, capabilities,
+ * auth_method) with the live status probe (connected, account_name,
+ * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
+ * (last_synced_at), and derives the UI-facing ``status`` enum.
  * @summary Get Connectors
  */
-
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -243,25 +295,11 @@ export const getPutConnectorTokenApiV1ConnectorsServiceTokenPutUrl = (service: s
 export const putConnectorTokenApiV1ConnectorsServiceTokenPut = async (service: string,
     connectorTokenRequest: ConnectorTokenRequest, options?: Parameters<typeof customFetch>[1]): Promise<putConnectorTokenApiV1ConnectorsServiceTokenPutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<putConnectorTokenApiV1ConnectorsServiceTokenPutResponse>(getPutConnectorTokenApiV1ConnectorsServiceTokenPutUrl(service),
+  return customFetch<putConnectorTokenApiV1ConnectorsServiceTokenPutResponse>(getPutConnectorTokenApiV1ConnectorsServiceTokenPutUrl(service),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(connectorTokenRequest)
   }
 );}
@@ -305,6 +343,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PutConnectorTokenApiV1ConnectorsServiceTokenPutMutationVariables = {service: string;data: ConnectorTokenRequest}
 
     /**
+ * Validate and store a user's BYO personal access token for a connector.
+ *
+ * The v0.6.5 credential carve-out shape (like the assistant BYO-key): the
+ * token is proved live by the connector's own ``validate_token`` hook — which
+ * also caches whatever its status probe renders — then stored encrypted.
+ * Write-only: never returned by any endpoint. A rejected token raises the
+ * connector's own invalid-token error, which the middleware maps to a 400
+ * envelope (the shape the token form reads); disconnect is the generic
+ * ``DELETE /connectors/{service}/token``.
  * @summary Put Connector Token
  */
 export const usePutConnectorTokenApiV1ConnectorsServiceTokenPut = <TError = HTTPValidationError,
@@ -406,6 +453,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteConnectorTokenApiV1ConnectorsServiceTokenDeleteMutationVariables = {service: string}
 
     /**
+ * Remove a connector's stored credential, disconnecting it.
+ *
+ * Only connectors that store a per-user credential
+ * (``CREDENTIAL_AUTH_METHODS``) can be disconnected; anything else
+ * (public APIs, coming-soon stubs) returns 400. Cleanup is config-driven:
+ * the connector's ``on_disconnect`` hook runs when declared, and a polled
+ * play channel (``supports_play_polling``) gets its heartbeat stopped here
+ * because that teardown is application-owned — connector configs cannot
+ * reference it.
  * @summary Delete Connector Token
  */
 export const useDeleteConnectorTokenApiV1ConnectorsServiceTokenDelete = <TError = HTTPValidationError,
@@ -458,25 +514,11 @@ export const getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutUrl =
 export const setConnectorPlayPollingApiV1ConnectorsServicePlayPollingPut = async (service: string,
     playPollingRequest: PlayPollingRequest, options?: Parameters<typeof customFetch>[1]): Promise<setConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<setConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutResponse>(getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutUrl(service),
+  return customFetch<setConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutResponse>(getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutUrl(service),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(playPollingRequest)
   }
 );}
@@ -520,6 +562,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutMutationVariables = {service: string;data: PlayPollingRequest}
 
     /**
+ * Turn adaptive play polling on or off for a connector.
+ *
+ * Separate from the schedule routes on purpose: this target's cadence is
+ * self-managed, so it is deliberately excluded from ``USER_SCHEDULABLE_TARGETS``
+ * and its upsert route 400s. What a user *can* decide is whether it runs, and
+ * that needs a surface — enabling otherwise happens only inside the OAuth
+ * callback, stranding anyone who consented before the feature shipped.
  * @summary Set Connector Play Polling
  */
 export const useSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPut = <TError = HTTPValidationError,
@@ -607,6 +656,10 @@ export type GetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetQueryResu
 export type GetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetQueryError = HTTPValidationError
 
 
+/**
+ * Current polling state — off, or on with its live backed-off cadence.
+ * @summary Get Connector Play Polling
+ */
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -617,6 +670,10 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Current polling state — off, or on with its live backed-off cadence.
+ * @summary Get Connector Play Polling
+ */
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -627,14 +684,18 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Current polling state — off, or on with its live backed-off cadence.
+ * @summary Get Connector Play Polling
+ */
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Current polling state — off, or on with its live backed-off cadence.
  * @summary Get Connector Play Polling
  */
-
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -743,6 +804,15 @@ export type ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryResult 
 export type ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryError = HTTPValidationError
 
 
+/**
+ * List the user's playlists on the given connector for the browser dialog.
+ *
+ * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
+ * is true. Per-playlist ``import_status`` reflects whether this user has
+ * already linked the connector playlist into Mixd. Connectors that don't
+ * declare ``playlist_import`` in their capabilities return 501.
+ * @summary List Connector Playlists
+ */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
  service: string,
     params: undefined |  ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>> & Pick<
@@ -754,6 +824,15 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the user's playlists on the given connector for the browser dialog.
+ *
+ * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
+ * is true. Per-playlist ``import_status`` reflects whether this user has
+ * already linked the connector playlist into Mixd. Connectors that don't
+ * declare ``playlist_import`` in their capabilities return 501.
+ * @summary List Connector Playlists
+ */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
  service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>> & Pick<
@@ -765,15 +844,29 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the user's playlists on the given connector for the browser dialog.
+ *
+ * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
+ * is true. Per-playlist ``import_status`` reflects whether this user has
+ * already linked the connector playlist into Mixd. Connectors that don't
+ * declare ``playlist_import`` in their capabilities return 501.
+ * @summary List Connector Playlists
+ */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
  service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List the user's playlists on the given connector for the browser dialog.
+ *
+ * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
+ * is true. Per-playlist ``import_status`` reflects whether this user has
+ * already linked the connector playlist into Mixd. Connectors that don't
+ * declare ``playlist_import`` in their capabilities return 501.
  * @summary List Connector Playlists
  */
-
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
  service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -833,25 +926,11 @@ export const getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPos
 export const importConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPost = async (service: string,
     importConnectorPlaylistsRequest: ImportConnectorPlaylistsRequest, options?: Parameters<typeof customFetch>[1]): Promise<importConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<importConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostResponse>(getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostUrl(service),
+  return customFetch<importConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostResponse>(getImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostUrl(service),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(importConnectorPlaylistsRequest)
   }
 );}
@@ -895,6 +974,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPostMutationVariables = {service: string;data: ImportConnectorPlaylistsRequest}
 
     /**
+ * Kick off an async connector-playlist import tracked via SSE.
+ *
+ * Non-atomic: one failing playlist doesn't abort the others. Each
+ * successful import creates a canonical ``Playlist`` + ``PlaylistLink``;
+ * previously-imported playlists with a known snapshot are short-circuited
+ * into ``skipped_unchanged``. Per-playlist progress (including intra-
+ * playlist track pagination for large playlists) streams as sub-operation
+ * events on ``GET /api/v1/operations/{operation_id}/progress``.
  * @summary Import Connector Playlists
  */
 export const useImportConnectorPlaylistsApiV1ConnectorsServicePlaylistsImportPost = <TError = HTTPValidationError,

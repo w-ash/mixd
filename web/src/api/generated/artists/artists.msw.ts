@@ -3,13 +3,15 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
@@ -18,8 +20,16 @@ import type {
 } from '../model/artistDetailSchema.ts';
 
 import type {
+  EnrichArtistsRequest
+} from '../model/enrichArtistsRequest.ts';
+
+import type {
   FavoriteArtistResponse
 } from '../model/favoriteArtistResponse.ts';
+
+import type {
+  MintArtistsRequest
+} from '../model/mintArtistsRequest.ts';
 
 import type {
   OperationStartedResponse
@@ -40,8 +50,8 @@ import {
 export { getListArtistsApiV1ArtistsGetResponseMock, getEnrichArtistsApiV1ArtistsEnrichPostResponseMock, getMintArtistsApiV1ArtistsMintPostResponseMock, getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock, getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock } from './artists.faker.ts';
 
 
-export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: PaginatedArtistsResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PaginatedArtistsResponse> | PaginatedArtistsResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/artists', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: PaginatedArtistsResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedArtistsResponse> | PaginatedArtistsResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/artists', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -52,8 +62,8 @@ export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: Pagi
   }, options)
 }
 
-export const getEnrichArtistsApiV1ArtistsEnrichPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/artists/enrich', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getEnrichArtistsApiV1ArtistsEnrichPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, EnrichArtistsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, EnrichArtistsRequest>('*/api/v1/artists/enrich', async (info: Parameters<HttpResponseResolver<PathParams, EnrichArtistsRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -64,8 +74,8 @@ export const getEnrichArtistsApiV1ArtistsEnrichPostMockHandler = (overrideRespon
   }, options)
 }
 
-export const getMintArtistsApiV1ArtistsMintPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/artists/mint', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getMintArtistsApiV1ArtistsMintPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, MintArtistsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, MintArtistsRequest>('*/api/v1/artists/mint', async (info: Parameters<HttpResponseResolver<PathParams, MintArtistsRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -76,8 +86,8 @@ export const getMintArtistsApiV1ArtistsMintPostMockHandler = (overrideResponse?:
   }, options)
 }
 
-export const getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler = (overrideResponse?: ArtistDetailSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ArtistDetailSchema> | ArtistDetailSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/artists/:artistId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler = (overrideResponse?: ArtistDetailSchema | ((info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => Promise<ArtistDetailSchema> | ArtistDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ artistId: string }>('*/api/v1/artists/:artistId', async (info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -88,8 +98,8 @@ export const getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler = (overrideRes
   }, options)
 }
 
-export const getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler = (overrideResponse?: FavoriteArtistResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<FavoriteArtistResponse> | FavoriteArtistResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/artists/:artistId/favorite', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler = (overrideResponse?: FavoriteArtistResponse | ((info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => Promise<FavoriteArtistResponse> | FavoriteArtistResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ artistId: string }>('*/api/v1/artists/:artistId/favorite', async (info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -100,8 +110,8 @@ export const getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler = (ove
   }, options)
 }
 
-export const getUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/artists/:artistId/favorite', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ artistId: string }>('*/api/v1/artists/:artistId/favorite', async (info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

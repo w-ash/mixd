@@ -3,19 +3,24 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
   MatchReviewListSchema
 } from '../model/matchReviewListSchema.ts';
+
+import type {
+  ResolveReviewRequest
+} from '../model/resolveReviewRequest.ts';
 
 import type {
   ResolveReviewResponse
@@ -29,8 +34,8 @@ import {
 export { getListReviewsApiV1ReviewsGetResponseMock, getResolveReviewApiV1ReviewsReviewIdResolvePostResponseMock } from './reviews.faker.ts';
 
 
-export const getListReviewsApiV1ReviewsGetMockHandler = (overrideResponse?: MatchReviewListSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<MatchReviewListSchema> | MatchReviewListSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/reviews', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListReviewsApiV1ReviewsGetMockHandler = (overrideResponse?: MatchReviewListSchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MatchReviewListSchema> | MatchReviewListSchema), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/reviews', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -41,8 +46,8 @@ export const getListReviewsApiV1ReviewsGetMockHandler = (overrideResponse?: Matc
   }, options)
 }
 
-export const getResolveReviewApiV1ReviewsReviewIdResolvePostMockHandler = (overrideResponse?: ResolveReviewResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ResolveReviewResponse> | ResolveReviewResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/reviews/:reviewId/resolve', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getResolveReviewApiV1ReviewsReviewIdResolvePostMockHandler = (overrideResponse?: ResolveReviewResponse | ((info: Parameters<HttpResponseResolver<{ reviewId: string }, ResolveReviewRequest>>[0]) => Promise<ResolveReviewResponse> | ResolveReviewResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ reviewId: string }, ResolveReviewRequest>('*/api/v1/reviews/:reviewId/resolve', async (info: Parameters<HttpResponseResolver<{ reviewId: string }, ResolveReviewRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

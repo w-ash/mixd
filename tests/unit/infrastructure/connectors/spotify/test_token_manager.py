@@ -1,6 +1,6 @@
 """Tests for SpotifyTokenManager with injected TokenStorage."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -37,7 +37,7 @@ def _token_endpoint_response(
 
 
 @contextmanager
-def _token_endpoint(response: httpx2.Response) -> Iterator[AsyncMock]:
+def _token_endpoint(response: httpx2.Response) -> Generator[AsyncMock]:
     """Stub the accounts-service client; yields its ``post`` mock."""
     with patch(
         "src.infrastructure.connectors.spotify.auth.make_spotify_auth_client"

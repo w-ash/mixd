@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.1.4] — 2026-12-05
+
+**A dependency-freshness sweep.** Every dependency to its latest stable release, with nothing user-visible, and `main`'s CI is green again: an Apple Music token test had expired with the calendar.
+
+- **Python** (71 packages): three majors. `anthropic` 0.125→2.17 moves the chat assistant to API version `2026-10-21`; the adapter already avoided everything that version removes (no sampling parameters, citations or assistant-side documents), so no request changed. `sqlalchemy` 2.0→2.1: `Select[tuple[X]]` annotations become `Select[X]`, `_apply_conditions` is variadic, the deprecated `Result.tuples()` calls are gone (rows unpack typed), and the backoff doubling is written `delta + delta` because 2.1 deprecates `Interval * int`. `croniter` 6→7 needed no change. Also `fastapi` 0.165, `starlette` 1.10, `mcp` 2.3, `pydantic` 2.14, `cryptography` 51, `mutmut` 3.10 and `ruff` 0.17, whose new preview rules retype eight test context managers as `Generator` and move one test to `pytest.RaisesGroup`. `pyproject.toml` floors re-based onto the lock; Python 3.14.7→3.14.10.
+- **Web** (34 packages): four majors. `@xyflow/react` 13 hands change handlers a `Changeset` (the editor store applies it with `applyTo`); `msw` 3 renames `onUnhandledRequest` to `onUnhandledFrame`; `jsdom` 31 fixes the focus-event regression behind the v0.12.0.3 pin, so the pin is lifted; `@testing-library/jest-dom` 8 needed no change. `@neondatabase/auth` 0.5.0-beta→0.7.0-beta. Biome 2.6 moves `useExpect` out of nursery, and its new `noComponentHookFactories` rule replaced the editor canvas's per-category node factory with one component; test files, whose per-test query wrappers are intended factories, turn the rule off.
+- **Toolchain**: pnpm 12.4.2→12.26.0, Playwright 1.63.0→1.65.2 with the CI image, `setup-uv` v10.4.2, ruff pre-commit hook 0.17.6. The Playwright image's Node 26 no longer bundles corepack, so CI and the e2e docs install pnpm with npm.
+- **Fixed**: the Apple Music developer-token test froze its clock at 2026-08-21 and minted a 90-day token, which PyJWT rejected as expired from 2026-11-19 on, so `main` was red. The test now verifies the signature but leaves expiry to the fake clock.
+- Supersedes Dependabot PRs #38–#41 and #45–#47.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-1)
+
 ## [0.12.1.3] — 2026-10-17
 
 **A scrobble under an artist's alias lands on the track you already have, a playlist-sourced workflow can filter by favorite artists again, and every green test run now means the code still works.** "TEED – Garden" from Last.fm resolves to the library's "Totally Enormous Extinct Dinosaurs" track once MusicBrainz aliases are cached; the Library and Artists pages share one search block; and the test suite has been audited test by test against a written standard.

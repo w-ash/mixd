@@ -442,9 +442,8 @@ class WorkflowRunRepository:
         latest: dict[UUID, WorkflowRun] = {}
         counts: dict[UUID, int] = {}
         for row in rows:
-            # A multi-entity Row types its columns as Any; the casts re-establish
-            # checkable types here rather than leaking Any into the maps.
-            db_run = cast("DBWorkflowRun", row[0])
+            db_run = row[0]
+            # Subquery columns are typed Any; the cast keeps Any out of counts.
             completed = cast("int", row[1])
             latest[db_run.workflow_id] = self.mapper.to_domain(
                 db_run, include_nodes=False, include_definition=False

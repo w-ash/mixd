@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   faker
@@ -30,5 +30,5 @@ export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock
 
 export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock = (overrideResponse: Partial<Extract<ApplyResultSchema, object>> = {}): ApplyResultSchema => ({preferences_applied: faker.number.int(), preferences_cleared: faker.number.int(), tags_applied: faker.number.int(), tags_cleared: faker.number.int(), conflicts_logged: faker.number.int(), assignments_processed: faker.number.int(), ...overrideResponse})
 
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), undefined]), ...overrideResponse})
+export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
 

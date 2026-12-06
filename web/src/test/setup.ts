@@ -103,7 +103,7 @@ export const server = setupServer(
   ...getWorkflowsMock(),
 );
 
-beforeAll(() => server.listen({ onUnhandledRequest: "warn" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "warn" }));
 afterEach(() => {
   server.resetHandlers();
   cleanup();

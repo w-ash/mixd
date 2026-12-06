@@ -6,7 +6,7 @@ database — and assert the output contract: one dense summary, bounded, never
 raising on a turn-limit stop.
 """
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 import pytest
@@ -48,7 +48,7 @@ class _FakeLLM:
         self._turns = iter(turns)
 
     @asynccontextmanager
-    async def stream(self, request: LLMRequest) -> AsyncIterator[_FakeStream]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[_FakeStream]:
         events, response = next(self._turns)
         yield _FakeStream(events, response)
 
@@ -204,7 +204,7 @@ async def test_runs_at_subagent_effort_independent_of_parent() -> None:
 
     class _CapturingLLM:
         @asynccontextmanager
-        async def stream(self, request: LLMRequest) -> AsyncIterator[_FakeStream]:
+        async def stream(self, request: LLMRequest) -> AsyncGenerator[_FakeStream]:
             seen.append(request.effort)
             yield _FakeStream([TextDelta(text="done")], LLMResponse("end_turn", []))
 

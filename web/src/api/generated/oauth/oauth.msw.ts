@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -30,8 +31,8 @@ import {
 export { getGetConsentDetailsApiV1OauthConsentRequestIdGetResponseMock, getApproveConsentApiV1OauthConsentRequestIdApprovePostResponseMock, getDenyConsentApiV1OauthConsentRequestIdDenyPostResponseMock } from './oauth.faker.ts';
 
 
-export const getGetConsentDetailsApiV1OauthConsentRequestIdGetMockHandler = (overrideResponse?: ConsentDetails | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ConsentDetails> | ConsentDetails), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/oauth/consent/:requestId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetConsentDetailsApiV1OauthConsentRequestIdGetMockHandler = (overrideResponse?: ConsentDetails | ((info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => Promise<ConsentDetails> | ConsentDetails), options?: RequestHandlerOptions) => {
+  return http.get<{ requestId: string }>('*/api/v1/oauth/consent/:requestId', async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -42,8 +43,8 @@ export const getGetConsentDetailsApiV1OauthConsentRequestIdGetMockHandler = (ove
   }, options)
 }
 
-export const getApproveConsentApiV1OauthConsentRequestIdApprovePostMockHandler = (overrideResponse?: ConsentRedirect | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ConsentRedirect> | ConsentRedirect), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/oauth/consent/:requestId/approve', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getApproveConsentApiV1OauthConsentRequestIdApprovePostMockHandler = (overrideResponse?: ConsentRedirect | ((info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => Promise<ConsentRedirect> | ConsentRedirect), options?: RequestHandlerOptions) => {
+  return http.post<{ requestId: string }>('*/api/v1/oauth/consent/:requestId/approve', async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -54,8 +55,8 @@ export const getApproveConsentApiV1OauthConsentRequestIdApprovePostMockHandler =
   }, options)
 }
 
-export const getDenyConsentApiV1OauthConsentRequestIdDenyPostMockHandler = (overrideResponse?: ConsentRedirect | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ConsentRedirect> | ConsentRedirect), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/oauth/consent/:requestId/deny', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getDenyConsentApiV1OauthConsentRequestIdDenyPostMockHandler = (overrideResponse?: ConsentRedirect | ((info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => Promise<ConsentRedirect> | ConsentRedirect), options?: RequestHandlerOptions) => {
+  return http.post<{ requestId: string }>('*/api/v1/oauth/consent/:requestId/deny', async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

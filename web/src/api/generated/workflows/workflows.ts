@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -111,6 +111,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -209,6 +229,10 @@ export type ListWorkflowsApiV1WorkflowsGetQueryResult = NonNullable<Awaited<Retu
 export type ListWorkflowsApiV1WorkflowsGetQueryError = HTTPValidationError
 
 
+/**
+ * List all workflows with pagination and last-run status.
+ * @summary List Workflows
+ */
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListWorkflowsApiV1WorkflowsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -219,6 +243,10 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all workflows with pagination and last-run status.
+ * @summary List Workflows
+ */
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params?: ListWorkflowsApiV1WorkflowsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -229,14 +257,18 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all workflows with pagination and last-run status.
+ * @summary List Workflows
+ */
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params?: ListWorkflowsApiV1WorkflowsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List all workflows with pagination and last-run status.
  * @summary List Workflows
  */
-
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params?: ListWorkflowsApiV1WorkflowsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -287,25 +319,11 @@ export const getCreateWorkflowApiV1WorkflowsPostUrl = () => {
  */
 export const createWorkflowApiV1WorkflowsPost = async (createWorkflowRequest: CreateWorkflowRequest, options?: Parameters<typeof customFetch>[1]): Promise<createWorkflowApiV1WorkflowsPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<createWorkflowApiV1WorkflowsPostResponse>(getCreateWorkflowApiV1WorkflowsPostUrl(),
+  return customFetch<createWorkflowApiV1WorkflowsPostResponse>(getCreateWorkflowApiV1WorkflowsPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createWorkflowRequest)
   }
 );}
@@ -349,6 +367,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateWorkflowApiV1WorkflowsPostMutationVariables = {data: CreateWorkflowRequest}
 
     /**
+ * Create a new user workflow.
  * @summary Create Workflow
  */
 export const useCreateWorkflowApiV1WorkflowsPost = <TError = HTTPValidationError,
@@ -429,6 +448,10 @@ export type ListWorkflowTemplatesApiV1WorkflowsTemplatesGetQueryResult = NonNull
 export type ListWorkflowTemplatesApiV1WorkflowsTemplatesGetQueryError = unknown
 
 
+/**
+ * List the built-in workflow templates (file-backed gallery).
+ * @summary List Workflow Templates
+ */
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -439,6 +462,10 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the built-in workflow templates (file-backed gallery).
+ * @summary List Workflow Templates
+ */
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -449,14 +476,18 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the built-in workflow templates (file-backed gallery).
+ * @summary List Workflow Templates
+ */
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List the built-in workflow templates (file-backed gallery).
  * @summary List Workflow Templates
  */
-
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -555,6 +586,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationVariables = {templateId: string}
 
     /**
+ * Instantiate a built-in template as a new user-owned, editable workflow.
  * @summary Use Workflow Template
  */
 export const useUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost = <TError = HTTPValidationError,
@@ -648,6 +680,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePostMutationVariables = {workflowId: string}
 
     /**
+ * Duplicate any workflow into a new user-owned, editable copy.
  * @summary Duplicate Workflow
  */
 export const useDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePost = <TError = HTTPValidationError,
@@ -728,6 +761,10 @@ export type ListNodeTypesApiV1WorkflowsNodesGetQueryResult = NonNullable<Awaited
 export type ListNodeTypesApiV1WorkflowsNodesGetQueryError = unknown
 
 
+/**
+ * List all available workflow node types with rich config field metadata.
+ * @summary List Node Types
+ */
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -738,6 +775,10 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all available workflow node types with rich config field metadata.
+ * @summary List Node Types
+ */
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -748,14 +789,18 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all available workflow node types with rich config field metadata.
+ * @summary List Node Types
+ */
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List all available workflow node types with rich config field metadata.
  * @summary List Node Types
  */
-
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -859,6 +904,14 @@ export type ListActiveRunsApiV1WorkflowsActiveRunsGetQueryResult = NonNullable<A
 export type ListActiveRunsApiV1WorkflowsActiveRunsGetQueryError = HTTPValidationError
 
 
+/**
+ * List the caller's in-flight runs across all workflows.
+ *
+ * Cross-instance, DB-backed source for reconnecting the detail page to a live
+ * run after reload and for a future "a run is happening" sidebar indicator.
+ * Declared before ``/{workflow_id}`` so the literal path wins over the param.
+ * @summary List Active Runs
+ */
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -869,6 +922,14 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the caller's in-flight runs across all workflows.
+ *
+ * Cross-instance, DB-backed source for reconnecting the detail page to a live
+ * run after reload and for a future "a run is happening" sidebar indicator.
+ * Declared before ``/{workflow_id}`` so the literal path wins over the param.
+ * @summary List Active Runs
+ */
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -879,14 +940,26 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the caller's in-flight runs across all workflows.
+ *
+ * Cross-instance, DB-backed source for reconnecting the detail page to a live
+ * run after reload and for a future "a run is happening" sidebar indicator.
+ * Declared before ``/{workflow_id}`` so the literal path wins over the param.
+ * @summary List Active Runs
+ */
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List the caller's in-flight runs across all workflows.
+ *
+ * Cross-instance, DB-backed source for reconnecting the detail page to a live
+ * run after reload and for a future "a run is happening" sidebar indicator.
+ * Declared before ``/{workflow_id}`` so the literal path wins over the param.
  * @summary List Active Runs
  */
-
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -937,25 +1010,11 @@ export const getValidateWorkflowApiV1WorkflowsValidatePostUrl = () => {
  */
 export const validateWorkflowApiV1WorkflowsValidatePost = async (workflowValidationRequest: WorkflowValidationRequest, options?: Parameters<typeof customFetch>[1]): Promise<validateWorkflowApiV1WorkflowsValidatePostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<validateWorkflowApiV1WorkflowsValidatePostResponse>(getValidateWorkflowApiV1WorkflowsValidatePostUrl(),
+  return customFetch<validateWorkflowApiV1WorkflowsValidatePostResponse>(getValidateWorkflowApiV1WorkflowsValidatePostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(workflowValidationRequest)
   }
 );}
@@ -999,6 +1058,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ValidateWorkflowApiV1WorkflowsValidatePostMutationVariables = {data: WorkflowValidationRequest}
 
     /**
+ * Validate a workflow definition without persisting.
  * @summary Validate Workflow
  */
 export const useValidateWorkflowApiV1WorkflowsValidatePost = <TError = HTTPValidationError,
@@ -1046,25 +1106,11 @@ export const getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostUrl = () => {
  */
 export const previewUnsavedWorkflowApiV1WorkflowsPreviewPost = async (createWorkflowRequest: CreateWorkflowRequest, options?: Parameters<typeof customFetch>[1]): Promise<previewUnsavedWorkflowApiV1WorkflowsPreviewPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<previewUnsavedWorkflowApiV1WorkflowsPreviewPostResponse>(getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostUrl(),
+  return customFetch<previewUnsavedWorkflowApiV1WorkflowsPreviewPostResponse>(getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createWorkflowRequest)
   }
 );}
@@ -1108,6 +1154,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewUnsavedWorkflowApiV1WorkflowsPreviewPostMutationVariables = {data: CreateWorkflowRequest}
 
     /**
+ * Preview an unsaved workflow definition. Returns operation_id for SSE.
+ *
+ * Sources materialize canonical rows (idempotent); destinations are skipped.
  * @summary Preview Unsaved Workflow
  */
 export const usePreviewUnsavedWorkflowApiV1WorkflowsPreviewPost = <TError = HTTPValidationError,
@@ -1203,6 +1252,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPostMutationVariables = {workflowId: string}
 
     /**
+ * Preview a saved workflow. Returns operation_id for SSE.
+ *
+ * Same write semantics as the unsaved form; 409 while a run is active.
  * @summary Preview Saved Workflow
  */
 export const usePreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPost = <TError = HTTPValidationError,
@@ -1290,6 +1342,10 @@ export type GetWorkflowApiV1WorkflowsWorkflowIdGetQueryResult = NonNullable<Awai
 export type GetWorkflowApiV1WorkflowsWorkflowIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get a workflow by ID with full definition.
+ * @summary Get Workflow
+ */
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1300,6 +1356,10 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a workflow by ID with full definition.
+ * @summary Get Workflow
+ */
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1310,14 +1370,18 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a workflow by ID with full definition.
+ * @summary Get Workflow
+ */
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get a workflow by ID with full definition.
  * @summary Get Workflow
  */
-
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1369,25 +1433,11 @@ export const getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchUrl = (workflowId: st
 export const updateWorkflowApiV1WorkflowsWorkflowIdPatch = async (workflowId: string,
     updateWorkflowRequest: UpdateWorkflowRequest, options?: Parameters<typeof customFetch>[1]): Promise<updateWorkflowApiV1WorkflowsWorkflowIdPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<updateWorkflowApiV1WorkflowsWorkflowIdPatchResponse>(getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchUrl(workflowId),
+  return customFetch<updateWorkflowApiV1WorkflowsWorkflowIdPatchResponse>(getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchUrl(workflowId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateWorkflowRequest)
   }
 );}
@@ -1431,6 +1481,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateWorkflowApiV1WorkflowsWorkflowIdPatchMutationVariables = {workflowId: string;data: UpdateWorkflowRequest}
 
     /**
+ * Update a user workflow's definition. Template workflows cannot be modified.
  * @summary Update Workflow
  */
 export const useUpdateWorkflowApiV1WorkflowsWorkflowIdPatch = <TError = HTTPValidationError,
@@ -1524,6 +1575,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPostMutationVariables = {workflowId: string}
 
     /**
+ * Start a workflow execution. Returns immediately with operation_id + run_id.
  * @summary Run Workflow Endpoint
  */
 export const useRunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPost = <TError = HTTPValidationError,
@@ -1622,6 +1674,10 @@ export type ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetQueryResult = NonNull
 export type ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetQueryError = HTTPValidationError
 
 
+/**
+ * List execution history for a workflow.
+ * @summary List Workflow Runs
+ */
 export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError = HTTPValidationError>(
  workflowId: string,
     params: undefined |  ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>> & Pick<
@@ -1633,6 +1689,10 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List execution history for a workflow.
+ * @summary List Workflow Runs
+ */
 export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError = HTTPValidationError>(
  workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>> & Pick<
@@ -1644,15 +1704,19 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List execution history for a workflow.
+ * @summary List Workflow Runs
+ */
 export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError = HTTPValidationError>(
  workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List execution history for a workflow.
  * @summary List Workflow Runs
  */
-
 export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError = HTTPValidationError>(
  workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1750,6 +1814,10 @@ export type GetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetQueryResult = NonN
 export type GetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get a single run with node execution details.
+ * @summary Get Workflow Run
+ */
 export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError = HTTPValidationError>(
  workflowId: string,
     runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>> & Pick<
@@ -1761,6 +1829,10 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a single run with node execution details.
+ * @summary Get Workflow Run
+ */
 export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError = HTTPValidationError>(
  workflowId: string,
     runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>> & Pick<
@@ -1772,15 +1844,19 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a single run with node execution details.
+ * @summary Get Workflow Run
+ */
 export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError = HTTPValidationError>(
  workflowId: string,
     runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get a single run with node execution details.
  * @summary Get Workflow Run
  */
-
 export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError = HTTPValidationError>(
  workflowId: string,
     runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -1874,6 +1950,10 @@ export type ListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetQueryResult =
 export type ListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetQueryError = HTTPValidationError
 
 
+/**
+ * List version history for a workflow.
+ * @summary List Workflow Versions
+ */
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1884,6 +1964,10 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List version history for a workflow.
+ * @summary List Workflow Versions
+ */
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1894,14 +1978,18 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List version history for a workflow.
+ * @summary List Workflow Versions
+ */
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List version history for a workflow.
  * @summary List Workflow Versions
  */
-
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1998,6 +2086,10 @@ export type GetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetQueryRes
 export type GetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetQueryError = HTTPValidationError
 
 
+/**
+ * Get a specific version with full definition.
+ * @summary Get Workflow Version
+ */
 export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<TData = Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError = HTTPValidationError>(
  workflowId: string,
     version: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>> & Pick<
@@ -2009,6 +2101,10 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a specific version with full definition.
+ * @summary Get Workflow Version
+ */
 export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<TData = Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError = HTTPValidationError>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>> & Pick<
@@ -2020,15 +2116,19 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a specific version with full definition.
+ * @summary Get Workflow Version
+ */
 export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<TData = Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError = HTTPValidationError>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get a specific version with full definition.
  * @summary Get Workflow Version
  */
-
 export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<TData = Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError = HTTPValidationError>(
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2130,6 +2230,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPostMutationVariables = {workflowId: string;version: number}
 
     /**
+ * Revert a workflow to a previous version. Creates a new version record.
  * @summary Revert Workflow Version
  */
 export const useRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPost = <TError = HTTPValidationError,
@@ -2179,25 +2280,11 @@ export const getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutUrl = (
 export const upsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePut = async (workflowId: string,
     scheduleUpsertRequest: ScheduleUpsertRequest, options?: Parameters<typeof customFetch>[1]): Promise<upsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<upsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutResponse>(getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutUrl(workflowId),
+  return customFetch<upsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutResponse>(getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutUrl(workflowId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(scheduleUpsertRequest)
   }
 );}
@@ -2241,6 +2328,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutMutationVariables = {workflowId: string;data: ScheduleUpsertRequest}
 
     /**
+ * Create or replace this workflow's schedule (201 created / 200 replaced).
+ *
+ * A workflow the user doesn't own (or that doesn't exist) is rejected by the
+ * use case's target check → ``NotFoundError`` → 404.
  * @summary Upsert Workflow Schedule
  */
 export const useUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePut = <TError = HTTPValidationError,
@@ -2328,6 +2419,10 @@ export type GetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetQueryResult = 
 export type GetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetQueryError = HTTPValidationError
 
 
+/**
+ * Return this workflow's schedule, or 404 if none is configured.
+ * @summary Get Workflow Schedule
+ */
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2338,6 +2433,10 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return this workflow's schedule, or 404 if none is configured.
+ * @summary Get Workflow Schedule
+ */
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2348,14 +2447,18 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return this workflow's schedule, or 404 if none is configured.
+ * @summary Get Workflow Schedule
+ */
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Return this workflow's schedule, or 404 if none is configured.
  * @summary Get Workflow Schedule
  */
-
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -2407,25 +2510,11 @@ export const getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchUrl =
 export const toggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatch = async (workflowId: string,
     scheduleToggleRequest: ScheduleToggleRequest, options?: Parameters<typeof customFetch>[1]): Promise<toggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<toggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchResponse>(getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchUrl(workflowId),
+  return customFetch<toggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchResponse>(getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchUrl(workflowId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(scheduleToggleRequest)
   }
 );}
@@ -2469,6 +2558,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchMutationVariables = {workflowId: string;data: ScheduleToggleRequest}
 
     /**
+ * Enable or disable this workflow's schedule (preserves run history).
  * @summary Toggle Workflow Schedule
  */
 export const useToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatch = <TError = HTTPValidationError,
@@ -2562,6 +2652,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleDeleteMutationVariables = {workflowId: string}
 
     /**
+ * Delete this workflow's schedule (404 if none). Run history is preserved.
  * @summary Delete Workflow Schedule
  */
 export const useDeleteWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleDelete = <TError = HTTPValidationError,

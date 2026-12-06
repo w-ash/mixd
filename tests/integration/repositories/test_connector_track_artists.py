@@ -72,7 +72,7 @@ async def _rows(
         .where(DBConnectorTrackArtist.connector_track_id == connector_track_id)
         .order_by(DBConnectorTrackArtist.position)
     )
-    return [tuple(row) for row in result.tuples()]
+    return [tuple(row) for row in result]
 
 
 async def _connector_artist(session, connector: str, identifier: str):

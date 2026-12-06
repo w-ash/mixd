@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -24,8 +25,8 @@ import {
 export { getGetOperationSnapshotApiV1OperationsOperationIdSnapshotGetResponseMock } from './operations.faker.ts';
 
 
-export const getStreamOperationProgressApiV1OperationsOperationIdProgressGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/operations/:operationId/progress', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getStreamOperationProgressApiV1OperationsOperationIdProgressGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<HttpResponseResolver<{ operationId: string }>>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
+  return http.get<{ operationId: string }>('*/api/v1/operations/:operationId/progress', async (info: Parameters<HttpResponseResolver<{ operationId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -34,8 +35,8 @@ export const getStreamOperationProgressApiV1OperationsOperationIdProgressGetMock
   }, options)
 }
 
-export const getGetOperationSnapshotApiV1OperationsOperationIdSnapshotGetMockHandler = (overrideResponse?: OperationSnapshotResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<OperationSnapshotResponse> | OperationSnapshotResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/operations/:operationId/snapshot', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetOperationSnapshotApiV1OperationsOperationIdSnapshotGetMockHandler = (overrideResponse?: OperationSnapshotResponse | ((info: Parameters<HttpResponseResolver<{ operationId: string }>>[0]) => Promise<OperationSnapshotResponse> | OperationSnapshotResponse), options?: RequestHandlerOptions) => {
+  return http.get<{ operationId: string }>('*/api/v1/operations/:operationId/snapshot', async (info: Parameters<HttpResponseResolver<{ operationId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -54,6 +54,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -138,6 +158,7 @@ export type GetAssistantStatusApiV1AssistantStatusGetQueryResult = NonNullable<A
 export type GetAssistantStatusApiV1AssistantStatusGetQueryError = unknown
 
 
+/** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -148,6 +169,7 @@ export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -158,14 +180,12 @@ export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get Assistant Status
- */
-
+/** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -215,25 +235,11 @@ export const getPutAssistantKeyApiV1AssistantKeyPutUrl = () => {
  */
 export const putAssistantKeyApiV1AssistantKeyPut = async (connectKeyRequest: ConnectKeyRequest, options?: Parameters<typeof customFetch>[1]): Promise<putAssistantKeyApiV1AssistantKeyPutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<putAssistantKeyApiV1AssistantKeyPutResponse>(getPutAssistantKeyApiV1AssistantKeyPutUrl(),
+  return customFetch<putAssistantKeyApiV1AssistantKeyPutResponse>(getPutAssistantKeyApiV1AssistantKeyPutUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(connectKeyRequest)
   }
 );}
@@ -276,9 +282,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PutAssistantKeyApiV1AssistantKeyPutMutationError = HTTPValidationError
     export type PutAssistantKeyApiV1AssistantKeyPutMutationVariables = {data: ConnectKeyRequest}
 
-    /**
- * @summary Put Assistant Key
- */
+    /** @summary Put Assistant Key */
 export const usePutAssistantKeyApiV1AssistantKeyPut = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putAssistantKeyApiV1AssistantKeyPut>>, TError,PutAssistantKeyApiV1AssistantKeyPutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -361,9 +365,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteAssistantKeyApiV1AssistantKeyDeleteMutationError = unknown
 
 
-    /**
- * @summary Delete Assistant Key
- */
+    /** @summary Delete Assistant Key */
 export const useDeleteAssistantKeyApiV1AssistantKeyDelete = <TError = unknown,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAssistantKeyApiV1AssistantKeyDelete>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -406,25 +408,11 @@ export const getProbeAssistantKeyApiV1AssistantKeyTestPostUrl = () => {
  */
 export const probeAssistantKeyApiV1AssistantKeyTestPost = async (testKeyRequest: TestKeyRequest, options?: Parameters<typeof customFetch>[1]): Promise<probeAssistantKeyApiV1AssistantKeyTestPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<probeAssistantKeyApiV1AssistantKeyTestPostResponse>(getProbeAssistantKeyApiV1AssistantKeyTestPostUrl(),
+  return customFetch<probeAssistantKeyApiV1AssistantKeyTestPostResponse>(getProbeAssistantKeyApiV1AssistantKeyTestPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(testKeyRequest)
   }
 );}
@@ -467,9 +455,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ProbeAssistantKeyApiV1AssistantKeyTestPostMutationError = HTTPValidationError
     export type ProbeAssistantKeyApiV1AssistantKeyTestPostMutationVariables = {data: TestKeyRequest}
 
-    /**
- * @summary Probe Assistant Key
- */
+    /** @summary Probe Assistant Key */
 export const useProbeAssistantKeyApiV1AssistantKeyTestPost = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof probeAssistantKeyApiV1AssistantKeyTestPost>>, TError,ProbeAssistantKeyApiV1AssistantKeyTestPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

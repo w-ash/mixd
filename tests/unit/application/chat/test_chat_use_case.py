@@ -6,7 +6,7 @@ Anthropic key or a database.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import date
 
@@ -54,7 +54,7 @@ class _FakeLLM:
         self._turns = iter(turns)
 
     @asynccontextmanager
-    async def stream(self, request: LLMRequest) -> AsyncIterator[_FakeStream]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[_FakeStream]:
         events, response = next(self._turns)
         yield _FakeStream(events, response)
 

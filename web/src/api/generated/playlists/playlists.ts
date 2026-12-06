@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -107,6 +107,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -205,6 +225,10 @@ export type ListPlaylistsApiV1PlaylistsGetQueryResult = NonNullable<Awaited<Retu
 export type ListPlaylistsApiV1PlaylistsGetQueryError = HTTPValidationError
 
 
+/**
+ * List all playlists with pagination.
+ * @summary List Playlists
+ */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListPlaylistsApiV1PlaylistsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -215,6 +239,10 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all playlists with pagination.
+ * @summary List Playlists
+ */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params?: ListPlaylistsApiV1PlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -225,14 +253,18 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all playlists with pagination.
+ * @summary List Playlists
+ */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params?: ListPlaylistsApiV1PlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List all playlists with pagination.
  * @summary List Playlists
  */
-
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params?: ListPlaylistsApiV1PlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -283,25 +315,11 @@ export const getCreatePlaylistApiV1PlaylistsPostUrl = () => {
  */
 export const createPlaylistApiV1PlaylistsPost = async (createPlaylistRequest: CreatePlaylistRequest, options?: Parameters<typeof customFetch>[1]): Promise<createPlaylistApiV1PlaylistsPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<createPlaylistApiV1PlaylistsPostResponse>(getCreatePlaylistApiV1PlaylistsPostUrl(),
+  return customFetch<createPlaylistApiV1PlaylistsPostResponse>(getCreatePlaylistApiV1PlaylistsPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createPlaylistRequest)
   }
 );}
@@ -345,6 +363,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePlaylistApiV1PlaylistsPostMutationVariables = {data: CreatePlaylistRequest}
 
     /**
+ * Create a new empty playlist.
  * @summary Create Playlist
  */
 export const useCreatePlaylistApiV1PlaylistsPost = <TError = HTTPValidationError,
@@ -432,6 +451,10 @@ export type GetPlaylistApiV1PlaylistsPlaylistIdGetQueryResult = NonNullable<Awai
 export type GetPlaylistApiV1PlaylistsPlaylistIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get a playlist by ID with all entries.
+ * @summary Get Playlist
+ */
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -442,6 +465,10 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a playlist by ID with all entries.
+ * @summary Get Playlist
+ */
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -452,14 +479,18 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get a playlist by ID with all entries.
+ * @summary Get Playlist
+ */
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get a playlist by ID with all entries.
  * @summary Get Playlist
  */
-
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -511,25 +542,11 @@ export const getUpdatePlaylistApiV1PlaylistsPlaylistIdPatchUrl = (playlistId: st
 export const updatePlaylistApiV1PlaylistsPlaylistIdPatch = async (playlistId: string,
     updatePlaylistRequest: UpdatePlaylistRequest, options?: Parameters<typeof customFetch>[1]): Promise<updatePlaylistApiV1PlaylistsPlaylistIdPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<updatePlaylistApiV1PlaylistsPlaylistIdPatchResponse>(getUpdatePlaylistApiV1PlaylistsPlaylistIdPatchUrl(playlistId),
+  return customFetch<updatePlaylistApiV1PlaylistsPlaylistIdPatchResponse>(getUpdatePlaylistApiV1PlaylistsPlaylistIdPatchUrl(playlistId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updatePlaylistRequest)
   }
 );}
@@ -573,6 +590,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdatePlaylistApiV1PlaylistsPlaylistIdPatchMutationVariables = {playlistId: string;data: UpdatePlaylistRequest}
 
     /**
+ * Update playlist metadata (name and/or description).
  * @summary Update Playlist
  */
 export const useUpdatePlaylistApiV1PlaylistsPlaylistIdPatch = <TError = HTTPValidationError,
@@ -666,6 +684,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeletePlaylistApiV1PlaylistsPlaylistIdDeleteMutationVariables = {playlistId: string}
 
     /**
+ * Delete a playlist by ID.
  * @summary Delete Playlist
  */
 export const useDeletePlaylistApiV1PlaylistsPlaylistIdDelete = <TError = HTTPValidationError,
@@ -764,6 +783,10 @@ export type GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryResult = NonN
 export type GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryError = HTTPValidationError
 
 
+/**
+ * Get paginated track entries for a playlist.
+ * @summary Get Playlist Tracks
+ */
 export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError = HTTPValidationError>(
  playlistId: string,
     params: undefined |  GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>> & Pick<
@@ -775,6 +798,10 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get paginated track entries for a playlist.
+ * @summary Get Playlist Tracks
+ */
 export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError = HTTPValidationError>(
  playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>> & Pick<
@@ -786,15 +813,19 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get paginated track entries for a playlist.
+ * @summary Get Playlist Tracks
+ */
 export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError = HTTPValidationError>(
  playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get paginated track entries for a playlist.
  * @summary Get Playlist Tracks
  */
-
 export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError = HTTPValidationError>(
  playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -847,25 +878,11 @@ export const getAddPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostUrl = (playli
 export const addPlaylistTracksApiV1PlaylistsPlaylistIdTracksPost = async (playlistId: string,
     addTracksRequest: AddTracksRequest, options?: Parameters<typeof customFetch>[1]): Promise<addPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<addPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostResponse>(getAddPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostUrl(playlistId),
+  return customFetch<addPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostResponse>(getAddPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostUrl(playlistId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(addTracksRequest)
   }
 );}
@@ -909,6 +926,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AddPlaylistTracksApiV1PlaylistsPlaylistIdTracksPostMutationVariables = {playlistId: string;data: AddTracksRequest}
 
     /**
+ * Append tracks to a playlist (manual curation; duplicates allowed).
  * @summary Add Playlist Tracks
  */
 export const useAddPlaylistTracksApiV1PlaylistsPlaylistIdTracksPost = <TError = HTTPValidationError,
@@ -955,25 +973,11 @@ export const getRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteUrl = (p
 export const removePlaylistTracksApiV1PlaylistsPlaylistIdTracksDelete = async (playlistId: string,
     removeEntriesRequest: RemoveEntriesRequest, options?: Parameters<typeof customFetch>[1]): Promise<removePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<removePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteResponse>(getRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteUrl(playlistId),
+  return customFetch<removePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteResponse>(getRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteUrl(playlistId),
   {
     ...options,
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(removeEntriesRequest)
   }
 );}
@@ -1017,6 +1021,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDeleteMutationVariables = {playlistId: string;data: RemoveEntriesRequest}
 
     /**
+ * Batch-remove entries from a playlist by their membership ids.
  * @summary Remove Playlist Tracks
  */
 export const useRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDelete = <TError = HTTPValidationError,
@@ -1112,6 +1117,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RemovePlaylistTrackApiV1PlaylistsPlaylistIdTracksEntryIdDeleteMutationVariables = {playlistId: string;entryId: string}
 
     /**
+ * Remove a single entry from a playlist by its membership id.
  * @summary Remove Playlist Track
  */
 export const useRemovePlaylistTrackApiV1PlaylistsPlaylistIdTracksEntryIdDelete = <TError = HTTPValidationError,
@@ -1158,25 +1164,11 @@ export const getReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchU
 export const reorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatch = async (playlistId: string,
     reorderEntriesRequest: ReorderEntriesRequest, options?: Parameters<typeof customFetch>[1]): Promise<reorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<reorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchResponse>(getReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchUrl(playlistId),
+  return customFetch<reorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchResponse>(getReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchUrl(playlistId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(reorderEntriesRequest)
   }
 );}
@@ -1220,6 +1212,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatchMutationVariables = {playlistId: string;data: ReorderEntriesRequest}
 
     /**
+ * Reorder a playlist's entries via the complete ordered entry_ids list.
  * @summary Reorder Playlist Tracks
  */
 export const useReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatch = <TError = HTTPValidationError,
@@ -1307,6 +1300,10 @@ export type ListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGetQueryResult = NonNu
 export type ListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGetQueryError = HTTPValidationError
 
 
+/**
+ * List all connector links for a playlist.
+ * @summary List Playlist Links
+ */
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1317,6 +1314,10 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all connector links for a playlist.
+ * @summary List Playlist Links
+ */
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1327,14 +1328,18 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all connector links for a playlist.
+ * @summary List Playlist Links
+ */
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List all connector links for a playlist.
  * @summary List Playlist Links
  */
-
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -1389,25 +1394,11 @@ export const getCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPostUrl = (playli
 export const createPlaylistLinkApiV1PlaylistsPlaylistIdLinksPost = async (playlistId: string,
     createLinkRequest: CreateLinkRequest, options?: Parameters<typeof customFetch>[1]): Promise<createPlaylistLinkApiV1PlaylistsPlaylistIdLinksPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<createPlaylistLinkApiV1PlaylistsPlaylistIdLinksPostResponse>(getCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPostUrl(playlistId),
+  return customFetch<createPlaylistLinkApiV1PlaylistsPlaylistIdLinksPostResponse>(getCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPostUrl(playlistId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createLinkRequest)
   }
 );}
@@ -1451,6 +1442,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPostMutationVariables = {playlistId: string;data: CreateLinkRequest}
 
     /**
+ * Link a playlist to an external service playlist.
+ *
+ * Accepts Spotify URLs, URIs, or raw IDs. Validates that the external
+ * playlist exists before creating the link.
  * @summary Create Playlist Link
  */
 export const useCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPost = <TError = HTTPValidationError,
@@ -1548,6 +1543,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeletePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdDeleteMutationVariables = {playlistId: string;linkId: string}
 
     /**
+ * Unlink a playlist from an external service.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
  * @summary Delete Playlist Link
  */
 export const useDeletePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdDelete = <TError = HTTPValidationError,
@@ -1598,25 +1596,11 @@ export const updatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatch = async 
     linkId: string,
     updateLinkRequest: UpdateLinkRequest, options?: Parameters<typeof customFetch>[1]): Promise<updatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<updatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchResponse>(getUpdatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchUrl(playlistId,linkId),
+  return customFetch<updatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchResponse>(getUpdatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchUrl(playlistId,linkId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateLinkRequest)
   }
 );}
@@ -1660,6 +1644,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatchMutationVariables = {playlistId: string;linkId: string;data: UpdateLinkRequest}
 
     /**
+ * Update a playlist link's sync direction.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
  * @summary Update Playlist Link
  */
 export const useUpdatePlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdPatch = <TError = HTTPValidationError,
@@ -1764,6 +1751,12 @@ export type PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet
 export type PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetQueryError = HTTPValidationError
 
 
+/**
+ * Preview what a sync would change without executing it.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
+ * @summary Preview Playlist Sync
+ */
 export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet<TData = Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError = HTTPValidationError>(
  playlistId: string,
     linkId: string,
@@ -1776,6 +1769,12 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Preview what a sync would change without executing it.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
+ * @summary Preview Playlist Sync
+ */
 export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet<TData = Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError = HTTPValidationError>(
  playlistId: string,
     linkId: string,
@@ -1788,6 +1787,12 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Preview what a sync would change without executing it.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
+ * @summary Preview Playlist Sync
+ */
 export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet<TData = Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError = HTTPValidationError>(
  playlistId: string,
     linkId: string,
@@ -1795,9 +1800,11 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Preview what a sync would change without executing it.
+ *
+ * 404 if the link does not belong to ``playlist_id``.
  * @summary Preview Playlist Sync
  */
-
 export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet<TData = Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError = HTTPValidationError>(
  playlistId: string,
     linkId: string,
@@ -1860,25 +1867,11 @@ export const syncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPost = async
     linkId: string,
     syncLinkRequestNull?: SyncLinkRequest | null, options?: Parameters<typeof customFetch>[1]): Promise<syncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<syncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostResponse>(getSyncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostUrl(playlistId,linkId),
+  return customFetch<syncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostResponse>(getSyncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostUrl(playlistId,linkId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(syncLinkRequestNull)
   }
 );}
@@ -1922,6 +1915,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SyncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPostMutationVariables = {playlistId: string;linkId: string;data?: SyncLinkRequest | null}
 
     /**
+ * Start a playlist-link sync, tracked via SSE with a durable audit row.
+ *
+ * Returns immediately with ``{operation_id, run_id}``; progress streams via
+ * GET /operations/{operation_id}/progress. A destructive sync whose
+ * ``confirm_token`` is missing or stale returns HTTP 409 (CONFIRMATION_REQUIRED)
+ * *synchronously* — before any background work — with a fresh token + the
+ * removal counts, so the client can show the confirm dialog and retry.
+ * 404 if the link does not belong to ``playlist_id``.
  * @summary Sync Playlist Link
  */
 export const useSyncPlaylistLinkApiV1PlaylistsPlaylistIdLinksLinkIdSyncPost = <TError = HTTPValidationError,
@@ -2019,6 +2020,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RepairPlaylistUnresolvedApiV1PlaylistsPlaylistIdRepairPostMutationVariables = {playlistId: string}
 
     /**
+ * Re-resolve the playlist's unresolved entries against existing mappings.
+ *
+ * DB-only and idempotent: hydrates rows that now have a track mapping without
+ * re-fetching the remote or changing membership. 404 if the playlist is
+ * missing or not owned by the caller.
  * @summary Repair Playlist Unresolved
  */
 export const useRepairPlaylistUnresolvedApiV1PlaylistsPlaylistIdRepairPost = <TError = HTTPValidationError,

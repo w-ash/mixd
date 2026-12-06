@@ -483,7 +483,7 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
                     duration_ms=duration_ms,
                 ),
             )
-            for identifier, ct_id, title, artists, duration_ms in result.tuples()
+            for identifier, ct_id, title, artists, duration_ms in result
         }
 
     async def _materialize_connector_tracks(

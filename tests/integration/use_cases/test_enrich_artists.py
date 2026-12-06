@@ -111,7 +111,7 @@ class TestEnrichmentRoundTrip:
             )
             .where(DBConnectorArtist.connector_artist_identifier == MBID)
         )
-        assert set(aliases.tuples()) == {
+        assert set(aliases) == {
             ("Totally Enormous Extinct Dinosaurs", True),
             ("TEED", False),
         }
@@ -124,7 +124,7 @@ class TestEnrichmentRoundTrip:
                 DBConnectorArtist.connector_artist_identifier.in_([MBID, "sp-teed"])
             )
         )
-        assert set(connector_rows.tuples()) == {
+        assert set(connector_rows) == {
             ("musicbrainz", MBID),
             ("spotify", "sp-teed"),
         }
@@ -136,7 +136,7 @@ class TestEnrichmentRoundTrip:
                 DBArtistMapping.is_primary,
             ).where(DBArtistMapping.user_id == user_id)
         )
-        assert set(mappings.tuples()) == {
+        assert set(mappings) == {
             ("musicbrainz", "mbid", True),
             ("spotify", "mb_url_rel", True),
         }
@@ -248,7 +248,7 @@ class TestExistingMappingsSurvive:
                 DBArtistMapping.connector_name == "spotify",
             )
         )
-        return result.tuples().all()
+        return result.all()
 
     async def test_a_direct_mapping_is_not_downgraded_by_the_rel_that_repeats_it(
         self, db_session

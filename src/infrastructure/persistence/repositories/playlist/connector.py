@@ -96,7 +96,7 @@ class ConnectorPlaylistRepository(
         )
         # The projection exceeds select()'s typed overloads, which stop at ten
         # columns; the annotation restores the row shape ``to_summary`` unpacks.
-        stmt: Select[ConnectorPlaylistSummaryRow] = (
+        stmt: Select[*ConnectorPlaylistSummaryRow] = (
             select(
                 DBConnectorPlaylist.id,
                 DBConnectorPlaylist.connector_name,
@@ -116,7 +116,7 @@ class ConnectorPlaylistRepository(
             .where(DBConnectorPlaylist.connector_name == connector)
             .order_by(DBConnectorPlaylist.name)
         )
-        rows = (await self.session.execute(stmt)).tuples().all()
+        rows = (await self.session.execute(stmt)).all()
         return [ConnectorPlaylistMapper.to_summary(row) for row in rows]
 
     @db_operation("find_by_identifiers")

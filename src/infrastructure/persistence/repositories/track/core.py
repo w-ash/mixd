@@ -112,7 +112,7 @@ def _identity_keys(values: Mapping[str, object]) -> set[tuple[str, str, str]]:
 
 def build_title_artist_probe(
     variants: list[tuple[str, str]], *, user_id: str
-) -> Select[tuple[DBTrack]]:
+) -> Select[DBTrack]:
     """Canonical-reuse lookup: join ``tracks`` against a probe of title variants.
 
     ``variants`` are ``(normalized title variant, normalized artist)`` rows,
@@ -830,7 +830,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         )
         return {
             ("isrc", user_id, isrc)
-            for user_id, isrc in result.tuples()
+            for user_id, isrc in result
             if isrc is not None and isrc in wanted
         }
 
@@ -1719,5 +1719,5 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                 "count": count,
                 "track_ids": [UUID(x) for x in track_ids.split(",")],
             }
-            for title, artist, album, count, track_ids in result.tuples()
+            for title, artist, album, count, track_ids in result
         ]

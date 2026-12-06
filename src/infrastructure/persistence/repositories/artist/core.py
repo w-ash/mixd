@@ -82,7 +82,7 @@ def _favorited_at_column(user_id: str) -> ColumnElement[object]:
     )
 
 
-type _ArtistSelect = Select[tuple[DBArtist]]
+type _ArtistSelect = Select[DBArtist]
 
 # Attaches a sort column that ``artists`` does not store. It takes the listing
 # statement and the user id. It gives the statement with what the column needs
@@ -115,9 +115,7 @@ COMPUTED_SORT_COLUMNS: Final[Mapping[str, _AttachSortColumn]] = {
 }
 
 
-def connector_names_stmt(
-    artist_ids: Sequence[UUID], user_id: str
-) -> Select[tuple[UUID, str]]:
+def connector_names_stmt(artist_ids: Sequence[UUID], user_id: str) -> Select[UUID, str]:
     """The one query behind "which services is this artist mapped to?".
 
     Shared by the listing's side map and the connector repository's batch
@@ -191,7 +189,7 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
         result = await self.session.execute(
             select(artist_col, count_col).where(artist_col.in_(artist_ids))
         )
-        counts = dict(result.tuples().all())
+        counts = dict(result.all())
         # An artist with no credits is a zero, not an absence: callers render
         # the number straight from this map.
         return {artist_id: counts.get(artist_id, 0) for artist_id in artist_ids}
@@ -237,7 +235,7 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
             stmt, sort_col = COMPUTED_SORT_COLUMNS[sort.column](stmt, user_id)
         else:
             sort_col = self.sort_column(sort)
-        paged: Select[tuple[DBArtist, object]] = stmt.add_columns(sort_col)
+        paged: Select[DBArtist, object] = stmt.add_columns(sort_col)
         rows, has_more = await self._fetch_page_tuples(
             paged,
             sort=sort,
@@ -310,7 +308,7 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
         )
         # ``.all()`` first: a SQLAlchemy result has ``keys()``, so ``dict``
         # would read the result itself as a mapping and subscript it.
-        return dict(result.tuples().all())
+        return dict(result.all())
 
     async def _connector_names(
         self, artist_ids: Sequence[UUID], *, user_id: str
@@ -320,7 +318,7 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
             return {}
         result = await self.session.execute(connector_names_stmt(artist_ids, user_id))
         names: dict[UUID, list[str]] = {}
-        for artist_id, connector_name in result.tuples():
+        for artist_id, connector_name in result:
             names.setdefault(artist_id, []).append(connector_name)
         return {artist_id: sorted(found) for artist_id, found in names.items()}
 

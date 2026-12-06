@@ -1,4 +1,4 @@
-import type { Edge, Node } from "@xyflow/react";
+import { type Edge, EdgeChangeset, type Node } from "@xyflow/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigFieldSchema } from "#/api/generated/model";
@@ -115,7 +115,9 @@ describe("task_ref upkeep on structural edits", () => {
   it("clears a task_ref when the edge it named is removed", () => {
     useEditorStore
       .getState()
-      .onEdgesChange([{ type: "remove", id: "e-src_1-filter_1" }]);
+      .onEdgesChange(
+        new EdgeChangeset([{ type: "remove", id: "e-src_1-filter_1" }]),
+      );
 
     expect(configOf("filter_1")).toEqual({
       exclusion_source: "src_2",
@@ -128,9 +130,11 @@ describe("task_ref upkeep on structural edits", () => {
     const before = useEditorStore.getState().nodes;
     useEditorStore
       .getState()
-      .onEdgesChange([
-        { type: "select", id: "e-src_1-filter_1", selected: true },
-      ]);
+      .onEdgesChange(
+        new EdgeChangeset([
+          { type: "select", id: "e-src_1-filter_1", selected: true },
+        ]),
+      );
 
     expect(useEditorStore.getState().nodes).toBe(before);
   });
@@ -166,7 +170,9 @@ describe("task_ref upkeep on structural edits", () => {
     useEditorStore.setState({ nodeSchemas: new Map() });
     useEditorStore
       .getState()
-      .onEdgesChange([{ type: "remove", id: "e-src_1-filter_1" }]);
+      .onEdgesChange(
+        new EdgeChangeset([{ type: "remove", id: "e-src_1-filter_1" }]),
+      );
 
     expect(configOf("filter_1")).toEqual({
       primary_input: "src_1",

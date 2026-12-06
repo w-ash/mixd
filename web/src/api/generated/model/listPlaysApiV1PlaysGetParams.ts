@@ -3,27 +3,21 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 
 export type ListPlaysApiV1PlaysGetParams = {
-/**
- * @minimum 1
- * @maximum 200
- */
-limit?: number;
-/**
- * Opaque keyset cursor
- */
-cursor?: string | null;
-since?: string | null;
-until?: string | null;
-/**
- * Filter to one source service
- */
-service?: string | null;
-/**
- * Filter to one track
- */
-track_id?: string | null;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /** Opaque keyset cursor */
+  cursor?: string | null;
+  since?: string | null;
+  until?: string | null;
+  /** Filter to one source service */
+  service?: string | null;
+  /** Filter to one track */
+  track_id?: string | null;
 };

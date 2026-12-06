@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -34,8 +35,8 @@ import {
 export { getListOperationRunsApiV1OperationRunsGetResponseMock, getGetOperationRunApiV1OperationRunsRunIdGetResponseMock, getRetryFailedOperationApiV1OperationRunsRunIdRetryFailedPostResponseMock } from './operation-runs.faker.ts';
 
 
-export const getListOperationRunsApiV1OperationRunsGetMockHandler = (overrideResponse?: OperationRunListResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<OperationRunListResponse> | OperationRunListResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/operation-runs', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListOperationRunsApiV1OperationRunsGetMockHandler = (overrideResponse?: OperationRunListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<OperationRunListResponse> | OperationRunListResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/operation-runs', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -46,8 +47,8 @@ export const getListOperationRunsApiV1OperationRunsGetMockHandler = (overrideRes
   }, options)
 }
 
-export const getGetOperationRunApiV1OperationRunsRunIdGetMockHandler = (overrideResponse?: OperationRunDetailSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<OperationRunDetailSchema> | OperationRunDetailSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/operation-runs/:runId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetOperationRunApiV1OperationRunsRunIdGetMockHandler = (overrideResponse?: OperationRunDetailSchema | ((info: Parameters<HttpResponseResolver<{ runId: string }>>[0]) => Promise<OperationRunDetailSchema> | OperationRunDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ runId: string }>('*/api/v1/operation-runs/:runId', async (info: Parameters<HttpResponseResolver<{ runId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -58,8 +59,8 @@ export const getGetOperationRunApiV1OperationRunsRunIdGetMockHandler = (override
   }, options)
 }
 
-export const getRetryFailedOperationApiV1OperationRunsRunIdRetryFailedPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/operation-runs/:runId/retry-failed', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getRetryFailedOperationApiV1OperationRunsRunIdRetryFailedPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<{ runId: string }>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ runId: string }>('*/api/v1/operation-runs/:runId/retry-failed', async (info: Parameters<HttpResponseResolver<{ runId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

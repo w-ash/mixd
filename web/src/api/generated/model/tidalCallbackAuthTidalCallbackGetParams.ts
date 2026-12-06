@@ -3,11 +3,11 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 
 export type TidalCallbackAuthTidalCallbackGetParams = {
-code?: string;
-state?: string;
-error?: string;
+  code?: string;
+  state?: string;
+  error?: string;
 };

@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -20,6 +21,14 @@ import type {
 import type {
   ScheduleResponse
 } from '../model/scheduleResponse.ts';
+
+import type {
+  ScheduleToggleRequest
+} from '../model/scheduleToggleRequest.ts';
+
+import type {
+  ScheduleUpsertRequest
+} from '../model/scheduleUpsertRequest.ts';
 
 import type {
   SyncTargetListResponse
@@ -36,8 +45,8 @@ import {
 export { getListSyncTargetsApiV1SyncTargetsGetResponseMock, getListSchedulesApiV1SchedulesGetResponseMock, getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponseMock, getGetSyncScheduleApiV1SyncSchedulesTargetIdGetResponseMock, getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponseMock } from './schedules.faker.ts';
 
 
-export const getListSyncTargetsApiV1SyncTargetsGetMockHandler = (overrideResponse?: SyncTargetListResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<SyncTargetListResponse> | SyncTargetListResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/sync/targets', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListSyncTargetsApiV1SyncTargetsGetMockHandler = (overrideResponse?: SyncTargetListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<SyncTargetListResponse> | SyncTargetListResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/sync/targets', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -48,8 +57,8 @@ export const getListSyncTargetsApiV1SyncTargetsGetMockHandler = (overrideRespons
   }, options)
 }
 
-export const getListSchedulesApiV1SchedulesGetMockHandler = (overrideResponse?: ScheduleListResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ScheduleListResponse> | ScheduleListResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/schedules', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListSchedulesApiV1SchedulesGetMockHandler = (overrideResponse?: ScheduleListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ScheduleListResponse> | ScheduleListResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/schedules', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -60,8 +69,8 @@ export const getListSchedulesApiV1SchedulesGetMockHandler = (overrideResponse?: 
   }, options)
 }
 
-export const getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/sync/schedules/:targetId', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ targetId: string }, ScheduleUpsertRequest>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.put<{ targetId: string }, ScheduleUpsertRequest>('*/api/v1/sync/schedules/:targetId', async (info: Parameters<HttpResponseResolver<{ targetId: string }, ScheduleUpsertRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -72,8 +81,8 @@ export const getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutMockHandler = (ov
   }, options)
 }
 
-export const getGetSyncScheduleApiV1SyncSchedulesTargetIdGetMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/sync/schedules/:targetId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetSyncScheduleApiV1SyncSchedulesTargetIdGetMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ targetId: string }>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.get<{ targetId: string }>('*/api/v1/sync/schedules/:targetId', async (info: Parameters<HttpResponseResolver<{ targetId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -84,8 +93,8 @@ export const getGetSyncScheduleApiV1SyncSchedulesTargetIdGetMockHandler = (overr
   }, options)
 }
 
-export const getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/sync/schedules/:targetId', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ targetId: string }, ScheduleToggleRequest>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.patch<{ targetId: string }, ScheduleToggleRequest>('*/api/v1/sync/schedules/:targetId', async (info: Parameters<HttpResponseResolver<{ targetId: string }, ScheduleToggleRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -96,8 +105,8 @@ export const getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchMockHandler = (
   }, options)
 }
 
-export const getDeleteSyncScheduleApiV1SyncSchedulesTargetIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/sync/schedules/:targetId', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteSyncScheduleApiV1SyncSchedulesTargetIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ targetId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ targetId: string }>('*/api/v1/sync/schedules/:targetId', async (info: Parameters<HttpResponseResolver<{ targetId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

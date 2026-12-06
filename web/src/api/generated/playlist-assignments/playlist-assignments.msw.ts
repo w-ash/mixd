@@ -3,19 +3,25 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
   ApplyResultSchema
 } from '../model/applyResultSchema.ts';
+
+import type {
+  CreateAssignmentRequest
+} from '../model/createAssignmentRequest.ts';
 
 import type {
   CreateAssignmentResponse
@@ -34,8 +40,8 @@ import {
 export { getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock, getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock, getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock } from './playlist-assignments.faker.ts';
 
 
-export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMockHandler = (overrideResponse?: CreateAssignmentResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<CreateAssignmentResponse> | CreateAssignmentResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/playlist-assignments', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMockHandler = (overrideResponse?: CreateAssignmentResponse | ((info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentRequest>>[0]) => Promise<CreateAssignmentResponse> | CreateAssignmentResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateAssignmentRequest>('*/api/v1/playlist-assignments', async (info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -46,8 +52,8 @@ export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMockHandler 
   }, options)
 }
 
-export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMockHandler = (overrideResponse?: ApplyResultSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ApplyResultSchema> | ApplyResultSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/playlist-assignments/:assignmentId/apply', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMockHandler = (overrideResponse?: ApplyResultSchema | ((info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => Promise<ApplyResultSchema> | ApplyResultSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ assignmentId: string }>('*/api/v1/playlist-assignments/:assignmentId/apply', async (info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -58,8 +64,8 @@ export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMock
   }, options)
 }
 
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/playlist-assignments/apply-bulk', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post('*/api/v1/playlist-assignments/apply-bulk', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -70,8 +76,8 @@ export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMockHan
   }, options)
 }
 
-export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/playlist-assignments/:assignmentId', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ assignmentId: string }>('*/api/v1/playlist-assignments/:assignmentId', async (info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

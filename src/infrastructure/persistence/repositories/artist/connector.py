@@ -260,7 +260,7 @@ class ArtistConnectorRepository:
         )
         return {
             connector_artist_id: await ArtistMapper.to_domain(db_artist)
-            for connector_artist_id, db_artist in result.tuples()
+            for connector_artist_id, db_artist in result
         }
 
     @db_operation("get_full_mappings_for_artist")
@@ -314,7 +314,7 @@ class ArtistConnectorRepository:
                 is_primary,
                 name,
                 raw_metadata,
-            ) in result.tuples()
+            ) in result
         ]
 
     # ── the generic mapping seam, unwrapped ──────────────────────────

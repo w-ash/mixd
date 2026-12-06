@@ -3,19 +3,37 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
+  BodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost
+} from '../model/bodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost.ts';
+
+import type {
   CheckpointStatusSchema
 } from '../model/checkpointStatusSchema.ts';
+
+import type {
+  ExportLastfmLikesRequest
+} from '../model/exportLastfmLikesRequest.ts';
+
+import type {
+  ImportAppleRecentRequest
+} from '../model/importAppleRecentRequest.ts';
+
+import type {
+  ImportLastfmHistoryRequest
+} from '../model/importLastfmHistoryRequest.ts';
 
 import type {
   ImportQueueResponse
@@ -24,6 +42,14 @@ import type {
 import type {
   ImportQueueSchema
 } from '../model/importQueueSchema.ts';
+
+import type {
+  ImportSpotifyLikesRequest
+} from '../model/importSpotifyLikesRequest.ts';
+
+import type {
+  ImportSpotifyRecentRequest
+} from '../model/importSpotifyRecentRequest.ts';
 
 import type {
   OperationStartedResponse
@@ -44,8 +70,8 @@ import {
 export { getImportLastfmHistoryApiV1ImportsLastfmHistoryPostResponseMock, getImportSpotifyRecentApiV1ImportsSpotifyRecentPostResponseMock, getImportAppleRecentApiV1ImportsAppleRecentPostResponseMock, getImportSpotifyLikesApiV1ImportsSpotifyLikesPostResponseMock, getExportLastfmLikesApiV1ImportsLastfmLikesPostResponseMock, getImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostResponseMock, getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetResponseMock, getCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDeleteResponseMock, getGetCheckpointsApiV1ImportsCheckpointsGetResponseMock } from './imports.faker.ts';
 
 
-export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/lastfm/history', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, ImportLastfmHistoryRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ImportLastfmHistoryRequest>('*/api/v1/imports/lastfm/history', async (info: Parameters<HttpResponseResolver<PathParams, ImportLastfmHistoryRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -56,8 +82,8 @@ export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostMockHandler = (o
   }, options)
 }
 
-export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/spotify/recent', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, ImportSpotifyRecentRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ImportSpotifyRecentRequest>('*/api/v1/imports/spotify/recent', async (info: Parameters<HttpResponseResolver<PathParams, ImportSpotifyRecentRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -68,8 +94,8 @@ export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostMockHandler = (o
   }, options)
 }
 
-export const getImportAppleRecentApiV1ImportsAppleRecentPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/apple/recent', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportAppleRecentApiV1ImportsAppleRecentPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, ImportAppleRecentRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ImportAppleRecentRequest>('*/api/v1/imports/apple/recent', async (info: Parameters<HttpResponseResolver<PathParams, ImportAppleRecentRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -80,8 +106,8 @@ export const getImportAppleRecentApiV1ImportsAppleRecentPostMockHandler = (overr
   }, options)
 }
 
-export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/spotify/likes', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, ImportSpotifyLikesRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ImportSpotifyLikesRequest>('*/api/v1/imports/spotify/likes', async (info: Parameters<HttpResponseResolver<PathParams, ImportSpotifyLikesRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -92,8 +118,8 @@ export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostMockHandler = (ove
   }, options)
 }
 
-export const getExportLastfmLikesApiV1ImportsLastfmLikesPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/lastfm/likes', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getExportLastfmLikesApiV1ImportsLastfmLikesPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, ExportLastfmLikesRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ExportLastfmLikesRequest>('*/api/v1/imports/lastfm/likes', async (info: Parameters<HttpResponseResolver<PathParams, ExportLastfmLikesRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -104,8 +130,8 @@ export const getExportLastfmLikesApiV1ImportsLastfmLikesPostMockHandler = (overr
   }, options)
 }
 
-export const getImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostMockHandler = (overrideResponse?: ImportQueueSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ImportQueueSchema> | ImportQueueSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/imports/spotify/history', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostMockHandler = (overrideResponse?: ImportQueueSchema | ((info: Parameters<HttpResponseResolver<PathParams, BodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost>>[0]) => Promise<ImportQueueSchema> | ImportQueueSchema), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, BodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost>('*/api/v1/imports/spotify/history', async (info: Parameters<HttpResponseResolver<PathParams, BodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -116,8 +142,8 @@ export const getImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostMockHandler = 
   }, options)
 }
 
-export const getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetMockHandler = (overrideResponse?: ImportQueueResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ImportQueueResponse> | ImportQueueResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/imports/spotify/history/queue', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetMockHandler = (overrideResponse?: ImportQueueResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ImportQueueResponse> | ImportQueueResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/imports/spotify/history/queue', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -128,8 +154,8 @@ export const getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetMockHand
   }, options)
 }
 
-export const getCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDeleteMockHandler = (overrideResponse?: ImportQueueSchema | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<ImportQueueSchema> | ImportQueueSchema), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/imports/spotify/history/queue', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDeleteMockHandler = (overrideResponse?: ImportQueueSchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ImportQueueSchema> | ImportQueueSchema), options?: RequestHandlerOptions) => {
+  return http.delete('*/api/v1/imports/spotify/history/queue', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -140,8 +166,8 @@ export const getCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDeleteMo
   }, options)
 }
 
-export const getGetCheckpointsApiV1ImportsCheckpointsGetMockHandler = (overrideResponse?: CheckpointStatusSchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<CheckpointStatusSchema[]> | CheckpointStatusSchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/imports/checkpoints', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetCheckpointsApiV1ImportsCheckpointsGetMockHandler = (overrideResponse?: CheckpointStatusSchema[] | ((info: Parameters<HttpResponseResolver>[0]) => Promise<CheckpointStatusSchema[]> | CheckpointStatusSchema[]), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/imports/checkpoints', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

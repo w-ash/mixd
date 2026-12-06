@@ -4,7 +4,7 @@ Validates: batched track fetch (GET /tracks?ids=), search limit clamping,
 playlist items field rename, and non-owned playlist warning.
 """
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import ExitStack, contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -44,7 +44,7 @@ def _impl_returning_requested_ids() -> AsyncMock:
 @contextmanager
 def _batch_client(
     impl: AsyncMock | None = None, limiter: _CountingLimiter | None = None
-) -> Iterator[SpotifyAPIClient]:
+) -> Generator[SpotifyAPIClient]:
     """Client with the batch impl stubbed, retries bypassed, pacing controlled.
 
     ``limiter=None`` makes ``_api_call`` take the unpaced path, so tests never

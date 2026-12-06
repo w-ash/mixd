@@ -14,7 +14,7 @@ allowlist rejection, host-header (DNS-rebinding) rejection, and the
 protected-resource-metadata documents.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import json
 
@@ -57,7 +57,7 @@ def _raw_client(
 
 
 @asynccontextmanager
-async def _mcp_session(app: FastAPI, token: str) -> AsyncIterator[ClientSession]:
+async def _mcp_session(app: FastAPI, token: str) -> AsyncGenerator[ClientSession]:
     """A real SDK client session over the in-process app."""
     async with _raw_client(app, token) as http_client:
         async with streamable_http_client(RESOURCE_URI, http_client=http_client) as (

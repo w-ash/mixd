@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useQuery
@@ -144,6 +144,10 @@ export type ListPlaysApiV1PlaysGetQueryResult = NonNullable<Awaited<ReturnType<t
 export type ListPlaysApiV1PlaysGetQueryError = HTTPValidationError
 
 
+/**
+ * List play events newest-first, keyset-paginated.
+ * @summary List Plays
+ */
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params: undefined |  ListPlaysApiV1PlaysGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -154,6 +158,10 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List play events newest-first, keyset-paginated.
+ * @summary List Plays
+ */
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params?: ListPlaysApiV1PlaysGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -164,14 +172,18 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List play events newest-first, keyset-paginated.
+ * @summary List Plays
+ */
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params?: ListPlaysApiV1PlaysGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List play events newest-first, keyset-paginated.
  * @summary List Plays
  */
-
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params?: ListPlaysApiV1PlaysGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -271,6 +283,10 @@ export type GetPlaysHistogramApiV1PlaysHistogramGetQueryResult = NonNullable<Awa
 export type GetPlaysHistogramApiV1PlaysHistogramGetQueryError = HTTPValidationError
 
 
+/**
+ * Binned play counts over time; bin size chosen server-side from the span.
+ * @summary Get Plays Histogram
+ */
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params: undefined |  GetPlaysHistogramApiV1PlaysHistogramGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -281,6 +297,10 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Binned play counts over time; bin size chosen server-side from the span.
+ * @summary Get Plays Histogram
+ */
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params?: GetPlaysHistogramApiV1PlaysHistogramGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -291,14 +311,18 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Binned play counts over time; bin size chosen server-side from the span.
+ * @summary Get Plays Histogram
+ */
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params?: GetPlaysHistogramApiV1PlaysHistogramGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Binned play counts over time; bin size chosen server-side from the span.
  * @summary Get Plays Histogram
  */
-
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params?: GetPlaysHistogramApiV1PlaysHistogramGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

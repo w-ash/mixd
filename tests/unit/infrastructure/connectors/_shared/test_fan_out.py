@@ -63,10 +63,8 @@ class TestExceptionUnwrap:
                 raise _Boom("boom")
             return i
 
-        with pytest.raises(ExceptionGroup) as exc_info:
+        with pytest.RaisesGroup(_Boom):
             await bounded_fan_out(range(3), worker, concurrency=3)
-
-        assert all(isinstance(e, _Boom) for e in exc_info.value.exceptions)
 
 
 class TestEmptyInput:

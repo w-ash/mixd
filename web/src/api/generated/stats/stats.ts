@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useQuery
@@ -126,6 +126,10 @@ export type GetDashboardStatsApiV1StatsDashboardGetQueryResult = NonNullable<Awa
 export type GetDashboardStatsApiV1StatsDashboardGetQueryError = unknown
 
 
+/**
+ * Get aggregate statistics for the dashboard.
+ * @summary Get Dashboard Stats
+ */
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -136,6 +140,10 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get aggregate statistics for the dashboard.
+ * @summary Get Dashboard Stats
+ */
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -146,14 +154,18 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get aggregate statistics for the dashboard.
+ * @summary Get Dashboard Stats
+ */
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get aggregate statistics for the dashboard.
  * @summary Get Dashboard Stats
  */
-
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -253,6 +265,10 @@ export type GetMatchingHealthApiV1StatsMatchingGetQueryResult = NonNullable<Awai
 export type GetMatchingHealthApiV1StatsMatchingGetQueryError = HTTPValidationError
 
 
+/**
+ * Get match method health statistics.
+ * @summary Get Matching Health
+ */
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params: undefined |  GetMatchingHealthApiV1StatsMatchingGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -263,6 +279,10 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get match method health statistics.
+ * @summary Get Matching Health
+ */
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params?: GetMatchingHealthApiV1StatsMatchingGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -273,14 +293,18 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get match method health statistics.
+ * @summary Get Matching Health
+ */
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params?: GetMatchingHealthApiV1StatsMatchingGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get match method health statistics.
  * @summary Get Matching Health
  */
-
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params?: GetMatchingHealthApiV1StatsMatchingGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

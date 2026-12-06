@@ -34,7 +34,7 @@ This gate mirrors `.github/workflows/ci.yml`. If you change one, change both —
 **After the above complete:**
 - `uv run basedpyright src/` — strict type checking (slowest check, runs last)
 - **Playwright visual gate** — must run in the CI-pinned Docker image; native macOS runs false-fail. Procedure and current image tag live in `web/e2e/README.md`:
-  `docker run --rm -e CI=true -v "$PWD":/work -w /work/web mcr.microsoft.com/playwright:v1.63.0-noble bash -c "corepack enable && corepack prepare pnpm@12.4.2 --activate && pnpm install --frozen-lockfile && pnpm test:e2e"`
+  `docker run --rm -e CI=true -v "$PWD":/work -w /work/web mcr.microsoft.com/playwright:v1.65.2-noble bash -c "npm install -g pnpm@12.26.0 && pnpm install --frozen-lockfile && pnpm test:e2e"`
   Then rerun `CI=true pnpm --prefix web install` on the host to restore native binaries. `CI=true` is required on both: pnpm 11 prompts before purging a `node_modules` built for another platform and aborts without a TTY.
 
 ### Test-value checks (`/release`-only, not in CI)

@@ -213,7 +213,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
         if requested_base:
             # Build the aggregate select by chaining add_columns so SQLAlchemy
             # preserves its own Select[] typing instead of collapsing to
-            # Select[tuple[Any, ...]] via a variadic unpack.
+            # Select[Any, ...] via a variadic unpack.
             stmt = select(DBTrackPlay.track_id)
             if "total_plays" in requested_base:
                 stmt = stmt.add_columns(func.count().label("total"))
@@ -268,7 +268,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
             # `.all()` is load-bearing: `dict()` on a bare Result takes the
             # mapping path via its `keys()` method and raises, rather than
             # iterating rows.
-            result["period_plays"] = dict(period_result.tuples().all())
+            result["period_plays"] = dict(period_result.all())
 
         # Backfill missing track_ids with defaults for each requested metric
         if "total_plays" in result:
@@ -809,7 +809,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
             .order_by(bucket_start.asc())
         )
         result = await self.session.execute(stmt)
-        return [(cast("datetime", row[0]), cast("int", row[1])) for row in result.all()]
+        return [(cast("datetime", row[0]), row[1]) for row in result.all()]
 
     @staticmethod
     def _event_filters(

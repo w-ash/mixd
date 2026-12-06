@@ -3,79 +3,47 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import type { ListTracksApiV1TracksGetTagMode } from './listTracksApiV1TracksGetTagMode.ts';
 import type { TrackSortBy } from './trackSortBy.ts';
 
 export type ListTracksApiV1TracksGetParams = {
-/**
- * Search title/artist/album
- */
-q?: string | null;
-/**
- * Filter by liked status
- */
-liked?: boolean | null;
-/**
- * Filter by connector
- */
-connector?: string | null;
-/**
- * Filter by preference state
- */
-preference?: string | null;
-/**
- * Filter by tag (repeat for multi-tag). Normalized server-side.
- */
-tag?: string[] | null;
-/**
- * Intersection (and) or union (or) when tag has multiple values.
- */
-tag_mode?: ListTracksApiV1TracksGetTagMode;
-/**
- * Filter to tracks carrying any mood:*\/energy:* tag.
- */
-namespace?: string | null;
-/**
- * Only tracks carrying a credit resolved to this canonical artist.
- */
-artist_id?: string | null;
-/**
- * Only tracks with at least this many plays
- */
-min_plays?: number | null;
-/**
- * Only tracks played in the last N days
- */
-played_within?: number | null;
-/**
- * Only tracks with plays, none in the last N days
- */
-not_played_within?: number | null;
-/**
- * Only tracks with zero plays
- */
-never_played?: boolean;
-/**
- * Sort field and direction
- */
-sort?: TrackSortBy;
-/**
- * @minimum 1
- * @maximum 200
- */
-limit?: number;
-/**
- * @minimum 0
- */
-offset?: number;
-/**
- * Opaque cursor for keyset pagination
- */
-cursor?: string | null;
-/**
- * When true, return per-facet counts (preference, liked, connector) scoped to the current filter set.
- */
-include_facets?: boolean;
+  /** Search title/artist/album */
+  q?: string | null;
+  /** Filter by liked status */
+  liked?: boolean | null;
+  /** Filter by connector */
+  connector?: string | null;
+  /** Filter by preference state */
+  preference?: string | null;
+  /** Filter by tag (repeat for multi-tag). Normalized server-side. */
+  tag?: string[] | null;
+  /** Intersection (and) or union (or) when tag has multiple values. */
+  tag_mode?: ListTracksApiV1TracksGetTagMode;
+  /** Filter to tracks carrying any mood:*\/energy:* tag. */
+  namespace?: string | null;
+  /** Only tracks carrying a credit resolved to this canonical artist. */
+  artist_id?: string | null;
+  /** Only tracks with at least this many plays */
+  min_plays?: number | null;
+  /** Only tracks played in the last N days */
+  played_within?: number | null;
+  /** Only tracks with plays, none in the last N days */
+  not_played_within?: number | null;
+  /** Only tracks with zero plays */
+  never_played?: boolean;
+  /** Sort field and direction */
+  sort?: TrackSortBy;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /** @minimum 0 */
+  offset?: number;
+  /** Opaque cursor for keyset pagination */
+  cursor?: string | null;
+  /** When true, return per-facet counts (preference, liked, connector) scoped to the current filter set. */
+  include_facets?: boolean;
 };

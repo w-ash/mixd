@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -54,6 +54,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -145,6 +165,16 @@ export type ListSyncTargetsApiV1SyncTargetsGetQueryResult = NonNullable<Awaited<
 export type ListSyncTargetsApiV1SyncTargetsGetQueryError = unknown
 
 
+/**
+ * The sync targets this server can dispatch, and whether this user can run them.
+ *
+ * Server truth for the Sync page's scheduler cards: the list, the labels, which
+ * cadences a user may edit, and — from the same predicate the trigger routes
+ * 409 on — whether the target's connector is connected and sufficiently scoped.
+ * The readiness half is per user; the dispatch table is not. No use case: the
+ * credential probe is the OAuth carve-out the dependency already owns.
+ * @summary List Sync Targets
+ */
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -155,6 +185,16 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The sync targets this server can dispatch, and whether this user can run them.
+ *
+ * Server truth for the Sync page's scheduler cards: the list, the labels, which
+ * cadences a user may edit, and — from the same predicate the trigger routes
+ * 409 on — whether the target's connector is connected and sufficiently scoped.
+ * The readiness half is per user; the dispatch table is not. No use case: the
+ * credential probe is the OAuth carve-out the dependency already owns.
+ * @summary List Sync Targets
+ */
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -165,14 +205,30 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The sync targets this server can dispatch, and whether this user can run them.
+ *
+ * Server truth for the Sync page's scheduler cards: the list, the labels, which
+ * cadences a user may edit, and — from the same predicate the trigger routes
+ * 409 on — whether the target's connector is connected and sufficiently scoped.
+ * The readiness half is per user; the dispatch table is not. No use case: the
+ * credential probe is the OAuth carve-out the dependency already owns.
+ * @summary List Sync Targets
+ */
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The sync targets this server can dispatch, and whether this user can run them.
+ *
+ * Server truth for the Sync page's scheduler cards: the list, the labels, which
+ * cadences a user may edit, and — from the same predicate the trigger routes
+ * 409 on — whether the target's connector is connected and sufficiently scoped.
+ * The readiness half is per user; the dispatch table is not. No use case: the
+ * credential probe is the OAuth carve-out the dependency already owns.
  * @summary List Sync Targets
  */
-
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -258,6 +314,10 @@ export type ListSchedulesApiV1SchedulesGetQueryResult = NonNullable<Awaited<Retu
 export type ListSchedulesApiV1SchedulesGetQueryError = unknown
 
 
+/**
+ * List all of the current user's schedules (workflow + sync).
+ * @summary List Schedules
+ */
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -268,6 +328,10 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all of the current user's schedules (workflow + sync).
+ * @summary List Schedules
+ */
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -278,14 +342,18 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List all of the current user's schedules (workflow + sync).
+ * @summary List Schedules
+ */
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List all of the current user's schedules (workflow + sync).
  * @summary List Schedules
  */
-
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -340,25 +408,11 @@ export const getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutUrl = (targetId: 
 export const upsertSyncScheduleApiV1SyncSchedulesTargetIdPut = async (targetId: string,
     scheduleUpsertRequest: ScheduleUpsertRequest, options?: Parameters<typeof customFetch>[1]): Promise<upsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<upsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponse>(getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutUrl(targetId),
+  return customFetch<upsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponse>(getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutUrl(targetId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(scheduleUpsertRequest)
   }
 );}
@@ -402,6 +456,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpsertSyncScheduleApiV1SyncSchedulesTargetIdPutMutationVariables = {targetId: string;data: ScheduleUpsertRequest}
 
     /**
+ * Create or replace the schedule for a sync target (201 created / 200 replaced).
+ *
+ * An unschedulable ``target_id`` is rejected by the use case's
+ * ``validate_sync_target`` (→ ``ValueError`` → 400).
  * @summary Upsert Sync Schedule
  */
 export const useUpsertSyncScheduleApiV1SyncSchedulesTargetIdPut = <TError = HTTPValidationError,
@@ -489,6 +547,10 @@ export type GetSyncScheduleApiV1SyncSchedulesTargetIdGetQueryResult = NonNullabl
 export type GetSyncScheduleApiV1SyncSchedulesTargetIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Return the schedule for a sync target, or 404 if none is configured.
+ * @summary Get Sync Schedule
+ */
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -499,6 +561,10 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return the schedule for a sync target, or 404 if none is configured.
+ * @summary Get Sync Schedule
+ */
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -509,14 +575,18 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return the schedule for a sync target, or 404 if none is configured.
+ * @summary Get Sync Schedule
+ */
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Return the schedule for a sync target, or 404 if none is configured.
  * @summary Get Sync Schedule
  */
-
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -568,25 +638,11 @@ export const getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchUrl = (targetId
 export const toggleSyncScheduleApiV1SyncSchedulesTargetIdPatch = async (targetId: string,
     scheduleToggleRequest: ScheduleToggleRequest, options?: Parameters<typeof customFetch>[1]): Promise<toggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<toggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponse>(getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchUrl(targetId),
+  return customFetch<toggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponse>(getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchUrl(targetId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(scheduleToggleRequest)
   }
 );}
@@ -630,6 +686,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchMutationVariables = {targetId: string;data: ScheduleToggleRequest}
 
     /**
+ * Enable or disable a sync schedule (preserves its run history).
  * @summary Toggle Sync Schedule
  */
 export const useToggleSyncScheduleApiV1SyncSchedulesTargetIdPatch = <TError = HTTPValidationError,
@@ -723,6 +780,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteSyncScheduleApiV1SyncSchedulesTargetIdDeleteMutationVariables = {targetId: string}
 
     /**
+ * Delete a sync schedule (404 if none). Run history is preserved (SET NULL).
  * @summary Delete Sync Schedule
  */
 export const useDeleteSyncScheduleApiV1SyncSchedulesTargetIdDelete = <TError = HTTPValidationError,

@@ -71,7 +71,9 @@ def _decode(token: str, public_pem: str) -> dict[str, object]:
         token,
         public_pem,
         algorithms=["ES256"],
-        options={"verify_signature": True},
+        # Tokens are minted under the fake clock, so their expiry is judged
+        # against that clock by the tests, not against the wall clock here.
+        options={"verify_signature": True, "verify_exp": False},
     )
 
 

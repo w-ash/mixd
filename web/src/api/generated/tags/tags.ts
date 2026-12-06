@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -54,6 +54,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -159,6 +179,16 @@ export type ListTagsApiV1TagsGetQueryResult = NonNullable<Awaited<ReturnType<typ
 export type ListTagsApiV1TagsGetQueryError = HTTPValidationError
 
 
+/**
+ * List a user's tags with usage counts and last-used timestamps.
+ *
+ * When ``q`` is set, results filter via the GIN trigram index on ``tag``
+ * for sub-millisecond lookups — powers the tag autocomplete in the UI.
+ * Without ``q``, returns every tag the user has used (capped at
+ * ``limit``) sorted by ``track_count`` descending — this is the data
+ * backing the Tag Management page.
+ * @summary List Tags
+ */
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListTagsApiV1TagsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -169,6 +199,16 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List a user's tags with usage counts and last-used timestamps.
+ *
+ * When ``q`` is set, results filter via the GIN trigram index on ``tag``
+ * for sub-millisecond lookups — powers the tag autocomplete in the UI.
+ * Without ``q``, returns every tag the user has used (capped at
+ * ``limit``) sorted by ``track_count`` descending — this is the data
+ * backing the Tag Management page.
+ * @summary List Tags
+ */
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params?: ListTagsApiV1TagsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -179,14 +219,30 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List a user's tags with usage counts and last-used timestamps.
+ *
+ * When ``q`` is set, results filter via the GIN trigram index on ``tag``
+ * for sub-millisecond lookups — powers the tag autocomplete in the UI.
+ * Without ``q``, returns every tag the user has used (capped at
+ * ``limit``) sorted by ``track_count`` descending — this is the data
+ * backing the Tag Management page.
+ * @summary List Tags
+ */
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params?: ListTagsApiV1TagsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List a user's tags with usage counts and last-used timestamps.
+ *
+ * When ``q`` is set, results filter via the GIN trigram index on ``tag``
+ * for sub-millisecond lookups — powers the tag autocomplete in the UI.
+ * Without ``q``, returns every tag the user has used (capped at
+ * ``limit``) sorted by ``track_count`` descending — this is the data
+ * backing the Tag Management page.
  * @summary List Tags
  */
-
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params?: ListTagsApiV1TagsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -242,25 +298,11 @@ export const getRenameTagApiV1TagsTagPatchUrl = (tag: string,) => {
 export const renameTagApiV1TagsTagPatch = async (tag: string,
     renameTagRequest: RenameTagRequest, options?: Parameters<typeof customFetch>[1]): Promise<renameTagApiV1TagsTagPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<renameTagApiV1TagsTagPatchResponse>(getRenameTagApiV1TagsTagPatchUrl(tag),
+  return customFetch<renameTagApiV1TagsTagPatchResponse>(getRenameTagApiV1TagsTagPatchUrl(tag),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(renameTagRequest)
   }
 );}
@@ -304,6 +346,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RenameTagApiV1TagsTagPatchMutationVariables = {tag: string;data: RenameTagRequest}
 
     /**
+ * Rename ``tag`` to ``body.new_tag`` across every track for the user.
+ *
+ * Idempotent on tracks that already carry the new tag — those just
+ * lose the old tag without creating a duplicate. Returns the number
+ * of tracks affected.
  * @summary Rename Tag
  */
 export const useRenameTagApiV1TagsTagPatch = <TError = HTTPValidationError,
@@ -401,6 +448,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteTagApiV1TagsTagDeleteMutationVariables = {tag: string}
 
     /**
+ * Bulk-delete ``tag`` from every track for the user.
+ *
+ * Cascades to the tag-event log: events for the deleted tag are also
+ * removed (the audit trail's subject no longer exists). Returns the
+ * number of tracks affected.
  * @summary Delete Tag
  */
 export const useDeleteTagApiV1TagsTagDelete = <TError = HTTPValidationError,
@@ -451,25 +503,11 @@ export const getMergeTagsApiV1TagsMergePostUrl = () => {
  */
 export const mergeTagsApiV1TagsMergePost = async (mergeTagsRequest: MergeTagsRequest, options?: Parameters<typeof customFetch>[1]): Promise<mergeTagsApiV1TagsMergePostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<mergeTagsApiV1TagsMergePostResponse>(getMergeTagsApiV1TagsMergePostUrl(),
+  return customFetch<mergeTagsApiV1TagsMergePostResponse>(getMergeTagsApiV1TagsMergePostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mergeTagsRequest)
   }
 );}
@@ -513,6 +551,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type MergeTagsApiV1TagsMergePostMutationVariables = {data: MergeTagsRequest}
 
     /**
+ * Merge ``source`` tag into ``target`` tag across every track.
+ *
+ * Same semantics as rename — exposed under a separate endpoint so the
+ * UI can present rename / merge as distinct flows. Tracks already
+ * carrying ``target`` just lose ``source``. Returns the number of
+ * tracks affected.
  * @summary Merge Tags
  */
 export const useMergeTagsApiV1TagsMergePost = <TError = HTTPValidationError,

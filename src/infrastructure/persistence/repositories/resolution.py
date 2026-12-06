@@ -169,9 +169,12 @@ def actively_suppressing() -> ColumnElement[bool]:
 # a string that no rename would ever reach. It also puts ``last_checked_at`` on
 # the same footing as the three predicate helpers above, each of which
 # references its column symbolically.
+# The doubling is written as ``delta + delta``: SQLAlchemy's Interval type
+# declares addition but not multiplication in its operator classes.
+_LAST_BACKOFF = DBResolutionNegative.check_again - DBResolutionNegative.last_checked_at
 _DOUBLED_CHECK_AGAIN = func.now() + func.least(
     func.coalesce(
-        (DBResolutionNegative.check_again - DBResolutionNegative.last_checked_at) * 2,
+        _LAST_BACKOFF + _LAST_BACKOFF,
         _interval(NO_MATCH_BACKOFF.base_seconds),
     ),
     _interval(NO_MATCH_BACKOFF.cap_seconds),
@@ -522,7 +525,7 @@ class ResolutionNegativeRepository(
             )
         )
         active: set[tuple[UUID, UUID]] = set()
-        for connector_track_id, candidate_track_id, stored_digest in result.tuples():
+        for connector_track_id, candidate_track_id, stored_digest in result:
             if candidate_track_id is None:
                 continue
             pair = (connector_track_id, candidate_track_id)
@@ -644,7 +647,7 @@ class ResolutionNegativeRepository(
                 listed_track_id,
                 listed_title,
                 misses,
-            ) in result.tuples()
+            ) in result
         ]
 
     @db_operation("count_active_negatives")
@@ -665,7 +668,7 @@ class ResolutionNegativeRepository(
                 DBResolutionNegative.user_id == user_id
             )
         )
-        rejected, pending, dead = result.tuples().one()
+        rejected, pending, dead = result.one()
         return NegativeCacheSize(
             rejected_pairs_active=rejected,
             no_match_pending=pending,

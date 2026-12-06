@@ -3,15 +3,21 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
+
+import type {
+  AppleMusicTokenRequest
+} from '../model/appleMusicTokenRequest.ts';
 
 import type {
   GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200
@@ -29,8 +35,8 @@ import {
 export { getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetResponseMock, getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseMock } from './auth.faker.ts';
 
 
-export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetMockHandler = (overrideResponse?: GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200 | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200> | GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors/:service/auth-url', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetMockHandler = (overrideResponse?: GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200 | ((info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => Promise<GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200> | GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200), options?: RequestHandlerOptions) => {
+  return http.get<{ service: string }>('*/api/v1/connectors/:service/auth-url', async (info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -41,8 +47,8 @@ export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetMockHandler =
   }, options)
 }
 
-export const getSpotifyCallbackAuthSpotifyCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
-  return http.get('*/auth/spotify/callback', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getSpotifyCallbackAuthSpotifyCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<HttpResponseResolver>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
+  return http.get('*/auth/spotify/callback', async (info: Parameters<HttpResponseResolver>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -51,8 +57,8 @@ export const getSpotifyCallbackAuthSpotifyCallbackGetMockHandler = (overrideResp
   }, options)
 }
 
-export const getTidalCallbackAuthTidalCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
-  return http.get('*/auth/tidal/callback', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getTidalCallbackAuthTidalCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<HttpResponseResolver>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
+  return http.get('*/auth/tidal/callback', async (info: Parameters<HttpResponseResolver>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -61,8 +67,8 @@ export const getTidalCallbackAuthTidalCallbackGetMockHandler = (overrideResponse
   }, options)
 }
 
-export const getLastfmCallbackAuthLastfmCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
-  return http.get('*/auth/lastfm/callback', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getLastfmCallbackAuthLastfmCallbackGetMockHandler = (overrideResponse?: unknown | ((info: Parameters<HttpResponseResolver>[0]) => Promise<unknown> | unknown), options?: RequestHandlerOptions) => {
+  return http.get('*/auth/lastfm/callback', async (info: Parameters<HttpResponseResolver>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -71,8 +77,8 @@ export const getLastfmCallbackAuthLastfmCallbackGetMockHandler = (overrideRespon
   }, options)
 }
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetMockHandler = (overrideResponse?: MusicKitConfigResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<MusicKitConfigResponse> | MusicKitConfigResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors/apple_music/musickit-config', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetMockHandler = (overrideResponse?: MusicKitConfigResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MusicKitConfigResponse> | MusicKitConfigResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/connectors/apple_music/musickit-config', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -83,8 +89,8 @@ export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetMockH
   }, options)
 }
 
-export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/connectors/apple_music/token', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, AppleMusicTokenRequest>('*/api/v1/connectors/apple_music/token', async (info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

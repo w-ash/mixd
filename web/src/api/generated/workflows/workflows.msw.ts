@@ -3,15 +3,21 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
+
+import type {
+  CreateWorkflowRequest
+} from '../model/createWorkflowRequest.ts';
 
 import type {
   NodeTypeInfoSchema
@@ -34,6 +40,18 @@ import type {
 } from '../model/scheduleResponse.ts';
 
 import type {
+  ScheduleToggleRequest
+} from '../model/scheduleToggleRequest.ts';
+
+import type {
+  ScheduleUpsertRequest
+} from '../model/scheduleUpsertRequest.ts';
+
+import type {
+  UpdateWorkflowRequest
+} from '../model/updateWorkflowRequest.ts';
+
+import type {
   WorkflowDetailSchema
 } from '../model/workflowDetailSchema.ts';
 
@@ -48,6 +66,10 @@ import type {
 import type {
   WorkflowTemplateSchema
 } from '../model/workflowTemplateSchema.ts';
+
+import type {
+  WorkflowValidationRequest
+} from '../model/workflowValidationRequest.ts';
 
 import type {
   WorkflowValidationResponse
@@ -84,8 +106,8 @@ import {
 export { getListWorkflowsApiV1WorkflowsGetResponseMock, getCreateWorkflowApiV1WorkflowsPostResponseMock, getListWorkflowTemplatesApiV1WorkflowsTemplatesGetResponseMock, getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostResponseMock, getDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePostResponseMock, getListNodeTypesApiV1WorkflowsNodesGetResponseMock, getListActiveRunsApiV1WorkflowsActiveRunsGetResponseMock, getValidateWorkflowApiV1WorkflowsValidatePostResponseMock, getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostResponseMock, getPreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPostResponseMock, getGetWorkflowApiV1WorkflowsWorkflowIdGetResponseMock, getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchResponseMock, getRunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPostResponseMock, getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetResponseMock, getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetResponseMock, getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetResponseMock, getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetResponseMock, getRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPostResponseMock, getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutResponseMock, getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetResponseMock, getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchResponseMock } from './workflows.faker.ts';
 
 
-export const getListWorkflowsApiV1WorkflowsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowSummarySchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PaginatedResponseWorkflowSummarySchema> | PaginatedResponseWorkflowSummarySchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListWorkflowsApiV1WorkflowsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowSummarySchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedResponseWorkflowSummarySchema> | PaginatedResponseWorkflowSummarySchema), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/workflows', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -96,8 +118,8 @@ export const getListWorkflowsApiV1WorkflowsGetMockHandler = (overrideResponse?: 
   }, options)
 }
 
-export const getCreateWorkflowApiV1WorkflowsPostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getCreateWorkflowApiV1WorkflowsPostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<PathParams, CreateWorkflowRequest>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateWorkflowRequest>('*/api/v1/workflows', async (info: Parameters<HttpResponseResolver<PathParams, CreateWorkflowRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -108,8 +130,8 @@ export const getCreateWorkflowApiV1WorkflowsPostMockHandler = (overrideResponse?
   }, options)
 }
 
-export const getListWorkflowTemplatesApiV1WorkflowsTemplatesGetMockHandler = (overrideResponse?: WorkflowTemplateSchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<WorkflowTemplateSchema[]> | WorkflowTemplateSchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/templates', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListWorkflowTemplatesApiV1WorkflowsTemplatesGetMockHandler = (overrideResponse?: WorkflowTemplateSchema[] | ((info: Parameters<HttpResponseResolver>[0]) => Promise<WorkflowTemplateSchema[]> | WorkflowTemplateSchema[]), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/workflows/templates', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -120,8 +142,8 @@ export const getListWorkflowTemplatesApiV1WorkflowsTemplatesGetMockHandler = (ov
   }, options)
 }
 
-export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/templates/:templateId/use', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ templateId: string }>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ templateId: string }>('*/api/v1/workflows/templates/:templateId/use', async (info: Parameters<HttpResponseResolver<{ templateId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -132,8 +154,8 @@ export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMockH
   }, options)
 }
 
-export const getDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/:workflowId/duplicate', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ workflowId: string }>('*/api/v1/workflows/:workflowId/duplicate', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -144,8 +166,8 @@ export const getDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePostMockHandle
   }, options)
 }
 
-export const getListNodeTypesApiV1WorkflowsNodesGetMockHandler = (overrideResponse?: NodeTypeInfoSchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NodeTypeInfoSchema[]> | NodeTypeInfoSchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/nodes', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListNodeTypesApiV1WorkflowsNodesGetMockHandler = (overrideResponse?: NodeTypeInfoSchema[] | ((info: Parameters<HttpResponseResolver>[0]) => Promise<NodeTypeInfoSchema[]> | NodeTypeInfoSchema[]), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/workflows/nodes', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -156,8 +178,8 @@ export const getListNodeTypesApiV1WorkflowsNodesGetMockHandler = (overrideRespon
   }, options)
 }
 
-export const getListActiveRunsApiV1WorkflowsActiveRunsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowRunSummarySchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PaginatedResponseWorkflowRunSummarySchema> | PaginatedResponseWorkflowRunSummarySchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/active-runs', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListActiveRunsApiV1WorkflowsActiveRunsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowRunSummarySchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedResponseWorkflowRunSummarySchema> | PaginatedResponseWorkflowRunSummarySchema), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/workflows/active-runs', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -168,8 +190,8 @@ export const getListActiveRunsApiV1WorkflowsActiveRunsGetMockHandler = (override
   }, options)
 }
 
-export const getValidateWorkflowApiV1WorkflowsValidatePostMockHandler = (overrideResponse?: WorkflowValidationResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowValidationResponse> | WorkflowValidationResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/validate', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getValidateWorkflowApiV1WorkflowsValidatePostMockHandler = (overrideResponse?: WorkflowValidationResponse | ((info: Parameters<HttpResponseResolver<PathParams, WorkflowValidationRequest>>[0]) => Promise<WorkflowValidationResponse> | WorkflowValidationResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, WorkflowValidationRequest>('*/api/v1/workflows/validate', async (info: Parameters<HttpResponseResolver<PathParams, WorkflowValidationRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -180,8 +202,8 @@ export const getValidateWorkflowApiV1WorkflowsValidatePostMockHandler = (overrid
   }, options)
 }
 
-export const getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostMockHandler = (overrideResponse?: PreviewStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<PreviewStartedResponse> | PreviewStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/preview', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostMockHandler = (overrideResponse?: PreviewStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, CreateWorkflowRequest>>[0]) => Promise<PreviewStartedResponse> | PreviewStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateWorkflowRequest>('*/api/v1/workflows/preview', async (info: Parameters<HttpResponseResolver<PathParams, CreateWorkflowRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -192,8 +214,8 @@ export const getPreviewUnsavedWorkflowApiV1WorkflowsPreviewPostMockHandler = (ov
   }, options)
 }
 
-export const getPreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPostMockHandler = (overrideResponse?: PreviewStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<PreviewStartedResponse> | PreviewStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/:workflowId/preview', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getPreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPostMockHandler = (overrideResponse?: PreviewStartedResponse | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<PreviewStartedResponse> | PreviewStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ workflowId: string }>('*/api/v1/workflows/:workflowId/preview', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -204,8 +226,8 @@ export const getPreviewSavedWorkflowApiV1WorkflowsWorkflowIdPreviewPostMockHandl
   }, options)
 }
 
-export const getGetWorkflowApiV1WorkflowsWorkflowIdGetMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetWorkflowApiV1WorkflowsWorkflowIdGetMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string }>('*/api/v1/workflows/:workflowId', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -216,8 +238,8 @@ export const getGetWorkflowApiV1WorkflowsWorkflowIdGetMockHandler = (overrideRes
   }, options)
 }
 
-export const getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/workflows/:workflowId', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string }, UpdateWorkflowRequest>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.patch<{ workflowId: string }, UpdateWorkflowRequest>('*/api/v1/workflows/:workflowId', async (info: Parameters<HttpResponseResolver<{ workflowId: string }, UpdateWorkflowRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -228,8 +250,8 @@ export const getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchMockHandler = (overri
   }, options)
 }
 
-export const getRunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPostMockHandler = (overrideResponse?: WorkflowRunStartedResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowRunStartedResponse> | WorkflowRunStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/:workflowId/run', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getRunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPostMockHandler = (overrideResponse?: WorkflowRunStartedResponse | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<WorkflowRunStartedResponse> | WorkflowRunStartedResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ workflowId: string }>('*/api/v1/workflows/:workflowId/run', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -240,8 +262,8 @@ export const getRunWorkflowEndpointApiV1WorkflowsWorkflowIdRunPostMockHandler = 
   }, options)
 }
 
-export const getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowRunSummarySchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PaginatedResponseWorkflowRunSummarySchema> | PaginatedResponseWorkflowRunSummarySchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId/runs', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetMockHandler = (overrideResponse?: PaginatedResponseWorkflowRunSummarySchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<PaginatedResponseWorkflowRunSummarySchema> | PaginatedResponseWorkflowRunSummarySchema), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string }>('*/api/v1/workflows/:workflowId/runs', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -252,8 +274,8 @@ export const getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetMockHandler = (ov
   }, options)
 }
 
-export const getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetMockHandler = (overrideResponse?: WorkflowRunDetailSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<WorkflowRunDetailSchema> | WorkflowRunDetailSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId/runs/:runId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetMockHandler = (overrideResponse?: WorkflowRunDetailSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string; runId: string }>>[0]) => Promise<WorkflowRunDetailSchema> | WorkflowRunDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string; runId: string }>('*/api/v1/workflows/:workflowId/runs/:runId', async (info: Parameters<HttpResponseResolver<{ workflowId: string; runId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -264,8 +286,8 @@ export const getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetMockHandler = 
   }, options)
 }
 
-export const getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetMockHandler = (overrideResponse?: WorkflowVersionSchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<WorkflowVersionSchema[]> | WorkflowVersionSchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId/versions', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetMockHandler = (overrideResponse?: WorkflowVersionSchema[] | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<WorkflowVersionSchema[]> | WorkflowVersionSchema[]), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string }>('*/api/v1/workflows/:workflowId/versions', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -276,8 +298,8 @@ export const getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetMockHandl
   }, options)
 }
 
-export const getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetMockHandler = (overrideResponse?: WorkflowVersionSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<WorkflowVersionSchema> | WorkflowVersionSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId/versions/:version', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetMockHandler = (overrideResponse?: WorkflowVersionSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string; version: string }>>[0]) => Promise<WorkflowVersionSchema> | WorkflowVersionSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string; version: string }>('*/api/v1/workflows/:workflowId/versions/:version', async (info: Parameters<HttpResponseResolver<{ workflowId: string; version: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -288,8 +310,8 @@ export const getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetMock
   }, options)
 }
 
-export const getRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/workflows/:workflowId/versions/:version/revert', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ workflowId: string; version: string }>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ workflowId: string; version: string }>('*/api/v1/workflows/:workflowId/versions/:version/revert', async (info: Parameters<HttpResponseResolver<{ workflowId: string; version: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -300,8 +322,8 @@ export const getRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionReve
   }, options)
 }
 
-export const getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ workflowId: string }, ScheduleUpsertRequest>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.put<{ workflowId: string }, ScheduleUpsertRequest>('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<HttpResponseResolver<{ workflowId: string }, ScheduleUpsertRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -312,8 +334,8 @@ export const getUpsertWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePutMockHan
   }, options)
 }
 
-export const getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.get<{ workflowId: string }>('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -324,8 +346,8 @@ export const getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetMockHandle
   }, options)
 }
 
-export const getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchMockHandler = (overrideResponse?: ScheduleResponse | ((info: Parameters<HttpResponseResolver<{ workflowId: string }, ScheduleToggleRequest>>[0]) => Promise<ScheduleResponse> | ScheduleResponse), options?: RequestHandlerOptions) => {
+  return http.patch<{ workflowId: string }, ScheduleToggleRequest>('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<HttpResponseResolver<{ workflowId: string }, ScheduleToggleRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -336,8 +358,8 @@ export const getToggleWorkflowScheduleApiV1WorkflowsWorkflowIdSchedulePatchMockH
   }, options)
 }
 
-export const getDeleteWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ workflowId: string }>('*/api/v1/workflows/:workflowId/schedule', async (info: Parameters<HttpResponseResolver<{ workflowId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

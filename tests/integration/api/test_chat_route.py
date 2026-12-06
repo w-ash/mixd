@@ -5,7 +5,7 @@ A scripted fake LLM is injected via ``monkeypatch`` on the route module's
 dispatch path without a live Anthropic key. describe_node needs no DB.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 import json
 from uuid import UUID, uuid4, uuid7
@@ -45,7 +45,7 @@ class _FakeLLM:
         self.requests: list[LLMRequest] = []
 
     @asynccontextmanager
-    async def stream(self, request: LLMRequest) -> AsyncIterator[_FakeStream]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[_FakeStream]:
         self.requests.append(request)
         events, response = self._turns.pop(0)
         yield _FakeStream(events, response)

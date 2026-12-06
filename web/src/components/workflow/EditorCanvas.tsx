@@ -20,44 +20,40 @@ import {
 import { type NodeSchemas, useNodeSchemas } from "#/hooks/useNodeSchemas";
 import {
   fallbackNodeHandles,
+  getNodeCategory,
   miniMapNodeColor,
   NODE_CONFIG,
-  type NodeCategoryConfig,
 } from "#/lib/workflow-config";
 import { useEditorStore } from "#/stores/editor-store";
 
 /**
- * Node components are created once at module scope, so React Flow keeps a
- * stable `nodeTypes` map. They read the schema lookup from context instead of
+ * One node component serves every category, so React Flow keeps a stable
+ * `nodeTypes` map. It reads the schema lookup from context instead of
  * subscribing individually, which keeps the API query to one subscriber.
  */
 const NodeSchemasContext = createContext<NodeSchemas | null>(null);
 
-function createEditableNodeComponent(config: NodeCategoryConfig) {
-  return function EditableNode({ data }: { data: WorkflowNodeData }) {
-    const schemas = use(NodeSchemasContext);
-    const handles =
-      schemas?.getHandles(data.nodeType) ?? fallbackNodeHandles(data.nodeType);
+function EditableNode({ data }: { data: WorkflowNodeData }) {
+  const schemas = use(NodeSchemasContext);
+  const config = getNodeCategory(data.nodeType);
+  const handles =
+    schemas?.getHandles(data.nodeType) ?? fallbackNodeHandles(data.nodeType);
 
-    return (
-      <BaseWorkflowNode
-        data={data}
-        Icon={config.Icon}
-        accentColor={config.accentColor}
-        label={config.label}
-        configLabels={schemas?.getConfigLabels(data.nodeType)}
-        hasInput={handles.input}
-        hasOutput={handles.output}
-      />
-    );
-  };
+  return (
+    <BaseWorkflowNode
+      data={data}
+      Icon={config.Icon}
+      accentColor={config.accentColor}
+      label={config.label}
+      configLabels={schemas?.getConfigLabels(data.nodeType)}
+      hasInput={handles.input}
+      hasOutput={handles.output}
+    />
+  );
 }
 
 const nodeTypes: NodeTypes = Object.fromEntries(
-  Object.entries(NODE_CONFIG).map(([category, config]) => [
-    category,
-    createEditableNodeComponent(config),
-  ]),
+  Object.keys(NODE_CONFIG).map((category) => [category, EditableNode]),
 );
 
 const edgeTypes: EdgeTypes = { smart: SmartBezierEdge };

@@ -77,7 +77,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             DBTrackLike.service.in_(services),
             DBTrackLike.user_id == user_id,
         )
-        rows = (await self.session.execute(stmt)).tuples().all()
+        rows = (await self.session.execute(stmt)).all()
         result: dict[UUID, set[str]] = {}
         for track_id, service in rows:
             result.setdefault(track_id, set()).add(service)
@@ -123,7 +123,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             .group_by(DBTrackLike.service)
         )
         result = await self.session.execute(stmt)
-        counts = dict(result.tuples().all())
+        counts = dict(result.all())
         return {service: counts.get(service, 0) for service in services}
 
     @db_operation("get_all_liked_tracks")

@@ -15,6 +15,7 @@ instantiation, adding only what the generic cannot know about tracks: the
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import cast, overload, override
 from uuid import UUID, uuid7
 
@@ -542,7 +543,7 @@ class TrackConnectorRepository:
                 is_primary,
                 title,
                 artists,
-            ) in result.tuples()
+            ) in result
         ]
 
     @db_operation("find_tracks_by_connectors")
@@ -1437,7 +1438,7 @@ class TrackConnectorRepository:
         # the canonical is mapped once and reused across its pairs.
         canonicals: dict[UUID, Track] = {}
         pairs: list[tuple[Track, ConnectorTrack]] = []
-        for db_track, db_payload in result.tuples().all():
+        for db_track, db_payload in result.all():
             canonical = canonicals.get(db_track.id)
             if canonical is None:
                 canonical = await TrackMapper.to_domain(db_track)
@@ -1498,7 +1499,7 @@ class TrackConnectorRepository:
                 confidence=confidence,
                 match_method=_vocabulary_match_method(match_method, row=track_id),
             )
-            for track_id, conn_id, confidence, match_method in result.tuples()
+            for track_id, conn_id, confidence, match_method in result
         }
 
     @overload
@@ -1564,12 +1565,12 @@ class TrackConnectorRepository:
         # Return either the specific field or all metadata.
         if metadata_field:
             field_result: dict[UUID, JsonValue] = {}
-            for track_id, metadata in result.tuples():
+            for track_id, metadata in result:
                 if metadata and metadata_field in metadata:
                     field_result[track_id] = metadata.get(metadata_field)
             return field_result
         full_result: dict[UUID, JsonDict] = {
-            track_id: metadata for track_id, metadata in result.tuples() if metadata
+            track_id: metadata for track_id, metadata in result if metadata
         }
         return full_result
 
@@ -1613,7 +1614,7 @@ class TrackConnectorRepository:
                 "connector_name": connector_name,
                 "primary_count": primary_count,
             }
-            for track_id, connector_name, primary_count in result.tuples()
+            for track_id, connector_name, primary_count in result
         ]
 
     @db_operation("find_missing_primary_violations")
@@ -1653,7 +1654,7 @@ class TrackConnectorRepository:
                 "connector_name": connector_name,
                 "mapping_count": mapping_count,
             }
-            for track_id, connector_name, mapping_count in result.tuples()
+            for track_id, connector_name, mapping_count in result
         ]
 
     async def repair_missing_primaries(
@@ -1762,13 +1763,13 @@ class TrackConnectorRepository:
             .order_by(func.count().desc())
         )
         result = await self.session.execute(stmt)
-        # 11 select() columns exceeds SQLAlchemy's typed-tuple overloads (capped
-        # at 10 — see _selectable_constructors.py), which fall back to
-        # Select[Any]. The declared annotation caps the Any spread to this one
-        # boundary line instead of leaking into every field below.
-        rows: Sequence[
-            tuple[str, str, int, int, float, int, int, int, int, int, int]
-        ] = result.tuples().all()
+        # select() types ten columns and leaves the eleventh as Any; the cast
+        # states the row shape at this one boundary instead of leaking Any into
+        # every field below. avg() of an integer is a numeric.
+        rows = cast(
+            "Sequence[tuple[str, str, int, int, Decimal, int, int, int, int, int, int]]",
+            result.all(),
+        )
         return [
             MatchMethodStatRow(
                 match_method=match_method,

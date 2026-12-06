@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useQuery
@@ -117,6 +117,13 @@ export type JwksWellKnownJwksJsonGetQueryResult = NonNullable<Awaited<ReturnType
 export type JwksWellKnownJwksJsonGetQueryError = unknown
 
 
+/**
+ * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
+ *
+ * Registered unconditionally (OpenAPI-schema stability); 404s when the
+ * remote-MCP surface is disabled instead of 500ing on a missing key.
+ * @summary Jwks
+ */
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -127,6 +134,13 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
+ *
+ * Registered unconditionally (OpenAPI-schema stability); 404s when the
+ * remote-MCP surface is disabled instead of 500ing on a missing key.
+ * @summary Jwks
+ */
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -137,14 +151,24 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
+ *
+ * Registered unconditionally (OpenAPI-schema stability); 404s when the
+ * remote-MCP surface is disabled instead of 500ing on a missing key.
+ * @summary Jwks
+ */
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
+ *
+ * Registered unconditionally (OpenAPI-schema stability); 404s when the
+ * remote-MCP surface is disabled instead of 500ing on a missing key.
  * @summary Jwks
  */
-
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

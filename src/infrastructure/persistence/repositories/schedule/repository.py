@@ -387,9 +387,12 @@ class ScheduleRepository(BaseRepository[DBSchedule, Schedule]):
                 DBSchedule.started_at.is_not(None),
             ),
         )
-        row = (await self.session.execute(stmt)).one()
-        next_due_at = cast("datetime | None", row[0])
-        oldest_claim_at = cast("datetime | None", row[1])
+        # Both are aggregates, so either is NULL when no row qualifies; the
+        # column types SQLAlchemy infers omit that.
+        next_due_at, oldest_claim_at = cast(
+            "tuple[datetime | None, datetime | None]",
+            (await self.session.execute(stmt)).one(),
+        )
         candidates: list[datetime] = []
         if next_due_at is not None:
             candidates.append(next_due_at)

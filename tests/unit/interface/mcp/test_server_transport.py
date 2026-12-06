@@ -7,7 +7,7 @@ in-process. DB-backed dispatch is stubbed (``execute_tool`` /
 ``execute_confirmed_action``); the propose path is the real, DB-free one.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import json
 from uuid import uuid4
@@ -23,7 +23,7 @@ from tests.fixtures import InMemoryPendingActionStore
 
 
 @asynccontextmanager
-async def _connected_client() -> AsyncIterator[ClientSession]:
+async def _connected_client() -> AsyncGenerator[ClientSession]:
     """Yield an initialised client session wired to the mixd server."""
     built = server.build_server(lambda: "default")
     async with create_client_server_memory_streams() as (

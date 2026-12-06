@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import (
     CursorResult,
     Result,
+    Row,
     Select,
     func,
     insert,
@@ -118,15 +119,15 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
     # SELECT STATEMENT BUILDERS
     # -------------------------------------------------------------------------
 
-    def select(self) -> Select[tuple[TDBModel]]:
+    def select(self) -> Select[TDBModel]:
         """Create a select statement for this repository's records."""
         return select(self.model_class)
 
-    def select_by_id(self, id_: UUID) -> Select[tuple[TDBModel]]:
+    def select_by_id(self, id_: UUID) -> Select[TDBModel]:
         """Create select statement for a record by ID."""
         return select(self.model_class).where(self.model_class.id == id_)
 
-    def select_by_ids(self, ids: list[UUID]) -> Select[tuple[TDBModel]]:
+    def select_by_ids(self, ids: list[UUID]) -> Select[TDBModel]:
         """Create select statement for multiple records by ID."""
         if not ids:
             # Return empty result statement
@@ -135,9 +136,9 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
     def with_relationship(
         self,
-        stmt: Select[tuple[TDBModel]],
+        stmt: Select[TDBModel],
         *relationships: str | InstrumentedAttribute[Any] | ORMOption,  # pyright: ignore[reportExplicitAny]  # InstrumentedAttribute is generic over column type
-    ) -> Select[tuple[TDBModel]]:
+    ) -> Select[TDBModel]:
         """Add relationship loading options to select statement.
 
         Supports SQLAlchemy 2.1 best practices with mixed types:
@@ -158,20 +159,18 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 options.append(selectinload(rel))
         return stmt.options(*options)
 
-    def with_default_relationships(
-        self, stmt: Select[tuple[TDBModel]]
-    ) -> Select[tuple[TDBModel]]:
+    def with_default_relationships(self, stmt: Select[TDBModel]) -> Select[TDBModel]:
         """Add default relationships for this model."""
         rels = self.mapper.get_default_relationships()
         if not rels:
             return stmt
         return self.with_relationship(stmt, *rels)
 
-    def _apply_conditions[Row: tuple[object, ...]](
+    def _apply_conditions[*Ts](
         self,
-        stmt: Select[Row],
+        stmt: Select[*Ts],
         conditions: Mapping[str, object] | Sequence[ColumnElement[bool]],
-    ) -> Select[Row]:
+    ) -> Select[*Ts]:
         """Apply WHERE conditions to a statement.
 
         Accepts either a ``{field: value}`` mapping (string-keyed equality) or a
@@ -203,7 +202,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
     def _apply_sort_and_page[*Ts](
         self,
-        stmt: Select[tuple[TDBModel, *Ts]],
+        stmt: Select[TDBModel, *Ts],
         *,
         sort: KeysetSort,
         limit: int,
@@ -211,7 +210,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         after_value: object = None,
         after_id: UUID | None = None,
         column: ColumnElement[object] | None = None,
-    ) -> Select[tuple[TDBModel, *Ts]]:
+    ) -> Select[TDBModel, *Ts]:
         """Apply ORDER BY, keyset/offset pagination, and LIMIT to ``stmt``.
 
         ``stmt`` selects the model first; columns after it pass through.
@@ -277,7 +276,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
     async def _fetch_page_tuples[*Ts](
         self,
-        stmt: Select[tuple[TDBModel, *Ts]],
+        stmt: Select[TDBModel, *Ts],
         *,
         sort: KeysetSort,
         limit: int,
@@ -285,7 +284,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         after_value: object = None,
         after_id: UUID | None = None,
         column: ColumnElement[object] | None = None,
-    ) -> tuple[list[tuple[TDBModel, *Ts]], bool]:
+    ) -> tuple[list[Row[TDBModel, *Ts]], bool]:
         """Fetch one page of ``stmt`` rows and whether a further row exists.
 
         Probes ``limit + 1`` rows, so the last page is known without a second
@@ -302,13 +301,13 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
             after_id=after_id,
             column=column,
         )
-        rows = list((await self.session.execute(stmt)).tuples().all())
+        rows = list((await self.session.execute(stmt)).all())
         page = rows[:limit]
         return page, len(rows) > limit and bool(page)
 
     async def _fetch_page(
         self,
-        stmt: Select[tuple[TDBModel]],
+        stmt: Select[TDBModel],
         *,
         sort: KeysetSort,
         limit: int,
@@ -341,7 +340,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
     def count(
         self,
         conditions: Mapping[str, object] | Sequence[ColumnElement[bool]] | None = None,
-    ) -> Select[tuple[int]]:
+    ) -> Select[int]:
         """Create a count statement for records matching conditions."""
         stmt = select(func.count(self.model_class.id))
         if conditions is not None:
@@ -354,7 +353,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
     async def _execute_query(
         self,
-        stmt: Select[tuple[TDBModel]],
+        stmt: Select[TDBModel],
     ) -> list[TDBModel]:
         """Execute a query and return all results directly."""
         result = await self.session.execute(stmt)
@@ -362,7 +361,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
     async def _execute_query_one(
         self,
-        stmt: Select[tuple[TDBModel]],
+        stmt: Select[TDBModel],
     ) -> TDBModel | None:
         """Execute a query and return the first result directly."""
         result = await self.session.execute(stmt)
@@ -377,7 +376,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
     @db_operation("execute_select_one")
     async def execute_select_one(
         self,
-        stmt: Select[tuple[TDBModel]],
+        stmt: Select[TDBModel],
     ) -> TDBModel | None:
         """Execute select and return first result.
 

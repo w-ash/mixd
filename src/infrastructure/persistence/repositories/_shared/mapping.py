@@ -45,6 +45,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import ReturningInsert
 from sqlalchemy.sql.elements import KeyedColumnElement
 
 from src.config import get_logger
@@ -597,7 +598,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             .execution_options(synchronize_session=False)
         )
         result = await self.session.execute(upsert)
-        affected: Sequence[tuple[UUID, UUID | None, UUID]] = result.tuples().all()
+        affected: Sequence[tuple[UUID, UUID | None, UUID]] = result.all()
 
         inserted_ids = {row["id"] for row in prepared}
         created = tuple(mid for mid, _, _ in affected if mid in inserted_ids)
@@ -685,28 +686,30 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         insert_stmt = pg_insert(self.model_class).values(prepared)
         excluded = MappingColumns.of(insert_stmt.excluded, self.shape)
         decision_differs = cols.decision.is_distinct_from(excluded.decision)
-        upsert = (
-            insert_stmt
-            .on_conflict_do_update(
-                index_elements=list(self.shape.live_key),
-                set_={
-                    "last_seen_at": excluded.last_seen_at,
-                    "updated_at": excluded.updated_at,
-                    "confidence_evidence": excluded.confidence_evidence,
-                    self.shape.owner_id_col: excluded.owner_id,
-                    "confidence": excluded.confidence,
-                    "match_method": excluded.match_method,
-                    "origin": excluded.origin,
-                    "is_primary": case(
-                        (decision_differs, False), else_=cols.is_primary
-                    ),
-                },
-            )
-            .returning(cols.id, literal_column("xmax = 0", Boolean), *cols.live_key)
-            .execution_options(synchronize_session=False)
+        on_conflict = insert_stmt.on_conflict_do_update(
+            index_elements=list(self.shape.live_key),
+            set_={
+                "last_seen_at": excluded.last_seen_at,
+                "updated_at": excluded.updated_at,
+                "confidence_evidence": excluded.confidence_evidence,
+                self.shape.owner_id_col: excluded.owner_id,
+                "confidence": excluded.confidence,
+                "match_method": excluded.match_method,
+                "origin": excluded.origin,
+                "is_primary": case((decision_differs, False), else_=cols.is_primary),
+            },
         )
+        # (id, inserted, *live_key): the key's width is the shape's, and pyright
+        # cannot choose among returning()'s fixed-arity overloads for a starred
+        # argument, so the statement's row type is stated here.
+        returning = cast(
+            "ReturningInsert[*tuple[object, ...]]",
+            on_conflict.returning(
+                cols.id, literal_column("xmax = 0", Boolean()), *cols.live_key
+            ),
+        )
+        upsert = returning.execution_options(synchronize_session=False)
         result = await self.session.execute(upsert)
-        # (id, inserted, *live_key) — the key's width is the shape's.
         returned: Sequence[Sequence[object]] = result.all()
         affected = [
             (cast("UUID", row[0]), cast("bool", row[1]), tuple(row[2:]))
@@ -792,7 +795,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
                 cols.live,
             )
         )
-        pinned = set(result.tuples().all())
+        pinned = set(result.all())
         if not pinned:
             return rows
         return [
@@ -929,7 +932,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             .returning(cols.owner_id, cols.connector_name, cols.connector_id)
             .execution_options(synchronize_session=False)
         )
-        return list(starmap(PrimaryCandidate, result.tuples().all()))
+        return list(starmap(PrimaryCandidate, result.all()))
 
     @db_operation("repair_missing_primaries")
     async def repair_missing_primaries(
@@ -981,7 +984,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
                 mapping_id=mapping_id,
                 confidence=confidence,
             )
-            for mapping_id, owner_id, connector_name, connector_id, confidence in result.tuples()
+            for mapping_id, owner_id, connector_name, connector_id, confidence in result
         ]
         if dry_run or not elected:
             return elected

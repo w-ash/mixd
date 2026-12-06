@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -62,6 +62,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -161,6 +181,10 @@ export type ListArtistsApiV1ArtistsGetQueryResult = NonNullable<Awaited<ReturnTy
 export type ListArtistsApiV1ArtistsGetQueryError = HTTPValidationError
 
 
+/**
+ * List artists with optional search, favorites filter, sorting, paging.
+ * @summary List Artists
+ */
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListArtistsApiV1ArtistsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -171,6 +195,10 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List artists with optional search, favorites filter, sorting, paging.
+ * @summary List Artists
+ */
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params?: ListArtistsApiV1ArtistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -181,14 +209,18 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List artists with optional search, favorites filter, sorting, paging.
+ * @summary List Artists
+ */
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params?: ListArtistsApiV1ArtistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List artists with optional search, favorites filter, sorting, paging.
  * @summary List Artists
  */
-
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params?: ListArtistsApiV1ArtistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -239,25 +271,11 @@ export const getEnrichArtistsApiV1ArtistsEnrichPostUrl = () => {
  */
 export const enrichArtistsApiV1ArtistsEnrichPost = async (enrichArtistsRequest: EnrichArtistsRequest, options?: Parameters<typeof customFetch>[1]): Promise<enrichArtistsApiV1ArtistsEnrichPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<enrichArtistsApiV1ArtistsEnrichPostResponse>(getEnrichArtistsApiV1ArtistsEnrichPostUrl(),
+  return customFetch<enrichArtistsApiV1ArtistsEnrichPostResponse>(getEnrichArtistsApiV1ArtistsEnrichPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(enrichArtistsRequest)
   }
 );}
@@ -301,6 +319,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EnrichArtistsApiV1ArtistsEnrichPostMutationVariables = {data: EnrichArtistsRequest}
 
     /**
+ * Resolve artist identity against MusicBrainz in the background.
  * @summary Enrich Artists
  */
 export const useEnrichArtistsApiV1ArtistsEnrichPost = <TError = HTTPValidationError,
@@ -346,25 +365,11 @@ export const getMintArtistsApiV1ArtistsMintPostUrl = () => {
  */
 export const mintArtistsApiV1ArtistsMintPost = async (mintArtistsRequest: MintArtistsRequest, options?: Parameters<typeof customFetch>[1]): Promise<mintArtistsApiV1ArtistsMintPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<mintArtistsApiV1ArtistsMintPostResponse>(getMintArtistsApiV1ArtistsMintPostUrl(),
+  return customFetch<mintArtistsApiV1ArtistsMintPostResponse>(getMintArtistsApiV1ArtistsMintPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mintArtistsRequest)
   }
 );}
@@ -408,6 +413,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type MintArtistsApiV1ArtistsMintPostMutationVariables = {data: MintArtistsRequest}
 
     /**
+ * Mint canonical artists from the library's stored connector credits.
  * @summary Mint Artists
  */
 export const useMintArtistsApiV1ArtistsMintPost = <TError = HTTPValidationError,
@@ -495,6 +501,10 @@ export type GetArtistDetailApiV1ArtistsArtistIdGetQueryResult = NonNullable<Awai
 export type GetArtistDetailApiV1ArtistsArtistIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get one artist with connector mappings, track count and favorite state.
+ * @summary Get Artist Detail
+ */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -505,6 +515,10 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one artist with connector mappings, track count and favorite state.
+ * @summary Get Artist Detail
+ */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -515,14 +529,18 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one artist with connector mappings, track count and favorite state.
+ * @summary Get Artist Detail
+ */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get one artist with connector mappings, track count and favorite state.
  * @summary Get Artist Detail
  */
-
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -621,6 +639,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FavoriteArtistApiV1ArtistsArtistIdFavoritePostMutationVariables = {artistId: string}
 
     /**
+ * Favorite an artist. Repeat calls succeed with ``changed=false``.
  * @summary Favorite Artist
  */
 export const useFavoriteArtistApiV1ArtistsArtistIdFavoritePost = <TError = HTTPValidationError,
@@ -714,6 +733,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMutationVariables = {artistId: string}
 
     /**
+ * Unfavorite an artist. Idempotent — 204 even if it was not favorited.
  * @summary Unfavorite Artist
  */
 export const useUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete = <TError = HTTPValidationError,

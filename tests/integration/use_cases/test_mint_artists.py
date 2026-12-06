@@ -125,7 +125,7 @@ class TestMintFromStoredCredits:
             .join(DBArtist, DBArtist.id == DBTrackArtist.artist_id)
             .where(DBTrackArtist.user_id == user_id)
         )
-        assert all(credited == artist for credited, artist in names.tuples())
+        assert all(credited == artist for credited, artist in names)
 
         # The decisions are auditable as artist-side resolution events.
         events = await count(

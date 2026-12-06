@@ -93,7 +93,7 @@ async def _artists(session, user_id: str) -> dict[str, UUID]:
     rows = await session.execute(
         select(DBArtist.name, DBArtist.id).where(DBArtist.user_id == user_id)
     )
-    return dict(rows.tuples().all())
+    return dict(rows.all())
 
 
 async def _mappings(
@@ -114,7 +114,7 @@ async def _mappings(
         .where(DBArtistMapping.user_id == user_id)
         .order_by(DBConnectorArtist.connector_artist_identifier)
     )
-    return [tuple(row) for row in rows.tuples()]
+    return [tuple(row) for row in rows]
 
 
 async def _credits(session, track_id: UUID) -> list[tuple[int, str, UUID | None]]:
@@ -125,7 +125,7 @@ async def _credits(session, track_id: UUID) -> list[tuple[int, str, UUID | None]
         .where(DBTrackArtist.track_id == track_id)
         .order_by(DBTrackArtist.position)
     )
-    return [tuple(row) for row in rows.tuples()]
+    return [tuple(row) for row in rows]
 
 
 async def _join_phrases(session, track_id: UUID) -> list[str | None]:

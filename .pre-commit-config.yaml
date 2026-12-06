@@ -24,7 +24,7 @@ repos:
     # older than the project's ruff can't parse the config: since 0.16 the
     # `ignore`/`per-file-ignores` selectors are rule *names*, and an older
     # binary rejects them outright ("Unknown rule selector: line-too-long").
-    rev: v0.16.8
+    rev: v0.17.6
     hooks:
     -   id: ruff
         args: [--fix]  # This includes import sorting (no need for separate I hook)

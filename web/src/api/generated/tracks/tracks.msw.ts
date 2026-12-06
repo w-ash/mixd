@@ -3,27 +3,45 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
+
+import type {
+  AddTagRequest
+} from '../model/addTagRequest.ts';
 
 import type {
   AddTagResponse
 } from '../model/addTagResponse.ts';
 
 import type {
+  BatchTagRequest
+} from '../model/batchTagRequest.ts';
+
+import type {
   BatchTagResponse
 } from '../model/batchTagResponse.ts';
 
 import type {
+  MergeTrackRequest
+} from '../model/mergeTrackRequest.ts';
+
+import type {
   PaginatedLibraryTracksResponse
 } from '../model/paginatedLibraryTracksResponse.ts';
+
+import type {
+  RelinkMappingRequest
+} from '../model/relinkMappingRequest.ts';
 
 import type {
   SetPreferenceRequest
@@ -52,8 +70,8 @@ import {
 export { getListTracksApiV1TracksGetResponseMock, getGetTrackDetailApiV1TracksTrackIdGetResponseMock, getMergeTrackApiV1TracksTrackIdMergePostResponseMock, getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponseMock, getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock, getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock, getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock, getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock, getBatchTagTracksApiV1TracksTagsBatchPostResponseMock } from './tracks.faker.ts';
 
 
-export const getListTracksApiV1TracksGetMockHandler = (overrideResponse?: PaginatedLibraryTracksResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PaginatedLibraryTracksResponse> | PaginatedLibraryTracksResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/tracks', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListTracksApiV1TracksGetMockHandler = (overrideResponse?: PaginatedLibraryTracksResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedLibraryTracksResponse> | PaginatedLibraryTracksResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/tracks', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -64,8 +82,8 @@ export const getListTracksApiV1TracksGetMockHandler = (overrideResponse?: Pagina
   }, options)
 }
 
-export const getGetTrackDetailApiV1TracksTrackIdGetMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/tracks/:trackId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetTrackDetailApiV1TracksTrackIdGetMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string }>>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ trackId: string }>('*/api/v1/tracks/:trackId', async (info: Parameters<HttpResponseResolver<{ trackId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -76,8 +94,8 @@ export const getGetTrackDetailApiV1TracksTrackIdGetMockHandler = (overrideRespon
   }, options)
 }
 
-export const getMergeTrackApiV1TracksTrackIdMergePostMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/tracks/:trackId/merge', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getMergeTrackApiV1TracksTrackIdMergePostMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string }, MergeTrackRequest>>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ trackId: string }, MergeTrackRequest>('*/api/v1/tracks/:trackId/merge', async (info: Parameters<HttpResponseResolver<{ trackId: string }, MergeTrackRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -88,8 +106,8 @@ export const getMergeTrackApiV1TracksTrackIdMergePostMockHandler = (overrideResp
   }, options)
 }
 
-export const getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/tracks/:trackId/mappings/:mappingId', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }, RelinkMappingRequest>>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
+  return http.patch<{ trackId: string; mappingId: string }, RelinkMappingRequest>('*/api/v1/tracks/:trackId/mappings/:mappingId', async (info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }, RelinkMappingRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -100,8 +118,8 @@ export const getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchMockHandler
   }, options)
 }
 
-export const getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteMockHandler = (overrideResponse?: UnlinkMappingResponse | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<UnlinkMappingResponse> | UnlinkMappingResponse), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/tracks/:trackId/mappings/:mappingId', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteMockHandler = (overrideResponse?: UnlinkMappingResponse | ((info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => Promise<UnlinkMappingResponse> | UnlinkMappingResponse), options?: RequestHandlerOptions) => {
+  return http.delete<{ trackId: string; mappingId: string }>('*/api/v1/tracks/:trackId/mappings/:mappingId', async (info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -112,8 +130,8 @@ export const getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteMockHandle
   }, options)
 }
 
-export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/tracks/:trackId/mappings/:mappingId/primary', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
+  return http.patch<{ trackId: string; mappingId: string }>('*/api/v1/tracks/:trackId/mappings/:mappingId/primary', async (info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -124,8 +142,8 @@ export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
   }, options)
 }
 
-export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler = (overrideResponse?: SetPreferenceRequest | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<SetPreferenceRequest> | SetPreferenceRequest), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/tracks/:trackId/preference', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler = (overrideResponse?: SetPreferenceRequest | ((info: Parameters<HttpResponseResolver<{ trackId: string }, SetPreferenceRequest>>[0]) => Promise<SetPreferenceRequest> | SetPreferenceRequest), options?: RequestHandlerOptions) => {
+  return http.put<{ trackId: string }, SetPreferenceRequest>('*/api/v1/tracks/:trackId/preference', async (info: Parameters<HttpResponseResolver<{ trackId: string }, SetPreferenceRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -136,8 +154,8 @@ export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler = (
   }, options)
 }
 
-export const getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/tracks/:trackId/preference', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ trackId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ trackId: string }>('*/api/v1/tracks/:trackId/preference', async (info: Parameters<HttpResponseResolver<{ trackId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -146,8 +164,8 @@ export const getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandl
   }, options)
 }
 
-export const getAddTrackTagApiV1TracksTrackIdTagsPostMockHandler = (overrideResponse?: AddTagResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<AddTagResponse> | AddTagResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/tracks/:trackId/tags', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getAddTrackTagApiV1TracksTrackIdTagsPostMockHandler = (overrideResponse?: AddTagResponse | ((info: Parameters<HttpResponseResolver<{ trackId: string }, AddTagRequest>>[0]) => Promise<AddTagResponse> | AddTagResponse), options?: RequestHandlerOptions) => {
+  return http.post<{ trackId: string }, AddTagRequest>('*/api/v1/tracks/:trackId/tags', async (info: Parameters<HttpResponseResolver<{ trackId: string }, AddTagRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -158,8 +176,8 @@ export const getAddTrackTagApiV1TracksTrackIdTagsPostMockHandler = (overrideResp
   }, options)
 }
 
-export const getDeleteTrackTagApiV1TracksTrackIdTagsTagDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/tracks/:trackId/tags/:tag', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteTrackTagApiV1TracksTrackIdTagsTagDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ trackId: string; tag: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ trackId: string; tag: string }>('*/api/v1/tracks/:trackId/tags/:tag', async (info: Parameters<HttpResponseResolver<{ trackId: string; tag: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -168,8 +186,8 @@ export const getDeleteTrackTagApiV1TracksTrackIdTagsTagDeleteMockHandler = (over
   }, options)
 }
 
-export const getBatchTagTracksApiV1TracksTagsBatchPostMockHandler = (overrideResponse?: BatchTagResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<BatchTagResponse> | BatchTagResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/tracks/tags/batch', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getBatchTagTracksApiV1TracksTagsBatchPostMockHandler = (overrideResponse?: BatchTagResponse | ((info: Parameters<HttpResponseResolver<PathParams, BatchTagRequest>>[0]) => Promise<BatchTagResponse> | BatchTagResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, BatchTagRequest>('*/api/v1/tracks/tags/batch', async (info: Parameters<HttpResponseResolver<PathParams, BatchTagRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

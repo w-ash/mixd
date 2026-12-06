@@ -68,7 +68,7 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
 
     def select_by_connector(
         self, connector: str, connector_id: str
-    ) -> Select[tuple[DBPlaylist]]:
+    ) -> Select[DBPlaylist]:
         """Build query to find playlist by external service ID.
 
         Args:
@@ -95,8 +95,8 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
 
     def with_playlist_relationships(
         self,
-        stmt: Select[tuple[DBPlaylist]],
-    ) -> Select[tuple[DBPlaylist]]:
+        stmt: Select[DBPlaylist],
+    ) -> Select[DBPlaylist]:
         """Add eager loading for playlist tracks and external service mappings.
 
         Thin delegate to ``PlaylistMapper.get_default_relationships`` so the

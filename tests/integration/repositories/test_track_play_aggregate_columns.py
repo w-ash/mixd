@@ -52,16 +52,12 @@ async def _stored_aggregates(
     session: AsyncSession, track_id: UUID
 ) -> tuple[int, datetime | None, datetime | None]:
     return (
-        (
-            await session.execute(
-                select(
-                    DBTrack.play_count, DBTrack.first_played_at, DBTrack.last_played_at
-                ).where(DBTrack.id == track_id)
-            )
+        await session.execute(
+            select(
+                DBTrack.play_count, DBTrack.first_played_at, DBTrack.last_played_at
+            ).where(DBTrack.id == track_id)
         )
-        .tuples()
-        .one()
-    )
+    ).one()
 
 
 class TestRecomputeDirect:
@@ -169,9 +165,7 @@ class TestRecomputeDirect:
                     .where(DBTrackPlay.user_id == user)
                     .group_by(DBTrackPlay.track_id)
                 )
-            )
-            .tuples()
-            .all()
+            ).all()
         }
         assert (
             await _stored_aggregates(db_session, played_a.id) == expected[played_a.id]

@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -29,8 +30,8 @@ import {
 export { getGetDashboardStatsApiV1StatsDashboardGetResponseMock, getGetMatchingHealthApiV1StatsMatchingGetResponseMock } from './stats.faker.ts';
 
 
-export const getGetDashboardStatsApiV1StatsDashboardGetMockHandler = (overrideResponse?: DashboardStatsSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<DashboardStatsSchema> | DashboardStatsSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/stats/dashboard', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetDashboardStatsApiV1StatsDashboardGetMockHandler = (overrideResponse?: DashboardStatsSchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DashboardStatsSchema> | DashboardStatsSchema), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/stats/dashboard', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -41,8 +42,8 @@ export const getGetDashboardStatsApiV1StatsDashboardGetMockHandler = (overrideRe
   }, options)
 }
 
-export const getGetMatchingHealthApiV1StatsMatchingGetMockHandler = (overrideResponse?: MatchMethodHealthSchema | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<MatchMethodHealthSchema> | MatchMethodHealthSchema), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/stats/matching', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetMatchingHealthApiV1StatsMatchingGetMockHandler = (overrideResponse?: MatchMethodHealthSchema | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MatchMethodHealthSchema> | MatchMethodHealthSchema), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/stats/matching', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

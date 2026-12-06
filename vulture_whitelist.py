@@ -220,3 +220,6 @@ playlist_url  # ConnectorConfig TypedDict — read by key in _shared/external_ur
 validate_token  # ConnectorConfig TypedDict — read by key in routes/connectors
 external_url  # Pydantic ConnectorMappingSchema field — the web's "open on <service>" link
 accepted_at  # Pydantic field on SseRunAcceptedEvent — SSE wire field, never read in Python
+
+# --- SQLAlchemy typing ---
+ReturningInsert  # named only inside a string cast() in repositories/_shared/mapping.py

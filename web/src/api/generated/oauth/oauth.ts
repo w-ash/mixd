@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -134,6 +134,10 @@ export type GetConsentDetailsApiV1OauthConsentRequestIdGetQueryResult = NonNulla
 export type GetConsentDetailsApiV1OauthConsentRequestIdGetQueryError = HTTPValidationError
 
 
+/**
+ * What the consent card shows: who is asking, where the code will go.
+ * @summary Get Consent Details
+ */
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -144,6 +148,10 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What the consent card shows: who is asking, where the code will go.
+ * @summary Get Consent Details
+ */
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -154,14 +162,18 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What the consent card shows: who is asking, where the code will go.
+ * @summary Get Consent Details
+ */
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * What the consent card shows: who is asking, where the code will go.
  * @summary Get Consent Details
  */
-
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -260,6 +272,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ApproveConsentApiV1OauthConsentRequestIdApprovePostMutationVariables = {requestId: string}
 
     /**
+ * Issue the authorization code for the session user; return the redirect.
  * @summary Approve Consent
  */
 export const useApproveConsentApiV1OauthConsentRequestIdApprovePost = <TError = HTTPValidationError,
@@ -353,6 +366,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DenyConsentApiV1OauthConsentRequestIdDenyPostMutationVariables = {requestId: string}
 
     /**
+ * Consume the request and return the access_denied redirect.
  * @summary Deny Consent
  */
 export const useDenyConsentApiV1OauthConsentRequestIdDenyPost = <TError = HTTPValidationError,

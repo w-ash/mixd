@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useQuery
@@ -142,6 +142,20 @@ export type HealthCheckApiV1HealthGetQueryResult = NonNullable<Awaited<ReturnTyp
 export type HealthCheckApiV1HealthGetQueryError = HTTPValidationError
 
 
+/**
+ * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
+ * reports in-flight work.
+ *
+ * The shallow form never touches Postgres, so it is safe to call on a short
+ * interval without defeating Neon's scale-to-zero. It returns 200 whenever the
+ * process is serving. The deep form adds ``database`` and returns 503 when the
+ * probe fails, mirroring the pre-v0.10.2 behaviour for manual checks. The busy
+ * form adds ``busy`` / ``running_operation_runs`` /
+ * ``stale_running_operation_runs`` / ``import_queue_pending`` /
+ * ``uploads_streaming`` and always returns 200 — busyness is data for the
+ * deploy gate, not degradation.
+ * @summary Health Check
+ */
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params: undefined |  HealthCheckApiV1HealthGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -152,6 +166,20 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
+ * reports in-flight work.
+ *
+ * The shallow form never touches Postgres, so it is safe to call on a short
+ * interval without defeating Neon's scale-to-zero. It returns 200 whenever the
+ * process is serving. The deep form adds ``database`` and returns 503 when the
+ * probe fails, mirroring the pre-v0.10.2 behaviour for manual checks. The busy
+ * form adds ``busy`` / ``running_operation_runs`` /
+ * ``stale_running_operation_runs`` / ``import_queue_pending`` /
+ * ``uploads_streaming`` and always returns 200 — busyness is data for the
+ * deploy gate, not degradation.
+ * @summary Health Check
+ */
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params?: HealthCheckApiV1HealthGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -162,14 +190,38 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
+ * reports in-flight work.
+ *
+ * The shallow form never touches Postgres, so it is safe to call on a short
+ * interval without defeating Neon's scale-to-zero. It returns 200 whenever the
+ * process is serving. The deep form adds ``database`` and returns 503 when the
+ * probe fails, mirroring the pre-v0.10.2 behaviour for manual checks. The busy
+ * form adds ``busy`` / ``running_operation_runs`` /
+ * ``stale_running_operation_runs`` / ``import_queue_pending`` /
+ * ``uploads_streaming`` and always returns 200 — busyness is data for the
+ * deploy gate, not degradation.
+ * @summary Health Check
+ */
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params?: HealthCheckApiV1HealthGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
+ * reports in-flight work.
+ *
+ * The shallow form never touches Postgres, so it is safe to call on a short
+ * interval without defeating Neon's scale-to-zero. It returns 200 whenever the
+ * process is serving. The deep form adds ``database`` and returns 503 when the
+ * probe fails, mirroring the pre-v0.10.2 behaviour for manual checks. The busy
+ * form adds ``busy`` / ``running_operation_runs`` /
+ * ``stale_running_operation_runs`` / ``import_queue_pending`` /
+ * ``uploads_streaming`` and always returns 200 — busyness is data for the
+ * deploy gate, not degradation.
  * @summary Health Check
  */
-
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params?: HealthCheckApiV1HealthGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -154,6 +154,15 @@ export type ListOperationRunsApiV1OperationRunsGetQueryResult = NonNullable<Awai
 export type ListOperationRunsApiV1OperationRunsGetQueryError = HTTPValidationError
 
 
+/**
+ * List the user's audit-log rows newest-first, keyset-paginated.
+ *
+ * ``type=imports`` (default) restricts to import/sync/apply runs that
+ * surface in the Import History UI. ``type=all`` returns every row.
+ * ``status=running`` powers operation-awareness: the in-flight rows the
+ * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * @summary List Operation Runs
+ */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params: undefined |  ListOperationRunsApiV1OperationRunsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -164,6 +173,15 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the user's audit-log rows newest-first, keyset-paginated.
+ *
+ * ``type=imports`` (default) restricts to import/sync/apply runs that
+ * surface in the Import History UI. ``type=all`` returns every row.
+ * ``status=running`` powers operation-awareness: the in-flight rows the
+ * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * @summary List Operation Runs
+ */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params?: ListOperationRunsApiV1OperationRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -174,14 +192,28 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the user's audit-log rows newest-first, keyset-paginated.
+ *
+ * ``type=imports`` (default) restricts to import/sync/apply runs that
+ * surface in the Import History UI. ``type=all`` returns every row.
+ * ``status=running`` powers operation-awareness: the in-flight rows the
+ * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * @summary List Operation Runs
+ */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params?: ListOperationRunsApiV1OperationRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List the user's audit-log rows newest-first, keyset-paginated.
+ *
+ * ``type=imports`` (default) restricts to import/sync/apply runs that
+ * surface in the Import History UI. ``type=all`` returns every row.
+ * ``status=running`` powers operation-awareness: the in-flight rows the
+ * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs
  */
-
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params?: ListOperationRunsApiV1OperationRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -278,6 +310,14 @@ export type GetOperationRunApiV1OperationRunsRunIdGetQueryResult = NonNullable<A
 export type GetOperationRunApiV1OperationRunsRunIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get one run with the full issues payload.
+ *
+ * Returns 404 for both not-found AND not-owner — deliberately uniform
+ * so the response can't be used to infer the existence of another
+ * user's run.
+ * @summary Get Operation Run
+ */
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -288,6 +328,14 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one run with the full issues payload.
+ *
+ * Returns 404 for both not-found AND not-owner — deliberately uniform
+ * so the response can't be used to infer the existence of another
+ * user's run.
+ * @summary Get Operation Run
+ */
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -298,14 +346,26 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one run with the full issues payload.
+ *
+ * Returns 404 for both not-found AND not-owner — deliberately uniform
+ * so the response can't be used to infer the existence of another
+ * user's run.
+ * @summary Get Operation Run
+ */
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get one run with the full issues payload.
+ *
+ * Returns 404 for both not-found AND not-owner — deliberately uniform
+ * so the response can't be used to infer the existence of another
+ * user's run.
  * @summary Get Operation Run
  */
-
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -411,6 +471,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RetryFailedOperationApiV1OperationRunsRunIdRetryFailedPostMutationVariables = {runId: string}
 
     /**
+ * Re-run only the failed items of a terminal import run.
+ *
+ * Server-reconstructed: the failed connector-playlist ids come from the run's
+ * ``issues`` and the connector + direction from its ``request_params``. The
+ * owner is taken from auth, never from stored data. Re-invokes the *same*
+ * import use case with the failed subset as a fresh ``OperationRun`` — no new
+ * orchestration. Returns 409 when there's nothing retryable (so the caller can
+ * fall back to "View log").
  * @summary Retry Failed Operation
  */
 export const useRetryFailedOperationApiV1OperationRunsRunIdRetryFailedPost = <TError = HTTPValidationError,

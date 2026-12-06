@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -24,8 +25,8 @@ import {
 export { getJwksWellKnownJwksJsonGetResponseMock } from './well-known.faker.ts';
 
 
-export const getJwksWellKnownJwksJsonGetMockHandler = (overrideResponse?: JwksWellKnownJwksJsonGet200 | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<JwksWellKnownJwksJsonGet200> | JwksWellKnownJwksJsonGet200), options?: RequestHandlerOptions) => {
-  return http.get('*/.well-known/jwks.json', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getJwksWellKnownJwksJsonGetMockHandler = (overrideResponse?: JwksWellKnownJwksJsonGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<JwksWellKnownJwksJsonGet200> | JwksWellKnownJwksJsonGet200), options?: RequestHandlerOptions) => {
+  return http.get('*/.well-known/jwks.json', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

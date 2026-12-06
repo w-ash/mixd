@@ -5,6 +5,7 @@ Single-item callers pass a one-element list.
 """
 
 from collections.abc import Sequence
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
@@ -161,5 +162,10 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
             .where(self.model_class.user_id == user_id)
             .group_by(self.model_class.state)
         )
-        result = await self.session.execute(stmt)
-        return {row[0]: row[1] for row in result.all()}
+        # The state column is a plain string; writers store only PreferenceState
+        # values, as the stats repository's identical count also assumes.
+        rows = cast(
+            "list[tuple[PreferenceState, int]]",
+            (await self.session.execute(stmt)).all(),
+        )
+        return dict(rows)

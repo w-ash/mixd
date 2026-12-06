@@ -45,7 +45,7 @@ async def _credits(
         .where(DBTrackArtist.track_id == track_id)
         .order_by(DBTrackArtist.position)
     )
-    return [tuple(row) for row in result.tuples()]
+    return [tuple(row) for row in result]
 
 
 class TestSaveWritesCredits:

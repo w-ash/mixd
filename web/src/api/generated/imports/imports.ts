@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -75,6 +75,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -124,25 +144,11 @@ export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostUrl = () => {
  */
 export const importLastfmHistoryApiV1ImportsLastfmHistoryPost = async (importLastfmHistoryRequest: ImportLastfmHistoryRequest, options?: Parameters<typeof customFetch>[1]): Promise<importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse>(getImportLastfmHistoryApiV1ImportsLastfmHistoryPostUrl(),
+  return customFetch<importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse>(getImportLastfmHistoryApiV1ImportsLastfmHistoryPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(importLastfmHistoryRequest)
   }
 );}
@@ -186,6 +192,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables = {data: ImportLastfmHistoryRequest}
 
     /**
+ * Trigger a Last.fm listening history import.
  * @summary Import Lastfm History
  */
 export const useImportLastfmHistoryApiV1ImportsLastfmHistoryPost = <TError = HTTPValidationError,
@@ -236,25 +243,11 @@ export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostUrl = () => {
  */
 export const importSpotifyRecentApiV1ImportsSpotifyRecentPost = async (importSpotifyRecentRequest: ImportSpotifyRecentRequest, options?: Parameters<typeof customFetch>[1]): Promise<importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse>(getImportSpotifyRecentApiV1ImportsSpotifyRecentPostUrl(),
+  return customFetch<importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse>(getImportSpotifyRecentApiV1ImportsSpotifyRecentPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(importSpotifyRecentRequest)
   }
 );}
@@ -298,6 +291,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables = {data: ImportSpotifyRecentRequest}
 
     /**
+ * Poll Spotify's recently-played API for new plays.
+ *
+ * Scope-gated rather than merely connection-gated: a grant minted before
+ * v0.10.1 still works for likes and playlists, so a bare connected check would
+ * let it through and fail later inside the operation. The scope demand is the
+ * sync target's own, not a second copy stated here.
  * @summary Import Spotify Recent
  */
 export const useImportSpotifyRecentApiV1ImportsSpotifyRecentPost = <TError = HTTPValidationError,
@@ -347,25 +346,11 @@ export const getImportAppleRecentApiV1ImportsAppleRecentPostUrl = () => {
  */
 export const importAppleRecentApiV1ImportsAppleRecentPost = async (importAppleRecentRequest: ImportAppleRecentRequest, options?: Parameters<typeof customFetch>[1]): Promise<importAppleRecentApiV1ImportsAppleRecentPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<importAppleRecentApiV1ImportsAppleRecentPostResponse>(getImportAppleRecentApiV1ImportsAppleRecentPostUrl(),
+  return customFetch<importAppleRecentApiV1ImportsAppleRecentPostResponse>(getImportAppleRecentApiV1ImportsAppleRecentPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(importAppleRecentRequest)
   }
 );}
@@ -409,6 +394,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables = {data: ImportAppleRecentRequest}
 
     /**
+ * Poll Apple Music's recently-played API for new plays.
+ *
+ * Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
+ * carry no OAuth scopes, so token presence is the whole precondition — which
+ * is what the target's empty ``required_scopes`` says.
  * @summary Import Apple Recent
  */
 export const useImportAppleRecentApiV1ImportsAppleRecentPost = <TError = HTTPValidationError,
@@ -454,25 +444,11 @@ export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostUrl = () => {
  */
 export const importSpotifyLikesApiV1ImportsSpotifyLikesPost = async (importSpotifyLikesRequest: ImportSpotifyLikesRequest, options?: Parameters<typeof customFetch>[1]): Promise<importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse>(getImportSpotifyLikesApiV1ImportsSpotifyLikesPostUrl(),
+  return customFetch<importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse>(getImportSpotifyLikesApiV1ImportsSpotifyLikesPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(importSpotifyLikesRequest)
   }
 );}
@@ -516,6 +492,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables = {data: ImportSpotifyLikesRequest}
 
     /**
+ * Trigger a Spotify liked tracks import.
  * @summary Import Spotify Likes
  */
 export const useImportSpotifyLikesApiV1ImportsSpotifyLikesPost = <TError = HTTPValidationError,
@@ -561,25 +538,11 @@ export const getExportLastfmLikesApiV1ImportsLastfmLikesPostUrl = () => {
  */
 export const exportLastfmLikesApiV1ImportsLastfmLikesPost = async (exportLastfmLikesRequest: ExportLastfmLikesRequest, options?: Parameters<typeof customFetch>[1]): Promise<exportLastfmLikesApiV1ImportsLastfmLikesPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<exportLastfmLikesApiV1ImportsLastfmLikesPostResponse>(getExportLastfmLikesApiV1ImportsLastfmLikesPostUrl(),
+  return customFetch<exportLastfmLikesApiV1ImportsLastfmLikesPostResponse>(getExportLastfmLikesApiV1ImportsLastfmLikesPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(exportLastfmLikesRequest)
   }
 );}
@@ -623,6 +586,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables = {data: ExportLastfmLikesRequest}
 
     /**
+ * Trigger a Last.fm likes export (love tracks on Last.fm).
  * @summary Export Lastfm Likes
  */
 export const useExportLastfmLikesApiV1ImportsLastfmLikesPost = <TError = HTTPValidationError,
@@ -721,6 +685,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostMutationVariables = {data: BodyImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost}
 
     /**
+ * Queue Spotify GDPR export JSON files for one sequential, unattended import.
+ *
+ * A single file is the degenerate one-entry queue. Guards, capped streaming,
+ * and queue start all live in ``receive_export_upload`` (409/422/413).
  * @summary Import Spotify History
  */
 export const useImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost = <TError = HTTPValidationError,
@@ -804,6 +772,13 @@ export type GetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetQueryResult 
 export type GetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetQueryError = unknown
 
 
+/**
+ * The user's current import queue, so a reloaded tab re-attaches to it.
+ *
+ * Always 200: "no import is running" is an answer, and the client renders it
+ * as the idle state rather than as a failed request.
+ * @summary Get Spotify History Queue
+ */
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -814,6 +789,13 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The user's current import queue, so a reloaded tab re-attaches to it.
+ *
+ * Always 200: "no import is running" is an answer, and the client renders it
+ * as the idle state rather than as a failed request.
+ * @summary Get Spotify History Queue
+ */
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -824,14 +806,24 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The user's current import queue, so a reloaded tab re-attaches to it.
+ *
+ * Always 200: "no import is running" is an answer, and the client renders it
+ * as the idle state rather than as a failed request.
+ * @summary Get Spotify History Queue
+ */
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * The user's current import queue, so a reloaded tab re-attaches to it.
+ *
+ * Always 200: "no import is running" is an answer, and the client renders it
+ * as the idle state rather than as a failed request.
  * @summary Get Spotify History Queue
  */
-
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -923,6 +915,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
+ * Cancel the queue's not-yet-started entries; the running one finishes.
  * @summary Cancel Spotify History Queue
  */
 export const useCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDelete = <TError = unknown,
@@ -1003,6 +996,10 @@ export type GetCheckpointsApiV1ImportsCheckpointsGetQueryResult = NonNullable<Aw
 export type GetCheckpointsApiV1ImportsCheckpointsGetQueryError = unknown
 
 
+/**
+ * Get sync checkpoint status for all known service/entity combinations.
+ * @summary Get Checkpoints
+ */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1013,6 +1010,10 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get sync checkpoint status for all known service/entity combinations.
+ * @summary Get Checkpoints
+ */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1023,14 +1024,18 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get sync checkpoint status for all known service/entity combinations.
+ * @summary Get Checkpoints
+ */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get sync checkpoint status for all known service/entity combinations.
  * @summary Get Checkpoints
  */
-
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

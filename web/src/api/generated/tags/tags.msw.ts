@@ -3,15 +3,25 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
+
+import type {
+  MergeTagsRequest
+} from '../model/mergeTagsRequest.ts';
+
+import type {
+  RenameTagRequest
+} from '../model/renameTagRequest.ts';
 
 import type {
   TagOperationResult
@@ -31,8 +41,8 @@ import {
 export { getListTagsApiV1TagsGetResponseMock, getRenameTagApiV1TagsTagPatchResponseMock, getDeleteTagApiV1TagsTagDeleteResponseMock, getMergeTagsApiV1TagsMergePostResponseMock } from './tags.faker.ts';
 
 
-export const getListTagsApiV1TagsGetMockHandler = (overrideResponse?: TagSummarySchema[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<TagSummarySchema[]> | TagSummarySchema[]), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/tags', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListTagsApiV1TagsGetMockHandler = (overrideResponse?: TagSummarySchema[] | ((info: Parameters<HttpResponseResolver>[0]) => Promise<TagSummarySchema[]> | TagSummarySchema[]), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/tags', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -43,8 +53,8 @@ export const getListTagsApiV1TagsGetMockHandler = (overrideResponse?: TagSummary
   }, options)
 }
 
-export const getRenameTagApiV1TagsTagPatchMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
-  return http.patch('*/api/v1/tags/:tag', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getRenameTagApiV1TagsTagPatchMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<HttpResponseResolver<{ tag: string }, RenameTagRequest>>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
+  return http.patch<{ tag: string }, RenameTagRequest>('*/api/v1/tags/:tag', async (info: Parameters<HttpResponseResolver<{ tag: string }, RenameTagRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -55,8 +65,8 @@ export const getRenameTagApiV1TagsTagPatchMockHandler = (overrideResponse?: TagO
   }, options)
 }
 
-export const getDeleteTagApiV1TagsTagDeleteMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/tags/:tag', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteTagApiV1TagsTagDeleteMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<HttpResponseResolver<{ tag: string }>>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
+  return http.delete<{ tag: string }>('*/api/v1/tags/:tag', async (info: Parameters<HttpResponseResolver<{ tag: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -67,8 +77,8 @@ export const getDeleteTagApiV1TagsTagDeleteMockHandler = (overrideResponse?: Tag
   }, options)
 }
 
-export const getMergeTagsApiV1TagsMergePostMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/tags/merge', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getMergeTagsApiV1TagsMergePostMockHandler = (overrideResponse?: TagOperationResult | ((info: Parameters<HttpResponseResolver<PathParams, MergeTagsRequest>>[0]) => Promise<TagOperationResult> | TagOperationResult), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, MergeTagsRequest>('*/api/v1/tags/merge', async (info: Parameters<HttpResponseResolver<PathParams, MergeTagsRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

@@ -6,7 +6,7 @@ import type {
   OnNodesChange,
   XYPosition,
 } from "@xyflow/react";
-import { addEdge, applyEdgeChanges, applyNodeChanges } from "@xyflow/react";
+import { addEdge } from "@xyflow/react";
 import { create } from "zustand";
 
 import type {
@@ -194,23 +194,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   // React Flow event handlers
   onNodesChange: (changes) => {
     // Position/dimension changes happen on every drag pixel — don't mark dirty
-    const isStructural = changes.some(
-      (c) => c.type !== "position" && c.type !== "dimensions",
-    );
+    const isStructural = changes
+      .toArray()
+      .some((c) => c.type !== "position" && c.type !== "dimensions");
     set((state) => ({
-      nodes: applyNodeChanges(changes, state.nodes),
+      nodes: changes.applyTo(state.nodes),
       isDirty: state.isDirty || isStructural,
     }));
   },
 
   onEdgesChange: (changes) => {
     set((state) => {
-      const edges = applyEdgeChanges(changes, state.edges);
+      const edges = changes.applyTo(state.edges);
       // A removed edge orphans any task_ref that named its source; the panel
       // hides such a field, so scrub it here rather than let the save fail.
-      const nodes = changes.some((c) => c.type === "remove")
-        ? mapTaskRefs(state.nodes, edges, state.nodeSchemas, dropStaleRef)
-        : state.nodes;
+      const nodes =
+        changes.getByType("remove").length > 0
+          ? mapTaskRefs(state.nodes, edges, state.nodeSchemas, dropStaleRef)
+          : state.nodes;
       return { nodes, edges, isDirty: true };
     });
   },

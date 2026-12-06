@@ -237,18 +237,14 @@ class TestMergeRecomputesPlayAggregates:
             _ = await TrackMergeService().merge_tracks(winner.id, loser.id, uow)
 
         row = (
-            (
-                await db_session.execute(
-                    select(
-                        DBTrack.play_count,
-                        DBTrack.first_played_at,
-                        DBTrack.last_played_at,
-                    ).where(DBTrack.id == winner.id)
-                )
+            await db_session.execute(
+                select(
+                    DBTrack.play_count,
+                    DBTrack.first_played_at,
+                    DBTrack.last_played_at,
+                ).where(DBTrack.id == winner.id)
             )
-            .tuples()
-            .one()
-        )
+        ).one()
         assert row == (4, earliest, latest)
 
 
@@ -1073,16 +1069,12 @@ class TestMergePreservesTheLedger:
         await self._merge(db_session, winner.id, loser.id)
 
         row = (
-            (
-                await db_session.execute(
-                    select(
-                        DBConnectorPlay.resolved_track_id, DBConnectorPlay.user_id
-                    ).where(DBConnectorPlay.id == theirs.id)
-                )
+            await db_session.execute(
+                select(
+                    DBConnectorPlay.resolved_track_id, DBConnectorPlay.user_id
+                ).where(DBConnectorPlay.id == theirs.id)
             )
-            .tuples()
-            .one()
-        )
+        ).one()
         assert row == (winner.id, "TEST_other"), "moved, and still their row"
 
 
@@ -1159,16 +1151,12 @@ class TestMergeKeepsCanonicalHistoryReplayable:
         assert result.stats["groups_unchanged"] == 1
         assert result.stats["unsourced_deleted"] == 0
         after = (
-            (
-                await db_session.execute(
-                    select(DBTrackPlay.id, DBTrackPlay.track_id).where(
-                        DBTrackPlay.user_id == user_id
-                    )
+            await db_session.execute(
+                select(DBTrackPlay.id, DBTrackPlay.track_id).where(
+                    DBTrackPlay.user_id == user_id
                 )
             )
-            .tuples()
-            .all()
-        )
+        ).all()
         assert after == [(before[0], winner.id)], (
             "the rebuild re-derived the same play, now on the winner — the "
             "history did not shrink"

@@ -3,13 +3,15 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
@@ -18,8 +20,16 @@ import type {
 } from '../model/assistantStatusResponse.ts';
 
 import type {
+  ConnectKeyRequest
+} from '../model/connectKeyRequest.ts';
+
+import type {
   ConnectKeyResponse
 } from '../model/connectKeyResponse.ts';
+
+import type {
+  TestKeyRequest
+} from '../model/testKeyRequest.ts';
 
 import type {
   TestKeyResponse
@@ -34,8 +44,8 @@ import {
 export { getGetAssistantStatusApiV1AssistantStatusGetResponseMock, getPutAssistantKeyApiV1AssistantKeyPutResponseMock, getProbeAssistantKeyApiV1AssistantKeyTestPostResponseMock } from './assistant.faker.ts';
 
 
-export const getGetAssistantStatusApiV1AssistantStatusGetMockHandler = (overrideResponse?: AssistantStatusResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<AssistantStatusResponse> | AssistantStatusResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/assistant/status', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetAssistantStatusApiV1AssistantStatusGetMockHandler = (overrideResponse?: AssistantStatusResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AssistantStatusResponse> | AssistantStatusResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/assistant/status', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -46,8 +56,8 @@ export const getGetAssistantStatusApiV1AssistantStatusGetMockHandler = (override
   }, options)
 }
 
-export const getPutAssistantKeyApiV1AssistantKeyPutMockHandler = (overrideResponse?: ConnectKeyResponse | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<ConnectKeyResponse> | ConnectKeyResponse), options?: RequestHandlerOptions) => {
-  return http.put('*/api/v1/assistant/key', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
+export const getPutAssistantKeyApiV1AssistantKeyPutMockHandler = (overrideResponse?: ConnectKeyResponse | ((info: Parameters<HttpResponseResolver<PathParams, ConnectKeyRequest>>[0]) => Promise<ConnectKeyResponse> | ConnectKeyResponse), options?: RequestHandlerOptions) => {
+  return http.put<PathParams, ConnectKeyRequest>('*/api/v1/assistant/key', async (info: Parameters<HttpResponseResolver<PathParams, ConnectKeyRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -58,8 +68,8 @@ export const getPutAssistantKeyApiV1AssistantKeyPutMockHandler = (overrideRespon
   }, options)
 }
 
-export const getDeleteAssistantKeyApiV1AssistantKeyDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/api/v1/assistant/key', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteAssistantKeyApiV1AssistantKeyDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete('*/api/v1/assistant/key', async (info: Parameters<HttpResponseResolver>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -68,8 +78,8 @@ export const getDeleteAssistantKeyApiV1AssistantKeyDeleteMockHandler = (override
   }, options)
 }
 
-export const getProbeAssistantKeyApiV1AssistantKeyTestPostMockHandler = (overrideResponse?: TestKeyResponse | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<TestKeyResponse> | TestKeyResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/assistant/key/test', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getProbeAssistantKeyApiV1AssistantKeyTestPostMockHandler = (overrideResponse?: TestKeyResponse | ((info: Parameters<HttpResponseResolver<PathParams, TestKeyRequest>>[0]) => Promise<TestKeyResponse> | TestKeyResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, TestKeyRequest>('*/api/v1/assistant/key/test', async (info: Parameters<HttpResponseResolver<PathParams, TestKeyRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   faker
@@ -22,9 +22,9 @@ import type {
 } from '../model/testKeyResponse.ts';
 
 
-export const getGetAssistantStatusApiV1AssistantStatusGetResponseMock = (overrideResponse: Partial<Extract<AssistantStatusResponse, object>> = {}): AssistantStatusResponse => ({connected: faker.datatype.boolean(), source: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.helpers.arrayElement(['user','server'] as const),null,]), undefined]), ...overrideResponse})
+export const getGetAssistantStatusApiV1AssistantStatusGetResponseMock = (overrideResponse: Partial<Extract<AssistantStatusResponse, object>> = {}): AssistantStatusResponse => ({connected: faker.datatype.boolean(), source: faker.helpers.arrayElement([faker.helpers.arrayElement(['user','server'] as const),null,]), ...overrideResponse})
 
 export const getPutAssistantKeyApiV1AssistantKeyPutResponseMock = (overrideResponse: Partial<Extract<ConnectKeyResponse, object>> = {}): ConnectKeyResponse => ({connected: true, source: "user", ...overrideResponse})
 
-export const getProbeAssistantKeyApiV1AssistantKeyTestPostResponseMock = (overrideResponse: Partial<Extract<TestKeyResponse, object>> = {}): TestKeyResponse => ({ok: faker.datatype.boolean(), detail: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), undefined]), ...overrideResponse})
+export const getProbeAssistantKeyApiV1AssistantKeyTestPostResponseMock = (overrideResponse: Partial<Extract<TestKeyResponse, object>> = {}): TestKeyResponse => ({ok: faker.datatype.boolean(), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
 

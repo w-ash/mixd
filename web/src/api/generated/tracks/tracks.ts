@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -78,6 +78,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -193,6 +213,18 @@ export type ListTracksApiV1TracksGetQueryResult = NonNullable<Awaited<ReturnType
 export type ListTracksApiV1TracksGetQueryError = HTTPValidationError
 
 
+/**
+ * List tracks with optional search, filters, sorting, and pagination.
+ *
+ * Supports both offset-based and cursor-based (keyset) pagination.
+ * When ``cursor`` is provided, it takes precedence over ``offset`` for
+ * O(1) page seeking regardless of depth.
+ *
+ * ``tag`` values are validated + normalized at the query boundary via
+ * ``TagString`` (invalid → 422); ``ListTracksCommand`` re-normalizes so
+ * non-web callers (CLI) match stored tags too.
+ * @summary List Tracks
+ */
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params: undefined |  ListTracksApiV1TracksGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -203,6 +235,18 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List tracks with optional search, filters, sorting, and pagination.
+ *
+ * Supports both offset-based and cursor-based (keyset) pagination.
+ * When ``cursor`` is provided, it takes precedence over ``offset`` for
+ * O(1) page seeking regardless of depth.
+ *
+ * ``tag`` values are validated + normalized at the query boundary via
+ * ``TagString`` (invalid → 422); ``ListTracksCommand`` re-normalizes so
+ * non-web callers (CLI) match stored tags too.
+ * @summary List Tracks
+ */
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params?: ListTracksApiV1TracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -213,14 +257,34 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List tracks with optional search, filters, sorting, and pagination.
+ *
+ * Supports both offset-based and cursor-based (keyset) pagination.
+ * When ``cursor`` is provided, it takes precedence over ``offset`` for
+ * O(1) page seeking regardless of depth.
+ *
+ * ``tag`` values are validated + normalized at the query boundary via
+ * ``TagString`` (invalid → 422); ``ListTracksCommand`` re-normalizes so
+ * non-web callers (CLI) match stored tags too.
+ * @summary List Tracks
+ */
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params?: ListTracksApiV1TracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * List tracks with optional search, filters, sorting, and pagination.
+ *
+ * Supports both offset-based and cursor-based (keyset) pagination.
+ * When ``cursor`` is provided, it takes precedence over ``offset`` for
+ * O(1) page seeking regardless of depth.
+ *
+ * ``tag`` values are validated + normalized at the query boundary via
+ * ``TagString`` (invalid → 422); ``ListTracksCommand`` re-normalizes so
+ * non-web callers (CLI) match stored tags too.
  * @summary List Tracks
  */
-
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params?: ListTracksApiV1TracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -313,6 +377,10 @@ export type GetTrackDetailApiV1TracksTrackIdGetQueryResult = NonNullable<Awaited
 export type GetTrackDetailApiV1TracksTrackIdGetQueryError = HTTPValidationError
 
 
+/**
+ * Get full track details with metadata, likes, plays, and playlist memberships.
+ * @summary Get Track Detail
+ */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -323,6 +391,10 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get full track details with metadata, likes, plays, and playlist memberships.
+ * @summary Get Track Detail
+ */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -333,14 +405,18 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get full track details with metadata, likes, plays, and playlist memberships.
+ * @summary Get Track Detail
+ */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Get full track details with metadata, likes, plays, and playlist memberships.
  * @summary Get Track Detail
  */
-
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -392,25 +468,11 @@ export const getMergeTrackApiV1TracksTrackIdMergePostUrl = (trackId: string,) =>
 export const mergeTrackApiV1TracksTrackIdMergePost = async (trackId: string,
     mergeTrackRequest: MergeTrackRequest, options?: Parameters<typeof customFetch>[1]): Promise<mergeTrackApiV1TracksTrackIdMergePostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<mergeTrackApiV1TracksTrackIdMergePostResponse>(getMergeTrackApiV1TracksTrackIdMergePostUrl(trackId),
+  return customFetch<mergeTrackApiV1TracksTrackIdMergePostResponse>(getMergeTrackApiV1TracksTrackIdMergePostUrl(trackId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mergeTrackRequest)
   }
 );}
@@ -454,6 +516,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type MergeTrackApiV1TracksTrackIdMergePostMutationVariables = {trackId: string;data: MergeTrackRequest}
 
     /**
+ * Merge a duplicate track into this track (winner).
  * @summary Merge Track
  */
 export const useMergeTrackApiV1TracksTrackIdMergePost = <TError = HTTPValidationError,
@@ -502,25 +565,11 @@ export const relinkMappingApiV1TracksTrackIdMappingsMappingIdPatch = async (trac
     mappingId: string,
     relinkMappingRequest: RelinkMappingRequest, options?: Parameters<typeof customFetch>[1]): Promise<relinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<relinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponse>(getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchUrl(trackId,mappingId),
+  return customFetch<relinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponse>(getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchUrl(trackId,mappingId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(relinkMappingRequest)
   }
 );}
@@ -564,6 +613,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchMutationVariables = {trackId: string;mappingId: string;data: RelinkMappingRequest}
 
     /**
+ * Relink a connector mapping to a different canonical track.
  * @summary Relink Mapping
  */
 export const useRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatch = <TError = HTTPValidationError,
@@ -659,6 +709,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteMutationVariables = {trackId: string;mappingId: string}
 
     /**
+ * Unlink a connector mapping from this track.
  * @summary Unlink Mapping
  */
 export const useUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDelete = <TError = HTTPValidationError,
@@ -754,6 +805,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMutationVariables = {trackId: string;mappingId: string}
 
     /**
+ * Set a mapping as the primary for its connector on this track.
  * @summary Set Primary Mapping
  */
 export const useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch = <TError = HTTPValidationError,
@@ -800,25 +852,11 @@ export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutUrl = (trackId:
 export const setTrackPreferenceApiV1TracksTrackIdPreferencePut = async (trackId: string,
     setPreferenceRequest: SetPreferenceRequest, options?: Parameters<typeof customFetch>[1]): Promise<setTrackPreferenceApiV1TracksTrackIdPreferencePutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<setTrackPreferenceApiV1TracksTrackIdPreferencePutResponse>(getSetTrackPreferenceApiV1TracksTrackIdPreferencePutUrl(trackId),
+  return customFetch<setTrackPreferenceApiV1TracksTrackIdPreferencePutResponse>(getSetTrackPreferenceApiV1TracksTrackIdPreferencePutUrl(trackId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setPreferenceRequest)
   }
 );}
@@ -862,6 +900,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetTrackPreferenceApiV1TracksTrackIdPreferencePutMutationVariables = {trackId: string;data: SetPreferenceRequest}
 
     /**
+ * Set a preference on a track. Source is always 'manual'.
  * @summary Set Track Preference
  */
 export const useSetTrackPreferenceApiV1TracksTrackIdPreferencePut = <TError = HTTPValidationError,
@@ -955,6 +994,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMutationVariables = {trackId: string}
 
     /**
+ * Remove a preference from a track. Idempotent — 204 even if none existed.
  * @summary Delete Track Preference
  */
 export const useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDelete = <TError = HTTPValidationError,
@@ -1004,25 +1044,11 @@ export const getAddTrackTagApiV1TracksTrackIdTagsPostUrl = (trackId: string,) =>
 export const addTrackTagApiV1TracksTrackIdTagsPost = async (trackId: string,
     addTagRequest: AddTagRequest, options?: Parameters<typeof customFetch>[1]): Promise<addTrackTagApiV1TracksTrackIdTagsPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<addTrackTagApiV1TracksTrackIdTagsPostResponse>(getAddTrackTagApiV1TracksTrackIdTagsPostUrl(trackId),
+  return customFetch<addTrackTagApiV1TracksTrackIdTagsPostResponse>(getAddTrackTagApiV1TracksTrackIdTagsPostUrl(trackId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(addTagRequest)
   }
 );}
@@ -1066,6 +1092,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AddTrackTagApiV1TracksTrackIdTagsPostMutationVariables = {trackId: string;data: AddTagRequest}
 
     /**
+ * Add a tag to a track. Source is always 'manual'.
+ *
+ * Re-tagging an already-tagged track returns 201 with ``changed=false``
+ * — the response tells the client whether a new row actually inserted.
  * @summary Add Track Tag
  */
 export const useAddTrackTagApiV1TracksTrackIdTagsPost = <TError = HTTPValidationError,
@@ -1165,6 +1195,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteTrackTagApiV1TracksTrackIdTagsTagDeleteMutationVariables = {trackId: string;tag: string}
 
     /**
+ * Remove a tag from a track. Idempotent — 204 even if the tag wasn't present.
+ *
+ * Path segments are URL-decoded by FastAPI before arriving here; the use
+ * case normalizes the value (lowercase/strip/etc.) so clients that send
+ * ``Mood%3AChill`` still match the stored ``mood:chill``.
  * @summary Delete Track Tag
  */
 export const useDeleteTrackTagApiV1TracksTrackIdTagsTagDelete = <TError = HTTPValidationError,
@@ -1216,25 +1251,11 @@ export const getBatchTagTracksApiV1TracksTagsBatchPostUrl = () => {
  */
 export const batchTagTracksApiV1TracksTagsBatchPost = async (batchTagRequest: BatchTagRequest, options?: Parameters<typeof customFetch>[1]): Promise<batchTagTracksApiV1TracksTagsBatchPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<batchTagTracksApiV1TracksTagsBatchPostResponse>(getBatchTagTracksApiV1TracksTagsBatchPostUrl(),
+  return customFetch<batchTagTracksApiV1TracksTagsBatchPostResponse>(getBatchTagTracksApiV1TracksTagsBatchPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(batchTagRequest)
   }
 );}
@@ -1278,6 +1299,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type BatchTagTracksApiV1TracksTagsBatchPostMutationVariables = {data: BatchTagRequest}
 
     /**
+ * Apply one tag to many tracks atomically.
+ *
+ * Batches are capped at 15,000 track_ids (enforced by the request
+ * schema's ``max_length``). An invalid tag rejects the whole batch —
+ * Pydantic surfaces the ValueError from ``normalize_tag`` as a 422
+ * before the use case runs, so the user never ends up with half-tagged
+ * tracks.
  * @summary Batch Tag Tracks
  */
 export const useBatchTagTracksApiV1TracksTagsBatchPost = <TError = HTTPValidationError,

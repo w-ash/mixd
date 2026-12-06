@@ -198,7 +198,7 @@ class MatchReviewRepository(BaseRepository[DBMatchReview, MatchReview]):
             )
         )
         result = await self.session.execute(stmt)
-        return frozenset(result.tuples().all())
+        return frozenset(result.all())
 
     @db_operation("update_review_status")
     async def update_review_status(self, review_id: UUID, status: str) -> MatchReview:
@@ -261,7 +261,7 @@ class MatchReviewRepository(BaseRepository[DBMatchReview, MatchReview]):
         # .all() materializes typed 2-tuples; dict() over that plain list avoids
         # the dict(Result) mapping-protocol misfire (Result exposes .keys(), so
         # dict() would treat it as a mapping and try to subscript it).
-        return dict(result.tuples().all())
+        return dict(result.all())
 
 
 def _extract_artist_names(artists_data: object) -> list[str]:

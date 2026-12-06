@@ -3,17 +3,15 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 
 export type ListTagsApiV1TagsGetParams = {
-/**
- * Trigram-filtered autocomplete query
- */
-q?: string | null;
-/**
- * @minimum 1
- * @maximum 500
- */
-limit?: number;
+  /** Trigram-filtered autocomplete query */
+  q?: string | null;
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
 };

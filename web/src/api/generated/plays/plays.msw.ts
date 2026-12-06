@@ -3,13 +3,14 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   HttpResponse,
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -29,8 +30,8 @@ import {
 export { getListPlaysApiV1PlaysGetResponseMock, getGetPlaysHistogramApiV1PlaysHistogramGetResponseMock } from './plays.faker.ts';
 
 
-export const getListPlaysApiV1PlaysGetMockHandler = (overrideResponse?: PlayListResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PlayListResponse> | PlayListResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/plays', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListPlaysApiV1PlaysGetMockHandler = (overrideResponse?: PlayListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PlayListResponse> | PlayListResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/plays', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -41,8 +42,8 @@ export const getListPlaysApiV1PlaysGetMockHandler = (overrideResponse?: PlayList
   }, options)
 }
 
-export const getGetPlaysHistogramApiV1PlaysHistogramGetMockHandler = (overrideResponse?: PlayHistogramResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<PlayHistogramResponse> | PlayHistogramResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/plays/histogram', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetPlaysHistogramApiV1PlaysHistogramGetMockHandler = (overrideResponse?: PlayHistogramResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PlayHistogramResponse> | PlayHistogramResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/plays/histogram', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

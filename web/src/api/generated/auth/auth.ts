@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useMutation,
@@ -58,6 +58,26 @@ import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -162,6 +182,22 @@ export type GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetQueryResult = Non
 export type GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetQueryError = HTTPValidationError
 
 
+/**
+ * Generate the OAuth authorization URL for the named connector.
+ *
+ * Dispatches via the connector registry: each OAuth-capable connector
+ * registers a ``build_auth_url`` callable (e.g. ``spotify/auth.py``,
+ * ``lastfm/auth.py``) that assembles the provider-specific URL. The
+ * CSRF + PKCE state factory is injected so security-sensitive DB state
+ * creation stays centralized in this file.
+ *
+ * Returns 404 for unknown services, 400 for connectors without a redirect
+ * authorization flow — only ``oauth`` connectors serve one. Apple Music's
+ * ``browser_bridge`` connects in-app via MusicKit JS (the SPA never calls
+ * this route for it), and ``token`` / ``none`` / ``coming_soon`` have no
+ * provider redirect at all.
+ * @summary Get Connector Auth Url
+ */
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -172,6 +208,22 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Generate the OAuth authorization URL for the named connector.
+ *
+ * Dispatches via the connector registry: each OAuth-capable connector
+ * registers a ``build_auth_url`` callable (e.g. ``spotify/auth.py``,
+ * ``lastfm/auth.py``) that assembles the provider-specific URL. The
+ * CSRF + PKCE state factory is injected so security-sensitive DB state
+ * creation stays centralized in this file.
+ *
+ * Returns 404 for unknown services, 400 for connectors without a redirect
+ * authorization flow — only ``oauth`` connectors serve one. Apple Music's
+ * ``browser_bridge`` connects in-app via MusicKit JS (the SPA never calls
+ * this route for it), and ``token`` / ``none`` / ``coming_soon`` have no
+ * provider redirect at all.
+ * @summary Get Connector Auth Url
+ */
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -182,14 +234,42 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Generate the OAuth authorization URL for the named connector.
+ *
+ * Dispatches via the connector registry: each OAuth-capable connector
+ * registers a ``build_auth_url`` callable (e.g. ``spotify/auth.py``,
+ * ``lastfm/auth.py``) that assembles the provider-specific URL. The
+ * CSRF + PKCE state factory is injected so security-sensitive DB state
+ * creation stays centralized in this file.
+ *
+ * Returns 404 for unknown services, 400 for connectors without a redirect
+ * authorization flow — only ``oauth`` connectors serve one. Apple Music's
+ * ``browser_bridge`` connects in-app via MusicKit JS (the SPA never calls
+ * this route for it), and ``token`` / ``none`` / ``coming_soon`` have no
+ * provider redirect at all.
+ * @summary Get Connector Auth Url
+ */
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Generate the OAuth authorization URL for the named connector.
+ *
+ * Dispatches via the connector registry: each OAuth-capable connector
+ * registers a ``build_auth_url`` callable (e.g. ``spotify/auth.py``,
+ * ``lastfm/auth.py``) that assembles the provider-specific URL. The
+ * CSRF + PKCE state factory is injected so security-sensitive DB state
+ * creation stays centralized in this file.
+ *
+ * Returns 404 for unknown services, 400 for connectors without a redirect
+ * authorization flow — only ``oauth`` connectors serve one. Apple Music's
+ * ``browser_bridge`` connects in-app via MusicKit JS (the SPA never calls
+ * this route for it), and ``token`` / ``none`` / ``coming_soon`` have no
+ * provider redirect at all.
  * @summary Get Connector Auth Url
  */
-
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -292,6 +372,13 @@ export type SpotifyCallbackAuthSpotifyCallbackGetQueryResult = NonNullable<Await
 export type SpotifyCallbackAuthSpotifyCallbackGetQueryError = HTTPValidationError
 
 
+/**
+ * Spotify OAuth callback — exchanges code for tokens, stores them.
+ *
+ * On success, redirects to /settings/integrations?auth=spotify&status=success.
+ * On failure, redirects to /settings/integrations?auth=spotify&status=error.
+ * @summary Spotify Callback
+ */
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params: undefined |  SpotifyCallbackAuthSpotifyCallbackGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -302,6 +389,13 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Spotify OAuth callback — exchanges code for tokens, stores them.
+ *
+ * On success, redirects to /settings/integrations?auth=spotify&status=success.
+ * On failure, redirects to /settings/integrations?auth=spotify&status=error.
+ * @summary Spotify Callback
+ */
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params?: SpotifyCallbackAuthSpotifyCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -312,14 +406,24 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Spotify OAuth callback — exchanges code for tokens, stores them.
+ *
+ * On success, redirects to /settings/integrations?auth=spotify&status=success.
+ * On failure, redirects to /settings/integrations?auth=spotify&status=error.
+ * @summary Spotify Callback
+ */
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params?: SpotifyCallbackAuthSpotifyCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Spotify OAuth callback — exchanges code for tokens, stores them.
+ *
+ * On success, redirects to /settings/integrations?auth=spotify&status=success.
+ * On failure, redirects to /settings/integrations?auth=spotify&status=error.
  * @summary Spotify Callback
  */
-
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params?: SpotifyCallbackAuthSpotifyCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -422,6 +526,13 @@ export type TidalCallbackAuthTidalCallbackGetQueryResult = NonNullable<Awaited<R
 export type TidalCallbackAuthTidalCallbackGetQueryError = HTTPValidationError
 
 
+/**
+ * Tidal OAuth callback — exchanges code for the token pair, stores it.
+ *
+ * On success, redirects to /settings/integrations?auth=tidal&status=success.
+ * On failure, redirects to /settings/integrations?auth=tidal&status=error.
+ * @summary Tidal Callback
+ */
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params: undefined |  TidalCallbackAuthTidalCallbackGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -432,6 +543,13 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tidal OAuth callback — exchanges code for the token pair, stores it.
+ *
+ * On success, redirects to /settings/integrations?auth=tidal&status=success.
+ * On failure, redirects to /settings/integrations?auth=tidal&status=error.
+ * @summary Tidal Callback
+ */
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params?: TidalCallbackAuthTidalCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -442,14 +560,24 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tidal OAuth callback — exchanges code for the token pair, stores it.
+ *
+ * On success, redirects to /settings/integrations?auth=tidal&status=success.
+ * On failure, redirects to /settings/integrations?auth=tidal&status=error.
+ * @summary Tidal Callback
+ */
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params?: TidalCallbackAuthTidalCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Tidal OAuth callback — exchanges code for the token pair, stores it.
+ *
+ * On success, redirects to /settings/integrations?auth=tidal&status=success.
+ * On failure, redirects to /settings/integrations?auth=tidal&status=error.
  * @summary Tidal Callback
  */
-
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params?: TidalCallbackAuthTidalCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -555,6 +683,16 @@ export type LastfmCallbackAuthLastfmCallbackGetQueryResult = NonNullable<Awaited
 export type LastfmCallbackAuthLastfmCallbackGetQueryError = HTTPValidationError
 
 
+/**
+ * Last.fm auth callback — exchanges token for permanent session key.
+ *
+ * Last.fm's web auth flow:
+ * 1. User authorized on last.fm, redirected here with ?token=TOKEN&_state=STATE
+ * 2. We validate the state to recover user_id
+ * 3. We call auth.getSession to exchange the token for a permanent session key
+ * 4. Session key stored in database, user redirected to /settings
+ * @summary Lastfm Callback
+ */
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params: undefined |  LastfmCallbackAuthLastfmCallbackGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -565,6 +703,16 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Last.fm auth callback — exchanges token for permanent session key.
+ *
+ * Last.fm's web auth flow:
+ * 1. User authorized on last.fm, redirected here with ?token=TOKEN&_state=STATE
+ * 2. We validate the state to recover user_id
+ * 3. We call auth.getSession to exchange the token for a permanent session key
+ * 4. Session key stored in database, user redirected to /settings
+ * @summary Lastfm Callback
+ */
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params?: LastfmCallbackAuthLastfmCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -575,14 +723,30 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Last.fm auth callback — exchanges token for permanent session key.
+ *
+ * Last.fm's web auth flow:
+ * 1. User authorized on last.fm, redirected here with ?token=TOKEN&_state=STATE
+ * 2. We validate the state to recover user_id
+ * 3. We call auth.getSession to exchange the token for a permanent session key
+ * 4. Session key stored in database, user redirected to /settings
+ * @summary Lastfm Callback
+ */
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params?: LastfmCallbackAuthLastfmCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Last.fm auth callback — exchanges token for permanent session key.
+ *
+ * Last.fm's web auth flow:
+ * 1. User authorized on last.fm, redirected here with ?token=TOKEN&_state=STATE
+ * 2. We validate the state to recover user_id
+ * 3. We call auth.getSession to exchange the token for a permanent session key
+ * 4. Session key stored in database, user redirected to /settings
  * @summary Lastfm Callback
  */
-
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params?: LastfmCallbackAuthLastfmCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -671,6 +835,13 @@ export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryResu
 export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryError = unknown
 
 
+/**
+ * Return the developer token the SPA feeds to ``MusicKit.configure()``.
+ *
+ * The developer token is browser-safe by design (it is embedded in every
+ * MusicKit page on the web); the signing key never leaves the server.
+ * @summary Get Musickit Config
+ */
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -681,6 +852,13 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return the developer token the SPA feeds to ``MusicKit.configure()``.
+ *
+ * The developer token is browser-safe by design (it is embedded in every
+ * MusicKit page on the web); the signing key never leaves the server.
+ * @summary Get Musickit Config
+ */
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -691,14 +869,24 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Return the developer token the SPA feeds to ``MusicKit.configure()``.
+ *
+ * The developer token is browser-safe by design (it is embedded in every
+ * MusicKit page on the web); the signing key never leaves the server.
+ * @summary Get Musickit Config
+ */
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Return the developer token the SPA feeds to ``MusicKit.configure()``.
+ *
+ * The developer token is browser-safe by design (it is embedded in every
+ * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -752,25 +940,11 @@ export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl = () =
  */
 export const storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost = async (appleMusicTokenRequest: AppleMusicTokenRequest, options?: Parameters<typeof customFetch>[1]): Promise<storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse>(getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl(),
+  return customFetch<storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse>(getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(appleMusicTokenRequest)
   }
 );}
@@ -814,6 +988,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables = {data: AppleMusicTokenRequest}
 
     /**
+ * Persist the Music User Token under the authenticated user.
+ *
+ * The storefront lookup is best-effort: Apple being unreachable must not
+ * fail the connect.
  * @summary Store Apple Music Token
  */
 export const useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost = <TError = HTTPValidationError,

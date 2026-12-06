@@ -52,7 +52,7 @@ from typing import Final, cast
 from psycopg import AsyncConnection, sql
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
-from sqlalchemy import Column, MetaData, Table, select
+from sqlalchemy import Column, ColumnElement, MetaData, Table, select
 from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.schema import CreateTable, DropTable
@@ -195,11 +195,13 @@ async def copy_insert_ignore_conflicts(
         return (0, 0)
 
     column_list = list(columns)
+    # Table columns looked up by name are typed Column[Any].
+    staged_columns = [
+        cast("ColumnElement[object]", staging.columns[name]) for name in column_list
+    ]
     insert_statement = (
         pg_insert(target)
-        .from_select(
-            column_list, select(*(staging.columns[name] for name in column_list))
-        )
+        .from_select(column_list, select(*staged_columns))
         .on_conflict_do_nothing(index_elements=list(conflict_columns))
         .returning(target.columns["id"])
     )

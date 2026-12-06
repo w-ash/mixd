@@ -77,7 +77,7 @@ class StatsRepository:
             total_playlists,
             total_liked,
             total_favorite_artists,
-        ) = (await self._session.execute(totals_stmt)).tuples().one()
+        ) = (await self._session.execute(totals_stmt)).one()
 
         # --- Query 2: service breakdowns (plays + likes) ---------------------
         plays_by_svc_stmt = (

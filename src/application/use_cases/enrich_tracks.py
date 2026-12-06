@@ -69,11 +69,8 @@ class EnrichmentConfig:
                 raise ValueError(
                     "Track metric names must be specified for external metadata enrichment"
                 )
-        elif self.enrichment_type == "play_history":
-            if not self.metrics:
-                raise ValueError(
-                    "Metrics must be specified for play history enrichment"
-                )
+        elif self.enrichment_type == "play_history" and not self.metrics:
+            raise ValueError("Metrics must be specified for play history enrichment")
 
 
 @define(frozen=True, slots=True)

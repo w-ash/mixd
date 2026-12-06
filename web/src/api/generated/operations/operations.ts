@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.1.3
+ * OpenAPI spec version: 0.12.1.4
  */
 import {
   useQuery
@@ -130,6 +130,15 @@ export type StreamOperationProgressApiV1OperationsOperationIdProgressGetQueryRes
 export type StreamOperationProgressApiV1OperationsOperationIdProgressGetQueryError = HTTPValidationError
 
 
+/**
+ * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Uses FastAPI's built-in EventSourceResponse encoding which provides:
+ * - Automatic 15s keep-alive pings (prevents proxy timeouts)
+ * - Cache-Control: no-cache and X-Accel-Buffering: no headers
+ * - Proper SSE wire-format encoding including multi-line data handling
+ * @summary Stream Operation Progress
+ */
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -140,6 +149,15 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Uses FastAPI's built-in EventSourceResponse encoding which provides:
+ * - Automatic 15s keep-alive pings (prevents proxy timeouts)
+ * - Cache-Control: no-cache and X-Accel-Buffering: no headers
+ * - Proper SSE wire-format encoding including multi-line data handling
+ * @summary Stream Operation Progress
+ */
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -150,14 +168,28 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Uses FastAPI's built-in EventSourceResponse encoding which provides:
+ * - Automatic 15s keep-alive pings (prevents proxy timeouts)
+ * - Cache-Control: no-cache and X-Accel-Buffering: no headers
+ * - Proper SSE wire-format encoding including multi-line data handling
+ * @summary Stream Operation Progress
+ */
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Uses FastAPI's built-in EventSourceResponse encoding which provides:
+ * - Automatic 15s keep-alive pings (prevents proxy timeouts)
+ * - Cache-Control: no-cache and X-Accel-Buffering: no headers
+ * - Proper SSE wire-format encoding including multi-line data handling
  * @summary Stream Operation Progress
  */
-
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -258,6 +290,18 @@ export type GetOperationSnapshotApiV1OperationsOperationIdSnapshotGetQueryResult
 export type GetOperationSnapshotApiV1OperationsOperationIdSnapshotGetQueryError = HTTPValidationError
 
 
+/**
+ * Persisted-state snapshot for an operation_id.
+ *
+ * Used by the frontend's watchdog (45 s without any SSE frame) to
+ * recover terminal state from the DB. Sweeper-marked-failed runs
+ * surface here even when the terminal SSE event was never delivered.
+ *
+ * 404 if the operation_id has no matching run row, or if the calling
+ * user doesn't own the workflow that produced it. Authorization is
+ * enforced inside the use case via the workflow lookup.
+ * @summary Get Operation Snapshot
+ */
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -268,6 +312,18 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Persisted-state snapshot for an operation_id.
+ *
+ * Used by the frontend's watchdog (45 s without any SSE frame) to
+ * recover terminal state from the DB. Sweeper-marked-failed runs
+ * surface here even when the terminal SSE event was never delivered.
+ *
+ * 404 if the operation_id has no matching run row, or if the calling
+ * user doesn't own the workflow that produced it. Authorization is
+ * enforced inside the use case via the workflow lookup.
+ * @summary Get Operation Snapshot
+ */
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -278,14 +334,34 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Persisted-state snapshot for an operation_id.
+ *
+ * Used by the frontend's watchdog (45 s without any SSE frame) to
+ * recover terminal state from the DB. Sweeper-marked-failed runs
+ * surface here even when the terminal SSE event was never delivered.
+ *
+ * 404 if the operation_id has no matching run row, or if the calling
+ * user doesn't own the workflow that produced it. Authorization is
+ * enforced inside the use case via the workflow lookup.
+ * @summary Get Operation Snapshot
+ */
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Persisted-state snapshot for an operation_id.
+ *
+ * Used by the frontend's watchdog (45 s without any SSE frame) to
+ * recover terminal state from the DB. Sweeper-marked-failed runs
+ * surface here even when the terminal SSE event was never delivered.
+ *
+ * 404 if the operation_id has no matching run row, or if the calling
+ * user doesn't own the workflow that produced it. Authorization is
+ * enforced inside the use case via the workflow lookup.
  * @summary Get Operation Snapshot
  */
-
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

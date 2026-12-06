@@ -96,7 +96,7 @@ class ArtistAliasRepository(BaseRepository[DBArtistAlias, ArtistAlias]):
             )
         )
         found: dict[str, list[UUID]] = {}
-        for name, connector_artist_id in result.tuples():
+        for name, connector_artist_id in result:
             spelling = requested.get(name.lower())
             if spelling is None:
                 continue
