@@ -159,24 +159,6 @@ Deferred from v0.7.6 to keep that sub-version focused on single-playlist prefere
     - **Shape (sketch, not spec)**: a stored agent task (prompt + schedule/trigger + effort budget) executed by the same chat loop headlessly; every mutation still lands as an operation-run record attributed to the agent; results delivered as a run-log entry + a summary the user reads next time they open chat. Mutation policy is the open design question — headless runs can't two-phase-confirm, so either scoped pre-authorization per task ("may edit these playlists") or propose-only mode (queue confirmations for the user) must come first.
     - **Activation trigger**: real demand after v0.9.1 ships — i.e., users repeatedly re-issuing the same maintenance conversations. Don't build speculatively; the interactive assistant must prove the capability surface first.
 
-## Tenancy hardening
-
-- **Make RLS actually enforce, or stop claiming it does** (L, added 2026-08-10) — The user is promised
-  multi-tenant isolation, and today it rests entirely on application-level `user_id` predicates: every
-  tenant table has RLS *enabled and forced*, and production connects as `neondb_owner` with
-  `rolbypassrls = true`, which supersedes `FORCE`. Measured during the v0.10.3 audit
-  ([findings](v0.10.3-audit-findings.md) C3/C7), where it let a match-before-create reuse another
-  tenant's canonical tracks — 20 of the user's plays ended up depending on `default`-owned rows through
-  a cascading FK. One missed predicate is currently a cross-tenant read with no backstop.
-
-    **Decisions to make**: a non-bypass application role is the obvious fix, but Neon's owner role is
-    what migrations and several scripts assume — so this is a connection-identity change, not a config
-    toggle. Alternative is to drop the RLS pretence and rely on predicates plus tests, which is at
-    least honest. Either way `CLAUDE.md`'s "multi-tenancy (RLS)" claim should match reality.
-
-    **Blocks**: nothing today (single real user), but it gates v1.0.0's invited testers — that is the
-    first moment a missed predicate stops being theoretical.
-
 ## Social & Infrastructure
 
 - **ActivityPub Federation** (XL) - Mastodon-style federation allowing independent Mixd instances to follow users across instances. Users on instance A could follow curators on instance B, see their public playlists and activity in their feed. Would use the ActivityPub protocol (W3C standard) for inter-instance communication. Significant complexity: federated identity, cross-instance content resolution, inbox/outbox delivery, signature verification, moderation across instances. Interesting long-term direction but adds an order of magnitude of infrastructure complexity to the social layer. Evaluate after v1.1.x social features prove out the single-instance model.
