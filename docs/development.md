@@ -20,7 +20,7 @@ uv run pytest && uv run mixd --help  # Verify installation
 
 - **Commands** → [CLAUDE.md](../CLAUDE.md#essential-commands)
 - **Architecture & Patterns** → [architecture/](architecture/README.md)
-- **Testing** → [CLAUDE.md](../CLAUDE.md#testing) (self-check + execution tiers), [testing-strategy](dev-setup-guide/testing-strategy.md)
+- **Testing** → [CLAUDE.md](../CLAUDE.md#testing) (self-check + execution tiers)
 - **Coding Standards** → `.claude/rules/python-conventions.md` (auto-loaded per file)
 
 ## Version Management
@@ -155,9 +155,7 @@ uv run alembic current
 
 ## Dependency Security
 
-Dependabot alerts are derived from GitHub's dependency graph, so when graph ingestion breaks, the alerts page still looks populated — it is just wrong. That is the dangerous failure mode, and this repo lived it: **every Dependabot job failed for over two months and nothing said so.**
-
-**The 2026 incident, because the shape of it recurs.** `.gitmodules` pinned `docs/dev-setup-guide` at a commit that existed only on one laptop — committed, never pushed. Dependabot always clones with `--recurse-submodules`, so its clone died at `job_repo_not_found`, and the `update_graph` job failed on every run from 2026-05-10. CI never noticed because `actions/checkout` here uses `submodules: false`. By the time anyone looked, the graph was wrong about 39 package versions, missing 10 outright, and carrying 56 stale extras — while 17 "open" Python alerts described vulnerabilities that had been patched for months.
+Dependabot alerts are derived from GitHub's dependency graph, so when graph ingestion breaks, the alerts page still looks populated — it is just wrong. That is the dangerous failure mode, and this repo lived it in 2026: a submodule pinned at an unpushed commit broke Dependabot's clone, **every Dependabot job failed for over two months, and nothing said so.**
 
 The lesson is diagnostic, not architectural: **when the graph looks stale, check whether the jobs that populate it are running before theorising about the parser.**
 

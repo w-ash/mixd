@@ -1,8 +1,6 @@
 # Proto-Personas
 
 > Proto-personas are hypothesis-based — no user research, just deliberate thinking about behaviors. Updated as understanding evolves.
->
-> Template: [dev-setup-guide/product-context.md](dev-setup-guide/product-context.md)
 
 ---
 

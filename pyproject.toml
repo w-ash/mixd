@@ -88,14 +88,6 @@ dev = [
 # ghcr.io/astral-sh/uv tag in Dockerfile must be bumped by hand to stay in step.
 required-version = ">=0.13,<0.14"
 
-# Undeclared-import detection (`uvx deptry .`, run in CI's Python job). Catches the
-# class of drift W1 fixed: code importing a package we only get transitively.
-[tool.deptry]
-# extend_exclude, not exclude — overwriting `exclude` would drop deptry's own
-# defaults (notably `tests`, whose dev-only imports would then all trip DEP004).
-# docs/dev-setup-guide is a vendored submodule, not our dependency contract.
-extend_exclude = ["docs/dev-setup-guide"]
-
 # Distributions whose import name differs from their PyPI name. Required, not
 # belt-and-braces: `uvx` runs deptry in its own isolated environment, so it can
 # never read our installed package metadata to infer these — without the map it
@@ -131,7 +123,7 @@ target-version = "py314"
 preview = true  # Enable latest lint rules and formatter improvements
 # Python 3.14 specific: Enhanced version-aware parsing
 output-format = "full"
-extend-exclude = ["vulture_whitelist.py", "docs/dev-setup-guide"]
+extend-exclude = ["vulture_whitelist.py"]
 
 [tool.ruff.lint]
 # Linting rules

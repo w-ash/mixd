@@ -28,7 +28,6 @@ jobs:
       # the previous main commit for a push. The vacuity ratchet compares to it.
       - uses: actions/checkout@v7
         with:
-          submodules: false
           fetch-depth: 2
 
       # Full version, not `@v10` — setup-uv stopped publishing major/minor tags at

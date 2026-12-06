@@ -3,17 +3,11 @@
 
 Dependabot alerts are derived from the dependency graph, so when graph
 ingestion breaks, every Python alert silently goes stale and a real CVE looks
-identical to the noise. That is not hypothetical here: a submodule pointing at
-an unpushed commit made Dependabot's clone fail, its ``update_graph`` job
-failed on every run from 2026-05-10, and nobody noticed for over two months. At
-discovery the graph was wrong about 39 package versions, missing 10 outright,
-and carrying 56 stale extras.
-
-Nothing in that failure mode is loud on its own — the alerts page looked
-populated, just wrong. This check is the alarm: it compares what GitHub
-*reports* against what the lockfile *says*, and is deliberately indifferent to
-*why* they diverge (a broken clone, a parser regression, a workflow that
-quietly stopped) so it keeps working when the next cause is a different one.
+identical to the noise, while the alerts page still looks populated. This
+check is the alarm: it compares what GitHub *reports* against what the
+lockfile *says*, and is deliberately indifferent to *why* they diverge (a
+broken clone, a parser regression, a workflow that quietly stopped) so it
+keeps working when the next cause is a different one.
 
 Run on a schedule, not per push — graph ingestion is asynchronous, so an
 immediate assertion after a lockfile change would flake.
