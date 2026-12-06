@@ -58,7 +58,7 @@ RUN pnpm build
 # ---------------------------------------------------------------------------
 # Stage 3: Runtime
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/w-ash/mixd" \
       org.opencontainers.image.description="Personal music metadata hub" \
