@@ -165,7 +165,7 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         # The state column is a plain string; writers store only PreferenceState
         # values, as the stats repository's identical count also assumes.
         rows = cast(
-            "list[tuple[PreferenceState, int]]",
+            list[tuple[PreferenceState, int]],
             (await self.session.execute(stmt)).all(),
         )
         return dict(rows)

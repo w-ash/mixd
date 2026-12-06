@@ -197,7 +197,7 @@ async def copy_insert_ignore_conflicts(
     column_list = list(columns)
     # Table columns looked up by name are typed Column[Any].
     staged_columns = [
-        cast("ColumnElement[object]", staging.columns[name]) for name in column_list
+        cast(ColumnElement[object], staging.columns[name]) for name in column_list
     ]
     insert_statement = (
         pg_insert(target)

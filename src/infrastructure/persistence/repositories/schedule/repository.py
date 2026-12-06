@@ -390,7 +390,7 @@ class ScheduleRepository(BaseRepository[DBSchedule, Schedule]):
         # Both are aggregates, so either is NULL when no row qualifies; the
         # column types SQLAlchemy infers omit that.
         next_due_at, oldest_claim_at = cast(
-            "tuple[datetime | None, datetime | None]",
+            tuple[datetime | None, datetime | None],
             (await self.session.execute(stmt)).one(),
         )
         candidates: list[datetime] = []

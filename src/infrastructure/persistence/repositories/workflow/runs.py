@@ -444,7 +444,7 @@ class WorkflowRunRepository:
         for row in rows:
             db_run = row[0]
             # Subquery columns are typed Any; the cast keeps Any out of counts.
-            completed = cast("int", row[1])
+            completed = cast(int, row[1])
             latest[db_run.workflow_id] = self.mapper.to_domain(
                 db_run, include_nodes=False, include_definition=False
             )

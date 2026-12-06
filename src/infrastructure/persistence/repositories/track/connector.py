@@ -1767,7 +1767,7 @@ class TrackConnectorRepository:
         # states the row shape at this one boundary instead of leaking Any into
         # every field below. avg() of an integer is a numeric.
         rows = cast(
-            "Sequence[tuple[str, str, int, int, Decimal, int, int, int, int, int, int]]",
+            Sequence[tuple[str, str, int, int, Decimal, int, int, int, int, int, int]],
             result.all(),
         )
         return [

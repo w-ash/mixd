@@ -703,7 +703,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         # cannot choose among returning()'s fixed-arity overloads for a starred
         # argument, so the statement's row type is stated here.
         returning = cast(
-            "ReturningInsert[*tuple[object, ...]]",
+            ReturningInsert[*tuple[object, ...]],
             on_conflict.returning(
                 cols.id, literal_column("xmax = 0", Boolean()), *cols.live_key
             ),
