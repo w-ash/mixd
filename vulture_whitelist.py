@@ -223,3 +223,4 @@ accepted_at  # Pydantic field on SseRunAcceptedEvent — SSE wire field, never r
 
 # --- SQLAlchemy typing ---
 ReturningInsert  # named only inside a string cast() in repositories/_shared/mapping.py
+Decimal  # named only inside a string cast() in repositories/track/connector.py
