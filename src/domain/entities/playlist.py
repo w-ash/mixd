@@ -300,6 +300,9 @@ class ConnectorPlaylist:
     items: list[ConnectorPlaylistItem] = field(
         factory=list
     )  # Single field for track items
+    # False when the service returned no tracks but did not say that there are
+    # none. Then ``items`` is empty and must not be read as an empty playlist.
+    tracks_known: bool = True
     owner: str | None = None
     owner_id: str | None = None
     is_public: bool = False

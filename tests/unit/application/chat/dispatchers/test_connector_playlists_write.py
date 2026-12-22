@@ -126,7 +126,7 @@ class TestExecManageConnectorPlaylist:
             failed=[
                 RefreshFailure(
                     connector_playlist_identifier=ConnectorPlaylistIdentifier("def"),
-                    message="not found",
+                    error=ValueError("not found"),
                 )
             ],
         )

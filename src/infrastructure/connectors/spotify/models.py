@@ -174,9 +174,9 @@ class SpotifyPlaylist(SpotifyBaseModel):
     snapshot_id: str | None = Field(default=None)
     images: NullSafeList[dict[str, str | int | None]] = Field(default_factory=list)
     followers: SpotifyFollowers | None = Field(default=None)
-    items: SpotifyPaginatedPlaylistItems = Field(
-        default_factory=SpotifyPaginatedPlaylistItems
-    )
+    # None when Spotify withholds the tracks: it returns only metadata for a
+    # playlist that the user does not own. An empty playlist has a page.
+    items: SpotifyPaginatedPlaylistItems | None = Field(default=None)
 
 
 class SpotifySnapshotResponse(SpotifyBaseModel):

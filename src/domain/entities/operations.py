@@ -432,11 +432,13 @@ class PlaySource:
 #   ``resolved``     — play resolution phase, connector plays resolved
 #   ``imported``     — Spotify likes import; Last.fm import (``domain/results``)
 #   ``exported``     — Last.fm likes export
+#   ``assignments_processed`` — bulk apply of playlist assignments
 _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
     "track_plays",
     "resolved",
     "imported",
     "exported",
+    "assignments_processed",
 })
 
 # Metadata keys carrying the per-item failures of a partially-failed run. The

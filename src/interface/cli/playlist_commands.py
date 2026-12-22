@@ -1029,11 +1029,11 @@ def import_spotify(
     views = listing.playlists
 
     if all_not_imported:
-        target_views = (
-            [v for v in views if v.import_status == "not_imported"]
-            if not_imported
-            else views
-        )
+        target_views = [
+            v
+            for v in views
+            if v.accessible and (not not_imported or v.import_status == "not_imported")
+        ]
         resolved_ids = [v.connector_playlist_identifier for v in target_views]
         if not resolved_ids:
             console.print(
@@ -1319,7 +1319,7 @@ def apply_assignments() -> None:
     except Exception as e:
         handle_cli_error(e, "Apply assignments failed")
 
-    if result.assignments_processed == 0:
+    if result.assignments_processed == 0 and not result.skipped:
         console.print(
             "[yellow]No active assignments to apply. "
             "Use `mixd playlist assign` to create one.[/yellow]"
@@ -1340,7 +1340,14 @@ def apply_assignments() -> None:
         table.add_row(
             "Conflicts (logged)", str(result.conflicts_logged), style="yellow"
         )
+    for skip in result.skipped:
+        err_console.print(
+            f"[yellow]Skipped:[/yellow] {skip.connector_playlist_identifier} — "
+            f"{skip.message}. What it applied earlier stays."
+        )
     console.print(table)
+    if not result.assignments_processed:
+        raise typer.Exit(1)
 
 
 def _resolve_connector_playlist_id(ref: str):

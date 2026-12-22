@@ -250,6 +250,7 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             raw_metadata=db_model.raw_metadata,
             snapshot_id=db_model.snapshot_id,
             items=items,
+            tracks_known=bool(items) or db_model.raw_metadata.get("total_tracks") == 0,
             last_updated=db_model.last_updated,
         )
 

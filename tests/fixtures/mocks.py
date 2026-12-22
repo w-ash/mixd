@@ -527,12 +527,14 @@ def make_mock_tag_repo(**overrides) -> NonCallableMagicMock:
 def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ConnectorPlaylistRepositoryProtocol`."""
     repo = protocol_mock(ConnectorPlaylistRepositoryProtocol)
-    repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp: cp)
+    repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp, **_: cp)
+    repo.has_seen.return_value = overrides.pop("has_seen", True)
+    repo.has_user_listing.return_value = overrides.pop("has_user_listing", False)
     repo.list_summaries_by_connector.return_value = overrides.pop(
         "list_summaries_by_connector", []
     )
-    repo.find_by_ids.return_value = overrides.pop("find_by_ids", [])
-    repo.bulk_upsert_models.side_effect = overrides.pop("bulk_upsert_models", list)
+    repo.find_by_identifiers.return_value = overrides.pop("find_by_identifiers", [])
+    repo.get_identifiers.return_value = overrides.pop("get_identifiers", {})
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -553,10 +555,6 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     )
     repo.list_for_connector_playlist.return_value = overrides.pop(
         "list_for_connector_playlist", []
-    )
-    repo.list_for_connector_playlist_ids.side_effect = overrides.pop(
-        "list_for_connector_playlist_ids",
-        lambda ids, **kw: {},
     )
     repo.create_assignments.side_effect = overrides.pop(
         "create_assignments", lambda assignments, **kw: list(assignments)

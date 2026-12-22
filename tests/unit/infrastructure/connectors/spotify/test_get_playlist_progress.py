@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
+import pytest
+
 
 def _track(idx: int) -> dict:
     """Minimal Spotify track JSON for playlist item pagination."""
@@ -128,6 +130,67 @@ class TestGetPlaylistOnPage:
 
         # Initial page emits 100/250; then one emit per get_next_page result.
         assert reported == [(100, 250), (200, 250), (250, 250)]
+
+    async def test_a_failed_page_fails_the_fetch(self) -> None:
+        """A short list would read as tracks that left the playlist."""
+        from src.infrastructure.connectors.spotify.models import SpotifyPlaylist
+        from src.infrastructure.connectors.spotify.operations import (
+            SpotifyOperations,
+            SpotifyPaginationError,
+        )
+
+        first = _playlist_response([_playlist_item(i) for i in range(100)], total=250)
+        first["items"]["next"] = "cursor-page2"
+        client = AsyncMock()
+        client.get_playlist.return_value = SpotifyPlaylist.model_validate(first)
+        client.get_current_user_id.return_value = "me"
+        client.get_next_page.return_value = None
+
+        with pytest.raises(SpotifyPaginationError, match="only 100 of 250"):
+            await SpotifyOperations(client=client).get_playlist_with_all_tracks("pid")
+
+    @pytest.mark.parametrize(
+        ("items", "known", "total"),
+        [
+            pytest.param(None, False, None, id="absent"),
+            pytest.param(_items_page([], None, 0), True, 0, id="empty"),
+            pytest.param(_items_page([], None, 3), False, 3, id="counted-only"),
+        ],
+    )
+    async def test_withheld_tracks_are_not_an_empty_playlist(
+        self, items: dict | None, known: bool, total: int | None
+    ) -> None:
+        """Spotify returns only metadata for a playlist of another user."""
+        from src.infrastructure.connectors.spotify.models import SpotifyPlaylist
+        from src.infrastructure.connectors.spotify.operations import SpotifyOperations
+
+        body = _playlist_response([], total=0)
+        del body["items"]
+        if items is not None:
+            body["items"] = items
+        client = AsyncMock()
+        client.get_playlist.return_value = SpotifyPlaylist.model_validate(body)
+        client.get_current_user_id.return_value = "someone-else"
+
+        playlist = await SpotifyOperations(client=client).get_playlist_with_all_tracks(
+            "pid"
+        )
+
+        assert playlist.name == "Drive Home"
+        assert playlist.items == []
+        assert playlist.tracks_known is known
+        assert playlist.raw_metadata["total_tracks"] == total
+
+    async def test_no_answer_is_an_outage(self) -> None:
+        """The client suppresses an outage to None."""
+        from src.domain.exceptions import ServiceUnavailableError
+        from src.infrastructure.connectors.spotify.operations import SpotifyOperations
+
+        client = AsyncMock()
+        client.get_playlist.return_value = None
+
+        with pytest.raises(ServiceUnavailableError, match="Spotify did not return"):
+            await SpotifyOperations(client=client).get_playlist_with_all_tracks("pid")
 
     async def test_callback_exception_does_not_break_fetch(self) -> None:
         """Progress emission is best-effort — a raising callback is swallowed

@@ -27,11 +27,12 @@ from src.infrastructure.connectors._shared.token_storage import (
     get_token_storage,
 )
 from src.infrastructure.connectors.discovery import discover_connectors
-from src.infrastructure.persistence.database.models import DBConnectorPlaylist
+from src.infrastructure.persistence.database.models import DBUserConnectorPlaylist
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import user_context
 from src.interface.api.rate_limit import InMemoryRateLimiter
 import src.interface.api.routes.connectors as connectors_route
+from tests.fixtures.db_seeds import seed_db_connector_playlist
 from tests.fixtures.tenants import TEST_USER_ID
 from tests.integration.api.conftest import client_for
 
@@ -203,20 +204,15 @@ class TestSpotifyPlaylistBrowse:
         connector.
         """
         async with get_system_session() as session:
+            cached = await seed_db_connector_playlist(
+                session,
+                name="Cached Playlist",
+                is_public=True,
+                raw_metadata={"total_tracks": 42},
+            )
             session.add(
-                DBConnectorPlaylist(
-                    connector_name="spotify",
-                    connector_playlist_identifier="sp_test_1",
-                    name="Cached Playlist",
-                    description=None,
-                    owner="alice",
-                    owner_id="alice_id",
-                    is_public=True,
-                    collaborative=False,
-                    follower_count=0,
-                    items=[],
-                    raw_metadata={"total_tracks": 42},
-                    last_updated=datetime.now(UTC),
+                DBUserConnectorPlaylist(
+                    user_id=TEST_USER_ID, connector_playlist_id=cached.id, listed=True
                 )
             )
             await session.commit()

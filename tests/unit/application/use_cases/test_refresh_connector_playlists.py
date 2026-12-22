@@ -89,7 +89,7 @@ class TestConnectorThreading:
         )
 
         uow.get_connector_playlist_repository().find_by_identifiers.assert_awaited_once_with(
-            "tidal", ["td1"]
+            "tidal", ["td1"], user_id="default"
         )
         uow.get_service_connector_provider().get_connector.assert_called_with("tidal")
         assert list(result.succeeded) == ["td1"]

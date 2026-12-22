@@ -15,6 +15,9 @@ from uuid import UUID, uuid4, uuid7
 import pytest
 
 from src.application.chat.pending_actions import PendingAction
+from src.application.use_cases.apply_playlist_assignments import (
+    ApplyPlaylistAssignmentsResult,
+)
 from src.domain.entities import OperationResult
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import JsonDict
@@ -176,10 +179,13 @@ class TestImportConnectorPlaylists:
         assert envelope["status"] == "operation_started"
 
 
+_NOTHING_APPLIED = ApplyPlaylistAssignmentsResult(0, 0, 0, 0, 0, 0)
+
+
 class TestApplyPlaylistAssignments:
     async def test_bulk_all_assignments_default_connector(self) -> None:
         capturing = _CapturingLaunch()
-        run_uc = AsyncMock(return_value=Mock())
+        run_uc = AsyncMock(return_value=_NOTHING_APPLIED)
         action = _action(
             "apply_playlist_assignments",
             {"connector_name": None, "assignment_ids": None},
@@ -201,7 +207,7 @@ class TestApplyPlaylistAssignments:
 
     async def test_specific_assignment_ids_parsed_to_uuids(self) -> None:
         capturing = _CapturingLaunch()
-        run_uc = AsyncMock(return_value=Mock())
+        run_uc = AsyncMock(return_value=_NOTHING_APPLIED)
         aid = uuid4()
         action = _action(
             "apply_playlist_assignments",

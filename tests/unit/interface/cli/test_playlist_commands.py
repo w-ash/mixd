@@ -16,6 +16,9 @@ import pytest
 from typer.testing import CliRunner
 
 from src.application.services.connector_playlist_sync_service import RefreshFailure
+from src.application.use_cases.apply_playlist_assignments import (
+    ApplyPlaylistAssignmentsResult,
+)
 from src.application.use_cases.import_connector_playlist_as_canonical import (
     CanonicalImportFailure,
     CanonicalImportOutcome,
@@ -30,11 +33,16 @@ from src.application.use_cases.refresh_connector_playlists import (
     RefreshConnectorPlaylistsResult,
 )
 from src.domain.entities.playlist_link import SyncDirection
+from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.interface.cli.app import app
 from tests.fixtures import TEST_USER_ID, plain
 
 runner = CliRunner()
 
+_APPLY_PATCH = (
+    "src.application.use_cases.apply_playlist_assignments."
+    "run_apply_playlist_assignments"
+)
 _IMPORT_PATCH = (
     "src.application.use_cases.import_connector_playlist_as_canonical."
     "run_import_connector_playlists_as_canonical"
@@ -54,6 +62,7 @@ def _view(
     *,
     status: ImportStatus = "not_imported",
     track_count: int = 10,
+    accessible: bool = True,
 ) -> ConnectorPlaylistView:
     return ConnectorPlaylistView(
         connector_playlist_identifier=identifier,
@@ -67,6 +76,7 @@ def _view(
         collaborative=False,
         is_public=False,
         import_status=status,
+        accessible=accessible,
     )
 
 
@@ -217,6 +227,21 @@ class TestImportSpotifyAllNotImported:
         assert sent_ids == {"sp2", "sp3"}
         assert "Traceback" not in result.output
 
+    def test_skips_a_playlist_that_the_account_no_longer_shows(self) -> None:
+        views = [_view("sp1", "Mine"), _view("lost", "lost", accessible=False)]
+        import_mock = AsyncMock(return_value=_empty_import_result())
+
+        with (
+            patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
+            patch(_IMPORT_PATCH, import_mock),
+        ):
+            result = runner.invoke(app, ["playlist", "import-spotify", "--all"])
+
+        assert result.exit_code == 0, result.output
+        assert import_mock.await_args.kwargs["connector_playlist_identifiers"] == [
+            "sp1"
+        ]
+
     def test_summary_counts_succeeded_and_skipped_playlists(self) -> None:
         # Two imported, one unchanged: distinct counts, so a swap shows.
         views = [_view("sp1", "A"), _view("sp2", "B"), _view("sp3", "C")]
@@ -334,6 +359,34 @@ class TestAssignmentValidation:
         assert "Traceback" not in result.output
 
 
+class TestApplyAssignments:
+    @pytest.mark.parametrize(("processed", "exit_code"), [(1, 0), (0, 1)])
+    def test_names_each_skipped_playlist(self, processed: int, exit_code: int) -> None:
+        applied = ApplyPlaylistAssignmentsResult(
+            preferences_applied=0,
+            preferences_cleared=0,
+            tags_applied=0,
+            tags_cleared=0,
+            conflicts_logged=0,
+            assignments_processed=processed,
+            skipped=[
+                RefreshFailure(
+                    connector_playlist_identifier=ConnectorPlaylistIdentifier(cid),
+                    error=ValueError("no access"),
+                )
+                for cid in ("sp1", "sp2")
+            ],
+        )
+        with patch(_APPLY_PATCH, AsyncMock(return_value=applied)):
+            result = runner.invoke(app, ["playlist", "apply-assignments"])
+
+        assert result.exit_code == exit_code, result.output
+        output = plain(result.output)
+        assert "sp1 — no access" in output
+        assert "sp2 — no access" in output
+        assert "No active assignments" not in output
+
+
 class TestImportSpotifyRefresh:
     """``--refresh`` forwards force=True to the import use case."""
 
@@ -411,7 +464,7 @@ class TestRefreshSpotify:
             failed=[
                 RefreshFailure(
                     connector_playlist_identifier="sp1",
-                    message="cache refresh failed",
+                    error=ValueError("cache refresh failed"),
                 )
             ],
         )

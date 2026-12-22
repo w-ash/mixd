@@ -239,6 +239,7 @@ class TestPlaylistSourceConnector:
         mockuow = MagicMock()
         wf_ctx = AsyncMock()
         wf_ctx.use_cases = MagicMock()
+        wf_ctx.user_id = "workflow-owner"
 
         async def _call_service(fn):
             return await fn(mockuow)
@@ -306,7 +307,9 @@ class TestPlaylistSourceConnector:
                 {"playlist_id": "sp-abc", "connector": "spotify"},
             )
 
-        mock_sync.assert_awaited_once_with("spotify", "sp-abc", uow)
+        mock_sync.assert_awaited_once_with(
+            "spotify", "sp-abc", uow, user_id="workflow-owner"
+        )
         mock_upsert.assert_awaited_once()
         call_args = mock_upsert.call_args
         assert call_args.args[:4] == (cp, "spotify", "sp-abc", uow)

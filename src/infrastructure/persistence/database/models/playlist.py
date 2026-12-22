@@ -94,6 +94,43 @@ class DBConnectorPlaylist(BaseEntity):
     )
 
 
+class DBUserConnectorPlaylist(BaseEntity):
+    """One connector playlist that a user's own service account has shown them.
+
+    ``connector_playlists`` is a cache that all users share, so a read on behalf
+    of a user joins this table. A row lets the user read the cached metadata.
+    """
+
+    __tablename__: str = "user_connector_playlists"
+    __table_args__: tuple[SchemaItem, ...] = (
+        UniqueConstraint(
+            "user_id", "connector_playlist_id", name="uq_user_connector_playlists_pair"
+        ),
+        Index(
+            "ix_user_connector_playlists_connector_playlist_id",
+            "connector_playlist_id",
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(), nullable=False)
+    connector_playlist_id: Mapped[UuidType] = mapped_column(
+        PgUuidCol(as_uuid=True),
+        ForeignKey(
+            "connector_playlists.id",
+            ondelete="CASCADE",
+            # The generated name is longer than PostgreSQL's 63 characters.
+            name="fk_user_connector_playlists_connector_playlist_id",
+        ),
+    )
+    # True when the account's playlist listing returned the playlist, False when
+    # the user reached it only by its identifier. A new listing replaces the
+    # listed rows and leaves the others.
+    listed: Mapped[bool]
+    # The version whose tracks the user's own fetch returned. The user may read
+    # the cached tracks only while the shared row still holds that version.
+    tracks_snapshot_id: Mapped[str | None] = mapped_column(String(64), default=None)
+
+
 class DBPlaylistMapping(BaseEntity):
     """External service playlist mappings.
 
@@ -304,6 +341,7 @@ class DBPlaylistAssignment(BaseEntity):
     __table_args__: tuple[SchemaItem, ...] = (
         UniqueConstraint(
             "connector_playlist_id",
+            "user_id",
             "action_type",
             "action_value",
             name="uq_playlist_assignments_action",

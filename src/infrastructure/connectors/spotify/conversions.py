@@ -120,7 +120,7 @@ def convert_spotify_track_to_connector(
 def convert_spotify_playlist_to_connector(
     spotify_playlist: SpotifyPlaylist | Mapping[str, JsonValue],
 ) -> ConnectorPlaylist:
-    """Convert Spotify playlist data to ConnectorPlaylist domain model."""
+    """Convert Spotify playlist metadata to a ConnectorPlaylist without tracks."""
     playlist = (
         spotify_playlist
         if isinstance(spotify_playlist, SpotifyPlaylist)
@@ -140,10 +140,11 @@ def convert_spotify_playlist_to_connector(
         collaborative=playlist.collaborative,
         follower_count=playlist.followers.total if playlist.followers else None,
         raw_metadata={
-            "items_href": playlist.items.href,
+            "items_href": playlist.items.href if playlist.items else None,
             "images": playlist.images,
-            "total_tracks": playlist.items.total,
+            "total_tracks": playlist.items.total if playlist.items else None,
         },
+        tracks_known=False,
         snapshot_id=playlist.snapshot_id,
         last_updated=datetime.now(UTC),
     )

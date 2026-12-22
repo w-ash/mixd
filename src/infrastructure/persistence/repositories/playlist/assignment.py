@@ -67,27 +67,12 @@ class PlaylistAssignmentRepository(
             self.model_class.connector_playlist_id == connector_playlist_id,
         ])
 
-    @db_operation("list_for_connector_playlist_ids")
-    async def list_for_connector_playlist_ids(
-        self, connector_playlist_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, list[PlaylistAssignment]]:
-        if not connector_playlist_ids:
-            return {}
-        rows = await self.find_by([
-            self.model_class.user_id == user_id,
-            self.model_class.connector_playlist_id.in_(connector_playlist_ids),
-        ])
-        grouped: dict[UUID, list[PlaylistAssignment]] = {}
-        for row in rows:
-            grouped.setdefault(row.connector_playlist_id, []).append(row)
-        return grouped
-
     @db_operation("create_assignments")
     async def create_assignments(
         self, assignments: Sequence[PlaylistAssignment], *, user_id: str
     ) -> list[PlaylistAssignment]:
-        """Insert assignments. Duplicates on (connector_playlist_id, action_type,
-        action_value) are silently skipped via ON CONFLICT DO NOTHING."""
+        """Insert assignments. The user's duplicates on (connector_playlist_id,
+        action_type, action_value) are silently skipped via ON CONFLICT DO NOTHING."""
         if not assignments:
             return []
 
@@ -115,6 +100,7 @@ class PlaylistAssignmentRepository(
                 .on_conflict_do_nothing(
                     index_elements=[
                         self.model_class.connector_playlist_id,
+                        self.model_class.user_id,
                         self.model_class.action_type,
                         self.model_class.action_value,
                     ],

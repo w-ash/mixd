@@ -119,7 +119,7 @@ class PlaylistReconciliationEngine:
         canonical = await uow.get_playlist_repository().get_playlist_by_id(
             link.playlist_id, user_id=user_id
         )
-        remote_cp = await self._fetch_remote(link, uow)
+        remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
         if direction == SyncDirection.PUSH:
             external = await external_as_playlist(remote_cp, uow, user_id=user_id)
             plan = self._push_plan(canonical, external, remote_cp.connector_name)
@@ -151,7 +151,7 @@ class PlaylistReconciliationEngine:
         canonical = await uow.get_playlist_repository().get_playlist_by_id(
             link.playlist_id, user_id=user_id
         )
-        remote_cp = await self._fetch_remote(link, uow)
+        remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
         base_repo = uow.get_playlist_sync_base_repository()
 
         # Each path plans and applies against its own inputs, then returns the
@@ -215,13 +215,14 @@ class PlaylistReconciliationEngine:
         return ReconcileResult(direction=direction, skipped=True)
 
     async def _fetch_remote(
-        self, link: PlaylistLink, uow: UnitOfWorkProtocol
+        self, link: PlaylistLink, uow: UnitOfWorkProtocol, *, user_id: str
     ) -> ConnectorPlaylist:
         """Fetch the live external playlist (and refresh its cache row)."""
         return await sync_connector_playlist(
             link.connector_name,
             ConnectorPlaylistIdentifier(link.connector_playlist_identifier),
             uow,
+            user_id=user_id,
         )
 
     @staticmethod

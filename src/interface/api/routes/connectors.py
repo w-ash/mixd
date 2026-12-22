@@ -11,6 +11,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.application.runner import execute_use_case
+from src.application.services.connector_playlist_sync_service import (
+    forget_playlist_access,
+)
 from src.application.services.play_poll_policy import (
     get_play_polling_state,
     set_play_polling,
@@ -207,6 +210,7 @@ async def delete_connector_token(
     config = _require_connector(service)
     if config["auth_method"] not in CREDENTIAL_AUTH_METHODS:
         raise HTTPException(status_code=400, detail=f"Cannot disconnect {service}")
+    await forget_playlist_access(service, user_id=user_id)
     await get_token_storage().delete_token(service, user_id)
     if (on_disconnect := config.get("on_disconnect")) is not None:
         await on_disconnect(user_id)
@@ -281,10 +285,12 @@ async def list_connector_playlists(
 ) -> ConnectorPlaylistBrowseResponse:
     """List the user's playlists on the given connector for the browser dialog.
 
-    Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
-    is true. Per-playlist ``import_status`` reflects whether this user has
-    already linked the connector playlist into Mixd. Connectors that don't
-    declare ``playlist_import`` in their capabilities return 501.
+    Shows only the playlists that the user's own account has returned. Reads
+    them from the cache once the account has been listed; ``force_refresh``, or
+    a first visit, lists the account again. Per-playlist ``import_status``
+    reflects whether this user has already linked the connector playlist into
+    Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+    return 501.
     """
     _require_connector(service, capability="playlist_import")
     command = ListConnectorPlaylistsCommand(

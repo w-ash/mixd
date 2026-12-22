@@ -31,6 +31,7 @@ from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from tests.fixtures import (
     make_connector_playlist,
+    make_connector_playlist_item,
     make_mock_metric_config,
     make_mock_uow_with_connector,
     make_playlist,
@@ -42,7 +43,7 @@ def _cp(identifier: str, name: str = "Chill", snapshot_id: str | None = "snap"):
     return make_connector_playlist(
         connector_playlist_identifier=identifier,
         name=name,
-        items=[],
+        items=[make_connector_playlist_item("t1", 0)],
         snapshot_id=snapshot_id,
     )
 

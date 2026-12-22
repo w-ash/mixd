@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
+from src.domain.exceptions import PlaylistAccessRefusedError
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from src.infrastructure.connectors.spotify.models import SpotifyPaginatedPlaylistItems
 
@@ -273,3 +274,31 @@ class TestComprehensiveErrorClassification:
             f"Method {method_name} expected 3 calls for rate limit error, "
             f"got {mock_request.call_count}"
         )
+
+    @pytest.mark.parametrize("status", [403, 404])
+    async def test_a_playlist_refusal_is_not_an_outage(
+        self, fast_retry_client, status: int
+    ) -> None:
+        """The caller withdraws the user's access on a refusal, and only then."""
+        with (
+            patch.object(
+                SpotifyAPIClient,
+                "_request_json",
+                AsyncMock(side_effect=make_httpx_error(status)),
+            ),
+            pytest.raises(PlaylistAccessRefusedError, match="playlist p1"),
+        ):
+            await fast_retry_client.get_playlist("p1")
+
+    @pytest.mark.parametrize(
+        "error",
+        [make_httpx_error(401), make_httpx_error(503), make_network_error()],
+        ids=["401", "503", "network"],
+    )
+    async def test_other_playlist_failures_are_not_refusals(
+        self, fast_retry_client, error: Exception
+    ) -> None:
+        with patch.object(
+            SpotifyAPIClient, "_request_json", AsyncMock(side_effect=error)
+        ):
+            assert await fast_retry_client.get_playlist("p1") is None

@@ -5,14 +5,20 @@ commit envelope, the ``plural`` suffix, and ``require_bool``.
 """
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
 
-from src.application.chat.dispatchers._common import confirmed, plural, require_bool
+from src.application.chat.dispatchers._common import (
+    commit,
+    confirmed,
+    plural,
+    require_bool,
+)
 from src.domain.entities.pending_action import PendingAction
 from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import ToolExecutionError
+from src.domain.exceptions import ServiceUnavailableError, ToolExecutionError
 
 
 def _action(description: str = "Delete tag 'gym'") -> PendingAction:
@@ -54,6 +60,17 @@ class TestConfirmed:
         result = confirmed(_action(), "delete", description="overridden")
 
         assert result["description"] == "overridden"
+
+
+async def test_commit_tells_the_model_that_the_service_did_not_answer() -> None:
+    async def _fail(_factory: object, *, user_id: str) -> None:
+        raise ServiceUnavailableError("Spotify did not answer.")
+
+    with (
+        patch("src.application.chat.dispatchers._common.execute_use_case", _fail),
+        pytest.raises(ToolExecutionError, match="Spotify did not answer"),
+    ):
+        await commit(AsyncMock(), "alice", not_found="gone", invalid_prefix="bad")
 
 
 class TestPlural:

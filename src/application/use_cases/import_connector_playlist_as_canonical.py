@@ -178,7 +178,7 @@ class ImportConnectorPlaylistsAsCanonicalUseCase:
             cached_by_id: dict[str, ConnectorPlaylist] = {
                 cp.connector_playlist_identifier: cp
                 for cp in await cp_repo.find_by_identifiers(
-                    command.connector_name, unique_ids
+                    command.connector_name, unique_ids, user_id=command.user_id
                 )
             }
             new_ids = [c for c in unique_ids if c not in existing_by_id]
@@ -258,6 +258,7 @@ class ImportConnectorPlaylistsAsCanonicalUseCase:
                 command.connector_name,
                 new_ids,
                 uow,
+                user_id=command.user_id,
                 cached_by_id=cached_by_id,
                 on_page_factory=on_page_factory,
                 force=command.force,

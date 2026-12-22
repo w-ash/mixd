@@ -23,6 +23,7 @@ from uuid import UUID
 from src.application.chat.pending_actions import PendingAction
 from src.application.services.progress_broker import get_progress_broker
 from src.application.use_cases.apply_playlist_assignments import (
+    apply_to_operation_result,
     run_apply_playlist_assignments,
 )
 from src.application.use_cases.import_connector_playlist_as_canonical import (
@@ -169,11 +170,13 @@ async def _launch_apply_playlist_assignments(
     )
 
     async def _apply(emitter: OperationBoundEmitter) -> object:
-        return await run_apply_playlist_assignments(
-            user_id=user_id,
-            connector_name=connector_name,
-            assignment_ids=assignment_ids,
-            progress_emitter=emitter,
+        return apply_to_operation_result(
+            await run_apply_playlist_assignments(
+                user_id=user_id,
+                connector_name=connector_name,
+                assignment_ids=assignment_ids,
+                progress_emitter=emitter,
+            )
         )
 
     resp = await launch_sse_operation(

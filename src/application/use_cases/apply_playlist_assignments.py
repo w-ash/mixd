@@ -7,7 +7,11 @@ shared ``should_override`` source-priority rule. Per-apply membership
 snapshots let us diff against the prior run and clear assignment-sourced
 metadata for tracks that dropped out of the playlist.
 
-Caller is responsible for refreshing the connector cache first.
+Caller is responsible for refreshing the connector cache first. The service
+answers for a playlist whose current tracks the user's own fetch has not
+returned. If it refuses, withholds the tracks, or cannot be reached, the
+assignments are skipped: what they wrote earlier stays, and the result reports
+them.
 """
 
 from collections.abc import Sequence
@@ -16,8 +20,18 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.services.connector_playlist_sync_service import (
+    RefreshFailure,
+    get_current_connector_playlists,
+)
+from src.application.use_cases._shared.batch_commit import commit_batch
 from src.config import get_logger
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
+from src.domain.entities.operations import (
+    RESOLUTION_FAILURES_KEY,
+    OperationResult,
+    SummaryMetricCollection,
+)
+from src.domain.entities.playlist import SPOTIFY_CONNECTOR, ConnectorPlaylist
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
@@ -32,6 +46,10 @@ from src.domain.entities.progress import (
     ProgressEmitter,
     create_progress_event,
     tracked_operation,
+)
+from src.domain.entities.shared import (
+    ConnectorPlaylistIdentifier,
+    JsonDict,
 )
 from src.domain.entities.tag import TagEvent, TrackTag
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -56,6 +74,79 @@ class ApplyPlaylistAssignmentsResult:
     tags_cleared: int
     conflicts_logged: int
     assignments_processed: int
+    # One entry for each playlist whose assignments were skipped.
+    skipped: Sequence[RefreshFailure] = ()
+
+    def raise_if_skipped(self) -> None:
+        """Raise the reason for the first skip.
+
+        For a caller that applies one assignment and answers at once.
+        """
+        for failure in self.skipped:
+            raise failure.error
+
+
+def apply_to_operation_result(
+    result: ApplyPlaylistAssignmentsResult,
+) -> OperationResult:
+    """Map a background apply onto the result that its audit row records.
+
+    A skipped playlist counts as an error, so the run ends as ``partial``, or as
+    ``error`` if nothing was applied. It names each playlist and the reason.
+    """
+    metrics = SummaryMetricCollection()
+    metrics.add(
+        "assignments_processed", result.assignments_processed, "Assignments Applied"
+    )
+    metrics.add("tags_applied", result.tags_applied, "Tags Applied")
+    metrics.add("tags_cleared", result.tags_cleared, "Tags Cleared")
+    metrics.add("preferences_applied", result.preferences_applied, "Ratings Applied")
+    metrics.add("preferences_cleared", result.preferences_cleared, "Ratings Cleared")
+    metadata: JsonDict = {}
+    if result.skipped:
+        metrics.add("errors", len(result.skipped), "Playlists Skipped")
+        metadata[RESOLUTION_FAILURES_KEY] = [
+            {
+                "connector_playlist_identifier": str(f.connector_playlist_identifier),
+                "message": f.message,
+            }
+            for f in result.skipped
+        ]
+    return OperationResult(
+        operation_name="apply_playlist_assignments",
+        summary_metrics=metrics,
+        metadata=metadata,
+    )
+
+
+async def _load_playlists(
+    connector_name: str,
+    connector_playlist_ids: Sequence[UUID],
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> tuple[dict[UUID, ConnectorPlaylist], list[RefreshFailure]]:
+    """Load the playlists with their tracks, and say why any are missing.
+
+    The service answers for a playlist whose current tracks the user's own fetch
+    has not returned.
+    """
+    cp_repo = uow.get_connector_playlist_repository()
+    id_by_identifier = {
+        ConnectorPlaylistIdentifier(identifier): cp_id
+        for cp_id, identifier in (
+            await cp_repo.get_identifiers(connector_name, connector_playlist_ids)
+        ).items()
+    }
+    playlists, failures = await get_current_connector_playlists(
+        connector_name, list(id_by_identifier), uow, user_id=user_id
+    )
+    await commit_batch(uow)
+    return {
+        cp_id: playlists[identifier]
+        for identifier, cp_id in id_by_identifier.items()
+        if identifier in playlists
+    }, failures
 
 
 def _parse_added_at(raw: str | None) -> datetime:
@@ -114,7 +205,6 @@ class ApplyPlaylistAssignmentsUseCase:
         to forward five repo handles through the call signature.
         """
         assignment_repo = uow.get_playlist_assignment_repository()
-        cp_repo = uow.get_connector_playlist_repository()
         connector_repo = uow.get_connector_repository()
         pref_repo = uow.get_preference_repository()
         tag_repo = uow.get_tag_repository()
@@ -124,23 +214,19 @@ class ApplyPlaylistAssignmentsUseCase:
             assignments_by_cp.setdefault(a.connector_playlist_id, []).append(a)
 
         # When assignment_ids is None the assignments span every connector;
-        # only this command's connector may pair its identifiers below.
-        cached_cps = await cp_repo.find_by_ids(list(assignments_by_cp))
-        cached_by_db_id = {
-            cp.id: cp
-            for cp in cached_cps
-            if cp.connector_name == command.connector_name
-        }
+        # only the playlists of this command's connector are loaded.
+        playlists, skipped = await _load_playlists(
+            command.connector_name,
+            list(assignments_by_cp),
+            uow,
+            user_id=command.user_id,
+        )
 
-        all_connections: list[tuple[str, str]] = []
-        for cp_id in assignments_by_cp:
-            cp = cached_by_db_id.get(cp_id)
-            if cp is None:
-                continue
-            all_connections.extend(
-                (command.connector_name, item.connector_track_identifier)
-                for item in cp.items
-            )
+        all_connections = [
+            (command.connector_name, item.connector_track_identifier)
+            for cp in playlists.values()
+            for item in cp.items
+        ]
         track_by_key = (
             await connector_repo.find_tracks_by_connectors(
                 all_connections, user_id=command.user_id
@@ -154,19 +240,11 @@ class ApplyPlaylistAssignmentsUseCase:
         current_members_by_assignment: dict[UUID, list[PlaylistAssignmentMember]] = {}
         conflicts_logged = 0
         now = datetime.now(UTC)
-        total = len(assignments)
+        total = sum(len(assignments_by_cp[cp_id]) for cp_id in playlists)
         processed = 0
 
-        for cp_id, cp_assignments in assignments_by_cp.items():
-            cp = cached_by_db_id.get(cp_id)
-            if cp is None:
-                logger.warning(
-                    "Skipping assignment: cached ConnectorPlaylist not found",
-                    connector_playlist_id=cp_id,
-                )
-                continue
-
-            for assignment in cp_assignments:
+        for cp_id, cp in playlists.items():
+            for assignment in assignments_by_cp[cp_id]:
                 members: list[PlaylistAssignmentMember] = []
                 for item in cp.items:
                     track = track_by_key.get((
@@ -220,6 +298,31 @@ class ApplyPlaylistAssignmentsUseCase:
                     )
                 )
 
+        prior_by_assignment = await assignment_repo.get_members_for_assignments(
+            [a.id for a in assignments], user_id=command.user_id
+        )
+        # What a skipped assignment wrote earlier still stands, also against the
+        # assignments that did run.
+        held_preferences: dict[UUID, PreferenceState] = {}
+        held_tags: set[tuple[UUID, str]] = set()
+        for assignment in assignments:
+            if assignment.id in current_members_by_assignment:
+                continue
+            for member in prior_by_assignment.get(assignment.id, []):
+                if assignment.action_type == "add_tag":
+                    held_tags.add((member.track_id, assignment.as_tag()))
+                else:
+                    state = assignment.as_preference_state()
+                    held = held_preferences.get(member.track_id)
+                    if held is None or PREFERENCE_ORDER[state] > PREFERENCE_ORDER[held]:
+                        held_preferences[member.track_id] = state
+
+        desired_preferences = {
+            track_id: (state, preferred_at)
+            for track_id, (state, preferred_at) in desired_preferences.items()
+            if (held := held_preferences.get(track_id)) is None
+            or PREFERENCE_ORDER[held] <= PREFERENCE_ORDER[state]
+        }
         preferences_applied = 0
         if desired_preferences:
             existing_prefs = await pref_repo.get_preferences(
@@ -270,16 +373,15 @@ class ApplyPlaylistAssignmentsUseCase:
                     user_id=command.user_id,
                 )
 
-        # Diff prior vs current members in one batched fetch; accumulate
+        # Diff prior vs current members of the assignments that ran; accumulate
         # cleared work across all assignments so the removal calls collapse
         # to two queries (one per metadata kind).
-        prior_by_assignment = await assignment_repo.get_members_for_assignments(
-            [a.id for a in assignments], user_id=command.user_id
-        )
         removed_pref_track_ids: set[UUID] = set()
         removed_tag_pairs: list[tuple[UUID, str]] = []
         for assignment in assignments:
-            current = current_members_by_assignment.get(assignment.id, [])
+            current = current_members_by_assignment.get(assignment.id)
+            if current is None:
+                continue
             current_track_ids = {m.track_id for m in current}
             prior_track_ids = {
                 m.track_id for m in prior_by_assignment.get(assignment.id, [])
@@ -288,10 +390,14 @@ class ApplyPlaylistAssignmentsUseCase:
             if not removed:
                 continue
             if assignment.action_type == "set_preference":
-                removed_pref_track_ids.update(removed)
+                removed_pref_track_ids.update(removed - held_preferences.keys())
             elif assignment.action_type == "add_tag":
                 tag_value = assignment.as_tag()
-                removed_tag_pairs.extend((tid, tag_value) for tid in removed)
+                removed_tag_pairs.extend(
+                    (tid, tag_value)
+                    for tid in removed
+                    if (tid, tag_value) not in held_tags
+                )
 
         preferences_cleared = 0
         if removed_pref_track_ids:
@@ -318,7 +424,8 @@ class ApplyPlaylistAssignmentsUseCase:
 
         logger.info(
             "Playlist assignment apply complete",
-            assignments=len(assignments),
+            assignments=processed,
+            playlists_skipped=len(skipped),
             preferences_applied=preferences_applied,
             preferences_cleared=preferences_cleared,
             tags_applied=tags_applied,
@@ -332,7 +439,8 @@ class ApplyPlaylistAssignmentsUseCase:
             tags_applied=tags_applied,
             tags_cleared=tags_cleared,
             conflicts_logged=conflicts_logged,
-            assignments_processed=len(assignments),
+            assignments_processed=processed,
+            skipped=skipped,
         )
 
 

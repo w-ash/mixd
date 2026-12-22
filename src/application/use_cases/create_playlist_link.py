@@ -11,6 +11,9 @@ from attrs import define, field
 from attrs.validators import min_len
 
 from src.application.connector_protocols import PlaylistConnector
+from src.application.services.connector_playlist_sync_service import (
+    sync_connector_playlist,
+)
 from src.application.use_cases._shared.command_validators import non_empty_string
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_connector,
@@ -56,9 +59,8 @@ class CreatePlaylistLinkUseCase:
     1. Verify canonical playlist exists
     2. Resolve and validate connector
     3. Parse the external playlist identifier (URL/URI → raw ID)
-    4. Fetch external playlist from connector (immediate validation)
-    5. Upsert DBConnectorPlaylist as cache
-    6. Create DBPlaylistMapping with sync_direction
+    4. Fetch the external playlist into the cache (immediate validation)
+    5. Create DBPlaylistMapping with sync_direction
     """
 
     async def execute(
@@ -80,19 +82,20 @@ class CreatePlaylistLinkUseCase:
                 command.connector_playlist_identifier
             )
 
-            # 4. Fetch external playlist (validates it exists)
+            # 4. Fetch and cache the external playlist (validates access)
             logger.info(
                 "Validating external playlist",
                 connector=command.connector,
                 external_id=raw_id,
             )
-            connector_playlist = await connector.get_playlist(raw_id)
+            connector_playlist = await sync_connector_playlist(
+                command.connector,
+                ConnectorPlaylistIdentifier(raw_id),
+                uow,
+                user_id=command.user_id,
+            )
 
-            # 5. Upsert connector playlist as cache
-            cp_repo = uow.get_connector_playlist_repository()
-            connector_playlist = await cp_repo.upsert_model(connector_playlist)
-
-            # 6. Create the link
+            # 5. Create the link
             link = PlaylistLink(
                 playlist_id=command.playlist_id,
                 connector_name=command.connector,

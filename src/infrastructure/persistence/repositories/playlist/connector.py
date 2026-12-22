@@ -1,15 +1,29 @@
 """Connector playlist repository implementation."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, select
+from attrs import evolve
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    delete,
+    exists,
+    func,
+    select,
+    tuple_,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.playlist import ConnectorPlaylistSummary
-from src.infrastructure.persistence.database.models import DBConnectorPlaylist
+from src.infrastructure.persistence.database.models import (
+    DBConnectorPlaylist,
+    DBUserConnectorPlaylist,
+)
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.playlist.mapper import (
     ConnectorPlaylistMapper,
@@ -21,10 +35,23 @@ from src.infrastructure.persistence.repositories.repo_decorator import db_operat
 logger = get_logger(__name__)
 
 
+def _seen_by(user_id: str, *conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+    """Match the cached playlists that the user's own account has shown them."""
+    return exists().where(
+        DBUserConnectorPlaylist.connector_playlist_id == DBConnectorPlaylist.id,
+        DBUserConnectorPlaylist.user_id == user_id,
+        *conditions,
+    )
+
+
 class ConnectorPlaylistRepository(
     BaseRepository[DBConnectorPlaylist, ConnectorPlaylist]
 ):
-    """Repository for connector playlist operations."""
+    """Repository for connector playlist operations.
+
+    The playlists are a cache that all users share. ``user_connector_playlists``
+    records who has seen which one.
+    """
 
     def __init__(self, session: AsyncSession) -> None:
         """Initialize repository with session and mapper."""
@@ -36,17 +63,19 @@ class ConnectorPlaylistRepository(
 
     @db_operation("upsert_model")
     async def upsert_model(
-        self, connector_playlist: ConnectorPlaylist
+        self, connector_playlist: ConnectorPlaylist, *, user_id: str
     ) -> ConnectorPlaylist:
-        """Upsert a connector playlist directly from a domain model.
+        """Upsert a connector playlist that the user's account returned.
 
-        This method preserves all properties of the domain model, including items.
+        Without ``tracks_known`` only the metadata is written: the shared row
+        keeps the tracks and the snapshot that another user's fetch cached.
 
         Args:
             connector_playlist: Complete domain model to persist
+            user_id: User whose account returned the playlist
 
         Returns:
-            Persisted connector playlist with ID
+            The same playlist with its stored ID, never another user's tracks
         """
         # Use lookup by connector name and ID
         lookup_attrs = {
@@ -68,23 +97,161 @@ class ConnectorPlaylistRepository(
                 "is_public",
                 "collaborative",
                 "follower_count",
-                "items",
                 "raw_metadata",
-                "snapshot_id",
                 "last_updated",
+                *(("items", "snapshot_id") if connector_playlist.tracks_known else ()),
             ]
         }
 
-        return await self.upsert(
+        stored = await self.upsert(
             lookup_attrs=lookup_attrs,
             create_attrs=create_attrs,
         )
+        await self._record_seen(
+            [stored.id],
+            user_id=user_id,
+            set_={
+                "tracks_snapshot_id": connector_playlist.snapshot_id
+                if connector_playlist.tracks_known
+                else None
+            },
+        )
+        return evolve(connector_playlist, id=stored.id)
+
+    async def _record_seen(
+        self,
+        connector_playlist_ids: Sequence[UUID],
+        *,
+        user_id: str,
+        set_: Mapping[str, object],
+    ) -> None:
+        """Record that the user's account returned these playlists.
+
+        A row that exists keeps every column that ``set_`` does not name.
+        """
+        if not connector_playlist_ids:
+            return
+        rows: list[dict[str, object]] = [
+            {
+                "user_id": user_id,
+                "connector_playlist_id": cp_id,
+                "listed": False,
+                **set_,
+            }
+            for cp_id in connector_playlist_ids
+        ]
+        self._add_timestamps(rows)
+        stmt = pg_insert(DBUserConnectorPlaylist).values(rows)
+        await self.session.execute(
+            stmt.on_conflict_do_update(
+                constraint="uq_user_connector_playlists_pair",
+                set_={**set_, "updated_at": stmt.excluded.updated_at},
+            )
+        )
+
+    @db_operation("replace_user_listing")
+    async def replace_user_listing(
+        self,
+        connector: str,
+        connector_playlists: Sequence[ConnectorPlaylist],
+        *,
+        user_id: str,
+    ) -> None:
+        """Make this the complete set of playlists that the user's account lists.
+
+        A listing has no tracks, so the cached ``items`` stay as they are. The
+        ``snapshot_id`` that dates them becomes NULL when the listing has another
+        one. On a new row they are empty and NULL. The next read of the tracks
+        then asks the service.
+        """
+        # Listings of two users overlap. One row order for all prevents deadlocks.
+        connector_playlists = sorted(
+            connector_playlists, key=lambda cp: cp.connector_playlist_identifier
+        )
+        entities = [
+            ConnectorPlaylistMapper.to_values_dict(cp) for cp in connector_playlists
+        ]
+        for entity in entities:
+            del entity["items"], entity["snapshot_id"]
+        await self.bulk_upsert(
+            entities,
+            lookup_keys=["connector_name", "connector_playlist_identifier"],
+            return_models=False,
+        )
+        versions = [
+            (cp.connector_playlist_identifier, cp.snapshot_id)
+            for cp in connector_playlists
+            if cp.snapshot_id is not None
+        ]
+        if versions:
+            await self.session.execute(
+                update(DBConnectorPlaylist)
+                .where(
+                    DBConnectorPlaylist.connector_name == connector,
+                    DBConnectorPlaylist.connector_playlist_identifier.in_([
+                        identifier for identifier, _ in versions
+                    ]),
+                    tuple_(
+                        DBConnectorPlaylist.connector_playlist_identifier,
+                        DBConnectorPlaylist.snapshot_id,
+                    ).not_in(versions),
+                )
+                .values(snapshot_id=None)
+            )
+        # Only the ids: the rows carry every cached track.
+        listed_ids = (
+            await self.session.scalars(
+                select(DBConnectorPlaylist.id).where(
+                    DBConnectorPlaylist.connector_name == connector,
+                    DBConnectorPlaylist.connector_playlist_identifier.in_([
+                        cp.connector_playlist_identifier for cp in connector_playlists
+                    ]),
+                )
+            )
+        ).all()
+        await self._record_seen(listed_ids, user_id=user_id, set_={"listed": True})
+        await self.session.execute(
+            delete(DBUserConnectorPlaylist).where(
+                DBUserConnectorPlaylist.user_id == user_id,
+                DBUserConnectorPlaylist.listed,
+                DBUserConnectorPlaylist.connector_playlist_id.in_(
+                    select(DBConnectorPlaylist.id).where(
+                        DBConnectorPlaylist.connector_name == connector
+                    )
+                ),
+                DBUserConnectorPlaylist.connector_playlist_id.not_in(listed_ids),
+            )
+        )
+
+    @db_operation("has_user_listing")
+    async def has_user_listing(self, connector: str, *, user_id: str) -> bool:
+        """Tell whether the cache holds a listing of the user's account."""
+        stmt = select(
+            exists().where(
+                DBUserConnectorPlaylist.user_id == user_id,
+                DBUserConnectorPlaylist.listed,
+                DBUserConnectorPlaylist.connector_playlist_id == DBConnectorPlaylist.id,
+                DBConnectorPlaylist.connector_name == connector,
+            )
+        )
+        return bool(await self.session.scalar(stmt))
+
+    @db_operation("has_seen")
+    async def has_seen(self, connector_playlist_id: UUID, *, user_id: str) -> bool:
+        """Tell whether the user's own account has shown them this playlist."""
+        stmt = select(
+            exists().where(
+                DBUserConnectorPlaylist.user_id == user_id,
+                DBUserConnectorPlaylist.connector_playlist_id == connector_playlist_id,
+            )
+        )
+        return bool(await self.session.scalar(stmt))
 
     @db_operation("list_summaries_by_connector")
     async def list_summaries_by_connector(
-        self, connector: str
+        self, connector: str, *, user_id: str
     ) -> list[ConnectorPlaylistSummary]:
-        """List every cached playlist for a connector (cross-user cache).
+        """List the connector's cached playlists that the user has seen.
 
         An explicit column projection: every metadata column plus
         ``jsonb_array_length(items)``, so the items array is counted in
@@ -113,7 +280,7 @@ class ConnectorPlaylistRepository(
                 DBConnectorPlaylist.last_updated,
                 item_count.label("item_count"),
             )
-            .where(DBConnectorPlaylist.connector_name == connector)
+            .where(DBConnectorPlaylist.connector_name == connector, _seen_by(user_id))
             .order_by(DBConnectorPlaylist.name)
         )
         rows = (await self.session.execute(stmt)).all()
@@ -121,45 +288,56 @@ class ConnectorPlaylistRepository(
 
     @db_operation("find_by_identifiers")
     async def find_by_identifiers(
-        self, connector: str, identifiers: Sequence[str]
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
     ) -> list[ConnectorPlaylist]:
-        """Fetch the named connector playlists in one round-trip."""
+        """Fetch the named playlists whose cached tracks the user's fetch returned."""
         if not identifiers:
             return []
         stmt = self.select().where(
             self.model_class.connector_name == connector,
             self.model_class.connector_playlist_identifier.in_(identifiers),
+            _seen_by(
+                user_id,
+                DBUserConnectorPlaylist.tracks_snapshot_id
+                == DBConnectorPlaylist.snapshot_id,
+            ),
         )
         db_entities = await self._execute_query(stmt)
         return [await self.mapper.to_domain(db) for db in db_entities]
 
-    @db_operation("find_by_ids")
-    async def find_by_ids(self, ids: Sequence[UUID]) -> list[ConnectorPlaylist]:
-        """Fetch connector playlists by internal ID in one round-trip."""
-        if not ids:
-            return []
-        stmt = self.select().where(self.model_class.id.in_(ids))
-        db_entities = await self._execute_query(stmt)
-        return [await self.mapper.to_domain(db) for db in db_entities]
+    @db_operation("get_identifiers")
+    async def get_identifiers(
+        self, connector: str, ids: Sequence[UUID]
+    ) -> dict[UUID, str]:
+        """Map internal IDs to the connector's own identifiers."""
+        stmt = select(
+            DBConnectorPlaylist.id, DBConnectorPlaylist.connector_playlist_identifier
+        ).where(
+            DBConnectorPlaylist.connector_name == connector,
+            DBConnectorPlaylist.id.in_(ids),
+        )
+        rows = (await self.session.execute(stmt)).tuples().all()
+        return dict(rows)
 
-    @db_operation("bulk_upsert_models")
-    async def bulk_upsert_models(
-        self, connector_playlists: Sequence[ConnectorPlaylist]
-    ) -> list[ConnectorPlaylist]:
-        """Bulk upsert N connector playlists in a single round-trip.
-
-        Batch-first counterpart to ``upsert_model``; the single-row method
-        is the one-element degenerate case. Returns the persisted domain
-        models with IDs populated via RETURNING.
-        """
-        if not connector_playlists:
-            return []
-
-        entities = [
-            ConnectorPlaylistMapper.to_values_dict(cp) for cp in connector_playlists
-        ]
-        return await self.bulk_upsert(
-            entities,
-            lookup_keys=["connector_name", "connector_playlist_identifier"],
-            return_models=True,
+    @db_operation("forget")
+    async def forget(
+        self,
+        connector: str,
+        identifiers: Sequence[str] | None = None,
+        *,
+        user_id: str,
+    ) -> None:
+        """Withdraw the user's access to these cached playlists, or to all."""
+        playlist_ids = select(DBConnectorPlaylist.id).where(
+            DBConnectorPlaylist.connector_name == connector
+        )
+        if identifiers is not None:
+            playlist_ids = playlist_ids.where(
+                DBConnectorPlaylist.connector_playlist_identifier.in_(identifiers)
+            )
+        await self.session.execute(
+            delete(DBUserConnectorPlaylist).where(
+                DBUserConnectorPlaylist.user_id == user_id,
+                DBUserConnectorPlaylist.connector_playlist_id.in_(playlist_ids),
+            )
         )

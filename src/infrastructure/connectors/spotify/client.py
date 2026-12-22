@@ -22,7 +22,10 @@ from tenacity import AsyncRetrying
 from src.config import get_logger, settings
 from src.config.constants import SpotifyConstants
 from src.domain.entities.shared import JsonDict, JsonValue
-from src.domain.exceptions import SpotifyQuotaExhaustedError
+from src.domain.exceptions import (
+    PlaylistAccessRefusedError,
+    SpotifyQuotaExhaustedError,
+)
 from src.domain.repositories.play import RECENTLY_PLAYED_PAGE_LIMIT
 from src.infrastructure.connectors._shared.boundary import validated
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
@@ -476,13 +479,32 @@ class SpotifyAPIClient(BaseAPIClient):
     # -------------------------------------------------------------------------
 
     async def get_playlist(self, playlist_id: str) -> SpotifyPlaylist | None:
-        """Fetch a Spotify playlist with basic metadata."""
-        data = await self._json(
-            "get_spotify_playlist",
-            "GET",
-            f"/playlists/{playlist_id}",
-            params={"market": self.market},
-        )
+        """Fetch a Spotify playlist with basic metadata.
+
+        Raises:
+            PlaylistAccessRefusedError: Spotify answered 403 or 404. Every other
+                failure is suppressed to ``None``, as for the other reads.
+        """
+        try:
+            data = await self._api_call(
+                "get_spotify_playlist",
+                self._request_json,
+                "GET",
+                f"/playlists/{playlist_id}",
+                {"market": self.market},
+                None,
+                suppress=(httpx2.RequestError,),
+            )
+        except httpx2.HTTPStatusError as exc:
+            if exc.response.status_code in {
+                HTTPStatus.FORBIDDEN,
+                HTTPStatus.NOT_FOUND,
+            }:
+                raise PlaylistAccessRefusedError("spotify", playlist_id) from exc
+            surfaced = self._surface_suppressed_error(exc)
+            if surfaced is not None:
+                raise surfaced from exc
+            return None
         return _validated(SpotifyPlaylist, data, "a playlist") if data else None
 
     async def get_next_page(

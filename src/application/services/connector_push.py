@@ -190,7 +190,7 @@ async def push_tracklist_to_connector(
     canonical against itself and never actually pushed.
     """
     remote_cp = await sync_connector_playlist(
-        connector_name, connector_playlist_identifier, uow
+        connector_name, connector_playlist_identifier, uow, user_id=user_id
     )
     current = await external_as_playlist(remote_cp, uow, user_id=user_id)
 

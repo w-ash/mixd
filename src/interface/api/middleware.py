@@ -43,8 +43,10 @@ from src.domain.exceptions import (
     LastfmAuthRequiredError,
     NotFoundError,
     OptimisticLockError,
+    PlaylistTracksUnavailableError,
     ScheduleAlreadyExistsError,
     ScheduleInvariantError,
+    ServiceUnavailableError,
     SpotifyAuthRequiredError,
     SpotifyQuotaExhaustedError,
     TidalAuthRequiredError,
@@ -375,6 +377,16 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         TrackStillReferencedError,
         _simple_handler(TrackStillReferencedError, 409, "TRACK_STILL_REFERENCED"),
+    )
+    app.add_exception_handler(
+        PlaylistTracksUnavailableError,
+        _simple_handler(
+            PlaylistTracksUnavailableError, 422, "PLAYLIST_TRACKS_UNAVAILABLE"
+        ),
+    )
+    app.add_exception_handler(
+        ServiceUnavailableError,
+        _simple_handler(ServiceUnavailableError, 503, "SERVICE_UNAVAILABLE"),
     )
     app.add_exception_handler(ConfirmationRequiredError, confirmation_required_handler)
     app.add_exception_handler(WorkflowAlreadyRunningError, workflow_running_handler)

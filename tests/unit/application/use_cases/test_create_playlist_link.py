@@ -44,9 +44,6 @@ def _make_uow_with_playlist(playlist: Playlist | None = None) -> MagicMock:
     # Ownership gate: the playlist exists and belongs to the acting user
     uow.get_playlist_repository().is_owned_by.return_value = True
 
-    # Connector playlist repo upserts
-    uow.get_connector_playlist_repository().upsert_model.side_effect = lambda cp: cp
-
     # Link repo creates links
     def create_link(link: PlaylistLink, *, user_id: str) -> PlaylistLink:
         from attrs import evolve
@@ -127,7 +124,7 @@ class TestCreatePlaylistLinkHappyPath:
         )
 
         uow.get_connector_playlist_repository().upsert_model.assert_awaited_once_with(
-            fetched.return_value
+            fetched.return_value, user_id="test-user"
         )
         assert result.link.connector_playlist_name == "Road Trip"
         uow.commit.assert_awaited_once()

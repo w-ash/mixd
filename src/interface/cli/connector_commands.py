@@ -6,6 +6,9 @@ from typing import Annotated
 from rich.table import Table
 import typer
 
+from src.application.services.connector_playlist_sync_service import (
+    forget_playlist_access,
+)
 from src.application.services.play_poll_policy import (
     stop_play_polling_after_disconnect,
     sync_play_polling_after_auth,
@@ -119,6 +122,8 @@ def auth_spotify() -> None:
             # on the built TypedDict instead.
             token_to_save["account_name"] = display_name
         token_to_save = stamp_account_id(token_to_save, account_id)
+        # The new grant can be for another Spotify account.
+        await forget_playlist_access("spotify", user_id=user_id)
         await storage.save_token("spotify", user_id, token_to_save)
 
         # Same hook as the web callback — a grant covering recently-played means
@@ -190,6 +195,7 @@ def disconnect_connector(
             raise ValueError(f"{service} does not store credentials to disconnect")
 
         user_id = get_cli_user_id()
+        await forget_playlist_access(service, user_id=user_id)
         await get_token_storage().delete_token(service, user_id)
         if service == "spotify":
             await stop_play_polling_after_disconnect(user_id)

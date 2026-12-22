@@ -14,7 +14,7 @@ from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _seed_cp() -> UUID:
-    """Persist a bare ConnectorPlaylist via the public upsert path.
+    """Persist an empty ConnectorPlaylist that the user's account returned.
 
     No canonical Playlist or PlaylistLink — we exercise the assignment
     flow's Epic 7 decoupling (assignments bind to DBConnectorPlaylist).
@@ -23,15 +23,20 @@ async def _seed_cp() -> UUID:
     cp = make_connector_playlist(
         connector_playlist_identifier=f"sp_{uid}",
         name=f"CP {uid}",
+        snapshot_id="snap",
+        raw_metadata={"total_tracks": 0},
     )
 
     async def _do(uow):
         async with uow:
-            saved = await uow.get_connector_playlist_repository().bulk_upsert_models([
-                cp
-            ])
+            repo = uow.get_connector_playlist_repository()
+            await repo.replace_user_listing("spotify", [cp], user_id=TEST_USER_ID)
+            _ = await repo.upsert_model(cp, user_id=TEST_USER_ID)
             await uow.commit()
-            return saved[0].id
+            [saved] = await repo.list_summaries_by_connector(
+                "spotify", user_id=TEST_USER_ID
+            )
+            return saved.id
 
     return await execute_use_case(_do, user_id=TEST_USER_ID)
 

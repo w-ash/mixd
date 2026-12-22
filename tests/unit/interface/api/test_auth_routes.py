@@ -67,10 +67,15 @@ class TestCompleteSpotifyAuthAccountId:
                 "src.interface.api.routes.auth.sync_play_polling_after_auth",
                 AsyncMock(),
             ),
+            patch(
+                "src.interface.api.routes.auth.forget_playlist_access", AsyncMock()
+            ) as forget_access,
         ):
             response = await _complete_spotify_auth("code", None, "user-1")
 
         assert "status=success" in response.headers["location"]
+        # The new account must not see the old one's playlists.
+        forget_access.assert_awaited_once_with("spotify", user_id="user-1")
         storage.save_token.assert_awaited_once()
         service, user_id, saved = storage.save_token.await_args.args
         assert service == "spotify"
@@ -79,3 +84,19 @@ class TestCompleteSpotifyAuthAccountId:
         assert saved["extra_data"]["account_id"] == "acct-web-123"
         # authorized_at (stamped by exchange_code) survives the account_id merge.
         assert saved["extra_data"]["authorized_at"] == 1_700_000_000
+
+
+async def test_web_disconnect_withdraws_playlist_access() -> None:
+    """The next account must not see the old one's playlists."""
+    from src.interface.api.routes import connectors
+
+    storage = AsyncMock()
+    with (
+        patch.object(connectors, "get_token_storage", return_value=storage),
+        patch.object(connectors, "stop_play_polling_after_disconnect", AsyncMock()),
+        patch.object(connectors, "forget_playlist_access", AsyncMock()) as forget,
+    ):
+        await connectors.delete_connector_token("spotify", user_id="user-1")
+
+    forget.assert_awaited_once_with("spotify", user_id="user-1")
+    storage.delete_token.assert_awaited_once_with("spotify", "user-1")

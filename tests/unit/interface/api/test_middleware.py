@@ -10,11 +10,14 @@ route must yield the same actionable 409 shape, not a 500.
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pytest
 
 from src.domain.exceptions import (
     AppleMusicAuthRequiredError,
     DiscogsAuthRequiredError,
     DiscogsInvalidTokenError,
+    PlaylistTracksUnavailableError,
+    ServiceUnavailableError,
     SpotifyAuthRequiredError,
     SpotifyQuotaExhaustedError,
     ToolExecutionError,
@@ -37,6 +40,14 @@ def _app() -> FastAPI:
     @app.get("/tool-boom")
     async def _tool_boom() -> None:
         raise ToolExecutionError("bad tool args")
+
+    @app.get("/outage-boom")
+    async def _outage_boom() -> None:
+        raise ServiceUnavailableError("Spotify did not answer.")
+
+    @app.get("/withheld-boom")
+    async def _withheld_boom() -> None:
+        raise PlaylistTracksUnavailableError("spotify", "Mix")
 
     @app.get("/quota-boom")
     async def _quota_boom() -> None:
@@ -117,6 +128,30 @@ class TestSpotifyQuotaExhaustedHandler:
         body = resp.json()
         assert body["error"]["code"] == "SPOTIFY_QUOTA_EXHAUSTED"
         assert "quota" in body["error"]["message"].lower()
+
+
+class TestServiceAnswerHandlers:
+    """A service that gives no data is a stated reason, not an opaque 500."""
+
+    @pytest.mark.parametrize(
+        ("path", "status", "code", "message"),
+        [
+            ("/outage-boom", 503, "SERVICE_UNAVAILABLE", "Spotify did not answer."),
+            (
+                "/withheld-boom",
+                422,
+                "PLAYLIST_TRACKS_UNAVAILABLE",
+                "spotify does not show the tracks of 'Mix' to your account",
+            ),
+        ],
+    )
+    def test_maps_to_its_own_code(self, path, status, code, message):
+        client = TestClient(_app(), raise_server_exceptions=False)
+        resp = client.get(path)
+
+        assert resp.status_code == status
+        error = resp.json()["error"]
+        assert (error["code"], error["message"]) == (code, message)
 
 
 class TestToolExecutionErrorHandler:

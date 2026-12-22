@@ -1,6 +1,6 @@
 """Connector playlist cache management.
 
-Three entry points, one private primitive. Split follows Command-Query
+Four entry points, one private primitive. Split follows Command-Query
 Separation (CQS) so each caller's intent is unambiguous:
 
 - ``sync_connector_playlist`` — per-playlist fetch + upsert for single-item callers
@@ -11,23 +11,35 @@ Separation (CQS) so each caller's intent is unambiguous:
 - ``ensure_connector_playlist_cache`` — **Command**: mutates the cache when
   entries are stale, returns metrics only (no playlist data). For callers
   who want "warm the cache" intent without wanting the data back.
+- ``forget_playlist_access`` — withdraws a user's access when the account changes
 
-None of these commit — callers own the transaction boundary so they can
+Each takes the ``user_id`` of the account that fetches. A playlist the user has
+not seen is a cache miss, so the service decides whether they may have it.
+
+The first three never commit — callers own the transaction boundary so they can
 compose additional writes (canonical Playlist, PlaylistLink, tag
-application) inside the same UoW.
+application) inside the same UoW. The one exception is a refusal: the user's
+access is withdrawn and committed at once, because the error rolls back the
+caller's work. So fetch before you write.
 """
 
 import asyncio
 from collections.abc import Callable, Sequence
+from operator import itemgetter
 
 from attrs import define
 
 from src.application.connector_protocols import PlaylistFetchProgress
 from src.application.use_cases._shared import resolve_playlist_connector
+from src.application.use_cases._shared.batch_commit import commit_batch
 from src.config import get_logger
 from src.config.settings import settings
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
+from src.domain.exceptions import (
+    PlaylistAccessRefusedError,
+    PlaylistTracksUnavailableError,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -45,7 +57,12 @@ class RefreshFailure:
     """One connector playlist that failed during fetch or upsert."""
 
     connector_playlist_identifier: ConnectorPlaylistIdentifier
-    message: str
+    error: Exception
+
+    @property
+    def message(self) -> str:
+        """The reason, for a person to read."""
+        return str(self.error)
 
 
 @define(frozen=True, slots=True)
@@ -64,33 +81,76 @@ class EnsureCacheOutcome:
 def has_fresh_cache(
     cached_by_id: dict[str, ConnectorPlaylist], connector_id: str
 ) -> bool:
-    """True when our cache holds a non-NULL snapshot for the playlist."""
+    """True when the playlist's tracks are cached and the snapshot dates them."""
     cached = cached_by_id.get(connector_id)
-    return cached is not None and cached.snapshot_id is not None
+    return cached is not None and cached.tracks_known and cached.snapshot_id is not None
+
+
+async def forget_playlist_access(connector_name: str, *, user_id: str) -> None:
+    """Withdraw the user's access to every cached playlist of a connector.
+
+    For a connect or a disconnect: the next account can be a different one.
+    """
+    from src.application.runner import execute_use_case
+
+    async def _forget(uow: UnitOfWorkProtocol) -> None:
+        async with uow:
+            await uow.get_connector_playlist_repository().forget(
+                connector_name, user_id=user_id
+            )
+            await uow.commit()
+
+    await execute_use_case(_forget, user_id=user_id)
+
+
+async def _withdraw_access(
+    connector_name: str,
+    identifiers: Sequence[str],
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> None:
+    """Record, at once, that the service refused the user these playlists."""
+    await uow.get_connector_playlist_repository().forget(
+        connector_name, identifiers, user_id=user_id
+    )
+    await commit_batch(uow)
 
 
 async def sync_connector_playlist(
     connector_name: str,
     connector_playlist_identifier: ConnectorPlaylistIdentifier,
     uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
 ) -> ConnectorPlaylist:
     """Fetch one external playlist and upsert it into ``DBConnectorPlaylist``.
 
-    Raises ``ValueError`` if the connector returns no playlist. Does NOT
-    commit — caller owns the transaction boundary.
+    Raises ``ValueError`` if the connector returns no playlist, and
+    ``PlaylistTracksUnavailableError`` if it withholds the tracks: a sync would
+    read that as an empty playlist. Does NOT commit — caller owns the
+    transaction boundary.
     """
     connector_instance = resolve_playlist_connector(connector_name, uow)
-    connector_playlist = await connector_instance.get_playlist(
-        connector_playlist_identifier
-    )
+    try:
+        connector_playlist = await connector_instance.get_playlist(
+            connector_playlist_identifier
+        )
+    except PlaylistAccessRefusedError:
+        await _withdraw_access(
+            connector_name, [connector_playlist_identifier], uow, user_id=user_id
+        )
+        raise
 
     if not connector_playlist:
         raise ValueError(
             f"Playlist not found on {connector_name}: {connector_playlist_identifier}"
         )
+    if not connector_playlist.tracks_known:
+        raise PlaylistTracksUnavailableError(connector_name, connector_playlist.name)
 
     cp_repo = uow.get_connector_playlist_repository()
-    stored_playlist = await cp_repo.upsert_model(connector_playlist)
+    stored_playlist = await cp_repo.upsert_model(connector_playlist, user_id=user_id)
 
     logger.info(
         "Synced connector playlist to database",
@@ -108,6 +168,7 @@ async def get_current_connector_playlists(
     connector_playlist_identifiers: Sequence[ConnectorPlaylistIdentifier],
     uow: UnitOfWorkProtocol,
     *,
+    user_id: str,
     cached_by_id: dict[str, ConnectorPlaylist] | None = None,
     on_page_factory: OnPageFactory | None = None,
     force: bool = False,
@@ -131,26 +192,21 @@ async def get_current_connector_playlists(
 
     Does NOT commit — caller owns the transaction boundary.
     """
-    cp_repo = uow.get_connector_playlist_repository()
-    unique_ids = list(dict.fromkeys(connector_playlist_identifiers))
-    if cached_by_id is None:
-        # Only the requested ids — a whole-connector scan pulled every cached
-        # playlist's items JSONB to answer a question about a handful of them.
-        cached_by_id = {
-            cp.connector_playlist_identifier: cp
-            for cp in await cp_repo.find_by_identifiers(connector_name, unique_ids)
-        }
-
-    by_id: dict[str, ConnectorPlaylist] = {}
-    to_fetch: list[ConnectorPlaylistIdentifier] = []
-    for cid in unique_ids:
-        if not force and has_fresh_cache(cached_by_id, cid):
-            by_id[cid] = cached_by_id[cid]
-        else:
-            to_fetch.append(cid)
+    by_id, to_fetch = await _split_cached(
+        connector_name,
+        connector_playlist_identifiers,
+        uow,
+        user_id=user_id,
+        cached_by_id=cached_by_id,
+        force=force,
+    )
 
     fetched_by_id, failures = await _fetch_and_upsert_batch(
-        connector_name, to_fetch, uow, on_page_factory=on_page_factory
+        connector_name,
+        to_fetch,
+        uow,
+        user_id=user_id,
+        on_page_factory=on_page_factory,
     )
     by_id.update(fetched_by_id)
 
@@ -162,7 +218,7 @@ async def ensure_connector_playlist_cache(
     connector_playlist_identifiers: Sequence[ConnectorPlaylistIdentifier],
     uow: UnitOfWorkProtocol,
     *,
-    cached_by_id: dict[str, ConnectorPlaylist] | None = None,
+    user_id: str,
     force: bool = False,
 ) -> EnsureCacheOutcome:
     """Ensure each id has a fresh-cached ConnectorPlaylist; return metrics.
@@ -179,32 +235,56 @@ async def ensure_connector_playlist_cache(
 
     Does NOT commit — caller owns the transaction boundary.
     """
-    cp_repo = uow.get_connector_playlist_repository()
-    unique_ids = list(dict.fromkeys(connector_playlist_identifiers))
-    if cached_by_id is None:
-        # Only the requested ids (see ``get_current_connector_playlists``).
-        cached_by_id = {
-            cp.connector_playlist_identifier: cp
-            for cp in await cp_repo.find_by_identifiers(connector_name, unique_ids)
-        }
-
-    cache_hit: list[str] = []
-    to_fetch: list[ConnectorPlaylistIdentifier] = []
-    for cid in unique_ids:
-        if not force and has_fresh_cache(cached_by_id, cid):
-            cache_hit.append(cid)
-        else:
-            to_fetch.append(cid)
+    cached, to_fetch = await _split_cached(
+        connector_name,
+        connector_playlist_identifiers,
+        uow,
+        user_id=user_id,
+        force=force,
+    )
 
     fetched_by_id, failures = await _fetch_and_upsert_batch(
-        connector_name, to_fetch, uow
+        connector_name, to_fetch, uow, user_id=user_id
     )
 
     return EnsureCacheOutcome(
         fetched=list(fetched_by_id.keys()),
-        cache_hit=cache_hit,
+        cache_hit=list(cached),
         failed=failures,
     )
+
+
+async def _split_cached(
+    connector_name: str,
+    identifiers: Sequence[ConnectorPlaylistIdentifier],
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+    cached_by_id: dict[str, ConnectorPlaylist] | None = None,
+    force: bool,
+) -> tuple[dict[str, ConnectorPlaylist], list[ConnectorPlaylistIdentifier]]:
+    """Split the identifiers into usable cache entries and those to fetch.
+
+    Loads only the requested playlists, because each carries all its tracks.
+    """
+    unique_ids = list(dict.fromkeys(identifiers))
+    if cached_by_id is None:
+        cp_repo = uow.get_connector_playlist_repository()
+        cached_by_id = {
+            cp.connector_playlist_identifier: cp
+            for cp in await cp_repo.find_by_identifiers(
+                connector_name, unique_ids, user_id=user_id
+            )
+        }
+
+    hits: dict[str, ConnectorPlaylist] = {}
+    to_fetch: list[ConnectorPlaylistIdentifier] = []
+    for cid in unique_ids:
+        if not force and has_fresh_cache(cached_by_id, cid):
+            hits[cid] = cached_by_id[cid]
+        else:
+            to_fetch.append(cid)
+    return hits, to_fetch
 
 
 async def _fetch_and_upsert_batch(
@@ -212,6 +292,7 @@ async def _fetch_and_upsert_batch(
     ids_to_fetch: Sequence[ConnectorPlaylistIdentifier],
     uow: UnitOfWorkProtocol,
     *,
+    user_id: str,
     on_page_factory: OnPageFactory | None = None,
 ) -> tuple[dict[str, ConnectorPlaylist], list[RefreshFailure]]:
     """Bounded-concurrent fetch + sequential DB upsert.
@@ -231,7 +312,7 @@ async def _fetch_and_upsert_batch(
 
     async def _fetch_one(
         cid: ConnectorPlaylistIdentifier,
-    ) -> tuple[ConnectorPlaylist | None, str | None]:
+    ) -> ConnectorPlaylist | Exception:
         async with semaphore:
             try:
                 on_page = on_page_factory(cid) if on_page_factory else None
@@ -245,9 +326,9 @@ async def _fetch_and_upsert_batch(
                     connector_playlist_identifier=cid,
                     exc_info=True,
                 )
-                return None, str(exc)
+                return exc
             else:
-                return cp, None
+                return cp or ValueError("the service returned no playlist")
 
     async with asyncio.TaskGroup() as tg:
         tasks = [(cid, tg.create_task(_fetch_one(cid))) for cid in ids_to_fetch]
@@ -255,21 +336,31 @@ async def _fetch_and_upsert_batch(
     fetched: list[tuple[ConnectorPlaylistIdentifier, ConnectorPlaylist]] = []
     failed: list[RefreshFailure] = []
     for cid, task in tasks:
-        cp, err = task.result()
-        if cp is not None:
-            fetched.append((cid, cp))
-        else:
+        outcome = task.result()
+        if isinstance(outcome, Exception):
             failed.append(
-                RefreshFailure(
-                    connector_playlist_identifier=cid,
-                    message=err or "unknown fetch error",
-                )
+                RefreshFailure(connector_playlist_identifier=cid, error=outcome)
             )
+        else:
+            fetched.append((cid, outcome))
+
+    refused = [
+        f.connector_playlist_identifier
+        for f in failed
+        if isinstance(f.error, PlaylistAccessRefusedError)
+    ]
+    if refused:
+        await _withdraw_access(connector_name, refused, uow, user_id=user_id)
 
     cp_repo = uow.get_connector_playlist_repository()
-    result: dict[str, ConnectorPlaylist] = {}
-    for cid, cp in fetched:
-        stored = await cp_repo.upsert_model(cp)
-        result[cid] = stored
+    stored: dict[str, ConnectorPlaylist] = {}
+    # The same row order as in a listing, so that the two cannot deadlock.
+    for cid, cp in sorted(fetched, key=itemgetter(0)):
+        stored[cid] = await cp_repo.upsert_model(cp, user_id=user_id)
+        if not cp.tracks_known:
+            error = PlaylistTracksUnavailableError(connector_name, cp.name)
+            failed.append(
+                RefreshFailure(connector_playlist_identifier=cid, error=error)
+            )
 
-    return result, failed
+    return {cid: stored[cid] for cid, cp in fetched if cp.tracks_known}, failed

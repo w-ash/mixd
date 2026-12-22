@@ -2,7 +2,9 @@
 
 Thin wrapper over the repository — validates the action value through
 the domain entity's ``create`` classmethod (which calls the single-source
-``validate_action_value``) and delegates to ``create_assignments``.
+``validate_action_value``) and delegates to ``create_assignments``. Refuses a
+playlist that the user's own account has not shown them: an apply would reveal
+which of their tracks it holds.
 """
 
 from uuid import UUID
@@ -13,6 +15,7 @@ from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
     PlaylistAssignment,
 )
+from src.domain.exceptions import NotFoundError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -44,6 +47,12 @@ class CreatePlaylistAssignmentUseCase:
                 action_type=command.action_type,
                 raw_action_value=command.raw_action_value,
             )
+            if not await uow.get_connector_playlist_repository().has_seen(
+                command.connector_playlist_id, user_id=command.user_id
+            ):
+                raise NotFoundError(
+                    f"Connector playlist {command.connector_playlist_id} not found"
+                )
             repo = uow.get_playlist_assignment_repository()
             created = await repo.create_assignments(
                 [assignment], user_id=command.user_id

@@ -17,6 +17,33 @@ class NotFoundError(Exception):
     """Raised when a requested entity does not exist."""
 
 
+class PlaylistAccessRefusedError(NotFoundError):
+    """Raised when a service answers "not found" or "forbidden" for a playlist.
+
+    The account has no access to the playlist. An outage or a rate limit is not
+    a refusal and never raises this.
+    """
+
+    def __init__(self, connector: str, connector_playlist_identifier: str) -> None:
+        super().__init__(
+            f"{connector} playlist {connector_playlist_identifier} does not exist, "
+            "or your account has no access to it"
+        )
+
+
+class PlaylistTracksUnavailableError(DomainError):
+    """Raised when a service shows a playlist to the account but not its tracks."""
+
+    def __init__(self, connector: str, playlist_name: str) -> None:
+        super().__init__(
+            f"{connector} does not show the tracks of '{playlist_name}' to your account"
+        )
+
+
+class ServiceUnavailableError(DomainError):
+    """Raised when a music service gave no usable answer. A later retry can work."""
+
+
 class ToolExecutionError(DomainError):
     """Raised when a chat-assistant tool fails or is invoked incorrectly.
 

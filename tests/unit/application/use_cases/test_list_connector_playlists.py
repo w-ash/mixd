@@ -2,7 +2,7 @@
 
 The load-bearing properties are:
 - cache-first: zero connector calls when cache is hot and force_refresh=False
-- force_refresh bypasses the cache and triggers a fetch + upsert
+- force_refresh, or an account never listed, replaces the user's listing
 - import_status resolves correctly for linked vs not-linked playlists
 - get_playlist_with_all_tracks is never touched during browse (metadata only)
 - the connector_name command field flows to both
@@ -11,7 +11,7 @@ The load-bearing properties are:
 
 The cache path reads summaries (metadata + item_count, no items), so the
 fixtures below build ``ConnectorPlaylistSummary`` rows rather than full
-playlists — the refresh path is the only one that sees whole playlists.
+playlists — only the listing that a refresh stores has whole ones.
 """
 
 from unittest.mock import AsyncMock
@@ -88,56 +88,45 @@ def _uow_with_connector(fetch_result=None):
 
 class TestCacheBehavior:
     async def test_cache_hit_avoids_connector(self) -> None:
-        """Pre-populated cache + force_refresh=False ⇒ zero connector calls."""
+        """A cached listing + force_refresh=False ⇒ zero connector calls."""
         cached = [_cache_cp("Chill Vibes", "s1"), _cache_cp("Workout", "s2")]
         uow, connector = _uow_with_connector(fetch_result=[])
-        uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = cached
+        cp_repo = uow.get_connector_playlist_repository()
+        cp_repo.has_user_listing.return_value = True
+        cp_repo.list_summaries_by_connector.return_value = cached
 
         result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
 
         connector.fetch_user_playlists.assert_not_called()
         # Belt-and-suspenders: the full-tracks path must never fire during browse.
         connector.get_playlist_with_all_tracks.assert_not_called()
-        uow.get_connector_playlist_repository().bulk_upsert_models.assert_not_called()
+        cp_repo.replace_user_listing.assert_not_called()
         assert result.from_cache is True
         assert [p.name for p in result.playlists] == ["Chill Vibes", "Workout"]
 
-    async def test_force_refresh_bypasses_cache(self) -> None:
+    @pytest.mark.parametrize(
+        ("force_refresh", "has_listing"), [(True, True), (False, False)]
+    )
+    async def test_refresh_or_first_visit_replaces_the_users_listing(
+        self, force_refresh: bool, has_listing: bool
+    ) -> None:
         fetched = [
-            make_connector_playlist(
-                connector_playlist_identifier="s9",
-                name="Fresh",
-                snapshot_id="sn-9",
-            )
+            make_connector_playlist(connector_playlist_identifier="s9", name="Fresh")
         ]
-        uow, connector = _uow_with_connector(fetch_result=fetched)
-        # Populate cache to prove force_refresh ignores it.
-        uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = [
-            _cache_cp("Stale", "s1")
-        ]
+        uow, _ = _uow_with_connector(fetch_result=fetched)
+        cp_repo = uow.get_connector_playlist_repository()
+        cp_repo.has_user_listing.return_value = has_listing
+        # Playlists known only by identifier do not count as a listing.
+        cp_repo.list_summaries_by_connector.return_value = [_cache_cp("By link", "s1")]
 
         result = await ListConnectorPlaylistsUseCase().execute(
-            _cmd(force_refresh=True), uow
+            _cmd("alice", force_refresh=force_refresh), uow
         )
 
-        connector.fetch_user_playlists.assert_awaited_once()
-        uow.get_connector_playlist_repository().bulk_upsert_models.assert_awaited_once()
+        cp_repo.replace_user_listing.assert_awaited_once_with(
+            "spotify", fetched, user_id="alice"
+        )
         uow.commit.assert_awaited_once()
-        assert result.from_cache is False
-        assert [p.name for p in result.playlists] == ["Fresh"]
-
-    async def test_empty_cache_triggers_fetch(self) -> None:
-        """No force_refresh, but empty cache ⇒ fetch + upsert."""
-        fetched = [
-            make_connector_playlist(
-                connector_playlist_identifier="s1", name="First Fetch"
-            )
-        ]
-        uow, connector = _uow_with_connector(fetch_result=fetched)
-
-        result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
-
-        connector.fetch_user_playlists.assert_awaited_once()
         assert result.from_cache is False
 
 
@@ -261,11 +250,9 @@ class TestCurrentAssignments:
             cp_a,
             cp_b,
         ]
-        uow.get_playlist_assignment_repository().list_for_connector_playlist_ids.side_effect = (
-            lambda ids, **kw: {
-                cp_a.id: [assignment],
-            }
-        )
+        uow.get_playlist_assignment_repository().list_for_user.return_value = [
+            assignment
+        ]
 
         result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
 
@@ -273,6 +260,32 @@ class TestCurrentAssignments:
         assert len(by_id["s1"].current_assignments) == 1
         assert by_id["s1"].current_assignments[0].action_value == "mood:chill"
         assert by_id["s2"].current_assignments == []
+
+    async def test_an_assignment_on_a_refused_playlist_can_still_be_found(
+        self,
+    ) -> None:
+        """The row names only what the user already knows: the identifier."""
+        assignment = PlaylistAssignment.create(
+            user_id="default",
+            connector_playlist_id=uuid7(),
+            action_type="add_tag",
+            raw_action_value="mood:chill",
+        )
+        uow, _ = _uow_with_connector()
+        cp_repo = uow.get_connector_playlist_repository()
+        cp_repo.list_summaries_by_connector.return_value = []
+        cp_repo.get_identifiers.side_effect = lambda connector, ids: dict.fromkeys(
+            ids, "lost"
+        )
+        uow.get_playlist_assignment_repository().list_for_user.return_value = [
+            assignment
+        ]
+
+        [row] = (await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)).playlists
+
+        assert (row.name, row.owner, row.track_count) == ("lost", None, 0)
+        assert row.accessible is False
+        assert [a.assignment_id for a in row.current_assignments] == [assignment.id]
 
 
 class TestParameterisation:
@@ -288,5 +301,5 @@ class TestParameterisation:
         )
 
         uow.get_connector_playlist_repository().list_summaries_by_connector.assert_awaited_with(
-            "lastfm"
+            "lastfm", user_id="default"
         )

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from src.application.runner import execute_use_case
 from src.application.use_cases.apply_playlist_assignments import (
+    apply_to_operation_result,
     run_apply_playlist_assignments,
 )
 from src.application.use_cases.create_and_apply_assignment import (
@@ -74,6 +75,7 @@ async def apply_assignment(
         user_id=user_id,
         assignment_ids=[assignment_id],
     )
+    apply_result.raise_if_skipped()
     return ApplyResultSchema.model_validate(apply_result)
 
 
@@ -91,8 +93,10 @@ async def apply_bulk_assignments(
     """
 
     async def _apply(emitter: OperationBoundEmitter) -> object:
-        return await run_apply_playlist_assignments(
-            user_id=user_id, progress_emitter=emitter
+        return apply_to_operation_result(
+            await run_apply_playlist_assignments(
+                user_id=user_id, progress_emitter=emitter
+            )
         )
 
     return await launch_sse_operation(

@@ -66,6 +66,7 @@ from src.infrastructure.persistence.database.models.playlist import (
     DBPlaylistMapping,
     DBPlaylistSyncBase,
     DBPlaylistTrack,
+    DBUserConnectorPlaylist,
 )
 from src.infrastructure.persistence.database.models.resolution import (
     DBResolutionEvent,
@@ -135,6 +136,7 @@ __all__ = [
     "DBTrackPreferenceEvent",
     "DBTrackTag",
     "DBTrackTagEvent",
+    "DBUserConnectorPlaylist",
     "DBUserSettings",
     "DBWorkflow",
     "DBWorkflowRun",

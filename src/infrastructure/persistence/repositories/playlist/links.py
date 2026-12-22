@@ -2,6 +2,8 @@
 
 Maps DBPlaylistMapping to PlaylistLink domain entities with sync management.
 Joins through DBConnectorPlaylist to denormalize the external playlist identifier and name.
+That row is a cache that all users share. A link shows its owner the cached name, and
+nothing else from the row, also after the service refuses the owner the playlist.
 """
 
 # pyright: reportAttributeAccessIssue=false, reportUnknownMemberType=false, reportAny=false

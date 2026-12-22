@@ -21,6 +21,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete
 
+from src.application.services.connector_playlist_sync_service import (
+    forget_playlist_access,
+)
 from src.application.services.play_poll_policy import sync_play_polling_after_auth
 from src.config import get_logger, settings
 from src.infrastructure.connectors._shared.token_storage import (
@@ -251,6 +254,8 @@ async def _complete_spotify_auth(
         # the built TypedDict instead.
         token_to_save["account_name"] = display_name
     token_to_save = stamp_account_id(token_to_save, account_id)
+    # The new grant can be for another Spotify account.
+    await forget_playlist_access("spotify", user_id=user_id)
     await storage.save_token("spotify", user_id, token_to_save)
 
     # A grant covering recently-played is the user opting into live play history,

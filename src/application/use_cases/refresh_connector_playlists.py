@@ -54,6 +54,7 @@ class RefreshConnectorPlaylistsUseCase:
                 command.connector_name,
                 command.connector_playlist_identifiers,
                 uow,
+                user_id=command.user_id,
                 force=command.force,
             )
             if outcome.fetched:

@@ -2,7 +2,11 @@
 
 The frontend playlist picker calls this to populate its dialog. The use
 case is cache-first: it reads ``DBConnectorPlaylist`` unless the caller
-explicitly passes ``force_refresh=True`` (the dialog's "Refresh" button).
+explicitly passes ``force_refresh=True`` (the dialog's "Refresh" button) or
+the user's account has never been listed. It shows only the playlists that the
+user's own account has returned, because the cache holds every user's. A
+playlist that the account no longer shows stays only while the user has
+assignments on it, and then only by its identifier, so that they can be removed.
 Import-status resolution is done here — UI doesn't compute it from two
 repos — by set-membership against the user's existing ``PlaylistLink`` rows.
 
@@ -21,7 +25,6 @@ from attrs import define, field
 
 from src.application.use_cases._shared import resolve_user_playlists_connector
 from src.config import get_logger
-from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.playlist import ConnectorPlaylistSummary
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.entities.shared import json_int, json_str
@@ -68,6 +71,9 @@ class ConnectorPlaylistView:
     is_public: bool
     import_status: ImportStatus
     current_assignments: list[ActiveAssignmentSummary] = field(factory=list)
+    # False when the account no longer shows the playlist. The view then has only
+    # the service's identifier and the assignments that the user can remove.
+    accessible: bool = True
 
 
 @define(frozen=True, slots=True)
@@ -82,30 +88,6 @@ class ListConnectorPlaylistsResult:
     playlists: Sequence[ConnectorPlaylistView]
     from_cache: bool
     fetched_at: datetime = field(factory=lambda: datetime.now(UTC))
-
-
-def _summarize(cp: ConnectorPlaylist) -> ConnectorPlaylistSummary:
-    """Project a freshly fetched playlist onto the cached listing's shape.
-
-    The refresh path fetches full playlists; the cache path reads summaries.
-    Folding the former into the latter keeps one view-building loop.
-    """
-    return ConnectorPlaylistSummary(
-        id=cp.id,
-        connector_name=cp.connector_name,
-        connector_playlist_identifier=cp.connector_playlist_identifier,
-        name=cp.name,
-        description=cp.description,
-        owner=cp.owner,
-        owner_id=cp.owner_id,
-        is_public=cp.is_public,
-        collaborative=cp.collaborative,
-        follower_count=cp.follower_count,
-        raw_metadata=cp.raw_metadata,
-        snapshot_id=cp.snapshot_id,
-        last_updated=cp.last_updated,
-        item_count=len(cp.items),
-    )
 
 
 def _first_image_url(cp: ConnectorPlaylistSummary) -> str | None:
@@ -141,22 +123,22 @@ class ListConnectorPlaylistsUseCase:
             link_repo = uow.get_playlist_link_repository()
             assignment_repo = uow.get_playlist_assignment_repository()
 
-            if command.force_refresh or not (
-                cached := await cp_repo.list_summaries_by_connector(
-                    command.connector_name
-                )
-            ):
+            from_cache = not command.force_refresh and await cp_repo.has_user_listing(
+                command.connector_name, user_id=command.user_id
+            )
+            if not from_cache:
                 connector = resolve_user_playlists_connector(
                     command.connector_name, uow
                 )
-                fetched = await connector.fetch_user_playlists()
-                upserted = await cp_repo.bulk_upsert_models(fetched)
+                await cp_repo.replace_user_listing(
+                    command.connector_name,
+                    await connector.fetch_user_playlists(),
+                    user_id=command.user_id,
+                )
                 await uow.commit()
-                playlists = [_summarize(cp) for cp in upserted]
-                from_cache = False
-            else:
-                playlists = cached
-                from_cache = True
+            playlists = await cp_repo.list_summaries_by_connector(
+                command.connector_name, user_id=command.user_id
+            )
 
             # A summary's id is Optional only because the projection type is;
             # an unsaved row cannot be assigned to or linked, so pair each
@@ -169,9 +151,18 @@ class ListConnectorPlaylistsUseCase:
             imported_ids: set[str] = {
                 link.connector_playlist_identifier for link in imported_links
             }
-            assignments_by_cp = await assignment_repo.list_for_connector_playlist_ids(
-                [cp_id for cp_id, _ in identified], user_id=command.user_id
-            )
+            assignments_by_cp: dict[UUID, list[ActiveAssignmentSummary]] = {}
+            for a in await assignment_repo.list_for_user(user_id=command.user_id):
+                assignments_by_cp.setdefault(a.connector_playlist_id, []).append(
+                    ActiveAssignmentSummary(
+                        assignment_id=a.id,
+                        action_type=a.action_type,
+                        action_value=a.action_value,
+                    )
+                )
+
+            def import_status(identifier: str) -> ImportStatus:
+                return "imported" if identifier in imported_ids else "not_imported"
 
             views: list[ConnectorPlaylistView] = [
                 ConnectorPlaylistView(
@@ -185,22 +176,34 @@ class ListConnectorPlaylistsUseCase:
                     snapshot_id=cp.snapshot_id,
                     collaborative=cp.collaborative,
                     is_public=cp.is_public,
-                    import_status=(
-                        "imported"
-                        if cp.connector_playlist_identifier in imported_ids
-                        else "not_imported"
-                    ),
-                    current_assignments=[
-                        ActiveAssignmentSummary(
-                            assignment_id=a.id,
-                            action_type=a.action_type,
-                            action_value=a.action_value,
-                        )
-                        for a in assignments_by_cp.get(cp_id, [])
-                    ],
+                    import_status=import_status(cp.connector_playlist_identifier),
+                    current_assignments=assignments_by_cp.pop(cp_id, []),
                 )
                 for cp_id, cp in identified
             ]
+            # What is left is on playlists that the user can no longer see. The
+            # user must still find these assignments, to remove them.
+            unseen = await cp_repo.get_identifiers(
+                command.connector_name, list(assignments_by_cp)
+            )
+            views.extend(
+                ConnectorPlaylistView(
+                    connector_playlist_identifier=identifier,
+                    connector_playlist_db_id=cp_id,
+                    name=identifier,
+                    description=None,
+                    owner=None,
+                    image_url=None,
+                    track_count=0,
+                    snapshot_id=None,
+                    collaborative=False,
+                    is_public=False,
+                    import_status=import_status(identifier),
+                    current_assignments=assignments_by_cp[cp_id],
+                    accessible=False,
+                )
+                for cp_id, identifier in unseen.items()
+            )
 
             return ListConnectorPlaylistsResult(
                 playlists=views,

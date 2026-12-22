@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from src.domain.entities.connector import ConnectorStatus
@@ -9,6 +10,15 @@ from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
 from src.interface.cli.app import app
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def forget_access():
+    """The database write that withdraws the user's playlist access."""
+    with patch(
+        "src.interface.cli.connector_commands.forget_playlist_access", AsyncMock()
+    ) as forget:
+        yield forget
 
 
 class TestConnectorsStatusCommand:
@@ -135,7 +145,9 @@ class TestDisconnectCommand:
         storage.delete_token.assert_not_awaited()
         assert "Traceback" not in result.output
 
-    def test_disconnect_message_states_what_is_kept(self):
+    def test_disconnect_withdraws_playlist_access_and_states_what_is_kept(
+        self, forget_access
+    ):
         # v0.11.2 P S4: disconnect removes credentials, not data — the CLI
         # confirmation must say so, matching the web dialog's meaning.
         storage = AsyncMock()
@@ -149,10 +161,11 @@ class TestDisconnectCommand:
         normalized_output = " ".join(result.output.split())
         assert "likes, plays, playlists, and mappings" in normalized_output
         assert "reconnect" in normalized_output.lower()
+        forget_access.assert_awaited_once_with("spotify", user_id="default")
 
 
 class TestAuthSpotifyCommand:
-    def test_stamps_account_id_into_extra_data_at_grant_time(self):
+    def test_stamps_account_id_into_extra_data_at_grant_time(self, forget_access):
         token_info = {
             "access_token": "access-tok",
             "refresh_token": "refresh-tok",
@@ -196,3 +209,5 @@ class TestAuthSpotifyCommand:
         assert saved["extra_data"]["account_id"] == "acct-cli-123"
         # authorized_at (stamped by exchange_code) survives the account_id merge.
         assert saved["extra_data"]["authorized_at"] == 1_700_000_000
+        # The new account must not see the old one's playlists.
+        forget_access.assert_awaited_once_with("spotify", user_id="default")

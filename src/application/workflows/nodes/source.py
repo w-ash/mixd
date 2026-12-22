@@ -167,7 +167,10 @@ async def playlist_source(
     # (idempotent). See workflow_preview.py.
     async def _sync_and_upsert(uow: UnitOfWorkProtocol):
         connector_playlist: ConnectorPlaylist = await sync_connector_playlist(
-            connector_, connector_playlist_identifier, uow
+            connector_,
+            connector_playlist_identifier,
+            uow,
+            user_id=workflow_context.user_id,
         )
         if not connector_playlist.items:
             return None

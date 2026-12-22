@@ -240,7 +240,7 @@ Tenant isolation has two layers. Each repository query names `user_id` in its `W
 | App (`mixd_app`) | Every request, import, workflow and CLI command | Apply |
 | Owner | Migrations, cross-user scripts, and `application/system_runner.py`: the startup run reaper, the deploy busy gate and the admin reset | Bypassed |
 
-- **Policy**: 28 tables carry `user_isolation`, which compares `user_id` with `app.user_id`. The `after_begin` session hook (`user_context.py`) sets that value for each transaction, so it cannot leak through PgBouncer. `workflows` also shows rows without an owner, which are shared.
+- **Policy**: 29 tables carry `user_isolation`, which compares `user_id` with `app.user_id`. The `after_begin` session hook (`user_context.py`) sets that value for each transaction, so it cannot leak through PgBouncer. `workflows` also shows rows without an owner, which are shared.
 - **No user set**: the hook then sets `default`, which is nobody's account on a hosted database. A read returns no rows and an insert is refused.
 - **Work across users**: `system_runner` turns `row_security` off, so a role that the policies filter gets an error and never a partial answer.
 - **Setup**: see [Database roles](../deployment.md#database-roles). Without the app role everything runs as the owner, and startup logs that RLS is not enforcing.
@@ -249,7 +249,7 @@ These tables have no policy, on purpose:
 
 | Tables | Why |
 |---|---|
-| `connector_tracks`, `connector_artists`, `connector_track_artists`, `connector_playlists`, `artist_aliases` | Shared cache of what a service said. No row belongs to a user |
+| `connector_tracks`, `connector_artists`, `connector_track_artists`, `connector_playlists`, `artist_aliases` | Shared cache of what a service said. No row belongs to a user. A read of `connector_playlists` for a user joins `user_connector_playlists`, which records whose account showed which playlist and does have a policy. The row lets the user read the metadata. They can read the cached tracks only while `tracks_snapshot_id`, the version that their own fetch returned, equals the cached `snapshot_id`. The row goes when the service refuses that user, or when they connect or disconnect the account |
 | `playlist_tracks`, `workflow_versions`, `workflow_runs`, `workflow_run_nodes` | No `user_id` of their own. The parent row is checked first |
 | `schedules` | The scheduler polls every user's schedules |
 | `oauth_states`, `oauth_clients`, `oauth_authorization_requests`, `oauth_authorization_codes`, `oauth_refresh_tokens` | Read before the user is known. The secret in the request is the access control |

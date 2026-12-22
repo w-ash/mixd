@@ -577,12 +577,16 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
     """Repository interface for connector playlist operations."""
 
     def upsert_model(
-        self, connector_playlist: ConnectorPlaylist
+        self, connector_playlist: ConnectorPlaylist, *, user_id: str
     ) -> Awaitable[ConnectorPlaylist]:
-        """Upsert a connector playlist directly from a domain model.
+        """Upsert a playlist that the user's own account returned.
+
+        The user can then see the playlist, and read its cached tracks if
+        ``tracks_known``. If not, tracks that another user's fetch cached stay.
 
         Args:
             connector_playlist: ConnectorPlaylist domain model to upsert
+            user_id: User whose account returned the playlist
 
         Returns:
             Updated ConnectorPlaylist model
@@ -590,43 +594,67 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         ...
 
     def list_summaries_by_connector(
-        self, connector: str
+        self, connector: str, *, user_id: str
     ) -> Awaitable[list[ConnectorPlaylistSummary]]:
-        """List every cached playlist for a connector without its items.
+        """List the cached playlists that the user has seen, without items.
 
-        Connector playlists are a cross-user cache — browse surfaces read
-        from here after the fetch-and-upsert pass. They need the item count,
-        not the items, so the large items JSONB never leaves the database.
-        Ordered by name.
+        Browse surfaces need the item count, not the items, so the large items
+        JSONB never leaves the database. Ordered by name.
         """
         ...
 
     def find_by_identifiers(
-        self, connector: str, identifiers: Sequence[str]
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
     ) -> Awaitable[list[ConnectorPlaylist]]:
-        """Fetch the given connector playlists by their external identifiers.
+        """Fetch the given connector playlists, with tracks, by external identifier.
 
-        Batch-first: missing identifiers are simply absent from the result; an empty
+        Only versions whose tracks the user's own fetch returned. Every other
+        identifier is absent: the caller must ask the service. An empty
         ``identifiers`` returns an empty list without a query.
         """
         ...
 
-    def find_by_ids(self, ids: Sequence[UUID]) -> Awaitable[list[ConnectorPlaylist]]:
-        """Fetch the given connector playlists by their internal IDs.
+    def get_identifiers(
+        self, connector: str, ids: Sequence[UUID]
+    ) -> Awaitable[dict[UUID, str]]:
+        """Map internal IDs to the connector's own identifiers.
 
-        Missing IDs are absent from the result; an empty ``ids`` returns an
-        empty list without a query.
+        Not limited to one user, so it returns nothing else. IDs of another
+        connector are absent.
         """
         ...
 
-    def bulk_upsert_models(
-        self, connector_playlists: Sequence[ConnectorPlaylist]
-    ) -> Awaitable[list[ConnectorPlaylist]]:
-        """Bulk upsert N connector playlists in a single round-trip.
+    def forget(
+        self,
+        connector: str,
+        identifiers: Sequence[str] | None = None,
+        *,
+        user_id: str,
+    ) -> Awaitable[None]:
+        """Withdraw the user's access to these cached playlists, or to all."""
+        ...
 
-        Returns domain models with IDs populated. ``upsert_model`` is the
-        one-element degenerate case.
+    def replace_user_listing(
+        self,
+        connector: str,
+        connector_playlists: Sequence[ConnectorPlaylist],
+        *,
+        user_id: str,
+    ) -> Awaitable[None]:
+        """Make this the complete set of playlists that the user's account lists.
+
+        Playlists that left the listing disappear for this user only. Those the
+        user reached by identifier stay. Cached items do not change, but those of
+        a playlist whose snapshot moved are out of date for every user.
         """
+        ...
+
+    def has_user_listing(self, connector: str, *, user_id: str) -> Awaitable[bool]:
+        """Tell whether the cache holds a listing of the user's account."""
+        ...
+
+    def has_seen(self, connector_playlist_id: UUID, *, user_id: str) -> Awaitable[bool]:
+        """Tell whether the user's own account has shown them this playlist."""
         ...
 
 

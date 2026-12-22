@@ -31,6 +31,7 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.entities.shared import JsonValue
+from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
@@ -71,7 +72,7 @@ class AppendTracksResult(TypedDict):
     last_modified: str
 
 
-class SpotifyPaginationError(Exception):
+class SpotifyPaginationError(ServiceUnavailableError):
     """Raised when a paginated Spotify API call fails (suppressed error returned None)."""
 
 
@@ -169,7 +170,7 @@ class SpotifyOperations:
             )
             if page is None:
                 raise SpotifyPaginationError(
-                    "get_current_user_playlists returned None — suppressed retry failure"
+                    "Spotify did not return your playlists. Try again later."
                 )
             all_playlists.extend(page.items)
             if page.next is None:
@@ -189,11 +190,15 @@ class SpotifyOperations:
         fetch and once per subsequent page with ``(fetched_so_far, total)``
         so callers can stream per-page progress. Callback exceptions are
         swallowed — progress emission must not break the import.
+
+        The result has ``tracks_known`` False when Spotify returns only metadata.
         """
         # Get initial playlist data (returns validated SpotifyPlaylist)
         playlist = await self.client.get_playlist(playlist_id)
         if playlist is None:
-            raise TypeError(f"Invalid playlist response for ID {playlist_id}")
+            raise ServiceUnavailableError(
+                f"Spotify did not return playlist {playlist_id}. Try again later."
+            )
 
         # Ownership check — non-owned playlists may return empty items
         current_user_id = await self.client.get_current_user_id()
@@ -206,8 +211,12 @@ class SpotifyOperations:
                 current_user_id=current_user_id,
             )
 
+        connector_playlist = convert_spotify_playlist_to_connector(playlist)
+
         # Handle pagination to get all items
         items_page = playlist.items
+        if items_page is None:
+            return connector_playlist
         all_items = list(items_page.items)
         total_tracks = items_page.total
 
@@ -225,17 +234,17 @@ class SpotifyOperations:
         await _emit_page()
 
         # Paginate until we get all items
-        while items_page and items_page.next:
+        while items_page.next:
             next_page = await self.client.get_next_page(items_page)
-            if next_page is not None:
-                all_items.extend(next_page.items)
-                items_page = next_page
-                await _emit_page()
-            else:
-                logger.warning("Received invalid items data during pagination")
-                break
-
-        connector_playlist = convert_spotify_playlist_to_connector(playlist)
+            if next_page is None:
+                # A short track list would read as tracks removed on Spotify.
+                raise SpotifyPaginationError(
+                    f"Spotify returned only {len(all_items)} of {total_tracks} "
+                    f"tracks for playlist {playlist_id}"
+                )
+            all_items.extend(next_page.items)
+            items_page = next_page
+            await _emit_page()
 
         # Process each track item with its metadata
         playlist_items: list[ConnectorPlaylistItem] = []
@@ -261,7 +270,11 @@ class SpotifyOperations:
         # Add items to the playlist
         from attrs import evolve
 
-        return evolve(connector_playlist, items=playlist_items)
+        return evolve(
+            connector_playlist,
+            items=playlist_items,
+            tracks_known=bool(playlist_items) or total_tracks == 0,
+        )
 
     async def create_playlist_with_tracks(
         self,

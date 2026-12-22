@@ -434,7 +434,9 @@ class CreateConnectorPlaylistUseCase:
         )
 
         # Save connector playlist entry
-        _ = await connector_repo.upsert_model(connector_playlist)
+        _ = await connector_repo.upsert_model(
+            connector_playlist, user_id=command.user_id
+        )
 
         logger.debug(
             "Connector playlist entry created",
