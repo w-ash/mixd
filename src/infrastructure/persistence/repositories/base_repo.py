@@ -891,6 +891,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         return_models: Literal[True] = ...,
         index_where: ColumnElement[bool] | None = ...,
         update_where: ColumnElement[bool] | None = ...,
+        keep_when_null: Sequence[str] = ...,
     ) -> list[TDomainModel]: ...
 
     @overload
@@ -901,6 +902,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         return_models: Literal[False],
         index_where: ColumnElement[bool] | None = ...,
         update_where: ColumnElement[bool] | None = ...,
+        keep_when_null: Sequence[str] = ...,
     ) -> int: ...
 
     @db_operation("bulk_upsert")
@@ -911,6 +913,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         return_models: bool = True,
         index_where: ColumnElement[bool] | None = None,
         update_where: ColumnElement[bool] | None = None,
+        keep_when_null: Sequence[str] = (),
     ) -> list[TDomainModel] | int:
         """Perform bulk upsert via PostgreSQL ON CONFLICT.
 
@@ -940,6 +943,8 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 row the user already accepted or rejected must not be reopened)
                 can express that without hand-rolling the statement and losing
                 the savepoint below.
+            keep_when_null: Columns a conflicting row keeps when the incoming
+                value is NULL.
 
         Returns:
             List of domain models, or the count of rows actually written —
@@ -953,7 +958,12 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
         try:
             return await self._bulk_upsert_in_savepoint(
-                entities, lookup_keys, return_models, index_where, update_where
+                entities,
+                lookup_keys,
+                return_models,
+                index_where,
+                update_where,
+                keep_when_null,
             )
         except Exception as e:
             # The fallback isolates a bad row. Contention is not a bad row —
@@ -982,7 +992,10 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                     k: entity_dict[k] for k in lookup_keys if k in entity_dict
                 }
                 create_dict = {
-                    k: v for k, v in entity_dict.items() if k not in lookup_keys
+                    k: v
+                    for k, v in entity_dict.items()
+                    if k not in lookup_keys
+                    and (v is not None or k not in keep_when_null)
                 }
 
                 # ``upsert`` is a find-then-write, so it cannot express the DO
@@ -1040,6 +1053,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         return_models: bool,
         index_where: ColumnElement[bool] | None = None,
         update_where: ColumnElement[bool] | None = None,
+        keep_when_null: Sequence[str] = (),
     ) -> list[TDomainModel] | int:
         """Run the bulk ON CONFLICT upsert inside a savepoint.
 
@@ -1065,7 +1079,11 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
 
             # Create update_dict using the excluded values
             update_dict: dict[str, object] = {
-                key: getattr(stmt.excluded, key)
+                key: func.coalesce(
+                    stmt.excluded[key], self.model_class.__table__.c[key]
+                )
+                if key in keep_when_null
+                else getattr(stmt.excluded, key)
                 for key in update_keys
                 if hasattr(stmt.excluded, key)
             }

@@ -30,7 +30,6 @@ from sqlalchemy import (
     func,
     select,
     text,
-    update,
     values as sa_values,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
@@ -97,7 +96,7 @@ from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingShape,
 )
 from src.infrastructure.persistence.repositories.artist.connector import (
-    ConnectorArtistRepository,
+    ArtistConnectorRepository,
 )
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
@@ -438,7 +437,7 @@ class TrackConnectorRepository:
     mapping_repo: TrackMappingRepository
     track_repo: TrackRepository
     # The connector-artist cache the credit rows point into.
-    artist_repo: ConnectorArtistRepository
+    artist_repo: ArtistConnectorRepository
 
     def __init__(self, session: AsyncSession) -> None:
         """Initialize with database session and dependent repositories."""
@@ -446,7 +445,7 @@ class TrackConnectorRepository:
         self.connector_repo = ConnectorTrackRepository(session)
         self.mapping_repo = TrackMappingRepository(session)
         self.track_repo = TrackRepository(session)
-        self.artist_repo = ConnectorArtistRepository(session)
+        self.artist_repo = ArtistConnectorRepository(session)
 
     @db_operation("ensure_connector_tracks")
     async def ensure_connector_tracks(
@@ -829,7 +828,7 @@ class TrackConnectorRepository:
                 )
         artist_ids: dict[str, dict[str, UUID]] = {}
         for connector_name, by_identifier in records.items():
-            ensured = await self.artist_repo.ensure_connector_artists(
+            ensured = await self.artist_repo.ensure_records(
                 connector_name, list(by_identifier.values())
             )
             artist_ids[connector_name] = {
@@ -1054,28 +1053,12 @@ class TrackConnectorRepository:
         stored = await self._upsert_connector_tracks(rows, credits)
         return {ct.connector_track_identifier: ct for ct in stored}
 
-    @db_operation("touch_last_seen")
     async def touch_last_seen(
         self, connector: str, connector_track_ids: Sequence[UUID], *, user_id: str
     ) -> None:
-        """Stamp ``last_seen_at`` on the live mappings of re-encountered payloads.
-
-        Re-encounter is a freshness signal, not evidence: it proves the
-        connector track still exists, not that the canonical match was
-        right, so confidence is never touched here (FM1a) — and freshness is
-        origin-independent, so manual overrides are stamped too.
-        """
-        if not connector_track_ids:
-            return
-        _ = await self.session.execute(
-            update(DBTrackMapping)
-            .where(
-                DBTrackMapping.user_id == user_id,
-                DBTrackMapping.connector_name == connector,
-                DBTrackMapping.connector_track_id.in_(list(connector_track_ids)),
-                live_only(DBTrackMapping),
-            )
-            .values(last_seen_at=datetime.now(UTC))
+        """Stamp ``last_seen_at`` on the live mappings of re-encountered payloads."""
+        await self.mapping_repo.touch_last_seen(
+            connector, connector_track_ids, user_id=user_id
         )
 
     def _resolution_recorder(self) -> ResolutionRecorderProtocol:

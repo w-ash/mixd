@@ -38,7 +38,6 @@ from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.text_normalization import normalize_for_comparison
 from src.domain.matching.types import ArtistEvidence, MatchZone
-from src.domain.repositories.mapping import PrimaryCandidate
 
 # Connectors whose artist identifier is the name string itself. Their
 # connector-artist rows are written (the cache is keyed on the name, its only
@@ -246,7 +245,6 @@ class ArtistWrites:
 
     artists: tuple[Artist, ...]
     mapping_rows: tuple[Mapping[str, object], ...]
-    primaries: tuple[PrimaryCandidate, ...]
     assignments: tuple[tuple[UUID, int, UUID], ...]
     reused: tuple[UUID, ...]
 
@@ -273,7 +271,6 @@ def artist_writes(
     created: list[Artist] = []
     reused: dict[UUID, None] = {}
     mapping_rows: list[Mapping[str, object]] = []
-    primaries: list[PrimaryCandidate] = []
     for identifier, outcome in plan.items():
         if outcome.kind == "reuse":
             artist = (
@@ -291,20 +288,17 @@ def artist_writes(
         artist = Artist(name=names[identifier], user_id=user_id)
         artist_of[identifier] = artist
         created.append(artist)
-        connector_artist_id = stored[identifier].id
         mapping_rows.append({
             "user_id": user_id,
             "artist_id": artist.id,
-            "connector_artist_id": connector_artist_id,
+            "connector_artist_id": stored[identifier].id,
             "connector_name": connector,
             "match_method": create.evidence.method,
             "confidence": create.evidence.confidence,
             "confidence_evidence": create.evidence.evidence,
             "origin": "automatic",
-            "is_primary": True,
             "last_seen_at": now,
         })
-        primaries.append(PrimaryCandidate(artist.id, connector, connector_artist_id))
 
     assignments: dict[tuple[UUID, int], UUID] = {}
     for claim in intake.claims:
@@ -322,7 +316,6 @@ def artist_writes(
     return ArtistWrites(
         artists=tuple(created),
         mapping_rows=tuple(mapping_rows),
-        primaries=tuple(primaries),
         assignments=tuple(
             (track_id, position, artist_id)
             for (track_id, position), artist_id in assignments.items()

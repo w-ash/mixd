@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import select
 
 from src.domain.entities.artist import Artist, ConnectorArtist
-from src.domain.repositories.mapping import PrimaryCandidate
 from src.infrastructure.persistence.database.models import (
     DBArtistMapping,
     DBConnectorArtist,
@@ -49,7 +48,7 @@ class TestConnectorArtistCache:
     async def test_upsert_returns_rows_keyed_by_identifier(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
 
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify",
             [
                 make_connector_artist("sp-1", name="Caribou"),
@@ -63,11 +62,11 @@ class TestConnectorArtistCache:
 
     async def test_a_rename_touches_the_row_instead_of_adding_one(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
-        first = await connectors.bulk_upsert_connector_artists(
+        first = await connectors.upsert_records(
             "spotify", [make_connector_artist("sp-1", name="Kanye West")]
         )
 
-        renamed = await connectors.bulk_upsert_connector_artists(
+        renamed = await connectors.upsert_records(
             "spotify",
             [
                 ConnectorArtist(
@@ -87,7 +86,7 @@ class TestConnectorArtistCache:
     async def test_an_empty_batch_writes_nothing(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
 
-        assert await connectors.bulk_upsert_connector_artists("spotify", []) == {}
+        assert await connectors.upsert_records("spotify", []) == {}
 
 
 class TestEnsureConnectorArtists:
@@ -95,7 +94,7 @@ class TestEnsureConnectorArtists:
 
     async def test_an_existing_row_keeps_its_name_and_payload(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
-        first = await connectors.bulk_upsert_connector_artists(
+        first = await connectors.upsert_records(
             "spotify",
             [
                 ConnectorArtist(
@@ -108,7 +107,7 @@ class TestEnsureConnectorArtists:
         )
 
         # What a MusicBrainz url-rel knows: an id and a URL, nothing more.
-        ensured = await connectors.ensure_connector_artists(
+        ensured = await connectors.ensure_records(
             "spotify",
             [
                 ConnectorArtist(
@@ -128,10 +127,10 @@ class TestEnsureConnectorArtists:
     async def test_an_absent_row_is_inserted_and_never_duplicated(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
 
-        inserted = await connectors.ensure_connector_artists(
+        inserted = await connectors.ensure_records(
             "tidal", [make_connector_artist("td-1", name="Caribou")]
         )
-        again = await connectors.ensure_connector_artists(
+        again = await connectors.ensure_records(
             "tidal", [make_connector_artist("td-1", name="Daphni")]
         )
 
@@ -148,7 +147,7 @@ class TestEnsureConnectorArtists:
     async def test_an_empty_batch_writes_nothing(self, db_session):
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
 
-        assert await connectors.ensure_connector_artists("spotify", []) == {}
+        assert await connectors.ensure_records("spotify", []) == {}
 
 
 class TestLookupsThroughMappings:
@@ -160,14 +159,14 @@ class TestLookupsThroughMappings:
         )
         user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify", [make_connector_artist("sp-1", name="Caribou")]
         )
-        await connectors.assert_mappings([
+        await connectors.claim_mappings([
             _mapping_row(user_id, artist.id, stored["sp-1"].id)
         ])
 
-        by_row_id = await connectors.find_artists_by_connector_artist_ids(
+        by_row_id = await connectors.find_owners_by_record_ids(
             [stored["sp-1"].id], user_id=user_id
         )
 
@@ -182,15 +181,15 @@ class TestLookupsThroughMappings:
         )
         owner, intruder = _user(), _user()
         artist = await _artist(artists, owner)
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify", [make_connector_artist("sp-1")]
         )
-        await connectors.assert_mappings([
+        await connectors.claim_mappings([
             _mapping_row(owner, artist.id, stored["sp-1"].id)
         ])
 
         assert (
-            await connectors.find_artists_by_connector_artist_ids(
+            await connectors.find_owners_by_record_ids(
                 [stored["sp-1"].id], user_id=intruder
             )
             == {}
@@ -204,7 +203,7 @@ class TestLookupsThroughMappings:
         )
         user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "musicbrainz",
             [
                 ConnectorArtist(
@@ -215,26 +214,27 @@ class TestLookupsThroughMappings:
                 )
             ],
         )
-        await connectors.assert_mappings([
+        await connectors.claim_mappings([
             {
                 **_mapping_row(user_id, artist.id, stored["mb-1"].id),
                 "connector_name": "musicbrainz",
             }
         ])
 
-        (info,) = await connectors.get_full_mappings_for_artist(
+        (info,) = await connectors.get_full_mappings_for_owner(
             artist.id, user_id=user_id
         )
 
-        assert info["connector_name"] == "musicbrainz"
-        assert info["connector_artist_identifier"] == "mb-1"
-        assert info["name"] == "Caribou"
-        assert info["raw_metadata"] == {"type": "Person"}
-        assert info["confidence"] == 90
+        assert info.record.id == stored["mb-1"].id
+        assert info.record.connector_name == "musicbrainz"
+        assert info.record.connector_artist_identifier == "mb-1"
+        assert info.record.name == "Caribou"
+        assert info.record.raw_metadata == {"type": "Person"}
+        assert info.confidence == 90
 
 
 class TestMappingMechanism:
-    async def test_assert_creates_then_touches_then_holds(self, db_session):
+    async def test_claim_creates_then_touches_then_holds(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, connectors = (
             uow.get_artist_repository(),
@@ -243,18 +243,18 @@ class TestMappingMechanism:
         user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         other = await _artist(artists, user_id, "Daphni")
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify", [make_connector_artist("sp-1")]
         )
         connector_artist_id = stored["sp-1"].id
 
-        created = await connectors.assert_mappings([
+        created = await connectors.claim_mappings([
             _mapping_row(user_id, artist.id, connector_artist_id, confidence=60)
         ])
-        touched = await connectors.assert_mappings([
+        touched = await connectors.claim_mappings([
             _mapping_row(user_id, artist.id, connector_artist_id, confidence=60)
         ])
-        refused = await connectors.assert_mappings([
+        refused = await connectors.claim_mappings([
             _mapping_row(user_id, other.id, connector_artist_id, confidence=95)
         ])
 
@@ -271,7 +271,7 @@ class TestMappingMechanism:
         assert row.artist_id == artist.id
         assert row.confidence == 60
 
-    async def test_ensure_primaries_fills_a_vacancy(self, db_session):
+    async def test_the_first_new_mapping_becomes_primary_and_stays_so(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, connectors = (
             uow.get_artist_repository(),
@@ -279,31 +279,26 @@ class TestMappingMechanism:
         )
         user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify",
             [make_connector_artist("sp-1"), make_connector_artist("sp-2")],
         )
-        await connectors.assert_mappings([
-            _mapping_row(user_id, artist.id, stored["sp-1"].id, confidence=70),
-            _mapping_row(user_id, artist.id, stored["sp-2"].id, confidence=90),
+
+        await connectors.claim_mappings([
+            _mapping_row(user_id, artist.id, stored["sp-1"].id, confidence=70)
+        ])
+        await connectors.claim_mappings([
+            _mapping_row(user_id, artist.id, stored["sp-2"].id, confidence=90)
         ])
 
-        promoted = await connectors.ensure_primaries(
-            [PrimaryCandidate(artist.id, "spotify", stored["sp-1"].id)], mode="fill"
-        )
-        occupied = await connectors.ensure_primaries(
-            [PrimaryCandidate(artist.id, "spotify", stored["sp-2"].id)], mode="fill"
-        )
-
-        assert promoted == [PrimaryCandidate(artist.id, "spotify", stored["sp-1"].id)]
-        assert occupied == []
-        (info, _) = await connectors.get_full_mappings_for_artist(
+        mapped = await connectors.get_full_mappings_for_owner(
             artist.id, user_id=user_id
         )
-        assert info["is_primary"] is True
-        assert info["connector_artist_identifier"] == "sp-1"
+        assert [
+            (m.record.connector_artist_identifier, m.is_primary) for m in mapped
+        ] == [("sp-1", True), ("sp-2", False)]
 
-    async def test_recorded_assertion_is_an_artist_event(self, db_session):
+    async def test_a_claim_is_recorded_as_an_artist_event(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, connectors = (
             uow.get_artist_repository(),
@@ -311,14 +306,12 @@ class TestMappingMechanism:
         )
         user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify", [make_connector_artist("sp-1")]
         )
-        outcome = await connectors.assert_mappings([
+        outcome = await connectors.claim_mappings([
             _mapping_row(user_id, artist.id, stored["sp-1"].id, confidence=88)
         ])
-
-        await connectors.record_assertion(outcome)
 
         result = await db_session.execute(
             select(DBResolutionEvent).where(

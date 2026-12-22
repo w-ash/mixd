@@ -48,6 +48,7 @@ from src.infrastructure.persistence.repositories.artist.connector import (
 from src.infrastructure.persistence.repositories.track.connector import (
     TrackMappingRepository,
 )
+from tests.integration.lock_probe import wait_until_blocked
 
 pytestmark = pytest.mark.slow
 
@@ -178,17 +179,6 @@ def _artist_row(artist_id: UUID, connector_artist_id: UUID) -> dict[str, object]
     }
 
 
-async def _wait_until_blocked(session: AsyncSession, pid: int) -> None:
-    """Return once PostgreSQL reports that ``pid`` waits on another backend."""
-    for _ in range(1000):
-        if await session.scalar(
-            sa.select(sa.func.cardinality(sa.func.pg_blocking_pids(pid)))
-        ):
-            return
-        await asyncio.sleep(0.01)
-    pytest.fail(f"backend {pid} never waited on another one")
-
-
 @pytest.mark.parametrize("first_commits", [True, False])
 async def test_a_claim_racing_an_uncommitted_one_waits_for_its_outcome(
     concurrent_sessions: async_sessionmaker[AsyncSession], first_commits: bool
@@ -210,7 +200,7 @@ async def test_a_claim_racing_an_uncommitted_one_waits_for_its_outcome(
         second_pid = await second.scalar(sa.select(sa.func.pg_backend_pid()))
         async with asyncio.TaskGroup() as tg:
             racing = tg.create_task(_claim(second, artist_b))
-            await _wait_until_blocked(first, second_pid)
+            await wait_until_blocked(first, second_pid)
             await (first.commit() if first_commits else first.rollback())
         outcome = racing.result()
         await second.commit()

@@ -229,11 +229,11 @@ class TestListingFilters:
         )
         user_id = TEST_USER_ID
         (artist,) = await _save_artists(repo, user_id, "Mapped")
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify",
             [make_connector_artist("sp-1", name="Mapped")],
         )
-        await connectors.assert_mappings([
+        await connectors.claim_mappings([
             {
                 "user_id": user_id,
                 "artist_id": artist.id,

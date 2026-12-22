@@ -65,8 +65,8 @@ def _uow(
 ):
     """A UoW whose artist repositories answer the reads and echo the writes.
 
-    ``find_connector_artists`` answers from ``stored`` (identifier → row);
-    ``find_artists_by_connector_artist_ids`` maps each stored row whose
+    ``find_records`` answers from ``stored`` (identifier → row);
+    ``find_owners_by_record_ids`` maps each stored row whose
     identifier is in ``owners`` to that artist.
     """
     uow = make_mock_uow()
@@ -86,13 +86,8 @@ def _uow(
     async def _fill(assignments: list[tuple[UUID, int, UUID]], *, user_id: str) -> int:
         return len(assignments)
 
-    artist_connectors.find_connector_artists = AsyncMock(side_effect=_find)
-    artist_connectors.find_artists_by_connector_artist_ids = AsyncMock(
-        side_effect=_owners
-    )
-    artist_connectors.assert_mappings = AsyncMock(return_value="assertion")
-    artist_connectors.ensure_primaries = AsyncMock(return_value=[])
-    artist_connectors.record_assertion = AsyncMock(return_value=None)
+    artist_connectors.find_records = AsyncMock(side_effect=_find)
+    artist_connectors.find_owners_by_record_ids = AsyncMock(side_effect=_owners)
     uow.get_artist_repository().save_artists = AsyncMock(side_effect=list)
     uow.get_artist_repository().touch = AsyncMock(return_value=None)
     uow.get_track_repository().set_credit_artist_ids = AsyncMock(side_effect=_fill)
@@ -123,18 +118,16 @@ class TestMinting:
             artists_created=2, artists_reused=0, credits_assigned=2
         )
         connectors = uow.get_artist_connector_repository()
-        connectors.find_connector_artists.assert_awaited_once_with(
-            "spotify", ["sp-1", "sp-2"]
-        )
-        connectors.bulk_upsert_connector_artists.assert_not_awaited()
-        connectors.ensure_connector_artists.assert_not_awaited()
+        connectors.find_records.assert_awaited_once_with("spotify", ["sp-1", "sp-2"])
+        connectors.upsert_records.assert_not_awaited()
+        connectors.ensure_records.assert_not_awaited()
 
         saved = uow.get_artist_repository().save_artists.await_args.args[0]
         assert [(a.name, a.user_id, a.mbid) for a in saved] == [
             ("Caribou", TEST_USER_ID, None),
             ("Koushik", TEST_USER_ID, None),
         ]
-        rows = connectors.assert_mappings.await_args.args[0]
+        rows = connectors.claim_mappings.await_args.args[0]
         assert [
             (
                 r["artist_id"],
@@ -142,17 +135,13 @@ class TestMinting:
                 r["connector_name"],
                 r["match_method"],
                 r["origin"],
-                r["is_primary"],
             )
             for r in rows
         ] == [
-            (saved[0].id, stored["sp-1"].id, "spotify", "direct", "automatic", True),
-            (saved[1].id, stored["sp-2"].id, "spotify", "direct", "automatic", True),
+            (saved[0].id, stored["sp-1"].id, "spotify", "direct", "automatic"),
+            (saved[1].id, stored["sp-2"].id, "spotify", "direct", "automatic"),
         ]
         assert rows[0]["confidence_evidence"]["level"] == "connector_id"
-        connectors.ensure_primaries.assert_awaited_once()
-        assert connectors.ensure_primaries.await_args.kwargs == {"mode": "fill"}
-        connectors.record_assertion.assert_awaited_once_with("assertion")
         assignments = uow.get_track_repository().set_credit_artist_ids.await_args.args[
             0
         ]
@@ -176,7 +165,7 @@ class TestMinting:
 
         assert summary == ArtistMintSummary(artists_reused=1, credits_assigned=1)
         uow.get_artist_repository().save_artists.assert_not_awaited()
-        uow.get_artist_connector_repository().assert_mappings.assert_not_awaited()
+        uow.get_artist_connector_repository().claim_mappings.assert_not_awaited()
         uow.get_artist_repository().touch.assert_awaited_once_with(
             [owner.id], user_id=TEST_USER_ID
         )
@@ -201,7 +190,7 @@ class TestMinting:
             )
             assert summary == ArtistMintSummary()
 
-        uow.get_artist_connector_repository().find_connector_artists.assert_not_awaited()
+        uow.get_artist_connector_repository().find_records.assert_not_awaited()
         uow.get_artist_repository().save_artists.assert_not_awaited()
         uow.get_track_repository().set_credit_artist_ids.assert_not_awaited()
 
@@ -217,8 +206,8 @@ class TestMinting:
 
         assert summary == ArtistMintSummary()
         connectors = uow.get_artist_connector_repository()
-        connectors.find_connector_artists.assert_not_awaited()
-        connectors.find_artists_by_connector_artist_ids.assert_not_awaited()
+        connectors.find_records.assert_not_awaited()
+        connectors.find_owners_by_record_ids.assert_not_awaited()
         uow.get_artist_repository().save_artists.assert_not_awaited()
         uow.get_track_repository().set_credit_artist_ids.assert_not_awaited()
 

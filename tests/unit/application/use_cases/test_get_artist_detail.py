@@ -12,8 +12,9 @@ from src.application.use_cases.get_artist_detail import (
     GetArtistDetailCommand,
     GetArtistDetailUseCase,
 )
+from src.domain.entities.artist import ConnectorArtist
 from src.domain.exceptions import NotFoundError
-from src.domain.repositories.artist import ArtistMappingInfo
+from src.domain.repositories.connector_record import MappedRecord
 from tests.fixtures import make_artist
 from tests.fixtures.mocks import make_mock_uow
 
@@ -25,17 +26,17 @@ def _mapping(
     name: str = "Daft Punk",
     is_primary: bool = True,
     raw_metadata: dict | None = None,
-) -> ArtistMappingInfo:
-    return ArtistMappingInfo(
-        mapping_id=uuid7(),
-        connector_name=connector_name,
-        connector_artist_identifier=identifier,
+) -> MappedRecord[ConnectorArtist]:
+    return MappedRecord(
         match_method="mbid",
         confidence=95,
-        origin="automatic",
         is_primary=is_primary,
-        name=name,
-        raw_metadata=raw_metadata or {},
+        record=ConnectorArtist(
+            connector_name=connector_name,
+            connector_artist_identifier=identifier,
+            name=name,
+            raw_metadata=raw_metadata or {},
+        ),
     )
 
 
@@ -56,7 +57,7 @@ class TestGetArtistDetailUseCase:
         mock_uow.get_artist_favorite_repository().get_favorite_status_batch.return_value = {
             artist.id
         }
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_artist.return_value = [
+        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
             _mapping()
         ]
 
@@ -75,7 +76,7 @@ class TestGetArtistDetailUseCase:
     async def test_related_projects_from_payloads(self, mock_uow) -> None:
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_artist.return_value = [
+        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
             _mapping(
                 "musicbrainz",
                 "mbid-1",
@@ -119,7 +120,7 @@ class TestGetArtistDetailUseCase:
         """
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_artist.return_value = [
+        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
             _mapping(
                 "musicbrainz",
                 "mbid-1",
@@ -152,7 +153,7 @@ class TestGetArtistDetailUseCase:
         """Two mappings stating the same service url_rel collapse to one."""
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_artist.return_value = [
+        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
             _mapping(
                 "musicbrainz",
                 "mbid-1",
@@ -194,7 +195,7 @@ class TestGetArtistDetailUseCase:
     async def test_malformed_payload_is_ignored(self, mock_uow) -> None:
         artist = make_artist("Broken")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_artist.return_value = [
+        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
             _mapping(
                 "musicbrainz",
                 "mbid-2",

@@ -152,7 +152,7 @@ class TestAlreadyMapped:
         )
 
         uow.get_artist_minter().mint.assert_not_awaited()
-        uow.get_artist_connector_repository().find_connector_artists.assert_not_awaited()
+        uow.get_artist_connector_repository().find_records.assert_not_awaited()
         uow.savepoint.assert_not_called()
 
     async def test_an_unlinked_credit_keeps_the_heal(self):

@@ -20,13 +20,13 @@ from src.domain.matching.artist_enrichment import (
     ArtistLookup,
     ArtistUrlRel,
 )
-from src.domain.repositories.mapping import AssertedMappingRow, MappingAssertion
+from src.domain.repositories.mapping import MappingAssertion
 from tests.fixtures import (
     TEST_USER_ID,
     make_artist,
     make_mock_artist_alias_repo,
-    make_mock_artist_connector_repo,
     make_mock_artist_repo,
+    make_mock_connector_record_repo,
     make_mock_uow,
 )
 
@@ -56,40 +56,27 @@ def make_connector_repo(
     ``holders`` are the mappings already stored, connector row id to artist
     id. ``artists`` are the ones a lookup by connector row id can name.
     """
-    repo = make_mock_artist_connector_repo()
+    repo = make_mock_connector_record_repo()
     owner_of = dict(holders or {})
     by_id = {artist.id: artist for artist in artists}
 
-    async def _assert(rows: Sequence[Mapping[str, object]]) -> MappingAssertion:
-        written: list[AssertedMappingRow] = []
+    async def _claim(rows: Sequence[Mapping[str, object]]) -> MappingAssertion:
+        created: list[UUID] = []
         held: dict[UUID, UUID] = {}
         for row in rows:
             row_id, artist_id = row["connector_artist_id"], row["artist_id"]
             if row_id not in owner_of:
                 owner_of[row_id] = artist_id
-                written.append(
-                    AssertedMappingRow(
-                        id=uuid7(),
-                        user_id=row["user_id"],
-                        owner_id=artist_id,
-                        connector_id=row_id,
-                        connector_name=row["connector_name"],
-                        confidence=row["confidence"],
-                        origin="automatic",
-                        confidence_evidence=None,
-                    )
-                )
+                created.append(uuid7())
             elif owner_of[row_id] != artist_id:
                 held[row_id] = owner_of[row_id]
-        return MappingAssertion(
-            created=tuple(row.id for row in written), held=held, written=tuple(written)
-        )
+        return MappingAssertion(created=tuple(created), held=held)
 
     async def _find(row_ids: Sequence[UUID], *, user_id: str) -> dict[UUID, Artist]:
         return {row_id: by_id[owner_of[row_id]] for row_id in row_ids}
 
-    repo.assert_mappings.side_effect = _assert
-    repo.find_artists_by_connector_artist_ids.side_effect = _find
+    repo.claim_mappings.side_effect = _claim
+    repo.find_owners_by_record_ids.side_effect = _find
     return repo
 
 
@@ -103,9 +90,9 @@ def upsert_returns(
     ``ids`` pins the row id a given connector identifier comes back with, so a
     test can name the same id as already held.
 
-    ``existing`` are rows the cache already holds. ``ensure_connector_artists``
+    ``existing`` are rows the cache already holds. ``ensure_records``
     hands those back untouched — that is what insert-or-touch means — while
-    ``bulk_upsert_connector_artists`` overwrites them, so only the former
+    ``upsert_records`` overwrites them, so only the former
     consults it.
     """
     pinned = ids or {}
@@ -135,8 +122,8 @@ def upsert_returns(
             for artist in artists
         }
 
-    repo.bulk_upsert_connector_artists.side_effect = _upsert
-    repo.ensure_connector_artists.side_effect = _ensure
+    repo.upsert_records.side_effect = _upsert
+    repo.ensure_records.side_effect = _ensure
 
 
 # "not given", as distinct from "the provider answers None".
@@ -241,7 +228,7 @@ class TestAmbiguity:
         assert result.result.summary_metrics.get("unresolved") == 1
         assert result.result.summary_metrics.get("resolved") == 0
         artist_repo.set_identity.assert_not_awaited()
-        connector_repo.assert_mappings.assert_not_awaited()
+        connector_repo.claim_mappings.assert_not_awaited()
         # Touched anyway: the run has to advance past a collision.
         artist_repo.touch.assert_awaited_once_with([artist.id], user_id=TEST_USER_ID)
 
@@ -280,7 +267,7 @@ class TestCachedRows:
             ("Totally Enormous Extinct Dinosaurs", True),
             ("TEED", False),
         ]
-        mb_upsert = connector_repo.bulk_upsert_connector_artists.call_args_list[0]
+        mb_upsert = connector_repo.upsert_records.call_args_list[0]
         assert mb_upsert.args[0] == "musicbrainz"
         assert mb_upsert.args[1][0].raw_metadata["kind"] == "person"
 
@@ -300,7 +287,7 @@ class TestCachedRows:
 
         result = await EnrichArtistsUseCase().execute(command(), uow)
 
-        (rows,) = connector_repo.assert_mappings.call_args.args
+        (rows,) = connector_repo.claim_mappings.call_args.args
         by_service = {row["connector_name"]: row for row in rows}
         assert set(by_service) == {
             "musicbrainz",
@@ -317,7 +304,6 @@ class TestCachedRows:
         # Id-tier evidence, the same band a direct connector id scores at.
         assert by_service["spotify"]["confidence"] == 100
         assert result.result.summary_metrics.get("mappings_seeded") == 5
-        connector_repo.record_assertion.assert_awaited_once()
 
     async def test_several_rels_for_one_service_are_all_kept(self):
         # Alias projects carry separate ids on one service and are linked,
@@ -335,12 +321,8 @@ class TestCachedRows:
 
         _ = await EnrichArtistsUseCase().execute(command(), uow)
 
-        (rows,) = connector_repo.assert_mappings.call_args.args
+        (rows,) = connector_repo.claim_mappings.call_args.args
         assert sum(1 for row in rows if row["connector_name"] == "spotify") == 2
-        (candidates,) = connector_repo.ensure_primaries.call_args.args
-        spotify_candidates = [c for c in candidates if c.connector_name == "spotify"]
-        assert len(spotify_candidates) == 2
-        assert connector_repo.ensure_primaries.call_args.kwargs["mode"] == "fill"
 
 
 class TestBatching:
@@ -355,7 +337,7 @@ class TestBatching:
 
         # Two full batches plus the closing flush.
         assert uow.commit_batch.await_count == 3
-        assert connector_repo.assert_mappings.await_count == 0
+        assert connector_repo.claim_mappings.await_count == 0
 
     async def test_nothing_due_is_a_clean_empty_run(self):
         # The steady state: every artist is identified and fresh.
@@ -366,7 +348,7 @@ class TestBatching:
         assert result.result.summary_metrics.get("artists_processed") == 0
         assert not result.result.is_failure
         provider.search_artist.assert_not_awaited()
-        connector_repo.assert_mappings.assert_not_awaited()
+        connector_repo.claim_mappings.assert_not_awaited()
 
 
 class TestFailures:
@@ -411,8 +393,8 @@ class TestDryRun:
         provider.search_artist.assert_awaited_once()
         artist_repo.set_identity.assert_not_awaited()
         artist_repo.touch.assert_not_awaited()
-        connector_repo.bulk_upsert_connector_artists.assert_not_awaited()
-        connector_repo.assert_mappings.assert_not_awaited()
+        connector_repo.upsert_records.assert_not_awaited()
+        connector_repo.claim_mappings.assert_not_awaited()
         alias_repo.replace_aliases.assert_not_awaited()
         uow.commit_batch.assert_not_awaited()
 
@@ -440,7 +422,7 @@ class TestFirstPassSeeding:
         result = await EnrichArtistsUseCase().execute(command(), uow)
 
         provider.lookup_artist.assert_awaited_once_with(MBID)
-        (rows,) = connector_repo.assert_mappings.call_args.args
+        (rows,) = connector_repo.claim_mappings.call_args.args
         assert {row["connector_name"] for row in rows} == {
             "musicbrainz",
             "spotify",
@@ -461,7 +443,7 @@ class TestFirstPassSeeding:
         # Identified on the hit's own aliases; the ids wait for the next pass.
         assert result.result.summary_metrics.get("resolved") == 1
         artist_repo.set_identity.assert_awaited_once()
-        (rows,) = connector_repo.assert_mappings.call_args.args
+        (rows,) = connector_repo.claim_mappings.call_args.args
         assert {row["connector_name"] for row in rows} == {"musicbrainz"}
         (issue,) = result.result.resolution_failures
         assert "lookup after search" in str(issue["reason"])
@@ -470,7 +452,7 @@ class TestFirstPassSeeding:
 class TestRefusedClaims:
     """An id another artist holds is reported against the artist refused it."""
 
-    async def test_an_id_this_artist_already_maps_is_not_counted_or_elected(self):
+    async def test_an_id_this_artist_already_maps_is_not_counted(self):
         artist = make_artist(name="TEED")
         sp_row_id = uuid7()
         repo = make_connector_repo(holders={sp_row_id: artist.id})
@@ -483,12 +465,10 @@ class TestRefusedClaims:
 
         assert result.result.summary_metrics.get("mappings_seeded") == 1
         assert not result.result.resolution_failures
-        (candidates,) = connector_repo.ensure_primaries.call_args.args
-        assert [c.connector_name for c in candidates] == ["musicbrainz"]
         # Nothing was refused, so there is no holder to look up.
-        connector_repo.find_artists_by_connector_artist_ids.assert_not_awaited()
+        connector_repo.find_owners_by_record_ids.assert_not_awaited()
 
-    async def test_a_refused_id_is_reported_and_leaves_the_next_one_to_elect(self):
+    async def test_a_refused_id_is_reported_and_its_sibling_is_mapped(self):
         artist = make_artist(name="TEED")
         other = make_artist(name="Orlando Higginbottom")
         taken, free = uuid7(), uuid7()
@@ -512,12 +492,8 @@ class TestRefusedClaims:
             "reason": "spotify id sp-1 already maps to Orlando Higginbottom — "
             "mapping left as is",
         }
-        # The election takes the first candidate per service, so the refused
-        # id must not be one.
-        (candidates,) = connector_repo.ensure_primaries.call_args.args
-        assert [
-            c.connector_id for c in candidates if c.connector_name == "spotify"
-        ] == [free]
+        # The MusicBrainz anchor and the free Spotify id.
+        assert result.result.summary_metrics.get("mappings_seeded") == 2
         # A contested Spotify id is not a shared MBID.
         assert result.result.summary_metrics.get("shared_mbid") == 0
 
@@ -570,14 +546,12 @@ class TestSharedConnectorRows:
         # Insert-or-touch for the rel; full overwrite only where MusicBrainz'
         # own payload is the thing being written.
         assert [
-            call.args[0]
-            for call in connector_repo.ensure_connector_artists.call_args_list
+            call.args[0] for call in connector_repo.ensure_records.call_args_list
         ] == ["spotify"]
         assert [
-            call.args[0]
-            for call in connector_repo.bulk_upsert_connector_artists.call_args_list
+            call.args[0] for call in connector_repo.upsert_records.call_args_list
         ] == ["musicbrainz"]
         # The kept row is the one the mapping names.
-        (rows,) = connector_repo.assert_mappings.call_args.args
+        (rows,) = connector_repo.claim_mappings.call_args.args
         spotify_row = next(row for row in rows if row["connector_name"] == "spotify")
         assert spotify_row["connector_artist_id"] == sp_row.id

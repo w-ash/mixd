@@ -257,6 +257,19 @@ class TestAssertMappingsSemantics:
         ]
         assert live == [holder]
 
+    async def test_a_rewrite_shape_cannot_claim(
+        self, db_session: AsyncSession, mapping_repo: TrackMappingRepository
+    ):
+        """Claiming heals no departed owner, so a table that moves mappings may not."""
+        ct_id = await _make_connector_track(db_session)
+
+        with pytest.raises(ValueError, match="needs a hold shape"):
+            await mapping_repo.claim_mappings([
+                _row(await _make_track(db_session), ct_id)
+            ])
+
+        assert await _all_rows(db_session, ct_id) == []
+
     async def test_new_key_inserts_one_live_row(
         self, db_session: AsyncSession, mapping_repo: TrackMappingRepository
     ):

@@ -19,7 +19,7 @@ resolves keeps the mapping it has — the import path's first-hand ``direct``
 outranks an inferred rel — and is merely stamped as seen. When the live
 mapping names a different canonical artist, the two disagree about who owns
 the id; the mapping still stands, and the disagreement is reported as an
-issue for its owner to settle. ``assert_mappings`` applies that rule; this
+issue for its owner to settle. ``claim_mappings`` applies that rule; this
 operation reads its verdict. The MusicBrainz mapping is no exception: two
 canonical artists may share an MBID — it is a reference, not a key, and both
 keep the identity and the aliases — but only the first may map it.
@@ -70,7 +70,7 @@ from src.domain.repositories.artist import (
     ArtistConnectorRepositoryProtocol,
     ArtistRepositoryProtocol,
 )
-from src.domain.repositories.mapping import MappingAssertion, PrimaryCandidate
+from src.domain.repositories.mapping import MappingAssertion
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -386,7 +386,7 @@ class EnrichArtistsUseCase:
             tally.mappings += 1 + len(url_rels)
             return
 
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             MUSICBRAINZ, [_musicbrainz_record(lookup)]
         )
         mb_row = stored[lookup.mbid]
@@ -409,7 +409,7 @@ class EnrichArtistsUseCase:
         # and ``{"url": …}`` over the row an import wrote from the service's
         # own payload would degrade what every tenant's detail page reads.
         for service, rels in _rels_by_service(lookup).items():
-            stored_rels = await connectors.ensure_connector_artists(
+            stored_rels = await connectors.ensure_records(
                 service,
                 [
                     ConnectorArtist(
@@ -436,11 +436,7 @@ class EnrichArtistsUseCase:
         connectors: ArtistConnectorRepositoryProtocol,
         tally: _Tally,
     ) -> None:
-        """Assert the batch's mappings, elect primaries, and commit.
-
-        Order matters: the election names mappings, so they have to exist,
-        and the events are recorded from the assert's own rows.
-        """
+        """Claim the batch's mappings, report the refused ones, and commit."""
         if command.dry_run:
             batch.clear()
             return
@@ -451,23 +447,10 @@ class EnrichArtistsUseCase:
             await artists.touch(list(batch.touched), user_id=command.user_id)
 
         if batch.claims:
-            assertion = await connectors.assert_mappings([
+            assertion = await connectors.claim_mappings([
                 claim.as_row() for claim in batch.claims
             ])
             tally.mappings += len(assertion.created)
-            # "fill" only: an artist that already has a primary for a service
-            # keeps it — an arriving seed is not a mandate to overrule a
-            # decision the owner already holds. The candidates are the new
-            # mappings alone: the election takes the first per service, and a
-            # refused id in that place would leave the vacancy open.
-            _ = await connectors.ensure_primaries(
-                [
-                    PrimaryCandidate(row.owner_id, row.connector_name, row.connector_id)
-                    for row in assertion.written
-                ],
-                mode="fill",
-            )
-            await connectors.record_assertion(assertion)
             await self._report_held(
                 batch.claims,
                 assertion,
@@ -496,7 +479,7 @@ class EnrichArtistsUseCase:
         """
         if not assertion.held:
             return
-        holders = await connectors.find_artists_by_connector_artist_ids(
+        holders = await connectors.find_owners_by_record_ids(
             list(assertion.held), user_id=user_id
         )
         for claim in claims:

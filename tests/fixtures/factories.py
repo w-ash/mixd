@@ -410,7 +410,7 @@ async def seed_aliases(
     primary: str = TEED,
 ) -> None:
     """Cache one MusicBrainz artist, primary name ``primary``, under ``names``."""
-    stored = await uow.get_artist_connector_repository().bulk_upsert_connector_artists(
+    stored = await uow.get_artist_connector_repository().upsert_records(
         "musicbrainz",
         [make_connector_artist(mbid, connector_name="musicbrainz", name=primary)],
     )

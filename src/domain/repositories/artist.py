@@ -29,17 +29,15 @@ from src.domain.entities.artist import (
     ArtistKind,
     ConnectorArtist,
 )
-from src.domain.entities.shared import JsonDict, SortKey
+from src.domain.entities.shared import SortKey
 from src.domain.entities.track import Track
 from src.domain.matching.artist_equivalence import ArtistEquivalence
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.config import MatchingConfig
-from src.domain.repositories.keyset import KeysetSort, sorts
-from src.domain.repositories.mapping import (
-    ElectionMode,
-    MappingAssertion,
-    PrimaryCandidate,
+from src.domain.repositories.connector_record import (
+    ConnectorRecordRepositoryProtocol,
 )
+from src.domain.repositories.keyset import KeysetSort, sorts
 
 type ArtistSortBy = Literal[
     "name_asc",
@@ -86,27 +84,6 @@ class ArtistListingPage(TypedDict):
     connector_names: dict[UUID, list[str]]
     # The last row's (sort value, id); None on the last page.
     next_page_key: tuple[object, UUID] | None
-
-
-class ArtistMappingInfo(TypedDict):
-    """One live mapping plus the connector artist it names, for the detail page.
-
-    ``name`` is the service's own spelling, not the canonical one, so the
-    detail page can show how each service writes the artist. ``raw_metadata``
-    rides along because this cycle has no ``artist_relations`` table:
-    same-person and member-of links are read out of the connector payload by
-    the page that shows them.
-    """
-
-    mapping_id: UUID
-    connector_name: str
-    connector_artist_identifier: str
-    match_method: str
-    confidence: int
-    origin: str
-    is_primary: bool
-    name: str
-    raw_metadata: JsonDict
 
 
 class ArtistRepositoryProtocol(Protocol):
@@ -183,90 +160,9 @@ class ArtistRepositoryProtocol(Protocol):
         ...
 
 
-class ArtistConnectorRepositoryProtocol(Protocol):
-    """Connector-artist cache plus the mapping seam for artists."""
-
-    def bulk_upsert_connector_artists(
-        self, connector_name: str, artists: Sequence[ConnectorArtist]
-    ) -> Awaitable[dict[str, ConnectorArtist]]:
-        """Upsert connector artist records, keyed by connector identifier.
-
-        A renamed artist is a *touch* of its row, never a new one: the service
-        identifier is the identity, so ``name``, ``raw_metadata`` and
-        ``last_updated`` are overwritten in place.
-
-        For a caller holding the connector's own payload. A caller that only
-        learned an identifier second-hand wants
-        :meth:`ensure_connector_artists`.
-        """
-        ...
-
-    def ensure_connector_artists(
-        self, connector_name: str, artists: Sequence[ConnectorArtist]
-    ) -> Awaitable[dict[str, ConnectorArtist]]:
-        """Insert the connector artists that are absent, touch the ones that exist.
-
-        Insert-or-touch: an existing row keeps its ``name`` and
-        ``raw_metadata`` and only moves ``last_updated``, and the row returned
-        is the stored one. ``connector_artists`` is a global cache every
-        tenant reads, so a caller that inferred an identifier without seeing
-        the service's own record — a MusicBrainz url-rel states an id and a
-        URL, nothing more — must not overwrite what a first-hand payload
-        wrote.
-        """
-        ...
-
-    def find_connector_artists(
-        self, connector_name: str, identifiers: Sequence[str]
-    ) -> Awaitable[dict[str, ConnectorArtist]]:
-        """The stored connector-artist rows for a connector's identifiers, keyed by identifier.
-
-        Absent identifiers are simply missing from the result.
-        """
-        ...
-
-    def find_artists_by_connector_artist_ids(
-        self, connector_artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[dict[UUID, Artist]]:
-        """Canonical artists reachable from connector row ids through live mappings."""
-        ...
-
-    def get_full_mappings_for_artist(
-        self, artist_id: UUID, *, user_id: str
-    ) -> Awaitable[list[ArtistMappingInfo]]:
-        """Every live mapping on an artist, joined to its connector record."""
-        ...
-
-    def touch_last_seen(
-        self, connector: str, connector_artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[None]:
-        """Stamp ``last_seen_at`` on the mappings of re-encountered connector artists.
-
-        Re-encounter is freshness, not evidence: confidence and primacy are
-        never touched here, and manual overrides are stamped too.
-        """
-        ...
-
-    def ensure_primaries(
-        self, candidates: Sequence[PrimaryCandidate], *, mode: ElectionMode = "fill"
-    ) -> Awaitable[list[PrimaryCandidate]]:
-        """Elect one primary mapping per (artist, connector) pair."""
-        ...
-
-    def assert_mappings(
-        self, rows: Sequence[Mapping[str, object]]
-    ) -> Awaitable[MappingAssertion]:
-        """Assert a batch of one user's artist mappings; the first claimant keeps an id.
-
-        A row whose connector artist another artist already maps, in the table
-        or earlier in the batch, is refused and reported in ``held``. A
-        re-assert by the artist that holds it only stamps freshness.
-        """
-        ...
-
-    def record_assertion(self, assertion: MappingAssertion) -> Awaitable[None]:
-        """Emit the resolution events one assertion earned."""
-        ...
+type ArtistConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
+    ConnectorArtist, Artist
+]
 
 
 @define(frozen=True, slots=True)
@@ -386,7 +282,6 @@ __all__ = [
     "ArtistConnectorRepositoryProtocol",
     "ArtistFavoriteRepositoryProtocol",
     "ArtistListingPage",
-    "ArtistMappingInfo",
     "ArtistMintSummary",
     "ArtistMinterProtocol",
     "ArtistRepositoryProtocol",

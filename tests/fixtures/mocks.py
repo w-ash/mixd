@@ -30,7 +30,6 @@ from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtoc
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
-    ArtistConnectorRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
     ArtistMinterProtocol,
     ArtistRepositoryProtocol,
@@ -41,7 +40,11 @@ from src.domain.repositories.connector import (
     ConnectorPlaylistRepositoryProtocol,
     ConnectorRepositoryProtocol,
 )
+from src.domain.repositories.connector_record import (
+    ConnectorRecordRepositoryProtocol,
+)
 from src.domain.repositories.like import LikeRepositoryProtocol
+from src.domain.repositories.mapping import MappingAssertion
 from src.domain.repositories.match_review import MatchReviewRepositoryProtocol
 from src.domain.repositories.metric import MetricsRepositoryProtocol
 from src.domain.repositories.play import (
@@ -325,25 +328,21 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     return repo
 
 
-def make_mock_artist_connector_repo(**overrides) -> NonCallableMagicMock:
-    """Build a mock of :class:`ArtistConnectorRepositoryProtocol`."""
-    repo = protocol_mock(ArtistConnectorRepositoryProtocol)
-    repo.bulk_upsert_connector_artists.return_value = overrides.pop(
-        "bulk_upsert_connector_artists", {}
+def make_mock_connector_record_repo(**overrides) -> NonCallableMagicMock:
+    """Build a mock of :class:`ConnectorRecordRepositoryProtocol`, for any entity."""
+    repo = protocol_mock(ConnectorRecordRepositoryProtocol)
+    repo.upsert_records.return_value = overrides.pop("upsert_records", {})
+    repo.ensure_records.return_value = overrides.pop("ensure_records", {})
+    repo.find_records.return_value = overrides.pop("find_records", {})
+    repo.find_owners_by_record_ids.return_value = overrides.pop(
+        "find_owners_by_record_ids", {}
     )
-    repo.find_connector_artists.return_value = overrides.pop(
-        "find_connector_artists", {}
+    repo.get_full_mappings_for_owner.return_value = overrides.pop(
+        "get_full_mappings_for_owner", []
     )
-    repo.ensure_connector_artists.return_value = overrides.pop(
-        "ensure_connector_artists", {}
+    repo.claim_mappings.return_value = overrides.pop(
+        "claim_mappings", MappingAssertion()
     )
-    repo.find_artists_by_connector_artist_ids.return_value = overrides.pop(
-        "find_artists_by_connector_artist_ids", {}
-    )
-    repo.get_full_mappings_for_artist.return_value = overrides.pop(
-        "get_full_mappings_for_artist", []
-    )
-    repo.ensure_primaries.return_value = overrides.pop("ensure_primaries", [])
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -745,7 +744,7 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
     )
     uow.get_artist_connector_repository = MagicMock(
         return_value=repo_overrides.get(
-            "artist_connector_repo", make_mock_artist_connector_repo()
+            "artist_connector_repo", make_mock_connector_record_repo()
         )
     )
     uow.get_artist_favorite_repository = MagicMock(

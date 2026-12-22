@@ -22,7 +22,6 @@ from src.domain.matching.artist_resolution import (
     plan_artist_resolution,
 )
 from src.domain.matching.canonical_resolution import Described
-from src.domain.repositories.mapping import PrimaryCandidate
 from tests.fixtures import TEST_USER_ID
 
 CONFIG = create_matching_config()
@@ -189,7 +188,7 @@ class TestArtistWrites:
         )
         return credited_artists("spotify", [source]), _stored("spotify", "sp-1", "sp-2")
 
-    def test_creations_write_artists_mappings_primaries_and_credit_fills(self):
+    def test_creations_write_artists_mappings_and_credit_fills(self):
         intake, stored = self._intake_and_stored()
         canonical = Track(
             title="Odessa",
@@ -231,7 +230,6 @@ class TestArtistWrites:
                 "connector_name": "spotify",
                 "match_method": "direct",
                 "origin": "automatic",
-                "is_primary": True,
                 "last_seen_at": NOW,
             },
             {
@@ -241,7 +239,6 @@ class TestArtistWrites:
                 "connector_name": "spotify",
                 "match_method": "direct",
                 "origin": "automatic",
-                "is_primary": True,
                 "last_seen_at": NOW,
             },
         ]
@@ -250,10 +247,6 @@ class TestArtistWrites:
             assert evidence["level"] == "connector_id"
             assert row["confidence"] >= 85
             assert evidence["final_score"] == row["confidence"]
-        assert writes.primaries == (
-            PrimaryCandidate(caribou.id, "spotify", stored["sp-1"].id),
-            PrimaryCandidate(koushik.id, "spotify", stored["sp-2"].id),
-        )
         assert writes.assignments == (
             (canonical.id, 0, caribou.id),
             (canonical.id, 1, koushik.id),

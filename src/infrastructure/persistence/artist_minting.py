@@ -58,14 +58,12 @@ class ArtistMinter:
             return ArtistMintSummary()
 
         artist_connectors = self.uow.get_artist_connector_repository()
-        stored = await artist_connectors.find_connector_artists(
-            connector, intake.identifiers
-        )
+        stored = await artist_connectors.find_records(connector, intake.identifiers)
         described = intake.described(stored)
         if not described:
             return ArtistMintSummary()
 
-        owners = await artist_connectors.find_artists_by_connector_artist_ids(
+        owners = await artist_connectors.find_owners_by_record_ids(
             [stored[item.key].id for item in described], user_id=user_id
         )
         plan = plan_artist_resolution(
@@ -87,15 +85,7 @@ class ArtistMinter:
         if writes.artists:
             _ = await artist_repo.save_artists(list(writes.artists))
         if writes.mapping_rows:
-            assertion = await artist_connectors.assert_mappings(
-                list(writes.mapping_rows)
-            )
-            # The rows ask for primacy on insert; the fill elects only for a
-            # pair that still has none, and never on a mapping another holds.
-            _ = await artist_connectors.ensure_primaries(
-                list(writes.primaries), mode="fill"
-            )
-            await artist_connectors.record_assertion(assertion)
+            _ = await artist_connectors.claim_mappings(writes.mapping_rows)
         assigned = 0
         if writes.assignments:
             assigned = await self.uow.get_track_repository().set_credit_artist_ids(

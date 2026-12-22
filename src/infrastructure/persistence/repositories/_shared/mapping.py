@@ -3,9 +3,9 @@
 Tracks, artists and albums each keep "this connector row is this canonical
 entity" in a table of their own — RLS is per table, the FK semantics differ
 per entity, and the live-uniqueness index is per entity — but all three need
-the same four things done to it: assert a batch of mappings, keep the live
-rows unique, elect one primary per (canonical, connector) pair, and record the
-decision as an event. :class:`MappingRepository` is that mechanism, addressed
+the same things done to it: assert a batch of mappings, keep the live rows
+unique, elect one primary per (canonical, connector) pair, record the decision
+as an event, and stamp a re-encounter. :class:`MappingRepository` is that mechanism, addressed
 by a :class:`MappingShape` that names the two entity-specific columns, says
 whether the table carries supersession, and declares who wins a contended key.
 
@@ -661,11 +661,67 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             reason=reason,
         )
 
+    @db_operation("claim_mappings")
+    async def claim_mappings(
+        self, rows: Sequence[Mapping[str, object]]
+    ) -> MappingAssertion:
+        """Assert a batch, elect a primary for each new mapping, record the events.
+
+        The whole write for a ``claim="hold"`` table, and only for one: a
+        ``rewrite`` also has to heal the owner a mapping left. The rows a batch
+        writes are all new. The candidates are those rows alone: the
+        election takes the first per (owner, connector), and a refused row in
+        that place would leave the vacancy open. ``fill`` keeps a primary the
+        owner already has.
+        """
+        if self.shape.claim != "hold":
+            raise ValueError(
+                f"claim_mappings needs a hold shape; {self.shape.entity_kind} "
+                "mappings are rewritten"
+            )
+        assertion = await self.assert_mappings(rows)
+        _ = await self.ensure_primaries(
+            [
+                PrimaryCandidate(row.owner_id, row.connector_name, row.connector_id)
+                for row in assertion.written
+            ],
+            mode="fill",
+        )
+        await self.record_assertion(assertion)
+        return assertion
+
     def _candidate_of(self, row: Mapping[str, object]) -> PrimaryCandidate:
         return PrimaryCandidate(
             owner_id=cast("UUID", row[self.shape.owner_id_col]),
             connector_name=cast("str", row["connector_name"]),
             connector_id=cast("UUID", row[self.shape.connector_id_col]),
+        )
+
+    # ── freshness ────────────────────────────────────────────────────
+
+    @db_operation("touch_last_seen")
+    async def touch_last_seen(
+        self, connector_name: str, connector_ids: Sequence[UUID], *, user_id: str
+    ) -> None:
+        """Stamp ``last_seen_at`` on the live mappings of re-encountered payloads.
+
+        Re-encounter is a freshness signal, not evidence: it proves the
+        connector row still exists, not that the canonical match was right, so
+        confidence is never touched here (FM1a) — and freshness is
+        origin-independent, so manual overrides are stamped too.
+        """
+        if not connector_ids:
+            return
+        cols = self.columns
+        _ = await self.session.execute(
+            update(self.model_class)
+            .where(
+                cols.user_id == user_id,
+                cols.connector_name == connector_name,
+                cols.connector_id.in_(connector_ids),
+                cols.live,
+            )
+            .values(last_seen_at=datetime.now(UTC))
         )
 
     # ── manual overrides ─────────────────────────────────────────────

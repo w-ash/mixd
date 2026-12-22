@@ -345,6 +345,22 @@ class TestHoldClaim:
         assert await _rows(db_session, ca) == []
 
 
+class TestClaim:
+    async def test_a_refused_row_never_takes_the_election_from_a_new_one(
+        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
+    ) -> None:
+        holder, artist, taken, free = uuid7(), uuid7(), uuid7(), uuid7()
+        _ = await repo.claim_mappings([_row(holder, taken)])
+
+        outcome = await repo.claim_mappings([_row(artist, taken), _row(artist, free)])
+
+        assert outcome.held == {taken: holder}
+        (free_row,) = await _rows(db_session, free)
+        assert (free_row.artist_id, free_row.is_primary) == (artist, True)
+        (taken_row,) = await _rows(db_session, taken)
+        assert (taken_row.artist_id, taken_row.is_primary) == (holder, True)
+
+
 class TestElection:
     async def test_fill_promotes_into_a_vacancy_and_respects_an_incumbent(
         self, db_session: AsyncSession, repo: ArtistMappingProbeRepository

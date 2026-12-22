@@ -1,7 +1,7 @@
 """Artist repositories package.
 
 Mirrors ``repositories/track/``: the canonical repository, the connector-side
-composition over the cache and the generic mapping mechanism, the favorites
+instantiations of the generic record and mapping repositories, the favorites
 presence store, and the alias cache.
 """
 
@@ -12,7 +12,6 @@ from src.infrastructure.persistence.repositories.artist.connector import (
     ARTIST_MAPPING_SHAPE,
     ArtistConnectorRepository,
     ArtistMappingRepository,
-    ConnectorArtistRepository,
 )
 from src.infrastructure.persistence.repositories.artist.core import ArtistRepository
 from src.infrastructure.persistence.repositories.artist.favorites import (
@@ -26,5 +25,4 @@ __all__ = [
     "ArtistFavoriteRepository",
     "ArtistMappingRepository",
     "ArtistRepository",
-    "ConnectorArtistRepository",
 ]

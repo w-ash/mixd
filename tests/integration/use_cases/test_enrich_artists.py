@@ -213,7 +213,7 @@ class TestExistingMappingsSurvive:
     async def seed_spotify_mapping(self, db_session, artist: Artist) -> None:
         """Give an artist the ``direct`` Spotify mapping an import would write."""
         connectors = get_unit_of_work(db_session).get_artist_connector_repository()
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "spotify",
             [
                 ConnectorArtist(
@@ -223,7 +223,7 @@ class TestExistingMappingsSurvive:
                 )
             ],
         )
-        assertion = await connectors.assert_mappings([
+        _ = await connectors.claim_mappings([
             {
                 "user_id": artist.user_id,
                 "artist_id": artist.id,
@@ -234,7 +234,6 @@ class TestExistingMappingsSurvive:
                 "confidence_evidence": None,
             }
         ])
-        await connectors.record_assertion(assertion)
         await db_session.commit()
 
     async def spotify_mapping(self, db_session, user_id: str):

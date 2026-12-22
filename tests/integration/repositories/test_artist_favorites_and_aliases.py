@@ -122,7 +122,7 @@ class TestAliases:
             uow.get_artist_connector_repository(),
             uow.get_artist_alias_repository(),
         )
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "musicbrainz",
             [make_connector_artist("mb-1", connector_name="musicbrainz")],
         )
@@ -165,7 +165,7 @@ class TestAliases:
             uow.get_artist_connector_repository(),
             uow.get_artist_alias_repository(),
         )
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "musicbrainz",
             [make_connector_artist("mb-1", connector_name="musicbrainz")],
         )
@@ -186,7 +186,7 @@ class TestAliases:
             uow.get_artist_connector_repository(),
             uow.get_artist_alias_repository(),
         )
-        stored = await connectors.bulk_upsert_connector_artists(
+        stored = await connectors.upsert_records(
             "musicbrainz",
             [make_connector_artist("mb-1", connector_name="musicbrainz")],
         )

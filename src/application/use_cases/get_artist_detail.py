@@ -6,7 +6,7 @@ library track count, the favorite flag, and the related projects the connector
 payloads state.
 
 Related projects are read out of ``raw_metadata`` rather than a relations table
-— this cycle has none (see ``domain/repositories/artist.py::ArtistMappingInfo``).
+— this cycle has none.
 Three shapes are understood, all optional and all tolerated when absent or
 malformed: MusicBrainz ``aliases`` (alternative names), MusicBrainz ``url_rels``
 (the same project's id on another service), and Discogs ``aliases`` / ``members``
@@ -22,10 +22,10 @@ from src.application.use_cases._shared.connector_catalog import (
     ConnectorCatalog,
     default_connector_catalog,
 )
-from src.domain.entities.artist import Artist
+from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError
-from src.domain.repositories.artist import ArtistMappingInfo
+from src.domain.repositories.connector_record import MappedRecord
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -127,10 +127,10 @@ def _url_rel_relation(entry: JsonValue) -> RelatedProject | None:
     )
 
 
-def _related_from_mapping(info: ArtistMappingInfo) -> list[RelatedProject]:
-    """Related projects one mapping's connector payload states."""
-    raw = info["raw_metadata"]
-    connector = info["connector_name"]
+def _related_from_record(record: ConnectorArtist) -> list[RelatedProject]:
+    """Related projects one connector record's payload states."""
+    raw = record.raw_metadata
+    connector = record.connector_name
     related = [
         relation
         for entry in _entries(raw, "aliases")
@@ -178,17 +178,19 @@ def _dedupe(related: Sequence[RelatedProject]) -> list[RelatedProject]:
 
 
 def _to_mapping_info(
-    info: ArtistMappingInfo, catalog: ConnectorCatalog
+    mapping: MappedRecord[ConnectorArtist], catalog: ConnectorCatalog
 ) -> ArtistConnectorMappingInfo:
-    identifier = info["connector_artist_identifier"]
+    record = mapping.record
     return ArtistConnectorMappingInfo(
-        connector_name=info["connector_name"],
-        connector_artist_identifier=identifier,
-        name=info["name"],
-        is_primary=info["is_primary"],
-        match_method=info["match_method"],
-        confidence=info["confidence"],
-        external_url=catalog.artist_url(info["connector_name"], identifier),
+        connector_name=record.connector_name,
+        connector_artist_identifier=record.connector_artist_identifier,
+        name=record.name,
+        is_primary=mapping.is_primary,
+        match_method=mapping.match_method,
+        confidence=mapping.confidence,
+        external_url=catalog.artist_url(
+            record.connector_name, record.connector_artist_identifier
+        ),
     )
 
 
@@ -218,8 +220,10 @@ class GetArtistDetailUseCase:
             if artist is None:
                 raise NotFoundError(f"Artist {command.artist_id} not found")
 
-            mappings = await uow.get_artist_connector_repository().get_full_mappings_for_artist(
-                command.artist_id, user_id=command.user_id
+            mappings = (
+                await uow.get_artist_connector_repository().get_full_mappings_for_owner(
+                    command.artist_id, user_id=command.user_id
+                )
             )
             counts = await artist_repo.count_tracks_by_artist(
                 [command.artist_id], user_id=command.user_id
@@ -231,8 +235,8 @@ class GetArtistDetailUseCase:
             )
 
             related: list[RelatedProject] = []
-            for info in mappings:
-                related.extend(_related_from_mapping(info))
+            for mapping in mappings:
+                related.extend(_related_from_record(mapping.record))
 
             return GetArtistDetailResult(
                 artist=artist,
