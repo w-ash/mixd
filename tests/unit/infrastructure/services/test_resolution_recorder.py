@@ -11,8 +11,10 @@ as ``'track'`` would point the reader at the wrong table.
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid7
 
+from src.config import create_matching_config
 from src.domain.entities.resolution_event import ResolutionEvent
-from src.domain.repositories.resolution import SupersessionEdge
+from src.domain.matching.version import album_matcher_version
+from src.domain.repositories.resolution import ResolutionDecision, SupersessionEdge
 from src.infrastructure.services.resolution_recorder import ResolutionRecorder
 
 
@@ -71,3 +73,23 @@ class TestRecordSupersessions:
 
         assert await recorder.record_supersessions([]) == 0
         events.append_events.assert_not_called()
+
+
+class TestMatcherVersion:
+    async def test_an_album_event_carries_the_album_matchers_version(self):
+        recorder, events = _recorder()
+
+        _ = await recorder.record(
+            [
+                ResolutionDecision(
+                    event_type="accepted", connector_name="spotify", entity_kind=kind
+                )
+                for kind in ("track", "artist", "album")
+            ],
+            user_id="u1",
+        )
+
+        stamped = {e.entity_kind: e.matcher_version for e in _appended(events)}
+        assert stamped["artist"] == stamped["track"] == recorder.matcher_version
+        assert stamped["album"] == album_matcher_version(create_matching_config())
+        assert stamped["album"] != stamped["track"]

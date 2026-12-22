@@ -8,10 +8,12 @@ Key components:
 - Recording data extraction from validated MusicBrainz Pydantic models
 - MBID (MusicBrainz ID) extraction utilities
 - ConnectorTrack construction from MusicBrainz recording data
+- Release groups as the domain's album identity
 """
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Final
 
 from src.config import get_logger
 from src.domain.entities import (
@@ -19,15 +21,28 @@ from src.domain.entities import (
     ConnectorArtistCredit,
     ConnectorTrack,
 )
+from src.domain.entities.album import AlbumType
 from src.domain.entities.shared import JsonValue
+from src.domain.matching.album_enrichment import ReleaseGroup
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
+from src.infrastructure.connectors._shared.release_date import parse_release_date
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtistCredit,
     MusicBrainzRecording,
+    MusicBrainzReleaseGroup,
 )
 
 # Get contextual logger for conversion operations
 logger = get_logger(__name__).bind(service="musicbrainz_conversions")
+
+# MusicBrainz ``primary-type`` → the domain vocabulary. Any other type
+# ("Broadcast", "Other") reads as "other".
+_ALBUM_TYPES: Final[Mapping[str, AlbumType]] = {
+    "album": "album",
+    "single": "single",
+    "ep": "ep",
+}
+_PRECISION_BY_HYPHENS: Final = ("year", "month", "day")
 
 
 def _ensure_recording(
@@ -120,6 +135,40 @@ def musicbrainz_album_placement(
         raw_metadata={},
         disc_number=None,
         track_number=None,
+    )
+
+
+def _first_release_date(value: str | None) -> datetime | None:
+    """A release group's date, or None when it states none or an unusable one."""
+    if not value:
+        return None
+    try:
+        return parse_release_date(value, _PRECISION_BY_HYPHENS[value.count("-")])
+    except (ValueError, IndexError) as e:
+        logger.warning(f"Failed to parse first release date '{value}': {e}")
+        return None
+
+
+def _primary_credit(artist_credit: Sequence[MusicBrainzArtistCredit]) -> str | None:
+    """The first credited name as credited, else the artist's own name."""
+    if not artist_credit:
+        return None
+    first = artist_credit[0]
+    return first.name or (first.artist.name if first.artist else "") or None
+
+
+def convert_release_group(group: MusicBrainzReleaseGroup) -> ReleaseGroup:
+    """A release group as the domain sees it."""
+    primary_type = group.primary_type
+    return ReleaseGroup(
+        mbid=group.id,
+        title=group.title,
+        primary_credit=_primary_credit(group.artist_credit),
+        album_type=_ALBUM_TYPES.get(primary_type.lower(), "other")
+        if primary_type
+        else None,
+        secondary_types=frozenset(name.lower() for name in group.secondary_types),
+        first_release_date=_first_release_date(group.first_release_date),
     )
 
 

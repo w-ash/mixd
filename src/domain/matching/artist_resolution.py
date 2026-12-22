@@ -15,28 +15,19 @@ operation to resolve with alias evidence.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Final
+from typing import override
 from uuid import UUID
 
-from attrs import Factory, define, field
+from attrs import define, field
 
 from src.domain.entities.artist import Artist, ConnectorArtist, is_various_artists
 from src.domain.entities.track import ConnectorArtistCredit, Track
-from src.domain.matching.artist_confidence import calculate_artist_confidence
-from src.domain.matching.canonical_resolution import (
-    Described,
-    ResolutionEvidence,
-)
+from src.domain.matching.canonical_resolution import Described
 from src.domain.matching.config import MatchingConfig
-from src.domain.matching.evaluation_service import MatchEvaluationService
+from src.domain.matching.levelled_confidence import calculate_artist_confidence
+from src.domain.matching.minting import NAME_KEYED_CONNECTORS, ServiceIdRules
 from src.domain.matching.text_normalization import normalize_for_comparison
-from src.domain.matching.types import ArtistEvidence, MatchZone
-
-# Connectors whose artist identifier is the name string itself. Their
-# connector-artist rows are written (the cache is keyed on the name, its only
-# identity) but never described to the planner: a Last.fm name is capped
-# evidence, never identity — one page serves every same-name artist.
-NAME_KEYED_CONNECTORS: Final[frozenset[str]] = frozenset({"lastfm"})
+from src.domain.matching.types import ArtistEvidence
 
 
 @define(frozen=True, slots=True)
@@ -52,65 +43,17 @@ def artist_identity_key(description: ArtistDescription) -> str:
     return normalize_for_comparison(description.name)
 
 
-def _evaluator_for(rules: ArtistResolutionRules) -> MatchEvaluationService:
-    return MatchEvaluationService(rules.config)
-
-
 @define(frozen=True, slots=True)
-class ArtistResolutionRules:
-    """The artist rules: a connector artist id is the strong id, names never match.
+class ArtistResolutionRules(ServiceIdRules[ArtistDescription, Artist]):
+    """The artist rules: a connector artist id decides, a name never does."""
 
-    Every price is the model's connector-id tier
-    (``calculate_artist_confidence("connector_id")``): a strong-id collision
-    is the same artist by construction, so it is never suspect, and a
-    creation is the description vouching for itself at the same tier. The
-    name arm is closed on the import path — matching a credit onto an
-    existing artist by name is the enrichment operation's job, with alias
-    evidence — so ``same`` prices nothing.
-    """
-
-    config: MatchingConfig
-    _evaluator: MatchEvaluationService = field(
-        init=False, default=Factory(_evaluator_for, takes_self=True)
-    )
-
+    @override
     def describe(self, entity: Artist) -> ArtistDescription:
         return ArtistDescription(name=entity.name, mbid=entity.mbid)
 
-    def strong_match(
-        self, description: ArtistDescription, owner: ArtistDescription
-    ) -> tuple[ResolutionEvidence, bool]:
-        # The id decided it: neither name bears on the price or the verdict.
-        del description, owner
-        return self._priced(), False
-
-    def same(
-        self, description: ArtistDescription, candidate: ArtistDescription
-    ) -> ResolutionEvidence | None:
-        del description, candidate
-        return None
-
-    def creation(self, description: ArtistDescription) -> ResolutionEvidence:
-        del description
-        return self._priced()
-
-    def _priced(self) -> ResolutionEvidence:
-        evidence: ArtistEvidence = calculate_artist_confidence(
-            "connector_id", config=self.config
-        )
-        confidence = evidence.final_score
-        zone: MatchZone = "reject"
-        if self._evaluator.should_accept_match(confidence, "direct"):
-            zone = "accept"
-        elif self._evaluator.should_review_match(confidence, "direct"):
-            zone = "review"
-        return ResolutionEvidence(
-            method="direct",
-            confidence=confidence,
-            zone=zone,
-            match_weight=evidence.match_weight,
-            evidence=evidence.as_dict(),
-        )
+    @override
+    def id_evidence(self) -> ArtistEvidence:
+        return calculate_artist_confidence("connector_id", config=self.config)
 
 
 # ---------------------------------------------------------------------------
@@ -245,9 +188,13 @@ class ArtistMintingPlan:
         )
 
     def intake(
-        self, connector: str, sources: Sequence[ArtistCreditSource]
+        self,
+        connector: str,
+        sources: Sequence[ArtistCreditSource],
+        canonicals: Mapping[str, Track],
     ) -> ArtistIntake:
         """The credits that name a connector artist."""
+        del canonicals
         return credited_artists(connector, sources)
 
     def describe(
@@ -307,7 +254,6 @@ def credit_links(
 
 
 __all__ = [
-    "NAME_KEYED_CONNECTORS",
     "ArtistCreditSource",
     "ArtistDescription",
     "ArtistIntake",

@@ -10,8 +10,9 @@ Key components:
 - Market-aware API calls with configurable timeouts
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from http import HTTPStatus
+from itertools import batched
 from typing import ClassVar, cast, override
 
 from attrs import define, field
@@ -39,7 +40,9 @@ from src.infrastructure.connectors.spotify.error_classifier import (
     is_quota_exhausted_response,
 )
 from src.infrastructure.connectors.spotify.models import (
-    SpotifyPaginatedPlaylistItems,
+    SpotifyAlbumsResponse,
+    SpotifyFullAlbum,
+    SpotifyPage,
     SpotifyPlaylist,
     SpotifyRecentlyPlayedResponse,
     SpotifySnapshotResponse,
@@ -126,6 +129,56 @@ class SpotifyTracksFetch:
 
     tracks: dict[str, SpotifyTrack] = field(factory=dict)
     unanswered: frozenset[str] = frozenset()
+
+
+@define(frozen=True, slots=True)
+class SpotifyBatchFetch[Item]:
+    """What a ``?ids=`` endpoint said about each requested id.
+
+    An id in ``found`` is answered and one in ``unanswered`` got no answer. An
+    id in neither is dead; see :class:`SpotifyTracksFetch`.
+    """
+
+    found: dict[str, Item] = field(factory=dict)
+    unanswered: frozenset[str] = frozenset()
+
+
+def _answers_by_position[Item](
+    requested: list[str], returned: Sequence[Item | None] | None, noun: str
+) -> SpotifyBatchFetch[Item]:
+    """Correlate one response with the ids it was asked about.
+
+    ``returned`` is None when ``_api_call`` swallowed the failure after its
+    retries. Every id is then unanswered, not dead: one post-retry 5xx or
+    timeout, or a 400 the whole chunk inherits from a single malformed id,
+    must not be reported as a chunk of dead ids.
+    """
+    if returned is None:
+        logger.warning(
+            f"Spotify /{noun} request failed for {len(requested)} ids — "
+            f"reporting them unanswered, not dead",
+            requested=len(requested),
+        )
+        return SpotifyBatchFetch(unanswered=frozenset(requested))
+    if len(returned) != len(requested):
+        # Positional alignment is the only correlation these endpoints offer;
+        # a length mismatch means it stops holding partway. The common prefix
+        # is still correlated, and the ids past the end of the array are
+        # unanswered — reading a truncated response as a run of deaths would
+        # invent them out of one malformed reply.
+        logger.warning(
+            f"Spotify /{noun} returned a differently-sized array than requested",
+            requested=len(requested),
+            returned=len(returned),
+        )
+    return SpotifyBatchFetch(
+        found={
+            requested_id: item
+            for requested_id, item in zip(requested, returned, strict=False)
+            if item is not None
+        },
+        unanswered=frozenset(requested[len(returned) :]),
+    )
 
 
 @define(slots=True)
@@ -284,22 +337,34 @@ class SpotifyAPIClient(BaseAPIClient):
         Single-event-loop concurrency means the callback's closure state is
         safe under concurrent invocations.
         """
-        if not track_ids:
-            return SpotifyTracksFetch()
+        answers = await self._get_batched(
+            track_ids,
+            self._get_tracks_chunk,
+            chunk_size=SpotifyConstants.TRACKS_BATCH_SIZE,
+            noun="tracks",
+            progress_callback=progress_callback,
+        )
+        return SpotifyTracksFetch(answers.found, answers.unanswered)
 
-        chunks = [
-            track_ids[i : i + SpotifyConstants.TRACKS_BATCH_SIZE]
-            for i in range(0, len(track_ids), SpotifyConstants.TRACKS_BATCH_SIZE)
-        ]
-        tracks: dict[str, SpotifyTrack] = {}
+    async def _get_batched[Item](
+        self,
+        ids: Sequence[str],
+        fetch_chunk: Callable[[list[str]], Awaitable[SpotifyBatchFetch[Item]]],
+        *,
+        chunk_size: int,
+        noun: str,
+        progress_callback: Callable[[int, int, str], Awaitable[None]] | None = None,
+    ) -> SpotifyBatchFetch[Item]:
+        """Ask a ``?ids=`` endpoint about every id, one bounded chunk per request."""
+        found: dict[str, Item] = {}
         unanswered: set[str] = set()
-        total = len(track_ids)
+        total = len(ids)
         completed = 0
 
-        async def _fetch_chunk(chunk: list[str]) -> None:
+        async def _fetch(chunk: list[str]) -> None:
             nonlocal completed
             try:
-                fetched = await self._get_tracks_chunk(chunk)
+                fetched = await fetch_chunk(chunk)
             except SpotifyQuotaExhaustedError:
                 # The pooled developer-account quota is empty (PDR-003):
                 # every remaining chunk is doomed identically, and
@@ -310,12 +375,12 @@ class SpotifyAPIClient(BaseAPIClient):
                 # response that will not parse, most likely — told us just
                 # as little about this chunk's ids as a 5xx did.
                 logger.warning(
-                    f"Failed to fetch batch of {len(chunk)} tracks: {e}",
+                    f"Failed to fetch batch of {len(chunk)} {noun}: {e}",
                     exc_info=True,
                 )
                 unanswered.update(chunk)
             else:
-                tracks.update(fetched.tracks)
+                found.update(fetched.found)
                 unanswered.update(fetched.unanswered)
             completed += len(chunk)
             if progress_callback is not None:
@@ -329,77 +394,120 @@ class SpotifyAPIClient(BaseAPIClient):
         # (the middleware's 503, the importers' propagate lists) sees the
         # exception type it knows, not an ExceptionGroup.
         _ = await bounded_fan_out(
-            chunks,
-            _fetch_chunk,
+            [list(chunk) for chunk in batched(ids, chunk_size, strict=False)],
+            _fetch,
             concurrency=settings.api.spotify.concurrency,
             unwrap=(SpotifyQuotaExhaustedError,),
         )
+        return SpotifyBatchFetch(found, frozenset(unanswered))
 
-        return SpotifyTracksFetch(tracks=tracks, unanswered=frozenset(unanswered))
-
-    async def _get_tracks_chunk(self, track_ids: list[str]) -> SpotifyTracksFetch:
+    async def _get_tracks_chunk(
+        self, track_ids: list[str]
+    ) -> SpotifyBatchFetch[SpotifyTrack]:
         """One GET /tracks?ids= call, correlated back to the requested ids."""
         data = await self._api_call(
             "get_spotify_tracks_batch", self._get_tracks_batch_impl, track_ids
         )
-        if data is None:
-            # ``_api_call`` swallowed the failure after exhausting its retries.
-            # Every id in the chunk is unanswered, not dead: one post-retry 5xx
-            # or timeout — or a 400 the whole chunk inherits from a single
-            # malformed id — must not be reported as fifty dead tracks.
-            logger.warning(
-                f"Spotify /tracks request failed for {len(track_ids)} ids — "
-                f"reporting them unanswered, not dead",
-                requested=len(track_ids),
-            )
-            return SpotifyTracksFetch(unanswered=frozenset(track_ids))
-
-        returned = _validated(SpotifyTracksResponse, data, "a tracks batch").tracks
-        if len(returned) != len(track_ids):
-            # Positional alignment is the only correlation this endpoint
-            # offers; a length mismatch means it stops holding partway. The
-            # common prefix is still correlated, and the ids past the end of
-            # the array are unanswered — reading a truncated response as a run
-            # of deaths would invent them out of one malformed reply.
-            logger.warning(
-                "Spotify /tracks returned a differently-sized array than requested",
-                requested=len(track_ids),
-                returned=len(returned),
-            )
-        return SpotifyTracksFetch(
-            tracks={
-                requested_id: track
-                for requested_id, track in zip(track_ids, returned, strict=False)
-                if track is not None
-            },
-            unanswered=frozenset(track_ids[len(returned) :]),
+        returned = (
+            None
+            if data is None
+            else _validated(SpotifyTracksResponse, data, "a tracks batch").tracks
         )
+        return _answers_by_position(track_ids, returned, "tracks")
 
     async def _get_tracks_batch_impl(self, track_ids: list[str]) -> JsonDict | None:
-        """One GET /tracks?ids= attempt, with the PDR-003 403 signature logged.
+        """One GET /tracks?ids= attempt."""
+        return await self._request_batch("/tracks", track_ids)
 
-        Kept as a dedicated impl (not routed through ``_json``) because the
-        403 detection below needs the raw response before ``raise_for_status``
-        converts it into an exception.
+    async def _request_batch(self, path: str, ids: list[str]) -> JsonDict:
+        """One ``?ids=`` attempt, with the PDR-003 403 signature logged.
+
+        Not routed through ``_json`` because the 403 detection below needs the
+        raw response before ``raise_for_status`` converts it into an exception.
         """
         response = await self._client.get(
-            "/tracks",
-            params={"ids": ",".join(track_ids), "market": self.market},
+            path, params={"ids": ",".join(ids), "market": self.market}
         )
         if response.status_code == HTTPStatus.FORBIDDEN:
-            # PDR-003 decide-by trigger (b): a 403 on the batch /tracks?ids=
-            # endpoint is the signature of Spotify's postponed dev-mode
-            # batch-endpoint restriction taking effect, and the PDR requires it
-            # to be distinguishable in prod logs from ordinary request failures
+            # PDR-003 decide-by trigger (b): a 403 on a batch ?ids= endpoint
+            # is the signature of Spotify's postponed dev-mode batch-endpoint
+            # restriction taking effect, and the PDR requires it to be
+            # distinguishable in prod logs from ordinary request failures
             # (which land in ``unanswered`` anonymously).
             logger.error(
-                "Spotify batch GET /tracks?ids= returned 403 — dev-mode "
+                f"Spotify batch GET {path}?ids= returned 403 — dev-mode "
                 "batch-endpoint restriction may be in effect; see PDR-003 "
                 "(docs/decisions/PDR-003-spotify-dev-mode-batch-endpoints.md)",
-                requested=len(track_ids),
+                requested=len(ids),
             )
         _ = response.raise_for_status()
         return parse_json_response(response)
+
+    # -------------------------------------------------------------------------
+    # Album API Methods
+    # -------------------------------------------------------------------------
+
+    async def get_albums_batched(
+        self, album_ids: Sequence[str]
+    ) -> SpotifyBatchFetch[SpotifyFullAlbum]:
+        """Fetch full albums via GET /albums?ids=, up to 20 ids per request.
+
+        ``found`` is keyed by requested id, and an absent id reads as it does
+        for :meth:`get_tracks_batched`. The endpoint cuts a track list at 50.
+        The rest is paged in, because a short list looks complete to a reader
+        and leaves the later tracks without a position. Only an album that
+        long costs the extra request, one for each further 50 tracks.
+        """
+        return await self._get_batched(
+            list(dict.fromkeys(album_ids)),
+            self._get_albums_chunk,
+            chunk_size=SpotifyConstants.ALBUMS_BATCH_SIZE,
+            noun="albums",
+        )
+
+    async def _get_albums_chunk(
+        self, album_ids: list[str]
+    ) -> SpotifyBatchFetch[SpotifyFullAlbum]:
+        """One GET /albums?ids= call, with every track list completed."""
+        data = await self._api_call(
+            "get_spotify_albums_batch", self._request_batch, "/albums", album_ids
+        )
+        returned = (
+            None
+            if data is None
+            else _validated(SpotifyAlbumsResponse, data, "an albums batch").albums
+        )
+        answers = _answers_by_position(album_ids, returned, "albums")
+        return SpotifyBatchFetch(
+            {
+                album_id: await self._with_every_track(album)
+                for album_id, album in answers.found.items()
+            },
+            answers.unanswered,
+        )
+
+    async def _with_every_track(self, album: SpotifyFullAlbum) -> SpotifyFullAlbum:
+        """The album with the later pages of its track list joined on.
+
+        A page that does not arrive, or that cannot be read, ends the list
+        there and leaves ``tracks.next`` set.
+        """
+        page = album.tracks
+        items = list(page.items)
+        while page.next:
+            try:
+                following = await self.get_next_page(page)
+            except SpotifyQuotaExhaustedError:
+                raise
+            except Exception as e:
+                logger.warning(f"Album {album.id} has an unreadable track page: {e}")
+                break
+            if following is None:
+                break
+            page = following
+            items.extend(page.items)
+        tracks = page.model_copy(update={"items": items})
+        return album.model_copy(update={"tracks": tracks})
 
     # -------------------------------------------------------------------------
     # Search API Methods
@@ -507,9 +615,7 @@ class SpotifyAPIClient(BaseAPIClient):
             return None
         return _validated(SpotifyPlaylist, data, "a playlist") if data else None
 
-    async def get_next_page(
-        self, current_page: SpotifyPaginatedPlaylistItems
-    ) -> SpotifyPaginatedPlaylistItems | None:
+    async def get_next_page[Page: SpotifyPage](self, current_page: Page) -> Page | None:
         """Fetch next page of paginated Spotify API results.
 
         Spotify's "next" cursor is an absolute URL. httpx2 uses absolute URLs
@@ -520,11 +626,7 @@ class SpotifyAPIClient(BaseAPIClient):
             return None
 
         data = await self._json("get_spotify_next_page", "GET", current_page.next)
-        return (
-            _validated(SpotifyPaginatedPlaylistItems, data, "a playlist page")
-            if data
-            else None
-        )
+        return _validated(type(current_page), data, "a next page") if data else None
 
     async def get_current_user_playlists(
         self, limit: int = 50, offset: int = 0

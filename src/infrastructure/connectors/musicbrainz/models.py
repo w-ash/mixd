@@ -13,6 +13,8 @@ Key design decisions:
 Endpoint coverage:
 - GET /recording?query=...  → MusicBrainzRecording (via recordings[] array)
 - GET /isrc/{isrc}          → MusicBrainzRecording (via recordings[] array)
+- GET /release-group?query= → MusicBrainzReleaseGroup (via release-groups[] array)
+- GET /release-group/{mbid} → MusicBrainzReleaseGroup
 - GET /artist?query=...     → MusicBrainzArtist (via artists[] array)
 - GET /artist/{mbid}        → MusicBrainzArtist
 """
@@ -47,7 +49,7 @@ class MusicBrainzUrl(MusicBrainzBaseModel):
 
 
 class MusicBrainzRelation(MusicBrainzBaseModel):
-    """One entry of an artist's ``relations`` array (``inc=url-rels``)."""
+    """One entry of a ``relations`` array (``inc=url-rels``)."""
 
     type: str | None = Field(default=None)
     url: MusicBrainzUrl | None = Field(default=None)
@@ -75,11 +77,31 @@ class MusicBrainzArtistCredit(MusicBrainzBaseModel):
     artist: MusicBrainzArtist | None = Field(default=None)
 
 
+class MusicBrainzReleaseGroup(MusicBrainzBaseModel):
+    """The work that a set of releases are editions of.
+
+    A search states no ``relations``, and leaves out a type or date it lacks.
+    """
+
+    id: str
+    title: str = Field(default="")
+    primary_type: str | None = Field(default=None, alias="primary-type")
+    secondary_types: list[str] = Field(default_factory=list, alias="secondary-types")
+    # "1997-05-21", "1997-05", "1997", or empty.
+    first_release_date: str | None = Field(default=None, alias="first-release-date")
+    artist_credit: list[MusicBrainzArtistCredit] = Field(
+        default_factory=list, alias="artist-credit"
+    )
+    releases: list[MusicBrainzRelease] = Field(default_factory=list)
+    relations: list[MusicBrainzRelation] = Field(default_factory=list)
+
+
 class MusicBrainzRelease(MusicBrainzBaseModel):
-    """Release (album) object nested inside recording responses."""
+    """Release (album edition) object nested in a recording or a release group."""
 
     id: str = Field(default="")
     title: str = Field(default="")
+    barcode: str | None = Field(default=None)
     artist_credit: list[MusicBrainzArtistCredit] = Field(
         default_factory=list, alias="artist-credit"
     )

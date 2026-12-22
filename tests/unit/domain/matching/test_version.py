@@ -9,9 +9,11 @@ still produce *a* hash, just one blind to most of the matcher's behavior.
 import attrs
 import pytest
 
+from src.config import create_matching_config
 from src.domain.matching import (
     algorithms,
     isrc_validation,
+    levelled_confidence,
     probabilistic,
     text_normalization,
     types,
@@ -21,6 +23,7 @@ from src.domain.matching.probabilistic import ComparisonLevel
 from src.domain.matching.version import (
     _canonical_serialization,  # pyright: ignore[reportPrivateUsage]
     _comparison_levels,  # pyright: ignore[reportPrivateUsage]
+    album_matcher_version,
     matcher_version,
 )
 
@@ -195,3 +198,75 @@ class TestConstantSensitivity:
         monkeypatch.setattr(module, name, value)
 
         assert _canonical_serialization(config) != baseline
+
+
+class TestTheAlbumMatcherHasItsOwnVersion:
+    """A remembered track rejection lapses when the track version changes."""
+
+    def test_the_shipped_track_version_is_pinned(self):
+        """Change this only with a real change to how tracks or artists match."""
+        assert matcher_version(create_matching_config()) == "1b80d6ce5ce6"
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            pytest.param(
+                "ALBUM_LEVELS",
+                {
+                    **levelled_confidence.ALBUM_LEVELS,
+                    "barcode": ComparisonLevel("album_barcode", 0.99, 0.0003),
+                },
+                id="level",
+            ),
+            pytest.param(
+                "ALBUM_LASTFM_CAP",
+                ComparisonLevel("album_title_lastfm", 0.7, 0.4),
+                id="cap",
+            ),
+        ],
+    )
+    def test_an_album_retune_moves_only_the_album_version(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, value: object
+    ):
+        config = make_config()
+        tracks, albums = _canonical_serialization(config), album_matcher_version(config)
+
+        monkeypatch.setattr(levelled_confidence, name, value)
+
+        assert album_matcher_version(config) != albums
+        assert _canonical_serialization(config) == tracks
+
+    def test_a_track_retune_leaves_the_album_version(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        config = make_config()
+        tracks, albums = _canonical_serialization(config), album_matcher_version(config)
+
+        monkeypatch.setattr(
+            probabilistic, "TITLE_EXACT", ComparisonLevel("title_exact", 0.9, 0.005)
+        )
+
+        assert _canonical_serialization(config) != tracks
+        assert album_matcher_version(config) == albums
+
+    @pytest.mark.parametrize(
+        "field_name", [field.name for field in attrs.fields(MatchingConfig)]
+    )
+    def test_the_config_moves_the_album_version(self, field_name: str):
+        baseline = make_config()
+        changed = attrs.evolve(
+            baseline, **{field_name: getattr(baseline, field_name) + 1}
+        )
+        assert album_matcher_version(changed) != album_matcher_version(baseline)
+
+    def test_a_text_equivalence_moves_the_album_version(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        config = make_config()
+        albums = album_matcher_version(config)
+
+        monkeypatch.setattr(
+            text_normalization, "EQUIVALENCE_RULES", (("ft", 2, "featuring"),)
+        )
+
+        assert album_matcher_version(config) != albums

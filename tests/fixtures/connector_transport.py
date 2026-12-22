@@ -81,6 +81,15 @@ def recording(handler):
     return _handler, requests
 
 
+def recording_client(
+    handler: Callable[[httpx2.Request], httpx2.Response], base_url: str
+) -> tuple[httpx2.AsyncClient, list[httpx2.Request]]:
+    """An HTTP client that answers from ``handler``, and the requests it gets."""
+    recorder, requests = recording(handler)
+    transport = httpx2.MockTransport(recorder)
+    return httpx2.AsyncClient(base_url=base_url, transport=transport), requests
+
+
 def sleep_recorder(retry_sleeps: list[float]):
     """Async sleep replacement that records durations instead of waiting.
 

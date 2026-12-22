@@ -1,4 +1,4 @@
-"""Artist evidence pricing: tier order, the identity floor, and the Last.fm cap.
+"""Artist and album evidence pricing: tier order, the identity floor, and the Last.fm cap.
 
 These are properties rather than pinned numbers. What matters is that an id
 anchor can auto-accept, a curated alias can auto-accept, Last.fm evidence
@@ -9,10 +9,13 @@ pinned score would not.
 
 import pytest
 
-from src.domain.matching.artist_confidence import calculate_artist_confidence
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
-from src.domain.matching.types import ArtistEvidenceLevel
+from src.domain.matching.levelled_confidence import (
+    calculate_album_confidence,
+    calculate_artist_confidence,
+)
+from src.domain.matching.types import AlbumEvidenceLevel, ArtistEvidenceLevel
 
 # Mirrors the shipped settings defaults: the Last.fm cap is calibrated to land
 # inside this review band, so the band is part of what these tests assert.
@@ -137,3 +140,30 @@ class TestEvidenceSerialization:
         assert stored["lastfm"] is True
         assert stored["match_weight"] == round(evidence.match_weight, 4)
         assert stored["match_weight"] != 0
+
+
+ALBUM_LEVELS: tuple[AlbumEvidenceLevel, ...] = (
+    "connector_id",
+    "barcode",
+    "release_group",
+    "stripped_title",
+)
+
+
+class TestAlbumEvidence:
+    def test_levels_are_strictly_ordered_strongest_first(self):
+        weights = [calculate_album_confidence(x).match_weight for x in ALBUM_LEVELS]
+        assert weights == sorted(weights, reverse=True)
+        assert len(set(weights)) == len(ALBUM_LEVELS)
+
+    @pytest.mark.parametrize("level", ALBUM_LEVELS)
+    def test_every_level_auto_accepts_uncapped(self, level: AlbumEvidenceLevel):
+        # A title counts only on exact agreement, so it can accept too.
+        evidence = calculate_album_confidence(level)
+        assert evaluator().should_accept_match(evidence.final_score, "artist_title")
+
+    @pytest.mark.parametrize("level", ALBUM_LEVELS)
+    def test_lastfm_never_gets_past_review(self, level: AlbumEvidenceLevel):
+        evidence = calculate_album_confidence(level, lastfm=True)
+        assert evaluator().should_review_match(evidence.final_score, "artist_title")
+        assert evidence.as_dict()["lastfm"] is True

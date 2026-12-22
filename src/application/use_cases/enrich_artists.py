@@ -46,13 +46,13 @@ from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.resolution_event import EntityKind
 from src.domain.entities.track_mapping import MatchMethod
-from src.domain.matching.artist_confidence import calculate_artist_confidence
 from src.domain.matching.artist_enrichment import (
     ArtistEnrichmentProviderProtocol,
     ArtistLookup,
     ArtistUrlRel,
 )
 from src.domain.matching.config import MatchingConfig
+from src.domain.matching.levelled_confidence import calculate_artist_confidence
 from src.domain.matching.text_normalization import normalize_for_comparison
 from src.domain.matching.types import ArtistEvidence
 from src.domain.repositories.artist import (

@@ -30,6 +30,7 @@ from src.domain.matching.types import (
     EvaluationResult,
     MatchResult,
     MatchResultsById,
+    MatchZone,
     RawProviderMatch,
 )
 
@@ -84,6 +85,14 @@ class MatchEvaluationService:
             <= confidence
             < self.config.auto_accept_threshold
         )
+
+    def zone_of(self, confidence: int, match_method: MatchMethod) -> MatchZone:
+        """The decision zone the two threshold rules put a score in."""
+        if self.should_accept_match(confidence, match_method):
+            return "accept"
+        if self.should_review_match(confidence, match_method):
+            return "review"
+        return "reject"
 
     def evaluate_single_match(
         self,

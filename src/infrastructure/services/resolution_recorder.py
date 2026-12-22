@@ -35,7 +35,10 @@ from src.config import create_matching_config, get_logger
 from src.domain.entities.resolution_event import ResolutionEvent
 from src.domain.entities.track_mapping import SupersessionReason
 from src.domain.matching.content_digest import DigestSide, content_digest, track_side
-from src.domain.matching.version import matcher_version as compute_matcher_version
+from src.domain.matching.version import (
+    album_matcher_version,
+    matcher_version as compute_matcher_version,
+)
 from src.domain.repositories.resolution import (
     RejectedPairRow,
     RejectionCandidate,
@@ -93,12 +96,16 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
         self._negatives = negatives or ResolutionNegativeRepository(session)
         # Computed once per recorder: the hash covers a module's contents plus
         # a config object, neither of which changes inside one transaction.
-        self._matcher_version: str = compute_matcher_version(create_matching_config())
+        config = create_matching_config()
+        self._matcher_version: str = compute_matcher_version(config)
+        self._album_matcher_version: str = album_matcher_version(config)
 
     @property
     @override
     def matcher_version(self) -> str:
-        """The matcher identity every event and negative-cache row is keyed on.
+        """The matcher identity track and artist events and the negative cache carry.
+
+        An album event carries the album matcher's own version instead.
 
         Read-only: it is a *derived* fact about the code and config that made a
         decision, and a caller able to set it could stamp decisions with a
@@ -134,7 +141,9 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
                 user_id=user_id,
                 event_type=decision.event_type,
                 entity_kind=decision.entity_kind,
-                matcher_version=self.matcher_version,
+                matcher_version=self._album_matcher_version
+                if decision.entity_kind == "album"
+                else self.matcher_version,
                 decided_at=decided_at,
                 evidence_as_of=decision.evidence_as_of,
                 connector_name=decision.connector_name,

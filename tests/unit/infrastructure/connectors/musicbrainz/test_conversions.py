@@ -6,11 +6,15 @@ entities: metadata extraction, artist/release selection, and ISRC
 normalization.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 
 from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
+from src.domain.matching.album_enrichment import ReleaseGroup
 from src.infrastructure.connectors.musicbrainz.conversions import (
     convert_musicbrainz_track_to_connector,
+    convert_release_group,
     extract_recording_metadata,
 )
 from src.infrastructure.connectors.musicbrainz.models import (
@@ -18,6 +22,7 @@ from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtistCredit,
     MusicBrainzRecording,
     MusicBrainzRelease,
+    MusicBrainzReleaseGroup,
 )
 
 OTHER_ARTIST_MBID = "c9f8e7d6-5b4a-4c3d-9e2f-1a0b9c8d7e6f"
@@ -357,3 +362,65 @@ class TestConvertMusicBrainzTrackToConnectorValidation:
 
         with pytest.raises(ValueError, match="must have an ID"):
             convert_musicbrainz_track_to_connector(recording)
+
+
+def _group(**fields: object) -> ReleaseGroup:
+    return convert_release_group(
+        MusicBrainzReleaseGroup.model_validate({"id": "rg-1", **fields})
+    )
+
+
+class TestConvertReleaseGroup:
+    def test_the_credit_is_spelled_as_credited(self):
+        """MusicBrainz renamed the artist; the album still credits the old name."""
+        group = _group(**{
+            "artist-credit": [
+                {"name": "Kanye West", "artist": {"id": ARTIST_MBID, "name": "Ye"}},
+                {"name": "Jay-Z"},
+            ]
+        })
+
+        assert group.primary_credit == "Kanye West"
+
+    def test_no_credit_reads_as_none(self):
+        assert _group().primary_credit is None
+
+    @pytest.mark.parametrize(
+        ("primary", "secondary", "album_type", "secondary_types"),
+        [
+            ("Album", ["Live", "DJ-mix"], "album", {"live", "dj-mix"}),
+            ("EP", [], "ep", set()),
+            ("Single", [], "single", set()),
+            ("Broadcast", [], "other", set()),
+            (None, [], None, set()),
+        ],
+    )
+    def test_types_read_in_the_domain_vocabulary(
+        self,
+        primary: str | None,
+        secondary: list[str],
+        album_type: str | None,
+        secondary_types: set[str],
+    ):
+        group = _group(**{"primary-type": primary, "secondary-types": secondary})
+
+        assert group.album_type == album_type
+        assert group.secondary_types == secondary_types
+
+    @pytest.mark.parametrize(
+        ("stated", "expected"),
+        [
+            ("1997-05-21", datetime(1997, 5, 21, tzinfo=UTC)),
+            ("1997-05", datetime(1997, 5, 1, tzinfo=UTC)),
+            ("1997", datetime(1997, 1, 1, tzinfo=UTC)),
+            ("", None),
+            ("1997-??-21", None),
+            ("1997-05-21-1", None),
+        ],
+    )
+    def test_a_partial_date_is_the_start_of_its_period(
+        self, stated: str, expected: datetime | None
+    ):
+        group = _group(**{"first-release-date": stated})
+
+        assert group.first_release_date == expected

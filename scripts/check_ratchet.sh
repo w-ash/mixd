@@ -70,9 +70,10 @@ cd "$(dirname "$0")/.."
 # accepted_at on the run_accepted SSE frame) — the size_bytes/settled_at precedent.
 # 115 → 114 at v0.12.0.2: ``find_tracks_by_mbids`` deleted with ``tracks.mbid``
 # (migration 059 — identity lives only in mappings).
-# 114 → 115 at v0.12.2: the album identity key, which lands ahead of the album minter
-# that reads it. Lower it as that arrives.
-BASE_WHITELIST=115
+# 114 → 122 at v0.12.2: the album minting plan, the release-group agreement, and the
+# MusicBrainz and Spotify album reads land ahead of the minter's port and the
+# enrichment run. Back to 114 when those call them.
+BASE_WHITELIST=122
 # 13 → 0, 2026-09-05: every inline suppression in src/ resolved at the source — the
 # nested playlist-link routes now scope their commands by playlist_id, the reuse
 # metadata hook is abstract, `mixd-api` binds loopback by default, the weighted

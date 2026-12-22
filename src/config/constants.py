@@ -50,6 +50,7 @@ class SpotifyConstants:
         40  # /me/library/contains max per request (Feb 2026 API)
     )
     TRACKS_BATCH_SIZE: Final = 50  # GET /tracks?ids= max ids per request
+    ALBUMS_BATCH_SIZE: Final = 20  # GET /albums?ids= max ids per request
     FALLBACK_SIMILARITY_THRESHOLD: Final[float] = 0.7
     # The full evaluation is not artist-proof: with the shipped MatchingConfig,
     # artist disagreement costs only ~7 of 100 confidence points, so a

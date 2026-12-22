@@ -15,6 +15,8 @@ Key design decisions:
 Endpoint coverage:
 - GET /tracks/{id}  → SpotifyTrack
 - GET /tracks?ids=  → SpotifyTracksResponse (positionally aligned with the ids)
+- GET /albums?ids=  → SpotifyAlbumsResponse (positionally aligned with the ids)
+- GET /albums/{id}/tracks  → SpotifyAlbumTracksPage (the ``next`` page of an album)
 - GET /playlists/{id}  → SpotifyPlaylist (items node: SpotifyPaginatedPlaylistItems)
 - GET /playlists/{id}/items  → SpotifyPaginatedPlaylistItems (items: SpotifyPlaylistItem)
 - POST|DELETE|PUT /playlists/{id}/items  → SpotifySnapshotResponse
@@ -134,6 +136,52 @@ class SpotifyTracksResponse(SpotifyBaseModel):
     tracks: NullSafeList[SpotifyTrack | None] = Field(default_factory=list)
 
 
+class SpotifyPage(SpotifyBaseModel):
+    """A paged container. ``next`` is an absolute URL, and null on the last page."""
+
+    next: str | None = Field(default=None)
+
+
+class SpotifyAlbumTrack(SpotifyBaseModel):
+    """A track on an album's own track list: its id and its position."""
+
+    id: str | None = Field(default=None)
+    disc_number: int | None = Field(default=None)
+    track_number: int | None = Field(default=None)
+
+
+class SpotifyAlbumTracksPage(SpotifyPage):
+    """An album's track list, at most 50 tracks a page."""
+
+    items: NullSafeList[SpotifyAlbumTrack] = Field(default_factory=list)
+
+
+class SpotifyAlbumExternalIds(SpotifyBaseModel):
+    """The album's barcode, as the label delivered it."""
+
+    upc: str | None = Field(default=None)
+
+
+class SpotifyFullAlbum(SpotifyAlbum):
+    """Full album object from GET /albums?ids=.
+
+    Only this object states the barcode and the track list. From
+    ``get_albums_batched``, ``tracks`` holds every page; ``tracks.next`` is
+    still set only when a later page did not arrive.
+    """
+
+    external_ids: SpotifyAlbumExternalIds = Field(
+        default_factory=SpotifyAlbumExternalIds
+    )
+    tracks: SpotifyAlbumTracksPage = Field(default_factory=SpotifyAlbumTracksPage)
+
+
+class SpotifyAlbumsResponse(SpotifyBaseModel):
+    """Response body for GET /albums?ids=, aligned as :class:`SpotifyTracksResponse`."""
+
+    albums: NullSafeList[SpotifyFullAlbum | None] = Field(default_factory=list)
+
+
 class SpotifyOwner(SpotifyBaseModel):
     """Playlist owner — has display_name. Reused for added_by where display_name is absent."""
 
@@ -157,15 +205,11 @@ class SpotifyPlaylistItem(SpotifyBaseModel):
     is_local: bool = Field(default=False)
 
 
-class SpotifyPaginatedPlaylistItems(SpotifyBaseModel):
-    """Paginated items container for GET /playlists/{id}/items.
-
-    Pagination uses a `next` URL cursor (absolute URL), not page numbers.
-    """
+class SpotifyPaginatedPlaylistItems(SpotifyPage):
+    """Paginated items container for GET /playlists/{id}/items."""
 
     href: str = Field(default="")
     limit: int = Field(default=20)
-    next: str | None = Field(default=None)
     offset: int = Field(default=0)
     total: int = Field(default=0)
     items: NullSafeList[SpotifyPlaylistItem] = Field(default_factory=list)
@@ -194,7 +238,7 @@ class SpotifySnapshotResponse(SpotifyBaseModel):
     snapshot_id: str
 
 
-class SpotifyUserPlaylistsResponse(SpotifyBaseModel):
+class SpotifyUserPlaylistsResponse(SpotifyPage):
     """Paging wrapper for GET /me/playlists.
 
     Each item is a SimplifiedPlaylistObject. Feb 2026 rename: `tracks` →
@@ -205,7 +249,6 @@ class SpotifyUserPlaylistsResponse(SpotifyBaseModel):
 
     href: str = Field(default="")
     limit: int = Field(default=20)
-    next: str | None = Field(default=None)
     offset: int = Field(default=0)
     total: int = Field(default=0)
     items: list[SpotifyPlaylist] = Field(default_factory=list)

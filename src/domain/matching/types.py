@@ -133,17 +133,26 @@ curated alias links the two spellings. ``name`` — nothing but the name string.
 """
 
 
-@define(frozen=True, slots=True)
-class ArtistEvidence:
-    """Evidence behind an artist match decision.
+type AlbumEvidenceLevel = Literal[
+    "connector_id", "barcode", "release_group", "stripped_title"
+]
+"""What an album match was decided on, strongest first.
 
-    The artist twin of :class:`ConfidenceEvidence`: a concrete frozen record,
-    not an implementation of a shared ``Evidence`` protocol. Track evidence is
-    title/duration/ISRC and artist evidence is identifiers — there is no third
-    shape yet for an abstraction to serve.
+``connector_id`` — the service's own album id. ``barcode`` — the UPC of one
+edition. ``release_group`` — a MusicBrainz release group id.
+``stripped_title`` — the title without its edition, and the primary credit.
+"""
+
+
+@define(frozen=True, slots=True)
+class LevelledEvidence[Level: str]:
+    """Evidence behind a match that one level decided.
+
+    Artists and albums share it. Track evidence combines a title, a duration
+    and an ISRC, and is :class:`ConfidenceEvidence`.
     """
 
-    level: ArtistEvidenceLevel
+    level: Level
     name_similarity: float | None = None
     # Whether Last.fm supplied the agreement — capped evidence, never identity.
     lastfm: bool = False
@@ -151,7 +160,7 @@ class ArtistEvidence:
     match_weight: float = field(kw_only=True)
 
     def as_dict(self) -> dict[str, object]:
-        """Convert to dictionary for storage in artist_mappings.confidence_evidence."""
+        """Convert to dictionary for storage in a mapping's ``confidence_evidence``."""
         result: dict[str, object] = {
             "level": self.level,
             "final_score": self.final_score,
@@ -163,6 +172,10 @@ class ArtistEvidence:
         if self.match_weight:
             result["match_weight"] = round(self.match_weight, 4)
         return result
+
+
+type ArtistEvidence = LevelledEvidence[ArtistEvidenceLevel]
+type AlbumEvidence = LevelledEvidence[AlbumEvidenceLevel]
 
 
 def evidence_number(evidence: Mapping[str, object] | None, key: str) -> float | None:

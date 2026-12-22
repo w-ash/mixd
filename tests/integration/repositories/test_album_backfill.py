@@ -135,7 +135,7 @@ async def _backfill(session: AsyncSession) -> None:
 
 
 class TestTheSqlAgreesWithTheDomain:
-    """The statement carries a frozen copy of ``album_identity_key``."""
+    """The statement carries a frozen copy of ``strip_edition_qualifiers``."""
 
     @pytest.mark.parametrize("title", _TITLES)
     async def test_the_album_takes_the_stripped_title(
@@ -148,6 +148,28 @@ class TestTheSqlAgreesWithTheDomain:
         album = await _album_of(db_session, track)
         assert album is not None
         assert album[1] == strip_edition_qualifiers(title)
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "X (" + "special edition " * 500 + "!",
+            "X - " + "special edition " * 500 + "!",
+            "X" + " - special edition" * 500 + " - !",
+        ],
+        ids=["bracketed", "dashed", "many-dashes"],
+    )
+    async def test_a_long_run_of_edition_words_finishes(
+        self, db_session: AsyncSession, title: str
+    ) -> None:
+        """A regex that backtracks on it would never finish."""
+        track = await _seed_track(db_session, title)
+        await db_session.execute(sa.text("SET LOCAL statement_timeout = '5s'"))
+
+        await _backfill(db_session)
+
+        album = await _album_of(db_session, track)
+        assert album is not None
+        assert album[1] == title
 
 
 class TestWhichTracksShareAnAlbum:

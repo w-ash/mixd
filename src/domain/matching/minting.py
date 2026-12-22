@@ -7,22 +7,31 @@ The repository calls between the two are the walk's
 (``persistence/repositories/_shared/minting.py``).
 """
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from operator import itemgetter
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import UUID
 
-from attrs import define
+from attrs import Factory, define, field
 
 from src.domain.entities.track import Track
 from src.domain.matching.canonical_resolution import (
     Described,
+    ResolutionEvidence,
     ResolutionRules,
     creation_of,
     plan_resolution,
 )
 from src.domain.matching.config import MatchingConfig
+from src.domain.matching.evaluation_service import MatchEvaluationService
+from src.domain.matching.types import AlbumEvidence, ArtistEvidence
+
+# Connectors whose artist and album identifiers are the name string itself.
+# Their records are stored, but nothing is minted from them: one Last.fm page
+# serves every same-name artist, so a name is capped evidence, never identity.
+NAME_KEYED_CONNECTORS: Final[frozenset[str]] = frozenset({"lastfm"})
 
 
 class MintSource(Protocol):
@@ -59,8 +68,16 @@ class MintingPlan[Source, Intake, Record, Desc, Entity](Protocol):
         """The part of a source its canonical still lacks; None when it lacks nothing."""
         ...
 
-    def intake(self, connector: str, sources: Sequence[Source]) -> Intake:
-        """The claims the sources make; none for a connector without service ids."""
+    def intake(
+        self,
+        connector: str,
+        sources: Sequence[Source],
+        canonicals: Mapping[str, Track],
+    ) -> Intake:
+        """The claims the sources make; none for a connector without service ids.
+
+        ``canonicals`` holds the track that each source resolved to.
+        """
         ...
 
     def describe(
@@ -86,6 +103,60 @@ class MintingPlan[Source, Intake, Record, Desc, Entity](Protocol):
         ...
 
 
+def _service_id_price[Desc, Entity](
+    rules: ServiceIdRules[Desc, Entity],
+) -> ResolutionEvidence:
+    evidence = rules.id_evidence()
+    confidence = evidence.final_score
+    return ResolutionEvidence(
+        method="direct",
+        confidence=confidence,
+        zone=MatchEvaluationService(rules.config).zone_of(confidence, "direct"),
+        match_weight=evidence.match_weight,
+        evidence=evidence.as_dict(),
+    )
+
+
+@define(frozen=True, slots=True)
+class ServiceIdRules[Desc, Entity](ABC):
+    """The import path's resolution rules: a service's own id is the strong id.
+
+    One id is one entity by construction, so a collision on it is never
+    suspect, and a creation vouches for itself at the same price. A name never
+    matches here. Matching by name is the enrichment operation's job.
+    """
+
+    config: MatchingConfig
+    _price: ResolutionEvidence = field(
+        init=False, default=Factory(_service_id_price, takes_self=True)
+    )
+
+    @abstractmethod
+    def describe(self, entity: Entity) -> Desc:
+        """An existing entity, as the identity question sees it."""
+
+    @abstractmethod
+    def id_evidence(self) -> ArtistEvidence | AlbumEvidence:
+        """The evidence that a service's own id gives."""
+
+    def strong_match(
+        self, description: Desc, owner: Desc
+    ) -> tuple[ResolutionEvidence, bool]:
+        """The id decided it: neither description bears on the price."""
+        del description, owner
+        return self._price, False
+
+    def same(self, description: Desc, candidate: Desc) -> ResolutionEvidence | None:
+        """Names are never compared."""
+        del description, candidate
+        return None
+
+    def creation(self, description: Desc) -> ResolutionEvidence:
+        """The price of the id that the new entity takes."""
+        del description
+        return self._price
+
+
 def mint_intake[Source: MintSource, Intake, Record, Desc, Entity](
     plan: MintingPlan[Source, Intake, Record, Desc, Entity],
     connector: str,
@@ -106,6 +177,7 @@ def mint_intake[Source: MintSource, Intake, Record, Desc, Entity](
             if (canonical := canonicals.get(source.key)) is not None
             and (outstanding := plan.outstanding(source, canonical)) is not None
         ],
+        canonicals,
     )
 
 
@@ -189,11 +261,13 @@ def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
 
 
 __all__ = [
+    "NAME_KEYED_CONNECTORS",
     "Identified",
     "MintIntake",
     "MintSource",
     "MintWrites",
     "MintingPlan",
+    "ServiceIdRules",
     "mint_intake",
     "mint_writes",
 ]

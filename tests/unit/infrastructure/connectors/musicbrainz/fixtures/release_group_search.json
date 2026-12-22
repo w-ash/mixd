@@ -1,0 +1,149 @@
+{
+  "created": "2026-12-22T09:41:27.326Z",
+  "count": 9,
+  "offset": 0,
+  "release-groups": [
+    {
+      "id": "1b022e01-4da6-387b-8658-8678046e4cef",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 100,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "21861ceb-db10-3e6e-bab7-47a6e8a5492f",
+      "count": 100,
+      "title": "Nevermind",
+      "first-release-date": "1991-09-24",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "1a86752d-278c-4640-a455-b6a73d349a89",
+          "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+          "title": "Nevermind",
+          "status": "Official"
+        },
+        {
+          "id": "347666eb-86f7-488a-a427-895f6f7ac203",
+          "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+          "title": "Nevermind",
+          "status": "Official"
+        }
+      ]
+    },
+    {
+      "id": "21590daa-5b86-327d-b090-05f2546d2d4a",
+      "type-id": "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1",
+      "score": 91,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "21861ceb-db10-3e6e-bab7-47a6e8a5492f",
+      "count": 1,
+      "title": "Nevermind Sessions",
+      "primary-type": "Album",
+      "secondary-types": [
+        "Compilation"
+      ],
+      "secondary-type-ids": [
+        "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+      ],
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "1bddce0f-c0d4-452a-b803-265828293461",
+          "status-id": "1156806e-d06a-38bd-83f0-cf2284a808b9",
+          "title": "Nevermind Sessions",
+          "status": "Bootleg"
+        }
+      ]
+    },
+    {
+      "id": "83d6f693-9545-377d-ab94-f5de03823eed",
+      "type-id": "4fc3be2b-de1e-396b-a933-beb8f1607a22",
+      "score": 81,
+      "primary-type-id": "4fc3be2b-de1e-396b-a933-beb8f1607a22",
+      "artist-credit-id": "21861ceb-db10-3e6e-bab7-47a6e8a5492f",
+      "count": 2,
+      "title": "Nevermind, It’s an Interview",
+      "first-release-date": "1992",
+      "primary-type": "Other",
+      "secondary-types": [
+        "Interview"
+      ],
+      "secondary-type-ids": [
+        "12af3f5e-ce2a-3941-8b93-d482884031e5"
+      ],
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "af5b2793-3e2c-4ed8-a076-0370c0675f4d",
+          "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+          "title": "Nevermind, It’s an Interview",
+          "status": "Official"
+        },
+        {
+          "id": "990679f1-0055-42cb-9e98-4c9dd6ccf90b",
+          "status-id": "518ffc83-5cde-34df-8627-81bff5093d92",
+          "title": "Nevermind, It's An Interview",
+          "status": "Promotion"
+        }
+      ]
+    },
+    {
+      "id": "7278fd8c-6087-4a0b-a914-53d80ef32e33",
+      "type-id": "4fc3be2b-de1e-396b-a933-beb8f1607a22",
+      "score": 81,
+      "primary-type-id": "4fc3be2b-de1e-396b-a933-beb8f1607a22",
+      "artist-credit-id": "21861ceb-db10-3e6e-bab7-47a6e8a5492f",
+      "count": 1,
+      "title": "Nevermind Demos & Outtakes",
+      "primary-type": "Other",
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "c2ca8006-0867-4535-bc01-1707b8894cad",
+          "status-id": "1156806e-d06a-38bd-83f0-cf2284a808b9",
+          "title": "Nevermind Demos & Outtakes",
+          "status": "Bootleg"
+        }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,6 @@ from .algorithms import (
     calculate_title_similarity,
     select_best_by_title_similarity,
 )
-from .artist_confidence import calculate_artist_confidence
 from .artist_enrichment import (
     ArtistAliasRecord,
     ArtistEnrichmentProviderProtocol,
@@ -15,6 +14,10 @@ from .artist_enrichment import (
 )
 from .artist_equivalence import EMPTY_EQUIVALENCE, ArtistEquivalence
 from .config import MatchingConfig
+from .levelled_confidence import (
+    calculate_album_confidence,
+    calculate_artist_confidence,
+)
 from .protocols import (
     CrossDiscoveryProvider,
     DiscoveryOutcome,
@@ -26,6 +29,8 @@ from .protocols import (
 )
 from .text_normalization import normalize_for_comparison, strip_parentheticals
 from .types import (
+    AlbumEvidence,
+    AlbumEvidenceLevel,
     ArtistEvidence,
     ArtistEvidenceLevel,
     ConfidenceEvidence,
@@ -36,6 +41,8 @@ from .types import (
 
 __all__ = [
     "EMPTY_EQUIVALENCE",
+    "AlbumEvidence",
+    "AlbumEvidenceLevel",
     "ArtistAliasRecord",
     "ArtistEnrichmentProviderProtocol",
     "ArtistEquivalence",
@@ -56,6 +63,7 @@ __all__ = [
     "Nothing",
     "ReuseExisting",
     "SimilarityResult",
+    "calculate_album_confidence",
     "calculate_artist_confidence",
     "calculate_confidence",
     "calculate_title_similarity",

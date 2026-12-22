@@ -1,4 +1,4 @@
-"""Matcher version: a content hash of the resolution matcher's full configuration.
+"""Matcher version: a content hash of a resolution matcher's full configuration.
 
 No ER product semvers its matcher (Splink's ``model.json`` is the closest
 precedent, and it hashes too) — a version number is something a human assigns
@@ -38,6 +38,11 @@ wholesale, not a retunable matcher parameter. The boundary is declared here so
 their absence reads as a decision rather than an oversight; moving one of them
 into the lever category means adding it to ``_canonical_serialization``.
 
+Album evidence has a version of its own, :func:`album_matcher_version`, over
+its level table and its Last.fm cap, the config and the text equivalences. No
+album level prices a track or an artist, so a retuned one must not expire the
+rejections remembered for them.
+
 ``matcher_version`` is a provenance/validity key recorded on every
 :class:`~src.domain.entities.resolution_event.ResolutionEvent` — never an
 auto-re-resolution trigger. Consumers decide separately whether a version
@@ -54,6 +59,7 @@ import attrs
 from src.domain.matching import (
     algorithms,
     isrc_validation,
+    levelled_confidence,
     probabilistic,
     text_normalization,
     types,
@@ -68,7 +74,7 @@ _HASH_LENGTH: Final = 12
 
 @functools.cache
 def matcher_version(config: MatchingConfig) -> str:
-    """Content hash identifying this exact matcher configuration.
+    """Content hash identifying the track and artist matcher's configuration.
 
     Same ``config`` and same contents in every module listed in this module's
     docstring always yield the same hash; any difference in any of them
@@ -79,7 +85,29 @@ def matcher_version(config: MatchingConfig) -> str:
     every ``ResolutionRecorder`` re-introspected ``probabilistic`` and re-ran
     sha256 — and the recorders are built several times per import run.
     """
-    canonical = _canonical_serialization(config)
+    return _digest(_canonical_serialization(config))
+
+
+def album_matcher_version(config: MatchingConfig) -> str:
+    """Content hash identifying the album matcher's configuration.
+
+    The level table and its cap, the thresholds that zone a score, and the
+    rewrites applied before two titles or credits are compared.
+    """
+    levels = {
+        **levelled_confidence.ALBUM_LEVELS,
+        "lastfm_cap": levelled_confidence.ALBUM_LASTFM_CAP,
+    }
+    return _digest(
+        "\n".join([
+            _serialize_config(config),
+            _serialize_text_equivalences(),
+            *(_serialize_level(name, levels[name]) for name in sorted(levels)),
+        ])
+    )
+
+
+def _digest(canonical: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:_HASH_LENGTH]
 
 
@@ -96,22 +124,14 @@ def _canonical_serialization(config: MatchingConfig) -> str:
     sorted (no iteration-order dependence), sequences whose order is itself
     behavior — the equivalence rules, applied in sequence — are left alone.
     """
-    # attrs introspection rather than six literals: a field added to
-    # ``MatchingConfig`` is picked up automatically instead of silently
-    # escaping the hash. ``asdict`` is flat here (all fields are floats/ints).
-    config_fields: Mapping[str, object] = attrs.asdict(config)
-
     sections: list[str] = [
-        _serialize_section("config", config_fields),
+        _serialize_config(config),
         _serialize_section("tier_boundaries", dict(probabilistic.TIER_BOUNDARIES)),
         _serialize_section(
             "variation_markers",
             {"markers": tuple(sorted(algorithms.VARIATION_MARKERS))},
         ),
-        _serialize_section(
-            "text_equivalences",
-            {"rules": text_normalization.EQUIVALENCE_RULES},
-        ),
+        _serialize_text_equivalences(),
         _serialize_section(
             "isrc_validation",
             {
@@ -121,14 +141,7 @@ def _canonical_serialization(config: MatchingConfig) -> str:
         ),
     ]
     sections.extend(
-        _serialize_section(
-            f"level:{level.name}",
-            {
-                "m_probability": level.m_probability,
-                "u_probability": level.u_probability,
-            },
-        )
-        for level in _comparison_levels()
+        _serialize_level(level.name, level) for level in _comparison_levels()
     )
     return "\n".join(sections)
 
@@ -145,6 +158,30 @@ def _comparison_levels() -> list[ComparisonLevel]:
         member for member in members.values() if isinstance(member, ComparisonLevel)
     ]
     return sorted(levels, key=lambda level: level.name)
+
+
+def _serialize_config(config: MatchingConfig) -> str:
+    # attrs introspection rather than six literals: a field added to
+    # ``MatchingConfig`` is picked up automatically instead of silently
+    # escaping the hash. ``asdict`` is flat here (all fields are floats/ints).
+    fields: Mapping[str, object] = attrs.asdict(config)
+    return _serialize_section("config", fields)
+
+
+def _serialize_text_equivalences() -> str:
+    return _serialize_section(
+        "text_equivalences", {"rules": text_normalization.EQUIVALENCE_RULES}
+    )
+
+
+def _serialize_level(label: str, level: ComparisonLevel) -> str:
+    return _serialize_section(
+        f"level:{label}",
+        {
+            "m_probability": level.m_probability,
+            "u_probability": level.u_probability,
+        },
+    )
 
 
 def _serialize_section(section: str, values: Mapping[str, object]) -> str:
