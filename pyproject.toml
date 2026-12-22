@@ -566,6 +566,9 @@ ignore_imports = [
     # Same bridge shape for the connector registry: the `connector_catalog`
     # protocol's concrete provider, imported inside the method that needs it.
     "src.application.use_cases._shared.connector_catalog -> src.infrastructure.connectors",
+    # A connector client reads its user from the context when it is built, and
+    # workflow nodes build theirs outside any use case.
+    "src.application.use_cases._shared.connector_catalog -> src.infrastructure.persistence.database.user_context",
     # Same bridge module, second reader: the registry-declared external page
     # links, so the application layer stores a real playlist URL instead of a
     # guessed one. `_shared/external_urls` is the registry's single URL reader.

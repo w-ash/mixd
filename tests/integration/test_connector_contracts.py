@@ -24,7 +24,7 @@ class TestConnectorContracts:
         """
         from src.application.connector_protocols import PlaylistConnector
 
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
         declaring = [
             name
             for name in registry.list_connectors()
@@ -41,7 +41,7 @@ class TestConnectorContracts:
         Prevents: runtime errors when a workflow asks for a connector whose
         factory is broken, and a fresh httpx2 pool per lookup.
         """
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
 
         for connector_name in registry.list_connectors():
             first = registry.get_connector(connector_name)
@@ -55,7 +55,7 @@ class TestConnectorContracts:
         """
         from src.application.connector_protocols import LibraryContainsConnector
 
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
 
         assert "library_contains" in registry.describe("spotify").capabilities
         assert isinstance(registry.get_connector("spotify"), LibraryContainsConnector)
@@ -70,7 +70,7 @@ class TestConnectorContracts:
         """
         from src.application.connector_protocols import TrackMetadataConnector
 
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
         declaring = [
             name
             for name in registry.list_connectors()
@@ -88,7 +88,7 @@ class TestConnectorContracts:
 
         Prevents: Unclear error messages for unknown connectors
         """
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
 
         with pytest.raises(ValueError, match="Unknown connector: nonexistent"):
             registry.get_connector("nonexistent")
@@ -100,7 +100,7 @@ class TestSpotifyConnectorContract:
     @pytest.fixture
     def spotify_connector(self):
         """Get real Spotify connector instance."""
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
         return registry.get_connector("spotify")
 
     def test_spotify_create_playlist_signature(self, spotify_connector):

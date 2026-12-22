@@ -16,7 +16,7 @@ class TestWorkflowConnectorIntegration:
     @pytest.fixture
     def real_spotify_connector(self):
         """Get real Spotify connector instance from registry."""
-        registry = ConnectorRegistryImpl()
+        registry = ConnectorRegistryImpl("test-user")
         return registry.get_connector("spotify")
 
     def test_source_node_connector_method_expectations(self, real_spotify_connector):

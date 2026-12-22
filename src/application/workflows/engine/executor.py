@@ -906,9 +906,11 @@ async def run_workflow(
     # Pre-flight connector validation — fail fast before any I/O
     required_connectors = extract_required_connectors(workflow_def)
     if required_connectors:
-        from src.application.workflows.context import ConnectorRegistryImpl
+        from src.application.use_cases._shared.connector_catalog import (
+            default_connector_catalog,
+        )
 
-        available = ConnectorRegistryImpl().list_connectors()
+        available = [d.name for d in default_connector_catalog().list_descriptors()]
         missing = validate_connector_availability(required_connectors, available)
         if missing:
             raise ConnectorNotAvailableError(missing)

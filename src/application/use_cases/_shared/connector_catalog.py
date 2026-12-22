@@ -28,8 +28,11 @@ class ConnectorCatalog(Protocol):
         """
         ...
 
-    def create_connector(self, name: str) -> object:
-        """Build a new client instance for one connector.
+    def create_connector(self, name: str, *, user_id: str) -> object:
+        """Build a new client instance for one connector, bound to one user.
+
+        A client reads its user from the ambient context once, when it is
+        built, so the caller names the user here.
 
         Returns ``object``: callers narrow via the capability protocols in
         ``application/connector_protocols.py``.
@@ -83,13 +86,15 @@ class _DiscoveryConnectorCatalog:
             raise ValueError(f"Unknown connector: {name}")
         return descriptor
 
-    def create_connector(self, name: str) -> object:
+    def create_connector(self, name: str, *, user_id: str) -> object:
         from src.infrastructure.connectors import discover_connectors
+        from src.infrastructure.persistence.database.user_context import user_context
 
         config = discover_connectors().get(name)
         if config is None:
             raise ValueError(f"Unknown connector: {name}")
-        return config["factory"]()
+        with user_context(user_id):
+            return config["factory"]()
 
     def playlist_url(self, name: str, playlist_id: str) -> str | None:
         from src.infrastructure.connectors._shared.external_urls import (

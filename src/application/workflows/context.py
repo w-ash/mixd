@@ -34,20 +34,24 @@ class ConnectorRegistryImpl:
 
     Reads names and builds instances through the ``ConnectorCatalog`` port, so
     the registry never names infrastructure itself. Instances are cached, so
-    repeated calls return the same connector (same httpx2 pool).
+    repeated calls return the same connector (same httpx2 pool). Every
+    connector acts for ``user_id``.
     """
 
+    _user_id: str
     _catalog: ConnectorCatalog
     _cache: dict[str, object]
     _descriptors: dict[str, ConnectorDescriptor]
 
-    def __init__(self, catalog: ConnectorCatalog | None = None) -> None:
+    def __init__(self, user_id: str, catalog: ConnectorCatalog | None = None) -> None:
         """Initialize the registry against a connector catalog.
 
         Args:
+            user_id: The user whose stored grants the connectors use.
             catalog: Catalog to read connectors from. Defaults to the
                 discovery-backed catalog.
         """
+        self._user_id = user_id
         self._catalog = default_connector_catalog() if catalog is None else catalog
         self._cache = {}
         self._descriptors = {}
@@ -82,7 +86,7 @@ class ConnectorRegistryImpl:
         if name in self._cache:
             return self._cache[name]
 
-        instance = self._catalog.create_connector(name)
+        instance = self._catalog.create_connector(name, user_id=self._user_id)
         self._cache[name] = instance
         return instance
 
@@ -260,7 +264,7 @@ def create_workflow_context(
     Returns:
         Configured workflow context ready for use
     """
-    connectors = ConnectorRegistryImpl()
+    connectors = ConnectorRegistryImpl(user_id)
     metric_config = default_metric_config()
     use_cases = UseCaseProviderImpl(metric_config=metric_config)
 
