@@ -14,6 +14,7 @@ import pytest
 
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit, Track
+from src.domain.repositories.artist import ArtistIdentity
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_artist
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
@@ -323,6 +324,12 @@ class TestListingPaging:
         assert len(page["artists"]) == 1
 
 
+async def _identities(repo, user_id: str, *artists) -> list[tuple]:
+    """The stored (MBID, kind) of each artist."""
+    stored = [await repo.get_artist_by_id(a.id, user_id=user_id) for a in artists]
+    return [(artist.mbid, artist.kind) for artist in stored]
+
+
 class TestEnrichmentQueue:
     async def test_artists_without_an_mbid_are_queued_oldest_first(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
@@ -330,7 +337,7 @@ class TestEnrichmentQueue:
         anchored, older = await _save_artists(repo, user_id, "Anchored", "Older")
         (newer,) = await _save_artists(repo, user_id, "Newer")
         await repo.set_identity(
-            anchored.id, user_id=user_id, mbid="mb-anchor", kind="group"
+            [ArtistIdentity(anchored.id, "mb-anchor", "group")], user_id=user_id
         )
 
         queued = await repo.list_needing_enrichment(user_id=user_id)
@@ -341,7 +348,9 @@ class TestEnrichmentQueue:
         repo = get_unit_of_work(db_session).get_artist_repository()
         user_id = TEST_USER_ID
         (anchored,) = await _save_artists(repo, user_id, "Anchored")
-        await repo.set_identity(anchored.id, user_id=user_id, mbid="mb", kind=None)
+        await repo.set_identity(
+            [ArtistIdentity(anchored.id, "mb", None)], user_id=user_id
+        )
 
         assert await repo.list_needing_enrichment(user_id=user_id) == []
         widened = await repo.list_needing_enrichment(
@@ -361,6 +370,54 @@ class TestEnrichmentQueue:
 
         queued = await repo.list_needing_enrichment(user_id=user_id)
         assert [a.id for a in queued] == [waiting.id, seen.id]
+
+
+class TestSetIdentity:
+    async def test_each_artist_takes_its_own_identity(self, db_session):
+        repo = get_unit_of_work(db_session).get_artist_repository()
+        user_id = _user()
+        band, solo, unnamed = await _save_artists(
+            repo, user_id, "Band", "Solo", "Unnamed"
+        )
+
+        await repo.set_identity(
+            [
+                ArtistIdentity(band.id, "mb-band", "group"),
+                ArtistIdentity(solo.id, "mb-solo", "person"),
+            ],
+            user_id=user_id,
+        )
+
+        assert await _identities(repo, user_id, band, solo, unnamed) == [
+            ("mb-band", "group"),
+            ("mb-solo", "person"),
+            (None, None),
+        ]
+
+    async def test_a_statement_without_a_kind_clears_the_stored_kind(self, db_session):
+        repo = get_unit_of_work(db_session).get_artist_repository()
+        user_id = _user()
+        (artist,) = await _save_artists(repo, user_id, "Reclassified")
+        await repo.set_identity(
+            [ArtistIdentity(artist.id, "mb", "group")], user_id=user_id
+        )
+
+        await repo.set_identity(
+            [ArtistIdentity(artist.id, "mb", None)], user_id=user_id
+        )
+
+        assert await _identities(repo, user_id, artist) == [("mb", None)]
+
+    async def test_another_tenants_artist_is_not_written(self, db_session):
+        repo = get_unit_of_work(db_session).get_artist_repository()
+        owner = _user()
+        (artist,) = await _save_artists(repo, owner, "Theirs")
+
+        await repo.set_identity(
+            [ArtistIdentity(artist.id, "mb-intruder", "person")], user_id=_user()
+        )
+
+        assert await _identities(repo, owner, artist) == [(None, None)]
 
 
 class TestCredits:

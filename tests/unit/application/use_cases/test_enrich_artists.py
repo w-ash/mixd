@@ -6,9 +6,13 @@ ambiguous to act on, what lands in the alias cache and the url-rel-seeded
 mappings, how the run commits, and what a provider fault or a dry run does.
 """
 
+import asyncio
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid7
+
+import pytest
 
 from src.application.use_cases.enrich_artists import (
     EnrichArtistsCommand,
@@ -29,6 +33,7 @@ from tests.fixtures import (
     make_mock_connector_record_repo,
     make_mock_uow,
 )
+from tests.fixtures.mocks import make_mock_artist_enrichment_provider
 
 MBID = "8b1f0f7f-0000-4000-8000-000000000001"
 
@@ -130,22 +135,32 @@ def upsert_returns(
 UNSET = object()
 
 
-def build(candidates, *, hits=None, lookup=UNSET, error=None, connector_repo=None):
+def build(
+    candidates,
+    *,
+    hits=None,
+    lookup=UNSET,
+    error=None,
+    connector_repo=None,
+    provider=None,
+):
     """Wire a UoW, a fake provider and the repos one run needs.
 
     A search hit is re-read by MBID before anything is written, so ``lookup``
     defaults to the first hit: that is what MusicBrainz returns for the id the
-    search just handed over, minus the relations only a lookup carries.
+    search just handed over, minus the relations only a lookup carries. A
+    ``provider`` given whole replaces that canned one.
     """
-    provider = AsyncMock()
-    if lookup is UNSET:
-        lookup = hits[0] if hits else None
-    if error is not None:
-        provider.search_artist.side_effect = error
-        provider.lookup_artist.side_effect = error
-    else:
-        provider.search_artist.return_value = hits or []
-        provider.lookup_artist.return_value = lookup
+    if provider is None:
+        provider = AsyncMock()
+        if lookup is UNSET:
+            lookup = hits[0] if hits else None
+        if error is not None:
+            provider.search_artist.side_effect = error
+            provider.lookup_artist.side_effect = error
+        else:
+            provider.search_artist.return_value = hits or []
+            provider.lookup_artist.return_value = lookup
 
     artist_repo = make_mock_artist_repo(list_needing_enrichment=candidates)
     if connector_repo is None:
@@ -159,6 +174,15 @@ def build(candidates, *, hits=None, lookup=UNSET, error=None, connector_repo=Non
         artist_enrichment_provider=provider,
     )
     return uow, provider, artist_repo, connector_repo, alias_repo
+
+
+def identities_written(artist_repo) -> list[tuple[UUID, str, str | None]]:
+    """Every identity the run wrote, as (artist id, MBID, kind)."""
+    return [
+        (identity.artist_id, identity.mbid, identity.kind)
+        for call in artist_repo.set_identity.call_args_list
+        for identity in call.args[0]
+    ]
 
 
 def command(**overrides) -> EnrichArtistsCommand:
@@ -187,9 +211,7 @@ class TestIdentification:
 
         provider.search_artist.assert_awaited_once_with(artist.name)
         assert result.result.summary_metrics.get("resolved") == 1
-        _, kwargs = artist_repo.set_identity.call_args
-        assert kwargs["mbid"] == MBID
-        assert kwargs["kind"] == "person"
+        assert identities_written(artist_repo) == [(artist.id, MBID, "person")]
 
     async def test_an_alias_hit_identifies_the_artist(self):
         # Mixd holds the abbreviation; MusicBrainz states it as an alias.
@@ -335,8 +357,8 @@ class TestBatching:
 
         _ = await EnrichArtistsUseCase().execute(command(), uow)
 
-        # Two full batches plus the closing flush.
-        assert uow.commit_batch.await_count == 3
+        # One to end the candidate read, two full windows, and the last ten.
+        assert uow.commit_batch.await_count == 4
         assert connector_repo.claim_mappings.await_count == 0
 
     async def test_nothing_due_is_a_clean_empty_run(self):
@@ -349,6 +371,185 @@ class TestBatching:
         assert not result.result.is_failure
         provider.search_artist.assert_not_awaited()
         connector_repo.claim_mappings.assert_not_awaited()
+
+
+def spotify_rel(identifier: str) -> ArtistUrlRel:
+    return ArtistUrlRel(
+        "spotify", identifier, f"https://open.spotify.com/artist/{identifier}"
+    )
+
+
+def discogs_rel(identifier: str) -> ArtistUrlRel:
+    return ArtistUrlRel(
+        "discogs", identifier, f"https://www.discogs.com/artist/{identifier}"
+    )
+
+
+def lookup_of(name: str) -> ArtistLookup:
+    """The one MusicBrainz artist with exactly this name."""
+    return make_lookup(
+        mbid=f"mb-{name}", name=name, aliases=(), url_rels=(spotify_rel(f"sp-{name}"),)
+    )
+
+
+def provider_knowing(lookups: Sequence[ArtistLookup]) -> AsyncMock:
+    """A provider that finds each of these by its name and by its MBID."""
+    provider = make_mock_artist_enrichment_provider()
+    by_name = {lookup.name: lookup for lookup in lookups}
+    by_mbid = {lookup.mbid: lookup for lookup in lookups}
+
+    async def _search(name: str) -> list[ArtistLookup]:
+        return [by_name[name]] if name in by_name else []
+
+    async def _lookup(mbid: str) -> ArtistLookup | None:
+        return by_mbid.get(mbid)
+
+    provider.search_artist.side_effect = _search
+    provider.lookup_artist.side_effect = _lookup
+    return provider
+
+
+class TestWindowWrites:
+    """A window's writes land together, after its last MusicBrainz answer."""
+
+    async def test_no_provider_call_falls_between_a_first_write_and_its_commit(self):
+        artists = [make_artist(name=f"Artist {i}", id=uuid7()) for i in range(30)]
+        # Every third artist is unknown, so a window also has artists to touch.
+        provider = provider_knowing([
+            lookup_of(artist.name) for i, artist in enumerate(artists) if i % 3
+        ])
+        uow, _, artist_repo, connector_repo, alias_repo = build(
+            artists, provider=provider
+        )
+        timeline: list[str] = []
+
+        def track(mock: AsyncMock, event: str) -> None:
+            inner = mock.side_effect
+
+            async def _tracked(*args, **kwargs):
+                timeline.append(event)
+                return await inner(*args, **kwargs) if inner else mock.return_value
+
+            mock.side_effect = _tracked
+
+        track(provider.search_artist, "provider")
+        track(provider.lookup_artist, "provider")
+        for write in (
+            connector_repo.upsert_records,
+            connector_repo.ensure_records,
+            connector_repo.claim_mappings,
+            alias_repo.replace_aliases,
+            artist_repo.touch,
+            artist_repo.set_identity,
+        ):
+            track(write, "write")
+        track(uow.commit_batch, "commit")
+
+        _ = await EnrichArtistsUseCase().execute(command(), uow)
+
+        # The first commit ends the candidate read, so no transaction is open
+        # during the lookups; each later one lands a window.
+        assert [event for event, _ in groupby(timeline)] == [
+            "commit",
+            *["provider", "write", "commit"] * 2,
+        ]
+
+    async def test_a_window_writes_each_table_once_in_one_order(self):
+        # MusicBrainz states Spotify first; the run writes services by name.
+        first, second, unknown = (
+            make_artist(name=name, id=uuid7())
+            for name in ("Caribou", "Four Tet", "Nobody")
+        )
+        provider = provider_knowing([
+            make_lookup(
+                mbid="mb-1",
+                name="Caribou",
+                aliases=(),
+                url_rels=(spotify_rel("sp-1"), discogs_rel("d-1")),
+            ),
+            make_lookup(
+                mbid="mb-2",
+                name="Four Tet",
+                aliases=(),
+                url_rels=(spotify_rel("sp-2"), discogs_rel("d-2")),
+            ),
+        ])
+        uow, _, artist_repo, connector_repo, alias_repo = build(
+            [first, second, unknown], provider=provider
+        )
+
+        _ = await EnrichArtistsUseCase().execute(command(), uow)
+
+        assert [
+            (call.args[0], {r.connector_artist_identifier for r in call.args[1]})
+            for call in (
+                *connector_repo.upsert_records.call_args_list,
+                *connector_repo.ensure_records.call_args_list,
+            )
+        ] == [
+            ("musicbrainz", {"mb-1", "mb-2"}),
+            ("discogs", {"d-1", "d-2"}),
+            ("spotify", {"sp-1", "sp-2"}),
+        ]
+        ((_, aliases),) = (c.args for c in alias_repo.replace_aliases.call_args_list)
+        assert [alias.name for alias in aliases] == ["Caribou", "Four Tet"]
+        artist_repo.set_identity.assert_awaited_once()
+        assert identities_written(artist_repo) == [
+            (first.id, "mb-1", "person"),
+            (second.id, "mb-2", "person"),
+        ]
+        artist_repo.touch.assert_awaited_once_with([unknown.id], user_id=TEST_USER_ID)
+        ((claims,),) = (c.args for c in connector_repo.claim_mappings.call_args_list)
+        assert [(row["artist_id"], row["connector_name"]) for row in claims] == [
+            (first.id, "musicbrainz"),
+            (first.id, "spotify"),
+            (first.id, "discogs"),
+            (second.id, "musicbrainz"),
+            (second.id, "spotify"),
+            (second.id, "discogs"),
+        ]
+
+    async def test_the_first_artist_to_name_a_shared_id_describes_its_record(self):
+        # Both spellings are one MusicBrainz artist with one Spotify id.
+        first = make_artist(name="Totally Enormous Extinct Dinosaurs", id=uuid7())
+        second = make_artist(name="TEED", id=uuid7())
+        repo = make_connector_repo(artists=[first, second])
+        upsert_returns(repo, {MBID: uuid7(), "sp-1": uuid7()})
+        uow, _, _, connector_repo, _ = build(
+            [first, second], hits=[make_lookup()], connector_repo=repo
+        )
+
+        result = await EnrichArtistsUseCase().execute(command(), uow)
+
+        ((_, records),) = (c.args for c in connector_repo.ensure_records.call_args_list)
+        assert [record.name for record in records] == [
+            "Totally Enormous Extinct Dinosaurs"
+        ]
+        # Two aliases per artist, though both artists share one record's rows.
+        assert result.result.summary_metrics.get("aliases_written") == 4
+
+    async def test_a_cancelled_run_keeps_the_windows_it_committed(self):
+        artists = [make_artist(name=f"Artist {i}", id=uuid7()) for i in range(30)]
+        provider = provider_knowing([])
+        search = provider.search_artist.side_effect
+
+        async def _cancelled_on_the_27th(name: str) -> list[ArtistLookup]:
+            if name == "Artist 26":
+                raise asyncio.CancelledError
+            return await search(name)
+
+        provider.search_artist.side_effect = _cancelled_on_the_27th
+        uow, _, artist_repo, _, _ = build(artists, provider=provider)
+
+        with pytest.raises(asyncio.CancelledError):
+            _ = await EnrichArtistsUseCase().execute(command(), uow)
+
+        # The 26th artist was looked up too, but its window never closed.
+        artist_repo.touch.assert_awaited_once_with(
+            [artist.id for artist in artists[:25]], user_id=TEST_USER_ID
+        )
+        # One to end the candidate read, one for the window that closed.
+        assert uow.commit_batch.await_count == 2
 
 
 class TestFailures:
@@ -394,9 +595,9 @@ class TestDryRun:
         artist_repo.set_identity.assert_not_awaited()
         artist_repo.touch.assert_not_awaited()
         connector_repo.upsert_records.assert_not_awaited()
+        connector_repo.ensure_records.assert_not_awaited()
         connector_repo.claim_mappings.assert_not_awaited()
         alias_repo.replace_aliases.assert_not_awaited()
-        uow.commit_batch.assert_not_awaited()
 
         assert result.result.summary_metrics.get("resolved") == 1
         assert result.result.summary_metrics.get("aliases_written") == 2
@@ -511,8 +712,7 @@ class TestRefusedClaims:
 
         # The MBID is a reference, not a key: both artists still carry it.
         assert {
-            call.args[0]: call.kwargs["mbid"]
-            for call in artist_repo.set_identity.call_args_list
+            artist_id: mbid for artist_id, mbid, _ in identities_written(artist_repo)
         } == {first.id: MBID, second.id: MBID}
         assert result.result.summary_metrics.get("mappings_seeded") == 1
         assert result.result.summary_metrics.get("shared_mbid") == 1

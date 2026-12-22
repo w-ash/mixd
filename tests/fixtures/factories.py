@@ -416,7 +416,7 @@ async def seed_aliases(
     )
     (connector_artist,) = stored.values()
     _ = await uow.get_artist_alias_repository().replace_aliases(
-        connector_artist.id,
+        [connector_artist.id],
         [
             ArtistAlias(
                 connector_artist_id=connector_artist.id,

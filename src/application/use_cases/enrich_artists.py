@@ -1,59 +1,50 @@
 """Identify canonical artists against MusicBrainz and seed what it knows.
 
 An import mints artists from the ids it already holds; this operation is the
-slow half. It runs at MusicBrainz' 1 req/s, so it is resumable by design: the
-artist's own ``updated_at`` is the marker, moved whether the lookup identified
-the artist or not, and the candidate query always hands back the least
-recently touched rows. A run that is interrupted, capped by ``limit`` or
-killed resumes by simply being run again.
+slow half. ``enrichment_run`` owns the loop. This module supplies the artist
+recipe: which artists are due, when a hit agrees, and what a window writes.
+
+The run is resumable by design: the artist's own ``updated_at`` is the marker,
+moved whether the lookup identified the artist or not, and the candidate query
+always hands back the least recently touched rows. A run that is interrupted,
+capped by ``limit`` or killed resumes by simply being run again.
 
 One MusicBrainz response pays for four services. Its ``url-rels`` carry the
 artist's Spotify, Discogs, Apple and Tidal ids, so a single lookup seeds
 ``connector_artists`` rows and id-tier mappings for services Mixd has never
 called — which is why the alternative (four name searches) is not on the
-table at all. Only a lookup by MBID carries them, so an artist identified by
-name search is re-read through its new MBID before anything is written.
+table at all.
 
 That seeding is additive and never corrective. An id the user already
 resolves keeps the mapping it has — the import path's first-hand ``direct``
 outranks an inferred rel — and is merely stamped as seen. When the live
 mapping names a different canonical artist, the two disagree about who owns
 the id; the mapping still stands, and the disagreement is reported as an
-issue for its owner to settle. ``claim_mappings`` applies that rule; this
-operation reads its verdict. The MusicBrainz mapping is no exception: two
+issue for its owner to settle. The MusicBrainz mapping is no exception: two
 canonical artists may share an MBID — it is a reference, not a key, and both
 keep the identity and the aliases — but only the first may map it.
-
-A name search never decides anything on its own. A hit counts only when one
-of its spellings — the artist's name or any alias MusicBrainz states — is
-exactly the name Mixd holds once normalized, and exactly one hit may do so:
-Justice, Jungle and Tourist collide on every service, and a collision leaves
-the artist unidentified and merely touched.
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Final
+from typing import ClassVar
 from uuid import UUID
 
-from attrs import define, field
+from attrs import define
 
-from src.application.use_cases._shared.batch_commit import commit_batch
-from src.config import create_evaluation_service, create_matching_config, get_logger
+from src.application.use_cases._shared.enrichment_run import (
+    MUSICBRAINZ,
+    Identified,
+    MappingClaim,
+    MatchEvidence,
+    run_enrichment,
+)
+from src.config import create_matching_config
 from src.config.constants import BusinessLimits
 from src.domain.entities.artist import Artist, ArtistAlias, ConnectorArtist
-from src.domain.entities.operations import (
-    RESOLUTION_FAILURES_KEY,
-    RESOLUTION_FAILURES_TRUNCATED_KEY,
-    OperationResult,
-)
-from src.domain.entities.progress import (
-    NullProgressEmitter,
-    ProgressEmitter,
-    create_progress_event,
-    tracked_operation,
-)
-from src.domain.entities.shared import JsonDict, JsonValue
+from src.domain.entities.operations import OperationResult
+from src.domain.entities.progress import ProgressEmitter
+from src.domain.entities.resolution_event import EntityKind
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.artist_confidence import calculate_artist_confidence
 from src.domain.matching.artist_enrichment import (
@@ -62,33 +53,15 @@ from src.domain.matching.artist_enrichment import (
     ArtistUrlRel,
 )
 from src.domain.matching.config import MatchingConfig
-from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.text_normalization import normalize_for_comparison
-from src.domain.matching.types import ArtistEvidence, ArtistEvidenceLevel
+from src.domain.matching.types import ArtistEvidence
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
+    ArtistIdentity,
     ArtistRepositoryProtocol,
 )
-from src.domain.repositories.mapping import MappingAssertion
 from src.domain.repositories.uow import UnitOfWorkProtocol
-
-logger = get_logger(__name__)
-
-MUSICBRAINZ: Final = "musicbrainz"
-
-# Artists per commit. Small because each one costs a second of wall clock at
-# MusicBrainz' rate limit: a wider batch buys nothing and loses more work to
-# an interruption.
-_COMMIT_EVERY: Final = 25
-
-# Candidates one run will look at when the caller names no limit. At 1 req/s
-# this is roughly eight minutes of MusicBrainz budget.
-_DEFAULT_LIMIT: Final = 500
-
-# Per-artist failures kept in the result. The audit row's ``issues`` is a
-# JSONB column, not a log — the rest are counted and left to the logs.
-_MAX_ISSUES: Final = 50
 
 
 @define(frozen=True, slots=True)
@@ -112,73 +85,6 @@ class EnrichArtistsResult:
     result: OperationResult
 
 
-@define(frozen=True, slots=True)
-class _ScoredHit:
-    """One search hit, judged against the name Mixd holds."""
-
-    lookup: ArtistLookup
-    # Whether some spelling of this hit normalizes to the artist's name.
-    agrees: bool
-    # Whether that spelling was an alias rather than the primary name.
-    via_alias: bool
-
-
-@define(slots=True)
-class _Tally:
-    """Counters and per-artist failures accumulated across the run."""
-
-    processed: int = 0
-    identified: int = 0
-    aliases: int = 0
-    mappings: int = 0
-    unresolved: int = 0
-    shared_mbid: int = 0
-    issues: list[JsonDict] = field(factory=list)
-    issues_dropped: int = 0
-
-    def record_issue(self, artist: Artist, reason: str) -> None:
-        """Keep one artist's failure, or count it as dropped past the cap."""
-        if len(self.issues) < _MAX_ISSUES:
-            self.issues.append({"artist": artist.name, "reason": reason[:300]})
-        else:
-            self.issues_dropped += 1
-
-
-@define(frozen=True, slots=True)
-class _Claim:
-    """One connector artist this run asks to map to one canonical artist."""
-
-    artist: Artist
-    connector_artist: ConnectorArtist
-    match_method: MatchMethod
-    evidence: ArtistEvidence
-
-    def as_row(self) -> dict[str, object]:
-        """The row the mapping assert takes."""
-        return {
-            "user_id": self.artist.user_id,
-            "artist_id": self.artist.id,
-            "connector_artist_id": self.connector_artist.id,
-            "connector_name": self.connector_artist.connector_name,
-            "match_method": self.match_method,
-            "confidence": self.evidence.final_score,
-            "confidence_evidence": self.evidence.as_dict(),
-        }
-
-
-@define(slots=True)
-class _Batch:
-    """Writes held back until the batch boundary."""
-
-    claims: list[_Claim] = field(factory=list)
-    touched: list[UUID] = field(factory=list)
-
-    def clear(self) -> None:
-        """Drop everything this batch has already flushed."""
-        self.claims.clear()
-        self.touched.clear()
-
-
 @define(slots=True)
 class EnrichArtistsUseCase:
     """Resolve canonical artists to MusicBrainz and cache what it returns."""
@@ -194,400 +100,208 @@ class EnrichArtistsUseCase:
         progress_emitter: ProgressEmitter | None = None,
     ) -> EnrichArtistsResult:
         """Run one enrichment pass over the artists due for it."""
-        emitter = progress_emitter or NullProgressEmitter()
-        config = create_matching_config()
-        evaluator = create_evaluation_service()
-        tally = _Tally()
-        batch = _Batch()
-
         async with uow:
-            provider = self.provider or uow.get_artist_enrichment_provider()
-            artists = uow.get_artist_repository()
-            connectors = uow.get_artist_connector_repository()
-            aliases = uow.get_artist_alias_repository()
-
-            cutoff = datetime.now(UTC) - timedelta(days=command.refresh_older_than_days)
-            candidates = await artists.list_needing_enrichment(
+            recipe = _ArtistRecipe(
+                provider=self.provider or uow.get_artist_enrichment_provider(),
+                config=create_matching_config(),
+                artists=uow.get_artist_repository(),
+                connectors=uow.get_artist_connector_repository(),
+                aliases=uow.get_artist_alias_repository(),
+            )
+            result = await run_enrichment(
+                recipe,
+                uow,
                 user_id=command.user_id,
-                older_than=cutoff,
-                limit=command.limit or _DEFAULT_LIMIT,
+                limit=command.limit,
+                older_than=datetime.now(UTC)
+                - timedelta(days=command.refresh_older_than_days),
+                dry_run=command.dry_run,
+                progress_emitter=progress_emitter,
             )
-
-            async with tracked_operation(
-                emitter,
-                "Identifying artists against MusicBrainz",
-                # None, not 0: nothing due is the steady state, and a zero
-                # total is rejected as a malformed operation.
-                total_items=len(candidates) or None,
-            ) as operation_id:
-                for position, artist in enumerate(candidates, start=1):
-                    tally.processed += 1
-                    lookup, evidence = await self._identify(
-                        artist, provider, config, evaluator, tally
-                    )
-                    if lookup is None or evidence is None:
-                        tally.unresolved += 1
-                        batch.touched.append(artist.id)
-                    else:
-                        await self._stage(
-                            artist,
-                            lookup,
-                            evidence,
-                            command=command,
-                            config=config,
-                            artists=artists,
-                            connectors=connectors,
-                            aliases=aliases,
-                            batch=batch,
-                            tally=tally,
-                        )
-
-                    await emitter.emit_progress(
-                        create_progress_event(
-                            operation_id,
-                            current=position,
-                            total=len(candidates),
-                            message=f"Looked up {artist.name}",
-                        )
-                    )
-
-                    if position % _COMMIT_EVERY == 0:
-                        await self._flush(
-                            batch,
-                            uow,
-                            command=command,
-                            artists=artists,
-                            connectors=connectors,
-                            tally=tally,
-                        )
-
-                await self._flush(
-                    batch,
-                    uow,
-                    command=command,
-                    artists=artists,
-                    connectors=connectors,
-                    tally=tally,
-                )
-
-        logger.info(
-            "Artist enrichment complete",
-            user_id=command.user_id,
-            dry_run=command.dry_run,
-            processed=tally.processed,
-            identified=tally.identified,
-            unresolved=tally.unresolved,
-        )
-        return self._build_result(tally, dry_run=command.dry_run)
-
-    async def _identify(
-        self,
-        artist: Artist,
-        provider: ArtistEnrichmentProviderProtocol,
-        config: MatchingConfig,
-        evaluator: MatchEvaluationService,
-        tally: _Tally,
-    ) -> tuple[ArtistLookup, ArtistEvidence] | tuple[None, None]:
-        """The MusicBrainz statement to act on, or ``(None, None)``.
-
-        An artist already anchored on an MBID is refreshed through it and
-        never name-searched: the anchor is the strongest evidence there is,
-        and a search would only reopen a collision the anchor closed.
-
-        A provider fault is one artist's problem, not the run's — the client
-        has already retried what is worth retrying, so the failure is
-        recorded and the loop moves on.
-        """
-        try:
-            if artist.mbid:
-                lookup = await provider.lookup_artist(artist.mbid)
-                if lookup is None:
-                    return None, None
-                return lookup, calculate_artist_confidence("mbid", config=config)
-            hits = await provider.search_artist(artist.name)
-        except Exception as error:
-            logger.warning(
-                "Artist enrichment lookup failed",
-                artist=artist.name,
-                artist_id=str(artist.id),
-                exc_info=True,
-            )
-            tally.record_issue(artist, f"{type(error).__name__}: {error}")
-            return None, None
-
-        chosen = _choose_hit(artist.name, hits, config, evaluator)
-        if chosen is None:
-            return None, None
-        hit, evidence = chosen
-        return await self._full_record(artist, hit, provider, tally), evidence
-
-    async def _full_record(
-        self,
-        artist: Artist,
-        hit: ArtistLookup,
-        provider: ArtistEnrichmentProviderProtocol,
-        tally: _Tally,
-    ) -> ArtistLookup:
-        """The search hit re-read by MBID, or the hit itself when that fails.
-
-        A search response states no relations — only a lookup asks for
-        ``url-rels`` — so acting on the hit alone seeds no Spotify, Discogs,
-        Apple or Tidal ids and leaves all four to a second run. One extra
-        request per newly identified artist buys them on the first pass, and
-        at MusicBrainz' 1 req/s that is the cost of the second the artist was
-        already going to spend.
-
-        A failed re-read never unidentifies the artist: the hit carries the
-        aliases, so the identity still lands and the ids come next pass.
-        """
-        try:
-            full = await provider.lookup_artist(hit.mbid)
-        except Exception as error:
-            logger.warning(
-                "Artist lookup after search failed — keeping the search hit",
-                artist=artist.name,
-                mbid=hit.mbid,
-                exc_info=True,
-            )
-            tally.record_issue(
-                artist, f"lookup after search: {type(error).__name__}: {error}"
-            )
-            return hit
-        if full is None:
-            tally.record_issue(
-                artist, f"lookup after search did not resolve {hit.mbid}"
-            )
-            return hit
-        return full
-
-    async def _stage(
-        self,
-        artist: Artist,
-        lookup: ArtistLookup,
-        evidence: ArtistEvidence,
-        *,
-        command: EnrichArtistsCommand,
-        config: MatchingConfig,
-        artists: ArtistRepositoryProtocol,
-        connectors: ArtistConnectorRepositoryProtocol,
-        aliases: ArtistAliasRepositoryProtocol,
-        batch: _Batch,
-        tally: _Tally,
-    ) -> None:
-        """Write one identified artist's cache rows and stage its mappings."""
-        if artist.mbid is None:
-            tally.identified += 1
-
-        url_rels = lookup.url_rels
-        id_evidence = calculate_artist_confidence("connector_id", config=config)
-
-        if command.dry_run:
-            tally.aliases += 1 + sum(1 for alias in lookup.aliases if alias.name)
-            tally.mappings += 1 + len(url_rels)
-            return
-
-        stored = await connectors.upsert_records(
-            MUSICBRAINZ, [_musicbrainz_record(lookup)]
-        )
-        mb_row = stored[lookup.mbid]
-
-        tally.aliases += await aliases.replace_aliases(
-            mb_row.id, _alias_records(lookup, mb_row.id)
-        )
-        await artists.set_identity(
-            artist.id, user_id=artist.user_id, mbid=lookup.mbid, kind=lookup.kind
-        )
-
-        batch.claims.append(_Claim(artist, mb_row, "mbid", evidence))
-
-        # One MusicBrainz response is four services' worth of ids. Several
-        # rels for one service are normal (alias projects carry separate ids
-        # and are linked, never merged), so every one is kept and the
-        # election picks which the UI shows.
-        # Insert-or-touch, never overwrite: a rel states an id and a URL, and
-        # ``connector_artists`` is global. Writing this user's canonical name
-        # and ``{"url": …}`` over the row an import wrote from the service's
-        # own payload would degrade what every tenant's detail page reads.
-        for service, rels in _rels_by_service(lookup).items():
-            stored_rels = await connectors.ensure_records(
-                service,
-                [
-                    ConnectorArtist(
-                        connector_name=service,
-                        connector_artist_identifier=rel.identifier,
-                        name=artist.name,
-                        raw_metadata={"url": rel.url},
-                    )
-                    for rel in rels
-                ],
-            )
-            batch.claims.extend(
-                _Claim(artist, stored_rels[rel.identifier], "mb_url_rel", id_evidence)
-                for rel in rels
-            )
-
-    async def _flush(
-        self,
-        batch: _Batch,
-        uow: UnitOfWorkProtocol,
-        *,
-        command: EnrichArtistsCommand,
-        artists: ArtistRepositoryProtocol,
-        connectors: ArtistConnectorRepositoryProtocol,
-        tally: _Tally,
-    ) -> None:
-        """Claim the batch's mappings, report the refused ones, and commit."""
-        if command.dry_run:
-            batch.clear()
-            return
-
-        # Copies, not the batch's own lists: ``clear`` below would otherwise
-        # empty a sequence the repository is still holding.
-        if batch.touched:
-            await artists.touch(list(batch.touched), user_id=command.user_id)
-
-        if batch.claims:
-            assertion = await connectors.claim_mappings([
-                claim.as_row() for claim in batch.claims
-            ])
-            tally.mappings += len(assertion.created)
-            await self._report_held(
-                batch.claims,
-                assertion,
-                user_id=command.user_id,
-                connectors=connectors,
-                tally=tally,
-            )
-
-        if batch.touched or batch.claims:
-            await commit_batch(uow)
-        batch.clear()
-
-    async def _report_held(
-        self,
-        claims: Sequence[_Claim],
-        assertion: MappingAssertion,
-        *,
-        user_id: str,
-        connectors: ArtistConnectorRepositoryProtocol,
-        tally: _Tally,
-    ) -> None:
-        """Record an issue for each claim another artist's mapping refused.
-
-        Splitting or merging the two artists is a decision for their owner,
-        not for a trickle-scheduled background pass.
-        """
-        if not assertion.held:
-            return
-        holders = await connectors.find_owners_by_record_ids(
-            list(assertion.held), user_id=user_id
-        )
-        for claim in claims:
-            row = claim.connector_artist
-            if assertion.held.get(row.id) in {None, claim.artist.id}:
-                continue
-            if row.connector_name == MUSICBRAINZ:
-                tally.shared_mbid += 1
-            tally.record_issue(
-                claim.artist,
-                f"{row.connector_name} id {row.connector_artist_identifier} already "
-                f"maps to {holders[row.id].name} — mapping left as is",
-            )
-
-    def _build_result(self, tally: _Tally, *, dry_run: bool) -> EnrichArtistsResult:
-        """Render the run's counters as a reportable result."""
-        operation_name = (
-            "Artist Enrichment (dry run)" if dry_run else "Artist Enrichment"
-        )
-        result = OperationResult(operation_name=operation_name, execution_time=0.0)
-        result.metadata["dry_run"] = dry_run
         result.summary_metrics.add(
-            "artists_processed", tally.processed, "Artists Processed", significance=0
+            "aliases_written", recipe.aliases_cached, "Aliases Cached", significance=2
         )
-        # Named ``resolved`` because that is the vocabulary
-        # ``OperationResult.is_partial_failure`` reads: a run that identified
-        # artists and hit a few provider faults is partial, not failed.
-        result.summary_metrics.add(
-            "resolved", tally.identified, "Artists Identified", significance=1
-        )
-        result.summary_metrics.add(
-            "aliases_written", tally.aliases, "Aliases Cached", significance=2
-        )
-        result.summary_metrics.add(
-            "mappings_seeded", tally.mappings, "Mappings Seeded", significance=3
-        )
-        result.summary_metrics.add(
-            "unresolved", tally.unresolved, "Unresolved", significance=4
-        )
-        # Only when it happened: two canonical artists on one MBID is rare
-        # enough that a permanent zero row would be noise in every summary.
-        if tally.shared_mbid:
-            result.summary_metrics.add(
-                "shared_mbid",
-                tally.shared_mbid,
-                "Shared MBID (not mapped)",
-                significance=5,
-            )
-        if tally.issues or tally.issues_dropped:
-            failures: list[JsonValue] = [dict(issue) for issue in tally.issues]
-            result.summary_metrics.add(
-                "errors",
-                len(tally.issues) + tally.issues_dropped,
-                "Errors",
-                significance=6,
-            )
-            result.metadata[RESOLUTION_FAILURES_KEY] = failures
-            result.metadata[RESOLUTION_FAILURES_TRUNCATED_KEY] = tally.issues_dropped
         return EnrichArtistsResult(result=result)
 
 
-def _choose_hit(
-    name: str,
-    hits: Sequence[ArtistLookup],
-    config: MatchingConfig,
-    evaluator: MatchEvaluationService,
-) -> tuple[ArtistLookup, ArtistEvidence] | None:
-    """The one hit a name search may be acted on, or ``None``.
+@define(slots=True)
+class _ArtistRecipe:
+    """The artist half of an enrichment run."""
 
-    Agreement is exact on a normalized spelling — the artist's own name or
-    any alias MusicBrainz states for it — never a fuzzy score. A ranked
-    near-miss is what makes a name search dangerous: "Aphex Twin Tribute
-    Band" contains every token of the name it is not, and no threshold over a
-    fuzzy ratio separates that from a real rename.
+    kind: ClassVar[EntityKind] = "artist"
 
-    Exactly one agreeing hit is an answer; two or more is a collision, which
-    is Justice, Jungle and Tourist on every service. A collision returns
-    nothing rather than the better-ranked of two arbitrary orderings.
-    """
-    agreeing = [scored for hit in hits if (scored := _score_hit(name, hit)).agrees]
-    if len(agreeing) != 1:
-        if agreeing:
-            logger.debug(
-                "Ambiguous artist search — leaving unidentified",
-                artist=name,
-                hits=[scored.lookup.mbid for scored in agreeing],
+    provider: ArtistEnrichmentProviderProtocol
+    config: MatchingConfig
+    artists: ArtistRepositoryProtocol
+    connectors: ArtistConnectorRepositoryProtocol
+    aliases: ArtistAliasRepositoryProtocol
+    aliases_cached: int = 0
+
+    def candidates(
+        self, *, user_id: str, older_than: datetime, limit: int
+    ) -> Awaitable[Sequence[Artist]]:
+        return self.artists.list_needing_enrichment(
+            user_id=user_id, older_than=older_than, limit=limit
+        )
+
+    def label(self, entity: Artist) -> str:
+        return entity.name
+
+    def mbid_of(self, entity: Artist) -> str | None:
+        return entity.mbid
+
+    def search(self, entity: Artist) -> Awaitable[Sequence[ArtistLookup]]:
+        return self.provider.search_artist(entity.name)
+
+    def lookup(self, mbid: str) -> Awaitable[ArtistLookup | None]:
+        return self.provider.lookup_artist(mbid)
+
+    def anchor_evidence(self) -> ArtistEvidence:
+        return calculate_artist_confidence("mbid", config=self.config)
+
+    def agree(self, entity: Artist, hit: ArtistLookup) -> ArtistEvidence | None:
+        """Evidence when the artist's name is exactly a spelling the hit states.
+
+        Agreement is exact on a normalized spelling — the hit's own name or
+        any alias MusicBrainz states for it — never a fuzzy score. A ranked
+        near-miss is what makes a name search dangerous: "Aphex Twin Tribute
+        Band" contains every token of the name it is not, and no threshold
+        over a fuzzy ratio separates that from a real rename.
+        """
+        target = normalize_for_comparison(entity.name)
+        if not target:
+            return None
+        for index, spelling in enumerate(hit.alias_names()):
+            if normalize_for_comparison(spelling) == target:
+                return calculate_artist_confidence(
+                    # An agreement reached through a stated alias is
+                    # identity-grade: "TEED" and the full name are one act, not
+                    # two names that look alike.
+                    "alias_name" if index else "name",
+                    name_similarity=self.config.identical_similarity_score,
+                    config=self.config,
+                )
+        return None
+
+    def preview(self, identified: Sequence[Identified[Artist, ArtistLookup]]) -> int:
+        """Count the aliases and mappings the lookups state."""
+        lookups = [found.lookup for found in identified]
+        self.aliases_cached += sum(len(lookup.alias_names()) for lookup in lookups)
+        return sum(1 + len(lookup.url_rels) for lookup in lookups)
+
+    async def write(
+        self, identified: Sequence[Identified[Artist, ArtistLookup]], *, user_id: str
+    ) -> list[MappingClaim[Artist]]:
+        """Write connector records, aliases, then the artists themselves.
+
+        The connector records go first: they are the rows two users' runs
+        share, and holding a MusicBrainz record's row is what serializes the
+        replacement of its aliases.
+        """
+        records = await self._write_records(identified)
+
+        # Two artists may share an MBID, so aliases are keyed by the record.
+        aliases: dict[UUID, list[ArtistAlias]] = {}
+        for found in identified:
+            record_id = records[MUSICBRAINZ, found.lookup.mbid].id
+            aliases[record_id] = _alias_records(found.lookup, record_id)
+            self.aliases_cached += len(aliases[record_id])
+        _ = await self.aliases.replace_aliases(
+            list(aliases), [alias for rows in aliases.values() for alias in rows]
+        )
+
+        await self.artists.set_identity(
+            [
+                ArtistIdentity(
+                    artist_id=found.entity.id,
+                    mbid=found.lookup.mbid,
+                    kind=found.lookup.kind,
+                )
+                for found in identified
+            ],
+            user_id=user_id,
+        )
+        return [claim for found in identified for claim in self._claims(found, records)]
+
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        return self.artists.touch(entity_ids, user_id=user_id)
+
+    async def _write_records(
+        self, identified: Sequence[Identified[Artist, ArtistLookup]]
+    ) -> dict[tuple[str, str], ConnectorArtist]:
+        """Store the window's connector records, keyed by service and identifier.
+
+        MusicBrainz' own payload overwrites its row. A rel is insert-or-touch,
+        never overwrite: it states an id and a URL, and ``connector_artists``
+        is global. Writing this user's canonical name and ``{"url": …}`` over
+        the row an import wrote from the service's own payload would degrade
+        what every tenant's detail page reads.
+        """
+        stored = {
+            MUSICBRAINZ: await self.connectors.upsert_records(
+                MUSICBRAINZ, [_musicbrainz_record(found.lookup) for found in identified]
             )
-        return None
+        }
+        # Reversed, so the first artist to name an id describes its new row.
+        by_service: dict[str, dict[str, ConnectorArtist]] = {}
+        for found in reversed(identified):
+            for rel in found.lookup.url_rels:
+                by_service.setdefault(rel.service, {})[rel.identifier] = _rel_record(
+                    found.entity, rel
+                )
+        for service in sorted(by_service):
+            stored[service] = await self.connectors.ensure_records(
+                service, list(by_service[service].values())
+            )
+        return {
+            (service, identifier): record
+            for service, records in stored.items()
+            for identifier, record in records.items()
+        }
 
-    winner = agreeing[0]
-    # An agreement reached through a stated alias is identity-grade: "TEED"
-    # and the full name are one act, not two names that look alike.
-    level: ArtistEvidenceLevel = "alias_name" if winner.via_alias else "name"
-    evidence = calculate_artist_confidence(
-        level, name_similarity=config.identical_similarity_score, config=config
+    def _claims(
+        self,
+        found: Identified[Artist, ArtistLookup],
+        records: dict[tuple[str, str], ConnectorArtist],
+    ) -> list[MappingClaim[Artist]]:
+        """The mappings one lookup supports, the MusicBrainz anchor first.
+
+        Several rels for one service are normal (alias projects carry separate
+        ids and are linked, never merged), so every one is claimed and the
+        election picks which the UI shows.
+        """
+        id_evidence = calculate_artist_confidence("connector_id", config=self.config)
+        anchor = records[MUSICBRAINZ, found.lookup.mbid]
+        return [
+            _claim(found.entity, anchor, "mbid", found.evidence),
+            *(
+                _claim(
+                    found.entity,
+                    records[service, rel.identifier],
+                    "mb_url_rel",
+                    id_evidence,
+                )
+                for service, rels in _rels_by_service(found.lookup).items()
+                for rel in rels
+            ),
+        ]
+
+
+def _claim(
+    artist: Artist,
+    record: ConnectorArtist,
+    match_method: MatchMethod,
+    evidence: MatchEvidence,
+) -> MappingClaim[Artist]:
+    """The claim of one artist on one connector record."""
+    return MappingClaim(
+        entity=artist,
+        service=record.connector_name,
+        identifier=record.connector_artist_identifier,
+        record_id=record.id,
+        match_method=match_method,
+        evidence=evidence,
     )
-    if not evaluator.should_accept_match(evidence.final_score, "artist_title"):
-        return None
-    return winner.lookup, evidence
-
-
-def _score_hit(name: str, hit: ArtistLookup) -> _ScoredHit:
-    """Whether one hit answers to the name, and through which spelling."""
-    target = normalize_for_comparison(name)
-    for index, spelling in enumerate(hit.alias_names()):
-        if target and normalize_for_comparison(spelling) == target:
-            return _ScoredHit(lookup=hit, agrees=True, via_alias=index > 0)
-    return _ScoredHit(lookup=hit, agrees=False, via_alias=False)
 
 
 def _musicbrainz_record(lookup: ArtistLookup) -> ConnectorArtist:
@@ -619,7 +333,7 @@ def _musicbrainz_record(lookup: ArtistLookup) -> ConnectorArtist:
 def _alias_records(
     lookup: ArtistLookup, connector_artist_id: UUID
 ) -> list[ArtistAlias]:
-    """Alias rows for one lookup, the primary name first.
+    """Alias rows for one lookup, one per distinct (name, type, locale).
 
     The primary name is stored as an alias of itself so the equivalence cache
     is complete from this table alone: MusicBrainz moves which spelling is
@@ -631,20 +345,30 @@ def _alias_records(
             connector_artist_id=connector_artist_id,
             name=lookup.name,
             is_primary=True,
-        )
+        ),
+        *(
+            ArtistAlias(
+                connector_artist_id=connector_artist_id,
+                name=alias.name,
+                sort_name=alias.sort_name,
+                alias_type=alias.alias_type,
+                locale=alias.locale,
+            )
+            for alias in lookup.aliases
+            if alias.name
+        ),
     ]
-    rows.extend(
-        ArtistAlias(
-            connector_artist_id=connector_artist_id,
-            name=alias.name,
-            sort_name=alias.sort_name,
-            alias_type=alias.alias_type,
-            locale=alias.locale,
-        )
-        for alias in lookup.aliases
-        if alias.name
+    return list({(row.name, row.alias_type, row.locale): row for row in rows}.values())
+
+
+def _rel_record(artist: Artist, rel: ArtistUrlRel) -> ConnectorArtist:
+    """The ``connector_artists`` row for an id MusicBrainz states second-hand."""
+    return ConnectorArtist(
+        connector_name=rel.service,
+        connector_artist_identifier=rel.identifier,
+        name=artist.name,
+        raw_metadata={"url": rel.url},
     )
-    return rows
 
 
 def _rels_by_service(lookup: ArtistLookup) -> dict[str, list[ArtistUrlRel]]:

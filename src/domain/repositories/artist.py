@@ -86,6 +86,15 @@ class ArtistListingPage(TypedDict):
     next_page_key: tuple[object, UUID] | None
 
 
+@define(frozen=True, slots=True)
+class ArtistIdentity:
+    """What MusicBrainz says one canonical artist is."""
+
+    artist_id: UUID
+    mbid: str
+    kind: ArtistKind | None
+
+
 class ArtistRepositoryProtocol(Protocol):
     """Repository interface for canonical artist persistence."""
 
@@ -139,14 +148,13 @@ class ArtistRepositoryProtocol(Protocol):
         ...
 
     def set_identity(
-        self,
-        artist_id: UUID,
-        *,
-        user_id: str,
-        mbid: str | None,
-        kind: ArtistKind | None,
+        self, identities: Sequence[ArtistIdentity], *, user_id: str
     ) -> Awaitable[None]:
-        """Write the MusicBrainz anchor and entity kind, touching ``updated_at``."""
+        """Write the MusicBrainz anchor and kind of a batch, touching ``updated_at``.
+
+        MusicBrainz' statement replaces the stored one: a ``None`` kind clears
+        the kind.
+        """
         ...
 
     def touch(self, artist_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
@@ -242,12 +250,14 @@ class ArtistAliasRepositoryProtocol(Protocol):
     """
 
     def replace_aliases(
-        self, connector_artist_id: UUID, aliases: Sequence[ArtistAlias]
+        self, connector_artist_ids: Sequence[UUID], aliases: Sequence[ArtistAlias]
     ) -> Awaitable[int]:
-        """Replace one connector artist's aliases wholesale, returning the row count.
+        """Replace the aliases of a batch of connector artists, returning the row count.
 
-        A refresh is a replacement, not a merge: MusicBrainz can retire an
-        alias, and a merge would keep serving it forever.
+        Each alias names its own connector artist; one of the batch that no
+        alias names is left with none. A refresh is a replacement, not a merge:
+        MusicBrainz can retire an alias, and a merge would keep serving it
+        forever.
         """
         ...
 
@@ -281,6 +291,7 @@ __all__ = [
     "ArtistAliasRepositoryProtocol",
     "ArtistConnectorRepositoryProtocol",
     "ArtistFavoriteRepositoryProtocol",
+    "ArtistIdentity",
     "ArtistListingPage",
     "ArtistMintSummary",
     "ArtistMinterProtocol",

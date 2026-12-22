@@ -7,6 +7,9 @@ and that running the same pass again changes nothing, because the artist is
 no longer a candidate.
 """
 
+from uuid import uuid7
+
+import pytest
 from sqlalchemy import func, select
 
 from src.application.use_cases.enrich_artists import (
@@ -19,12 +22,16 @@ from src.domain.matching.artist_enrichment import (
     ArtistLookup,
     ArtistUrlRel,
 )
+from src.domain.repositories.artist import ArtistIdentity
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistAlias,
     DBArtistMapping,
     DBConnectorArtist,
     DBResolutionEvent,
+)
+from src.infrastructure.persistence.repositories._shared.mapping import (
+    MappingRepository,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures.tenants import TEST_USER_ID
@@ -207,6 +214,92 @@ class TestEnrichmentRoundTrip:
         )
 
 
+class KnowsEveryArtist(FakeEnrichmentProvider):
+    """One MusicBrainz artist, with one Spotify id, per name asked for."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+
+    def _lookup_of(self, name: str) -> ArtistLookup:
+        return ArtistLookup(
+            mbid=f"mb-{name}",
+            name=name,
+            url_rels=(ArtistUrlRel("spotify", f"sp-{name}", "https://x"),),
+        )
+
+    async def search_artist(self, name: str) -> list[ArtistLookup]:
+        self.searches.append(name)
+        return [self._lookup_of(name)]
+
+    async def lookup_artist(self, mbid: str) -> ArtistLookup:
+        self.lookups.append(mbid)
+        return self._lookup_of(mbid.removeprefix("mb-"))
+
+
+class TestWindows:
+    async def test_a_window_costs_the_same_statements_for_one_artist_or_many(
+        self, db_session, captured_sql
+    ):
+        async def statements_for(artists: int) -> int:
+            user_id = f"enrich-{uuid7()}"
+            for i in range(artists):
+                _ = await seed_artist(db_session, user_id, f"{user_id}-{i}")
+            captured_sql.clear()
+            _ = await EnrichArtistsUseCase(provider=KnowsEveryArtist()).execute(
+                EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+            )
+            return len(captured_sql)
+
+        assert await statements_for(1) == await statements_for(5)
+
+    async def test_a_window_that_fails_to_write_is_lost_alone_and_done_by_a_rerun(
+        self, db_session, monkeypatch
+    ):
+        user_id = f"enrich-{uuid7()}"
+        artists = [
+            await seed_artist(db_session, user_id, f"{user_id}-{i:02}")
+            for i in range(27)
+        ]
+        await db_session.commit()
+        real_claim = MappingRepository.claim_mappings
+        windows = 0
+
+        async def _fails_on_the_second_window(self, rows):
+            nonlocal windows
+            windows += 1
+            if windows == 2:
+                raise ConnectionError("database went away")
+            return await real_claim(self, rows)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(
+                MappingRepository, "claim_mappings", _fails_on_the_second_window
+            )
+            with pytest.raises(ConnectionError):
+                _ = await EnrichArtistsUseCase(provider=KnowsEveryArtist()).execute(
+                    EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+                )
+
+        # The second window's identities were written before its claim failed.
+        identified = select(DBArtist.name).where(
+            DBArtist.user_id == user_id, DBArtist.mbid.is_not(None)
+        )
+        assert set((await db_session.execute(identified)).scalars()) == {
+            artist.name for artist in artists[:25]
+        }
+
+        rerun = KnowsEveryArtist()
+        _ = await EnrichArtistsUseCase(provider=rerun).execute(
+            EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+        )
+
+        assert rerun.searches == [artist.name for artist in artists[25:]]
+        assert (
+            await count(db_session, DBArtistMapping, DBArtistMapping.user_id == user_id)
+            == 54
+        )
+
+
 class TestExistingMappingsSurvive:
     """What the import path wrote outranks what a url-rel infers."""
 
@@ -278,7 +371,9 @@ class TestExistingMappingsSurvive:
         await (
             get_unit_of_work(db_session)
             .get_artist_repository()
-            .set_identity(owner.id, user_id=user_id, mbid="mb-owner", kind="person")
+            .set_identity(
+                [ArtistIdentity(owner.id, "mb-owner", "person")], user_id=user_id
+            )
         )
         await db_session.commit()
         claimant = await seed_artist(db_session, user_id, "TEED")

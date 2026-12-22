@@ -22,16 +22,28 @@ from datetime import UTC, datetime
 from typing import Final, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, Subquery, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    String,
+    Subquery,
+    column as sa_column,
+    func,
+    or_,
+    select,
+    update,
+    values as sa_values,
+)
+from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
-from src.domain.entities.artist import Artist, ArtistKind
+from src.domain.entities.artist import Artist
 from src.domain.entities.shared import SortKey
 from src.domain.repositories.artist import (
     ARTIST_SORTS,
     DEFAULT_ARTIST_SORT,
+    ArtistIdentity,
     ArtistListingPage,
     ArtistSortBy,
 )
@@ -353,18 +365,31 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
 
     @db_operation("set_identity")
     async def set_identity(
-        self,
-        artist_id: UUID,
-        *,
-        user_id: str,
-        mbid: str | None,
-        kind: ArtistKind | None,
+        self, identities: Sequence[ArtistIdentity], *, user_id: str
     ) -> None:
-        """Write the MusicBrainz anchor and entity kind, touching ``updated_at``."""
+        """Write the MusicBrainz anchor and kind of a batch, touching ``updated_at``.
+
+        One ``UPDATE … FROM (VALUES …)``.
+        """
+        if not identities:
+            return
+        identity_values = sa_values(
+            sa_column("artist_id", PGUUID(as_uuid=True)),
+            sa_column("mbid", String()),
+            sa_column("kind", String()),
+            name="identity_values",
+        ).data([(i.artist_id, i.mbid, i.kind) for i in identities])
         await self.session.execute(
             update(DBArtist)
-            .where(DBArtist.id == artist_id, DBArtist.user_id == user_id)
-            .values(mbid=mbid, kind=kind, updated_at=datetime.now(UTC))
+            .where(
+                DBArtist.id == identity_values.c.artist_id,
+                DBArtist.user_id == user_id,
+            )
+            .values(
+                mbid=identity_values.c.mbid,
+                kind=identity_values.c.kind,
+                updated_at=datetime.now(UTC),
+            )
         )
 
     @db_operation("touch")

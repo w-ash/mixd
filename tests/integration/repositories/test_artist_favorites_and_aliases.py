@@ -129,7 +129,7 @@ class TestAliases:
         connector_artist_id = stored["mb-1"].id
 
         written = await aliases.replace_aliases(
-            connector_artist_id,
+            [connector_artist_id],
             [
                 ArtistAlias(
                     connector_artist_id=connector_artist_id,
@@ -148,7 +148,7 @@ class TestAliases:
 
         # The refresh drops a name the service retired.
         replaced = await aliases.replace_aliases(
-            connector_artist_id,
+            [connector_artist_id],
             [ArtistAlias(connector_artist_id=connector_artist_id, name="TEED")],
         )
 
@@ -171,12 +171,48 @@ class TestAliases:
         )
         connector_artist_id = stored["mb-1"].id
         await aliases.replace_aliases(
-            connector_artist_id,
+            [connector_artist_id],
             [ArtistAlias(connector_artist_id=connector_artist_id, name="TEED")],
         )
 
-        assert await aliases.replace_aliases(connector_artist_id, []) == 0
+        assert await aliases.replace_aliases([connector_artist_id], []) == 0
         assert await aliases.find_connector_artist_ids_by_alias(["TEED"]) == {}
+
+    async def test_a_batch_replaces_only_the_records_it_names(self, db_session):
+        uow = get_unit_of_work(db_session)
+        aliases = uow.get_artist_alias_repository()
+        stored = await uow.get_artist_connector_repository().upsert_records(
+            "musicbrainz",
+            [
+                make_connector_artist(mbid, connector_name="musicbrainz")
+                for mbid in ("mb-1", "mb-2", "mb-3")
+            ],
+        )
+        first, second, bystander = (stored[m].id for m in ("mb-1", "mb-2", "mb-3"))
+
+        def named(**names: UUID) -> list[ArtistAlias]:
+            return [
+                ArtistAlias(connector_artist_id=record_id, name=name)
+                for name, record_id in names.items()
+            ]
+
+        await aliases.replace_aliases(
+            [first, second, bystander],
+            named(old_first=first, old_second=second, kept=bystander),
+        )
+
+        replaced = await aliases.replace_aliases(
+            [first, second], named(new_first=first, new_second=second)
+        )
+
+        assert replaced == 2
+        assert await aliases.find_connector_artist_ids_by_alias([
+            "old_first",
+            "old_second",
+            "new_first",
+            "new_second",
+            "kept",
+        ]) == {"new_first": [first], "new_second": [second], "kept": [bystander]}
 
     async def test_lookup_by_name_is_case_insensitive_and_keyed_as_asked(
         self, db_session
@@ -192,7 +228,7 @@ class TestAliases:
         )
         connector_artist_id = stored["mb-1"].id
         await aliases.replace_aliases(
-            connector_artist_id,
+            [connector_artist_id],
             [ArtistAlias(connector_artist_id=connector_artist_id, name="TEED")],
         )
 

@@ -40,17 +40,17 @@ class ArtistAliasRepository(BaseRepository[DBArtistAlias, ArtistAlias]):
 
     @db_operation("replace_aliases")
     async def replace_aliases(
-        self, connector_artist_id: UUID, aliases: Sequence[ArtistAlias]
+        self, connector_artist_ids: Sequence[UUID], aliases: Sequence[ArtistAlias]
     ) -> int:
-        """Replace one connector artist's aliases wholesale.
+        """Replace the aliases of a batch of connector artists wholesale.
 
-        A refresh replaces rather than merges: MusicBrainz can retire an alias,
-        and a merge would keep serving it forever. Returns the number of rows
-        the refresh left behind.
+        One DELETE and one INSERT for the batch. A refresh replaces rather than
+        merges: MusicBrainz can retire an alias, and a merge would keep serving
+        it forever. Returns the number of rows the refresh left behind.
         """
         await self.session.execute(
             delete(DBArtistAlias).where(
-                DBArtistAlias.connector_artist_id == connector_artist_id
+                DBArtistAlias.connector_artist_id.in_(connector_artist_ids)
             )
         )
         if not aliases:
@@ -61,7 +61,7 @@ class ArtistAliasRepository(BaseRepository[DBArtistAlias, ArtistAlias]):
             [
                 {
                     "id": alias.id,
-                    "connector_artist_id": connector_artist_id,
+                    "connector_artist_id": alias.connector_artist_id,
                     "name": alias.name,
                     "sort_name": alias.sort_name,
                     "alias_type": alias.alias_type,
