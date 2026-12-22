@@ -2,8 +2,15 @@ import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
+import { Toaster } from "#/components/ui/sonner";
+import { makePlaylistDetail, makePlaylistSummary } from "#/test/factories";
 import { server } from "#/test/setup";
-import { renderWithProviders, screen, waitFor } from "#/test/test-utils";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "#/test/test-utils";
 
 import { TrackDetail } from "./TrackDetail";
 
@@ -64,9 +71,12 @@ function overrideTrackDetail(data: Record<string, unknown>, status = 200) {
 
 function renderTrackDetail(trackId = 42) {
   return renderWithProviders(
-    <Routes>
-      <Route path="library/:id" element={<TrackDetail />} />
-    </Routes>,
+    <>
+      <Routes>
+        <Route path="library/:id" element={<TrackDetail />} />
+      </Routes>
+      <Toaster />
+    </>,
     { routerProps: { initialEntries: [`/library/${trackId}`] } },
   );
 }
@@ -274,5 +284,64 @@ describe("TrackDetail", () => {
 
     expect(screen.getAllByText("Relink").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Unlink").length).toBeGreaterThan(0);
+  });
+
+  it("sets the preference, and undoes it", async () => {
+    let preference: string | null = "hmm";
+    server.use(
+      http.get("*/api/v1/tracks/:trackId", () =>
+        HttpResponse.json({ ...mockTrack, preference }),
+      ),
+      http.post("*/api/v1/tracks/preferences/batch", async ({ request }) => {
+        const { changes } = (await request.json()) as {
+          changes: { state: string | null }[];
+        };
+        preference = changes[0].state;
+        return HttpResponse.json({ changed: 1, tracks: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderTrackDetail();
+
+    await user.click(await screen.findByRole("button", { name: /^Star/ }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(preference).toBe("hmm"));
+    expect(screen.getByRole("button", { name: /^Hmm/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("lists a playlist that the track was just added to", async () => {
+    const playlists = [...mockTrack.playlists];
+    server.use(
+      http.get("*/api/v1/tracks/:trackId", () =>
+        HttpResponse.json({ ...mockTrack, playlists }),
+      ),
+      http.get("*/api/v1/playlists", () =>
+        HttpResponse.json({
+          data: [makePlaylistSummary({ id: "p3", name: "Low Tide" })],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        }),
+      ),
+      http.post("*/api/v1/playlists/p3/tracks", () => {
+        playlists.push({ id: 3, name: "Low Tide", description: null });
+        return HttpResponse.json(makePlaylistDetail({ name: "Low Tide" }));
+      }),
+    );
+    const user = userEvent.setup();
+    renderTrackDetail();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add to playlist" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Low Tide/ }));
+
+    expect(
+      await screen.findByRole("link", { name: "Low Tide" }),
+    ).toBeInTheDocument();
   });
 });

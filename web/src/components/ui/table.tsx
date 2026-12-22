@@ -12,11 +12,13 @@ import { cn } from "#/lib/utils"
  *   split the space with width classes that add up to the whole, such as `w-3/5`
  *   and `w-2/5`. Hide enough of the other columns that the minimum always fits.
  * - `hide-first` shows only when the table is 1200px wide or more.
+ * - `hide-middle` shows only when the table is 1024px wide or more.
  * - `hide-second` shows only when the table is 896px wide or more.
  */
 const columnFit = {
   flex: "w-full min-w-36 max-w-0 truncate",
   "hide-first": "hidden @min-[75rem]/table:table-cell",
+  "hide-middle": "hidden @5xl/table:table-cell",
   "hide-second": "hidden @4xl/table:table-cell",
 } as const
 

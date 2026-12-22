@@ -57,6 +57,15 @@ describe("TagAutocomplete", () => {
     expect(onAdd).toHaveBeenCalledWith("energy:high");
   });
 
+  it("keeps the cursor in the input after a click, ready for the next tag", async () => {
+    mockTags([{ tag: "mood:chill", count: 5 }]);
+    renderWithProviders(<TagAutocomplete onAdd={vi.fn()} autoFocus />);
+
+    await userEvent.click(await screen.findByText("mood:chill"));
+
+    expect(screen.getByPlaceholderText("Add a tag…")).toHaveFocus();
+  });
+
   it("hides tags listed in `exclude`", async () => {
     mockTags([
       { tag: "mood:chill", count: 5 },

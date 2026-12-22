@@ -39,7 +39,7 @@ import {
 } from "#/components/ui/table";
 import { useArtistFavorite } from "#/hooks/useArtistFavorite";
 import { useArtistFilters } from "#/hooks/useArtistFilters";
-import { useKeysetPagination } from "#/hooks/usePagination";
+import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 
@@ -111,17 +111,24 @@ export function Artists() {
   const { filters, setFilter, tableSort, searchInput, toQueryParams } =
     useArtistFilters();
 
-  const { data, isLoading, isLoadingError, error, isPlaceholderData } =
-    useListArtistsApiV1ArtistsGet(
-      {
-        ...toQueryParams(),
-        limit,
-        offset,
-        ...(cursor ? { cursor } : {}),
-      },
-      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
-    );
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isLoadingError,
+    error,
+    isPlaceholderData,
+  } = useListArtistsApiV1ArtistsGet(
+    {
+      ...toQueryParams(),
+      limit,
+      offset,
+      ...(cursor ? { cursor } : {}),
+    },
+    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
+  );
 
+  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const artists = response?.data ?? [];
   const total = response?.total ?? 0;
@@ -167,7 +174,7 @@ export function Artists() {
       </div>
 
       <QueryStates
-        loading={isLoading}
+        loading={isLoading || isLeavingPage}
         isError={isLoadingError}
         error={error}
         errorHeading="Failed to load artists"

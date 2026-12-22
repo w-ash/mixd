@@ -1,14 +1,11 @@
+import { ListPlus } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { isNotFound } from "#/api/client";
-import {
-  useAddTrackTagApiV1TracksTrackIdTagsPost,
-  useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDelete,
-  useDeleteTrackTagApiV1TracksTrackIdTagsTagDelete,
-  useGetTrackDetailApiV1TracksTrackIdGet,
-  useSetTrackPreferenceApiV1TracksTrackIdPreferencePut,
-} from "#/api/generated/tracks/tracks";
+import { useGetTrackDetailApiV1TracksTrackIdGet } from "#/api/generated/tracks/tracks";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { TrackPlaysSection } from "#/components/plays/TrackPlaysSection";
+import { AddToPlaylistDialog } from "#/components/shared/AddToPlaylistDialog";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { BackLink } from "#/components/shared/BackLink";
 import { DetailFallback } from "#/components/shared/DetailFallback";
@@ -19,6 +16,9 @@ import { DetailSkeleton } from "#/components/shared/skeletons";
 import { TagEditor } from "#/components/shared/TagEditor";
 import { MappingList } from "#/components/track/MappingList";
 import { Badge } from "#/components/ui/badge";
+import { Button } from "#/components/ui/button";
+import { useTrackPreference } from "#/hooks/useTrackPreference";
+import { useTrackTags } from "#/hooks/useTrackTags";
 import {
   decodeHtmlEntities,
   formatCount,
@@ -35,43 +35,10 @@ export function TrackDetail() {
     query: { staleTime: 2 * 60_000 },
   });
 
-  const setPref = useSetTrackPreferenceApiV1TracksTrackIdPreferencePut({
-    mutation: {
-      meta: { errorLabel: "Failed to set preference" },
-    },
-  });
-
-  const deletePref = useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDelete(
-    {
-      mutation: {
-        meta: { errorLabel: "Failed to clear preference" },
-      },
-    },
-  );
-
-  const handlePreferenceChange = (
-    state: "hmm" | "nah" | "yah" | "star" | null,
-  ) => {
-    if (state === null) {
-      deletePref.mutate({ trackId });
-    } else {
-      setPref.mutate({ trackId, data: { state } });
-    }
-  };
-
-  const addTag = useAddTrackTagApiV1TracksTrackIdTagsPost({
-    mutation: {
-      meta: { errorLabel: "Failed to add tag" },
-    },
-  });
-
-  const deleteTag = useDeleteTrackTagApiV1TracksTrackIdTagsTagDelete({
-    mutation: {
-      meta: { errorLabel: "Failed to remove tag" },
-    },
-  });
-
   const track = data?.status === 200 ? data.data : undefined;
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const setPreference = useTrackPreference();
+  const { addTag, removeTag } = useTrackTags();
   const back = <BackLink to="/library">Library</BackLink>;
 
   if (!track || isNotFound(error)) {
@@ -96,7 +63,24 @@ export function TrackDetail() {
       <PageHeader
         title={track.title}
         description={<ArtistCredits artists={track.artists} />}
-        action={<MergeTrackDialog winner={track} />}
+        action={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPlaylistOpen(true)}
+            >
+              <ListPlus className="mr-1.5 size-3.5" />
+              Add to playlist
+            </Button>
+            <MergeTrackDialog winner={track} />
+          </>
+        }
+      />
+      <AddToPlaylistDialog
+        open={playlistOpen}
+        onOpenChange={setPlaylistOpen}
+        tracks={[track]}
       />
 
       {/* Core metadata */}
@@ -124,8 +108,7 @@ export function TrackDetail() {
         </span>
         <PreferenceToggle
           value={track.preference ?? null}
-          onChange={handlePreferenceChange}
-          disabled={setPref.isPending || deletePref.isPending}
+          onChange={(state) => setPreference([track], state)}
         />
       </div>
 
@@ -135,13 +118,8 @@ export function TrackDetail() {
         </span>
         <TagEditor
           value={track.tags ?? []}
-          onAdd={(rawTag) => addTag.mutate({ trackId, data: { tag: rawTag } })}
-          onRemove={(tag) =>
-            // Orval does not encode path params — tags can contain `:` / `/`,
-            // so encode here before the DELETE hits the route.
-            deleteTag.mutate({ trackId, tag: encodeURIComponent(tag) })
-          }
-          disabled={addTag.isPending || deleteTag.isPending}
+          onAdd={(tag) => addTag(track, tag)}
+          onRemove={(tag) => removeTag(track, tag)}
         />
       </div>
 

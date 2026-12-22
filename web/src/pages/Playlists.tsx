@@ -50,7 +50,7 @@ import {
 } from "#/components/ui/tooltip";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
 import { useListFilters } from "#/hooks/useListFilters";
-import { usePagination } from "#/hooks/usePagination";
+import { usePageInRange, usePagination } from "#/hooks/usePagination";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { decodeHtmlEntities, formatCount, formatDate } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
@@ -219,12 +219,19 @@ export function Playlists() {
     return connectors.find((c) => c.capabilities.includes("playlist_import"));
   }, [connectorsData]);
 
-  const { data, isLoading, isLoadingError, error, isPlaceholderData } =
-    useListPlaylistsApiV1PlaylistsGet(
-      { q: search ?? undefined, sort: toSortParam(sort), limit, offset },
-      { query: { staleTime: STALE.MEDIUM, placeholderData: keepPreviousRows } },
-    );
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isLoadingError,
+    error,
+    isPlaceholderData,
+  } = useListPlaylistsApiV1PlaylistsGet(
+    { q: search ?? undefined, sort: toSortParam(sort), limit, offset },
+    { query: { staleTime: STALE.MEDIUM, placeholderData: keepPreviousRows } },
+  );
 
+  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const playlists = response?.data ?? [];
   const total = response?.total ?? 0;
@@ -295,7 +302,7 @@ export function Playlists() {
       </div>
 
       <QueryStates
-        loading={isLoading}
+        loading={isLoading || isLeavingPage}
         isError={isLoadingError}
         error={error}
         errorHeading="Failed to load playlists"

@@ -24,7 +24,7 @@ import { TemplateGalleryDialog } from "#/components/workflow/TemplateGalleryDial
 import { WorkflowRow } from "#/components/workflow/WorkflowRow";
 import { useWorkflowExecutionContext } from "#/contexts/WorkflowExecutionContext";
 import { useActiveRunWorkflowIds } from "#/hooks/useActiveRuns";
-import { usePagination } from "#/hooks/usePagination";
+import { usePageInRange, usePagination } from "#/hooks/usePagination";
 import { useWorkflowImport } from "#/hooks/useWorkflowImport";
 import { formatNextRun, isScheduleFailing } from "#/lib/schedule";
 
@@ -68,12 +68,13 @@ export function Workflows() {
 
   // Templates live in the gallery now, not the list — this is purely the
   // user's own, editable workflows.
-  const { data, isLoading, isLoadingError, error } =
+  const { data, isLoading, isFetching, isLoadingError, error } =
     useListWorkflowsApiV1WorkflowsGet(
       { limit, offset },
       { query: { staleTime: STALE.SLOW, placeholderData: keepPreviousRows } },
     );
 
+  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const workflows = response?.data ?? [];
   const total = response?.total ?? 0;
@@ -114,7 +115,7 @@ export function Workflows() {
       />
 
       <QueryStates
-        loading={isLoading}
+        loading={isLoading || isLeavingPage}
         isError={isLoadingError}
         error={error}
         errorHeading="Failed to load workflows"

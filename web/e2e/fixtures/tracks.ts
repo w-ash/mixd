@@ -9,10 +9,11 @@ import type {
   TrackFacetsSchema,
   TrackSummarySchema,
 } from "../../src/api/generated/model";
+import type { BatchPreferenceResponse } from "../../src/api/generated/model/batchPreferenceResponse";
 import { PREFERENCE_STATES } from "../../src/lib/filters-to-workflow";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
 import { PLAYLISTS } from "./playlists";
-import { type ApiMocks, json, paged } from "./route-mock";
+import { type ApiMocks, json, type MockRequest, paged } from "./route-mock";
 
 type RowState = Partial<
   Pick<
@@ -322,12 +323,37 @@ const TAGS: TagSummarySchema[] = [
   last_used_at: daysAgo(i * 9 + 1),
 }));
 
+/** The library after its first track is set to Yah. */
+const RATED_LIBRARY = LIBRARY.map((track, i) =>
+  i === 0 ? { ...track, preference: "yah" as const } : track,
+);
+
+/** `GET /tracks`, over a list that a write can change. */
+const listTracks =
+  (tracks: () => LibraryTrackSchema[]) => (request: MockRequest) =>
+    paged(tracks(), {
+      extra: (query) => ({
+        facets: query.get("include_facets") === "true" ? FACETS : null,
+      }),
+    })(request);
+
 export const trackMocks: ApiMocks = {
-  "GET /tracks": paged(LIBRARY, {
-    extra: (query) => ({
-      facets: query.get("include_facets") === "true" ? FACETS : null,
-    }),
-  }),
+  "GET /tracks": listTracks(() => LIBRARY),
   "GET /tracks/{track_id}": json(makeTrackDetail()),
   "GET /tags": json(TAGS),
+};
+
+/** A library whose first track takes a new preference. One for each test. */
+export const writableLibrary = (): ApiMocks => {
+  let tracks = LIBRARY;
+  return {
+    "GET /tracks": listTracks(() => tracks),
+    "POST /tracks/preferences/batch": () => {
+      tracks = RATED_LIBRARY;
+      return json({
+        changed: 1,
+        tracks: [{ track_id: LIBRARY[0].id, state: "yah", changed: true }],
+      } satisfies BatchPreferenceResponse);
+    },
+  };
 };

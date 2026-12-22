@@ -1,10 +1,17 @@
-import { Heart } from "lucide-react";
+import { CircleDashed, Heart, MoreHorizontal } from "lucide-react";
+import { memo } from "react";
 import { Link } from "react-router";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
+import type { TrackDialogActions } from "#/components/library/useTrackDialogs";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
+import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
-import { PreferenceBadge } from "#/components/shared/PreferenceToggle";
+import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
+import {
+  PreferenceBadge,
+  preferenceName,
+} from "#/components/shared/PreferenceToggle";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { SortableHead } from "#/components/shared/SortableHead";
@@ -17,6 +24,13 @@ import {
 } from "#/components/shared/table-row-motion";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu";
+import { IconButton } from "#/components/ui/icon-button";
+import {
   Table,
   TableBody,
   TableCell,
@@ -25,8 +39,11 @@ import {
   TableRow,
 } from "#/components/ui/table";
 import type { SortField } from "#/hooks/useLibraryFilters";
-import { SORT_LABELS } from "#/hooks/useLibraryFilters";
 import type { SelectionSet } from "#/hooks/useSelectionSet";
+import {
+  type SetTrackPreference,
+  useTrackPreference,
+} from "#/hooks/useTrackPreference";
 import {
   formatArtists,
   formatCount,
@@ -34,15 +51,31 @@ import {
   formatRelativeTime,
 } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
+import { cn } from "#/lib/utils";
 
+/** Chips on a card, and in a row with room for the album. */
 const TAGS_PREVIEW_CAP = 3;
 
+/** Quiet at rest, and no taller than the row's text, so every row is one height. */
+const ROW_BUTTON =
+  "-my-1 align-middle text-text-faint data-[state=open]:bg-accent data-[state=open]:text-text";
+
+interface TagRowChipsProps {
+  tags: string[];
+  cap?: number;
+  className?: string;
+}
+
 /** Inline tag list for a track row — shows first few chips, then "+N". */
-function TagRowChips({ tags }: { tags: string[] }) {
-  const visible = tags.slice(0, TAGS_PREVIEW_CAP);
+function TagRowChips({
+  tags,
+  cap = TAGS_PREVIEW_CAP,
+  className,
+}: TagRowChipsProps) {
+  const visible = tags.slice(0, cap);
   const overflow = tags.length - visible.length;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className={cn("flex flex-wrap items-center gap-1", className)}>
       {visible.map((tag) => (
         <TagChip key={tag} tag={tag} />
       ))}
@@ -53,17 +86,90 @@ function TagRowChips({ tags }: { tags: string[] }) {
   );
 }
 
+interface PreferenceControlProps {
+  track: LibraryTrackSchema;
+  setPreference: SetTrackPreference;
+}
+
+/**
+ * The preference badge, or a faint mark when there is none, as a menu button.
+ * Memoized, as `RowMenu` is: menus are most of a row's cost, and a selection
+ * change renders every row.
+ */
+const PreferenceControl = memo(function PreferenceControl({
+  track,
+  setPreference,
+}: PreferenceControlProps) {
+  const state = track.preference ?? null;
+  return (
+    <PreferenceMenu
+      value={state}
+      onChange={(next) => setPreference([track], next)}
+    >
+      <IconButton
+        label={`Preference for ${track.title}: ${state ? preferenceName(state) : "not set"}`}
+        size="icon-xs"
+        className={ROW_BUTTON}
+      >
+        {state ? (
+          <PreferenceBadge state={state} decorative />
+        ) : (
+          <CircleDashed className="size-3.5" />
+        )}
+      </IconButton>
+    </PreferenceMenu>
+  );
+});
+
+interface RowMenuProps {
+  track: LibraryTrackSchema;
+  actions: TrackDialogActions;
+}
+
+const RowMenu = memo(function RowMenu({ track, actions }: RowMenuProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton
+          label={`More actions for ${track.title}`}
+          size="icon-xs"
+          className={ROW_BUTTON}
+        >
+          <MoreHorizontal className="size-4" />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => actions.editTags(track)}>
+          Edit tags…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => actions.addToPlaylist([track])}>
+          Add to playlist…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+});
+
 interface TrackCardProps {
   track: LibraryTrackSchema;
   selected: boolean;
   onSelectedChange?: (next: boolean) => void;
+  setPreference: SetTrackPreference;
+  actions: TrackDialogActions;
 }
 
 /**
  * Card representation of a track row — used by ResponsiveTable below the
  * @2xl container threshold (typically iPhone / iPad portrait widths).
  */
-function TrackCard({ track, selected, onSelectedChange }: TrackCardProps) {
+function TrackCard({
+  track,
+  selected,
+  onSelectedChange,
+  setPreference,
+  actions,
+}: TrackCardProps) {
+  const backLinkState = useBackLinkState();
   return (
     <TableCard
       leading={
@@ -76,9 +182,19 @@ function TrackCard({ track, selected, onSelectedChange }: TrackCardProps) {
           />
         ) : undefined
       }
+      trailing={
+        <div className="flex flex-col gap-7">
+          <RowMenu track={track} actions={actions} />
+          <PreferenceControl track={track} setPreference={setPreference} />
+        </div>
+      }
     >
       <div className="flex items-baseline justify-between gap-2">
-        <TitleLink to={`/library/${track.id}`} viewTransition>
+        <TitleLink
+          to={`/library/${track.id}`}
+          state={backLinkState}
+          viewTransition
+        >
           {track.title}
         </TitleLink>
         {track.is_liked && (
@@ -105,7 +221,6 @@ function TrackCard({ track, selected, onSelectedChange }: TrackCardProps) {
             {pluralSuffix(track.total_plays)}
           </span>
         ) : null}
-        {track.preference && <PreferenceBadge state={track.preference} />}
       </div>
       {track.tags && track.tags.length > 0 && (
         <div className="mt-2">
@@ -123,9 +238,6 @@ function TrackCard({ track, selected, onSelectedChange }: TrackCardProps) {
   );
 }
 
-/** Sort state a caller owns, handed to the table so headers can drive it. */
-export type TrackTableSort = Omit<TableSort<SortField>, "labels">;
-
 interface TrackTableProps {
   tracks: LibraryTrackSchema[];
   /**
@@ -134,7 +246,9 @@ interface TrackTableProps {
    */
   selection?: SelectionSet;
   /** Omitted where the caller owns no sort state; headers go plain. */
-  sort?: TrackTableSort;
+  sort?: TableSort<SortField>;
+  /** What the row menu opens, from `useTrackDialogs`. */
+  actions: TrackDialogActions;
 }
 
 /**
@@ -142,8 +256,14 @@ interface TrackTableProps {
  * card list on narrow ones. Shared by the Library and by an artist's tracks so
  * a row reads the same wherever tracks are listed.
  */
-export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
-  const headSort = sort ? { ...sort, labels: SORT_LABELS } : undefined;
+export function TrackTable({
+  tracks,
+  selection,
+  sort,
+  actions,
+}: TrackTableProps) {
+  const setPreference = useTrackPreference();
+  const backLinkState = useBackLinkState();
 
   return (
     <ResponsiveTable
@@ -159,6 +279,8 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                   ? (checked) => selection.toggle(track.id, checked)
                   : undefined
               }
+              setPreference={setPreference}
+              actions={actions}
             />
           ))}
         </div>
@@ -181,7 +303,7 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
               </TableHead>
               <SortableHead
                 field="title"
-                sort={headSort}
+                sort={sort}
                 fit="flex"
                 className="w-3/5"
               >
@@ -191,29 +313,22 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                 Artist
               </TableHead>
               <TableHead fit="hide-first">Album</TableHead>
-              <SortableHead
-                field="duration"
-                sort={headSort}
-                className="text-right"
-              >
+              <SortableHead field="duration" sort={sort} className="text-right">
                 Duration
               </SortableHead>
-              <SortableHead
-                field="plays"
-                sort={headSort}
-                className="text-right"
-              >
+              <SortableHead field="plays" sort={sort} className="text-right">
                 Plays
               </SortableHead>
-              <SortableHead field="last_played" sort={headSort}>
+              <SortableHead field="last_played" sort={sort}>
                 Last Played
               </SortableHead>
-              <TableHead fit="hide-second" className="text-center">
-                Pref
-              </TableHead>
-              <TableHead fit="hide-first">Tags</TableHead>
+              <TableHead className="text-center">Pref</TableHead>
+              <TableHead fit="hide-middle">Tags</TableHead>
               <TableHead fit="hide-second" className="text-center">
                 Sources
+              </TableHead>
+              <TableHead className="w-8">
+                <span className="sr-only">Actions</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -250,6 +365,7 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                 <TableCell fit="flex" className="w-3/5" title={track.title}>
                   <Link
                     to={`/library/${track.id}`}
+                    state={backLinkState}
                     viewTransition
                     className="font-medium text-text hover:text-primary transition-colors"
                   >
@@ -290,15 +406,26 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                     : "—"}
                 </TableCell>
                 {/* Preference */}
-                <TableCell fit="hide-second" className="text-center">
-                  {track.preference && (
-                    <PreferenceBadge state={track.preference} />
-                  )}
+                <TableCell className="text-center">
+                  <PreferenceControl
+                    track={track}
+                    setPreference={setPreference}
+                  />
                 </TableCell>
                 {/* Tags */}
-                <TableCell fit="hide-first">
+                <TableCell fit="hide-middle">
                   {track.tags && track.tags.length > 0 && (
-                    <TagRowChips tags={track.tags} />
+                    <>
+                      <TagRowChips
+                        tags={track.tags}
+                        cap={1}
+                        className="flex-nowrap @min-[75rem]/table:hidden"
+                      />
+                      <TagRowChips
+                        tags={track.tags}
+                        className="hidden @min-[75rem]/table:flex"
+                      />
+                    </>
                   )}
                 </TableCell>
                 {/* Sources */}
@@ -308,6 +435,9 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                       <ConnectorIcon key={name} name={name} labelHidden />
                     ))}
                   </span>
+                </TableCell>
+                <TableCell className="w-8 text-center">
+                  <RowMenu track={track} actions={actions} />
                 </TableCell>
               </TableRow>
             ))}

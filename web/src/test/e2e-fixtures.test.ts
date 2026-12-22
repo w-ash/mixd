@@ -20,7 +20,7 @@ import {
   paged,
   sse,
 } from "../../e2e/fixtures/route-mock";
-import { populatedApp, SCENARIOS } from "../../e2e/fixtures/scenarios";
+import { mocksOf, populatedApp, SCENARIOS } from "../../e2e/fixtures/scenarios";
 
 const [openapi] = Object.values(
   import.meta.glob<{ paths: Record<string, object> }>("../../openapi.json", {
@@ -42,7 +42,7 @@ describe("page fixtures", () => {
         (method) => `${method.toUpperCase()} ${path.replace("/api/v1", "")}`,
       ),
     );
-    const mocked = [populatedApp, ...SCENARIOS.map((s) => s.mocks ?? {})];
+    const mocked = [populatedApp, ...SCENARIOS.map(mocksOf)];
 
     const unknown = mocked
       .flatMap((mocks) => Object.keys(mocks))
@@ -55,8 +55,8 @@ describe("page fixtures", () => {
 
 describe("error scenarios", () => {
   it("never answer with a 5xx, which the app retries before it shows an error", () => {
-    const retried = SCENARIOS.filter(({ mocks }) =>
-      Object.values(mocks ?? {}).some(
+    const retried = SCENARIOS.filter((scenario) =>
+      Object.values(mocksOf(scenario)).some(
         (mock) =>
           typeof mock !== "function" &&
           mock.kind === "json" &&

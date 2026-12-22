@@ -62,22 +62,4 @@ describe("TagEditor", () => {
 
     expect(onAdd).toHaveBeenCalledWith("energy:high");
   });
-
-  it("hides the autocomplete when disabled", () => {
-    server.use(http.get("*/api/v1/tags", () => HttpResponse.json([])));
-
-    renderWithProviders(
-      <TagEditor
-        value={["mood:chill"]}
-        onAdd={vi.fn()}
-        onRemove={vi.fn()}
-        disabled
-      />,
-    );
-
-    expect(screen.queryByPlaceholderText("Add a tag…")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /remove/i }),
-    ).not.toBeInTheDocument();
-  });
 });

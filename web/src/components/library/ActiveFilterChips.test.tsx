@@ -50,7 +50,7 @@ describe("ActiveFilterChips", () => {
     );
 
     expect(screen.getByText(/Search: "radiohead"/)).toBeInTheDocument();
-    expect(screen.getByText(/Preference: ★ Starred/)).toBeInTheDocument();
+    expect(screen.getByText("Preference: Star")).toBeInTheDocument();
     expect(screen.getByText("Liked")).toBeInTheDocument();
     expect(screen.getByText(/Source: Spotify/)).toBeInTheDocument();
     expect(screen.getByText("mood:chill")).toBeInTheDocument();

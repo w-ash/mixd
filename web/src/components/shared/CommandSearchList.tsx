@@ -1,11 +1,13 @@
-import { Command } from "cmdk";
-import { Search } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
+import {
+  CommandSearchItem,
+  CommandSearchShell,
+} from "#/components/shared/CommandSearchShell";
 import { TrackResultRow } from "#/components/shared/TrackResultRow";
-import { useTrackSearch } from "#/hooks/useTrackSearch";
+import { MIN_SEARCH_LENGTH, useTrackSearch } from "#/hooks/useTrackSearch";
 
 interface CommandSearchListProps {
   onSelect: (track: LibraryTrackSchema) => void;
@@ -31,14 +33,11 @@ interface CommandSearchListProps {
 }
 
 /**
- * The `cmdk` track-search shell: input binding, min-2-chars threshold, the
- * 3-state list ladder (prompt / loading / empty), and a shared result row.
- * Owns its own search + query state so every picker debounces, thresholds,
- * and reads identically — the single source that killed the v0.8.11 fork.
+ * Track search for every picker: the query, its min-2-chars threshold, and the
+ * shared result row, in a `CommandSearchShell`.
  *
- * Focus-on-mount stands in for an explicit open effect: both consumers mount
- * this subtree exactly when their surface (dialog) opens and unmount it on
- * close, which also disposes the search state.
+ * Mount it when its surface (a dialog) opens and unmount it on close: that
+ * focuses the input and disposes the search.
  */
 export function CommandSearchList({
   onSelect,
@@ -47,16 +46,16 @@ export function CommandSearchList({
   excludeTrackId,
   placeholder = "Search tracks...",
   loop = false,
-  listClassName = "max-h-60 overflow-y-auto p-1",
+  listClassName,
   rowLeading,
   rowTrailing,
 }: CommandSearchListProps) {
   const { search, setSearch, deferredSearch } = useTrackSearch();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const isLongEnough = deferredSearch.length >= MIN_SEARCH_LENGTH;
 
   const { data, isLoading } = useListTracksApiV1TracksGet(
     { q: deferredSearch || undefined, limit },
-    { query: { enabled: enabled && deferredSearch.length >= 2 } },
+    { query: { enabled: enabled && isLongEnough } },
   );
 
   const tracks =
@@ -64,58 +63,33 @@ export function CommandSearchList({
       ? data.data.data.filter((t) => t.id !== excludeTrackId)
       : [];
 
-  // Focus on mount
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
   return (
-    <Command
-      className="rounded-lg border border-border-muted bg-surface"
-      shouldFilter={false}
+    <CommandSearchShell
+      search={search}
+      onSearchChange={setSearch}
+      placeholder={placeholder}
       loop={loop}
+      listClassName={listClassName}
+      isLoading={isLoading}
+      emptyMessage={
+        isLongEnough
+          ? "No tracks found."
+          : "Type at least 2 characters to search."
+      }
     >
-      <div className="flex items-center gap-2 border-b border-border-muted px-3">
-        <Search className="size-4 text-text-muted" />
-        <Command.Input
-          ref={inputRef}
-          value={search}
-          onValueChange={setSearch}
-          placeholder={placeholder}
-          className="flex h-10 w-full bg-transparent text-sm text-text outline-none placeholder:text-text-faint"
-        />
-      </div>
-      <Command.List className={listClassName}>
-        {deferredSearch.length < 2 && (
-          <Command.Empty className="p-4 text-center text-sm text-text-muted">
-            Type at least 2 characters to search.
-          </Command.Empty>
-        )}
-        {deferredSearch.length >= 2 && isLoading && (
-          <Command.Loading className="p-4 text-center text-sm text-text-muted">
-            Searching…
-          </Command.Loading>
-        )}
-        {deferredSearch.length >= 2 && !isLoading && tracks.length === 0 && (
-          <Command.Empty className="p-4 text-center text-sm text-text-muted">
-            No tracks found.
-          </Command.Empty>
-        )}
-        {tracks.map((track) => (
-          <Command.Item
-            key={track.id}
-            value={track.id}
-            onSelect={() => onSelect(track)}
-            className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-surface-sunken aria-selected:bg-surface-sunken"
-          >
-            <TrackResultRow
-              track={track}
-              leading={rowLeading?.(track)}
-              trailing={rowTrailing?.(track)}
-            />
-          </Command.Item>
-        ))}
-      </Command.List>
-    </Command>
+      {tracks.map((track) => (
+        <CommandSearchItem
+          key={track.id}
+          value={track.id}
+          onSelect={() => onSelect(track)}
+        >
+          <TrackResultRow
+            track={track}
+            leading={rowLeading?.(track)}
+            trailing={rowTrailing?.(track)}
+          />
+        </CommandSearchItem>
+      ))}
+    </CommandSearchShell>
   );
 }

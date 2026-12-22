@@ -113,6 +113,13 @@ const RULES: readonly Rule[] = [
     alsoReads: ["tracks", "plays", "artists"],
   },
   { match: /^\/api\/v1\/tags/, owns: "tags", alsoReads: ["tracks"] },
+  // One track's page lists the playlists that hold it.
+  {
+    match: /^\/api\/v1\/tracks\/[^/]+$/,
+    owns: "tracks",
+    alsoReads: ["tags", "playlists"],
+    scoped: true,
+  },
   {
     match: /^\/api\/v1\/tracks/,
     owns: "tracks",

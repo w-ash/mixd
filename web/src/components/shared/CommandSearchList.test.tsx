@@ -2,6 +2,7 @@ import { delay, HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
+import { makeLibraryTrack } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -17,17 +18,13 @@ const TRACK_ID = "019d0000-0000-7000-8000-000000000001";
 function makeTrack(
   overrides: Partial<LibraryTrackSchema> = {},
 ): LibraryTrackSchema {
-  return {
+  return makeLibraryTrack({
     id: TRACK_ID,
     title: "Paranoid Android",
     artists: [{ name: "Radiohead" }],
     album: "OK Computer",
-    duration_ms: 383_000,
-    isrc: null,
-    connector_names: ["spotify"],
-    is_liked: false,
     ...overrides,
-  };
+  });
 }
 
 /**

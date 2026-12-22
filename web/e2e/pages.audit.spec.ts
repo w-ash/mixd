@@ -9,7 +9,7 @@
  */
 import { test } from "@playwright/test";
 
-import { populatedApp, SCENARIOS } from "./fixtures/scenarios";
+import { mocksOf, populatedApp, SCENARIOS } from "./fixtures/scenarios";
 import {
   expectAccessible,
   expectNoSideScroll,
@@ -24,7 +24,8 @@ const VIEWPORTS = [
   { width: 1440, height: 900 },
 ];
 
-for (const { name, path, mocks, act, region, widths } of SCENARIOS) {
+for (const scenario of SCENARIOS) {
+  const { name, path, act, region, widths } = scenario;
   for (const viewport of VIEWPORTS) {
     if (widths && !widths.includes(viewport.width)) continue;
     for (const theme of THEMES) {
@@ -33,7 +34,10 @@ for (const { name, path, mocks, act, region, widths } of SCENARIOS) {
         const settle = await openPage(page, {
           path,
           theme,
-          mocks: { ...populatedApp, ...mocks },
+          mocks: {
+            ...populatedApp,
+            ...mocksOf(scenario),
+          },
         });
         await act?.(page);
         if (act) await settle();

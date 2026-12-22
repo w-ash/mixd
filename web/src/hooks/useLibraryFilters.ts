@@ -18,9 +18,9 @@
  */
 
 import { useCallback, useMemo } from "react";
-
 import type { ListTracksApiV1TracksGetParams } from "#/api/generated/model";
 import type { PreferenceState } from "#/components/shared/PreferenceToggle";
+import type { TableSort } from "#/components/shared/SortableHead";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
 import {
   SEARCH_PARAM,
@@ -180,6 +180,7 @@ export interface UseLibraryFiltersResult {
   mappableCount: number;
   /** The search text in the URL, for the search box. */
   searchInput: string;
+  tableSort: TableSort<SortField>;
   toQueryParams: () => LibraryQueryParams;
   /** The URL as this hook projects it, for anything else reading the params. */
   searchParams: URLSearchParams;
@@ -193,6 +194,7 @@ export function useLibraryFilters({
     search,
     searchInput,
     sort,
+    tableSort,
     setParam,
     setParams,
     setMultiParam,
@@ -283,6 +285,7 @@ export function useLibraryFilters({
     activeCount,
     mappableCount,
     searchInput,
+    tableSort,
     toQueryParams,
     searchParams,
   };

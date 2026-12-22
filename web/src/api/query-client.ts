@@ -1,4 +1,8 @@
-import { MutationCache, QueryClient } from "@tanstack/react-query";
+import {
+  type Mutation,
+  MutationCache,
+  QueryClient,
+} from "@tanstack/react-query";
 
 import { createMutationErrorHandler } from "#/lib/toasts";
 
@@ -60,17 +64,47 @@ export function keepPreviousRows<T extends { data: unknown }>(
   return body?.data?.length === 0 ? undefined : previous;
 }
 
+type SettledMutation = Mutation<unknown, unknown, unknown, unknown>;
+
+/** Whether a write is still to run after this one in its `scope`. */
+function hasNextInQueue(client: QueryClient, mutation: SettledMutation) {
+  const queue = mutation.options.scope?.id;
+  return (
+    queue !== undefined &&
+    client
+      .getMutationCache()
+      .getAll()
+      .some(
+        (other) =>
+          other !== mutation &&
+          other.options.scope?.id === queue &&
+          other.state.status === "pending",
+      )
+  );
+}
+
 export function createQueryClient(): QueryClient {
+  const showError = createMutationErrorHandler();
+  /** The last write in a queue refreshes for all: a read before that hides the rest. */
+  const refresh = async (mutation: SettledMutation) => {
+    if (hasNextInQueue(client, mutation)) return;
+    await invalidateTags(client, mutation.meta?.invalidates ?? []);
+  };
   const client = new QueryClient({
     mutationCache: new MutationCache({
-      onError: createMutationErrorHandler(),
+      onError: (error, variables, context, mutation) => {
+        showError(error, variables, context, mutation);
+        // An optimistic write stopped the reads that were out, and an earlier
+        // write in its queue can have left its refresh to this one.
+        if (mutation.options.onMutate) {
+          void refresh(mutation).catch(() => undefined);
+        }
+      },
       // Every write invalidates what it staled, from one place. Returning the
       // promise is what makes `mutateAsync` wait; see `awaitInvalidation`.
       onSuccess: (_data, _variables, _context, mutation) => {
-        const meta = mutation.meta;
-        if (!meta?.invalidates?.length) return;
-        const settled = invalidateTags(client, meta.invalidates);
-        if (meta.awaitInvalidation) return settled;
+        const settled = refresh(mutation);
+        if (mutation.meta?.awaitInvalidation) return settled;
         // Not awaited here, so nothing else would catch a failed refetch.
         void settled.catch(() => undefined);
       },

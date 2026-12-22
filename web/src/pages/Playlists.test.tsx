@@ -64,6 +64,29 @@ function renderAt(url: string) {
 
 const url = () => screen.getByRole("status").textContent;
 
+describe("Playlists page in the URL", () => {
+  it("opens the last page for a link past the end", async () => {
+    const offsets: number[] = [];
+    server.use(
+      http.get("*/api/v1/playlists", ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get("offset"));
+        offsets.push(offset);
+        return HttpResponse.json({
+          data: offset === 100 ? [KITCHEN] : [],
+          total: 101,
+          limit: 50,
+          offset,
+        });
+      }),
+    );
+    renderAt("/playlists?q=kitchen&page=99");
+
+    expect(await screen.findByText("Friday Kitchen")).toBeInTheDocument();
+    expect(offsets).toEqual([4900, 100]);
+    expect(url()).toBe("/playlists?q=kitchen&page=3");
+  });
+});
+
 describe("Playlists search and sort", () => {
   it("searches from page 1, and keeps the search in the URL", async () => {
     const requests = servePlaylists(120);

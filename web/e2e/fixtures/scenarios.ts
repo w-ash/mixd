@@ -19,7 +19,12 @@ import { importWithArtwork, playlistMocks, taggedImport } from "./playlists";
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
-import { LIBRARY, makeTrackDetail, trackMocks } from "./tracks";
+import {
+  LIBRARY,
+  makeTrackDetail,
+  trackMocks,
+  writableLibrary,
+} from "./tracks";
 import { manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
@@ -39,8 +44,8 @@ interface Scenario {
   /** `page/state`. It names the test and the image. */
   name: string;
   path: string;
-  /** Endpoints that differ from {@link populatedApp}. */
-  mocks?: ApiMocks;
+  /** Endpoints that differ from {@link populatedApp}. A function keeps writes. */
+  mocks?: ApiMocks | (() => ApiMocks);
   /** Runs on the settled page, before the capture. */
   act?: (page: Page) => Promise<unknown>;
   /** Capture only this element. The default is the full page. */
@@ -48,6 +53,10 @@ interface Scenario {
   /** Widths to capture, when the state exists only at some of them. */
   widths?: readonly number[];
 }
+
+/** What the scenario changes, made anew for each test. */
+export const mocksOf = ({ mocks }: Scenario): ApiMocks =>
+  (typeof mocks === "function" ? mocks() : mocks) ?? {};
 
 /** Below 1024 px the app shows its mobile shell. */
 const MOBILE_SHELL = [390, 820];
@@ -122,6 +131,51 @@ const selectTwoTracks = async (page: Page) => {
       .filter({ visible: true })
       .click();
   }
+};
+
+/** A row control of the first track, in the table or on its card. */
+const rowButton = (page: Page, name: "Preference for" | "More actions for") =>
+  page.getByRole("button", { name: `${name} ${LIBRARY[0].title}` });
+
+const openRowMenu =
+  (name: "Preference for" | "More actions for") => async (page: Page) => {
+    await rowButton(page, name).click();
+    await page.getByRole("menu").waitFor();
+  };
+
+const pickRowAction = (item: string) => async (page: Page) => {
+  await openRowMenu("More actions for")(page);
+  await page.getByRole("menuitem", { name: item }).click();
+  await dialog(page).waitFor();
+};
+
+const hoverRow = async (page: Page) => {
+  await rowButton(page, "Preference for").hover();
+  await page.getByRole("tooltip").waitFor();
+};
+
+const setPreference = async (page: Page) => {
+  await openRowMenu("Preference for")(page);
+  await page.getByRole("menuitemradio", { name: /^Yah/ }).click();
+  await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+/** Focus a control as the keyboard does, so that its ring shows. */
+const focusByKeyboard = async (page: Page, control: Locator) => {
+  await page.keyboard.press("Tab");
+  await control.focus();
+};
+
+const openBulkPreference = async (page: Page) => {
+  await selectTwoTracks(page);
+  await page.getByRole("button", { name: "Set preference" }).click();
+  await page.getByRole("menu").waitFor();
+};
+
+const nameNewPlaylist = async (page: Page) => {
+  await pickRowAction("Add to playlist…")(page);
+  await page.keyboard.type("dinner");
+  await page.getByRole("option", { name: "New playlist dinner" }).waitFor();
 };
 
 const sendQuestion = async (page: Page, question: string) => {
@@ -225,7 +279,76 @@ export const SCENARIOS: Scenario[] = [
     "GET /tracks": paged([]),
   }),
   { name: "library/filters-open", path: "/library", act: openFilters },
+  { name: "library/row-hover", path: "/library", act: hoverRow },
+  {
+    name: "library/preference-menu",
+    path: "/library",
+    act: openRowMenu("Preference for"),
+  },
+  {
+    name: "library/row-menu",
+    path: "/library",
+    act: openRowMenu("More actions for"),
+  },
   { name: "library/two-selected", path: "/library", act: selectTwoTracks },
+  {
+    name: "library/focus-preference",
+    path: "/library",
+    act: (page) => focusByKeyboard(page, rowButton(page, "Preference for")),
+  },
+  {
+    name: "library/focus-row-menu",
+    path: "/library",
+    act: (page) => focusByKeyboard(page, rowButton(page, "More actions for")),
+  },
+  {
+    name: "library/focus-bar",
+    path: "/library",
+    act: async (page) => {
+      await selectTwoTracks(page);
+      await focusByKeyboard(
+        page,
+        page.getByRole("button", { name: "Add tags" }),
+      );
+    },
+  },
+  {
+    name: "library/two-selected-beside-chat",
+    path: "/library",
+    widths: [1280, 1440],
+    act: async (page) => {
+      await page.getByRole("button", { name: /assistant/i }).click();
+      await page.getByPlaceholder("Ask about your music…").waitFor();
+      await selectTwoTracks(page);
+    },
+  },
+  {
+    name: "library/two-selected-menu",
+    path: "/library",
+    act: openBulkPreference,
+  },
+  {
+    name: "library/undo-showing",
+    path: "/library",
+    mocks: writableLibrary,
+    act: setPreference,
+  },
+  {
+    name: "library/dialog-tags",
+    path: "/library",
+    act: pickRowAction("Edit tags…"),
+  },
+  {
+    name: "library/dialog-playlist",
+    path: "/library",
+    act: pickRowAction("Add to playlist…"),
+  },
+  {
+    name: "library/dialog-playlist-new",
+    path: "/library",
+    act: nameNewPlaylist,
+    region: dialog,
+  },
   {
     name: "library/two-tags",
     path: "/library?tag=mood:chill&tag=banger",
@@ -242,6 +365,13 @@ export const SCENARIOS: Scenario[] = [
         makeTrackDetail({ play_summary: { total_plays: 3 } }),
       ),
     },
+  },
+
+  {
+    name: "track-detail/dialog-playlist",
+    path: TRACK,
+    act: openDialog("Add to playlist"),
+    region: dialog,
   },
 
   ...readStates("plays", "/library/plays", "GET /plays", emptyPlays),

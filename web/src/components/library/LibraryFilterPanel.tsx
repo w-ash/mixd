@@ -1,7 +1,10 @@
 import { ChevronDown, X } from "lucide-react";
 import type { ConnectorMetadataSchema } from "#/api/generated/model/connectorMetadataSchema";
 import type { TrackFacetsSchema } from "#/api/generated/model/trackFacetsSchema";
-import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
+import {
+  PREFERENCES,
+  PreferenceToggle,
+} from "#/components/shared/PreferenceToggle";
 import { TagFilter } from "#/components/shared/TagFilter";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -91,15 +94,14 @@ export function LibraryFilterPanel({
   const sections = (
     <>
       <FilterSection label="Preference">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col items-start gap-1.5">
           <PreferenceToggle
             value={filters.preference}
             onChange={(value) => setFilter("preference", value)}
-            size="default"
           />
           {facets && (
             <div className="flex gap-3 font-mono text-xs text-text-muted">
-              {(["hmm", "nah", "yah", "star"] as const).map((state) => (
+              {PREFERENCES.map(({ value: state }) => (
                 <span
                   key={state}
                   className={cn(
@@ -283,12 +285,10 @@ export function LibraryFilterPanel({
     <div
       id="library-filter-panel"
       data-state={expanded ? "open" : "closed"}
-      aria-hidden={!expanded}
+      inert={!expanded}
       className={cn(
         "overflow-hidden transition-[max-height,opacity,margin] duration-150 ease-out",
-        expanded
-          ? "mb-6 max-h-[800px] opacity-100"
-          : "mb-0 max-h-0 opacity-0 pointer-events-none",
+        expanded ? "mb-6 max-h-[800px] opacity-100" : "mb-0 max-h-0 opacity-0",
       )}
     >
       <div

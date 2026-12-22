@@ -65,9 +65,8 @@ export function TagFilter({
           variant="outline"
           size="sm"
           onClick={() => setIsAdding(true)}
-          aria-label="Add tag filter"
         >
-          {tags.length === 0 ? "Filter by tag…" : "+ tag"}
+          {tags.length === 0 ? "Filter by tag…" : "Add tag"}
         </Button>
       )}
 

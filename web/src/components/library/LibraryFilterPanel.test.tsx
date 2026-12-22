@@ -49,7 +49,7 @@ describe("LibraryFilterPanel", () => {
     ).toEqual(["Preference", "Tags", "Plays", "Source"]);
     // The Tags group hosts the tag filter control.
     expect(
-      screen.getByRole("button", { name: "Add tag filter" }),
+      screen.getByRole("button", { name: "Filter by tag…" }),
     ).toBeInTheDocument();
   });
 
@@ -58,10 +58,10 @@ describe("LibraryFilterPanel", () => {
       <LibraryFilterPanel {...baseProps()} expanded={false} />,
     );
     const panel = document.querySelector("#library-filter-panel");
-    // Panel stays mounted with `data-state="closed"` + `aria-hidden` so the
+    // Panel stays mounted with `data-state="closed"` + `inert` so the
     // collapse transition animates and nested component state isn't blown away.
     expect(panel).toHaveAttribute("data-state", "closed");
-    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(panel).toHaveAttribute("inert");
   });
 
   it("clicking a preference button writes the preference filter", async () => {

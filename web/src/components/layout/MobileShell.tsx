@@ -14,7 +14,7 @@ export function MobileShell() {
 
       <main
         id="main-content"
-        className="flex-1 overflow-y-auto px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+        className="flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]"
       >
         <RouteOutlet />
       </main>

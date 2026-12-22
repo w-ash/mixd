@@ -235,3 +235,53 @@ describe("mutation ordering", () => {
     }
   });
 });
+
+describe("a queue of optimistic writes", () => {
+  /** Count the reads of an active tracks list while `outcomes` run in one queue. */
+  async function readsAfterEach(...outcomes: ("saves" | "fails")[]) {
+    const client = createTestQueryClient();
+    let reads = 0;
+    const unsubscribe = new QueryObserver(client, {
+      queryKey: TRACKS,
+      queryFn: async () => {
+        reads += 1;
+        return { reads };
+      },
+    }).subscribe(() => undefined);
+    await vi.waitUntil(() => client.getQueryData(TRACKS) !== undefined);
+
+    const gates = outcomes.map(() => Promise.withResolvers<void>());
+    const writes = outcomes.map((outcome, i) =>
+      client
+        .getMutationCache()
+        .build(client, {
+          scope: { id: "tracks" },
+          mutationFn: async () => {
+            await gates[i].promise;
+            if (outcome === "fails") throw new Error("Refused");
+          },
+          onMutate: () => undefined,
+          meta: { invalidates: ["tracks"], suppressErrorToast: true },
+        })
+        .execute(undefined)
+        .catch(() => undefined),
+    );
+    const readsAfter: number[] = [];
+    for (const [i, gate] of gates.entries()) {
+      gate.resolve();
+      await writes[i];
+      await vi.waitUntil(() => client.isFetching() === 0);
+      readsAfter.push(reads - 1);
+    }
+    unsubscribe();
+    return readsAfter;
+  }
+
+  it("refreshes once, after the last write", async () => {
+    expect(await readsAfterEach("saves", "saves")).toEqual([0, 1]);
+  });
+
+  it("refreshes for the earlier writes when the last one fails", async () => {
+    expect(await readsAfterEach("saves", "fails")).toEqual([0, 1]);
+  });
+});

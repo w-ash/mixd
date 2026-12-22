@@ -1,86 +1,92 @@
 import { CircleCheck, CircleHelp, CircleX, Star, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { PreferenceState } from "#/api/generated/model";
 import { IconButton } from "#/components/ui/icon-button";
 import { cn } from "#/lib/utils";
 
-export type PreferenceState = "hmm" | "nah" | "yah" | "star";
+export type { PreferenceState };
+
 type NullablePreferenceState = PreferenceState | null;
 
-const STATES: {
-  value: NullablePreferenceState;
+interface Preference {
+  value: PreferenceState;
   icon: ReactNode;
-  label: string;
+  name: string;
+  meaning: string;
   activeClass: string;
   /** Keeps the active color under the pointer. */
   hoverClass: string;
-}[] = [
+}
+
+/** `text-current` keeps a preference its color where icons have one by default. */
+const ICON = "size-3.5 text-current";
+
+/** The four preferences, from "not decided" to "best". */
+export const PREFERENCES: readonly Preference[] = [
   {
     value: "hmm",
-    icon: <CircleHelp className="size-3.5" />,
-    label: "Hmm — need to listen",
+    icon: <CircleHelp className={ICON} />,
+    name: "Hmm",
+    meaning: "need to listen",
     activeClass: "text-status-warning bg-status-warning/15",
     hoverClass:
       "hover:text-status-warning hover:bg-status-warning/25 dark:hover:bg-status-warning/25",
   },
   {
     value: "nah",
-    icon: <CircleX className="size-3.5" />,
-    label: "Nah — not for me",
+    icon: <CircleX className={ICON} />,
+    name: "Nah",
+    meaning: "not for me",
     activeClass: "text-text-muted bg-text-muted/15",
     hoverClass:
       "hover:text-text-muted hover:bg-text-muted/25 dark:hover:bg-text-muted/25",
   },
   {
     value: "yah",
-    icon: <CircleCheck className="size-3.5" />,
-    label: "Yah — keep in rotation",
+    icon: <CircleCheck className={ICON} />,
+    name: "Yah",
+    meaning: "keep in rotation",
     activeClass: "text-status-success bg-status-success/15",
     hoverClass:
       "hover:text-status-success hover:bg-status-success/25 dark:hover:bg-status-success/25",
   },
   {
     value: "star",
-    icon: <Star className="size-3.5" />,
-    label: "Star — always welcome",
+    icon: <Star className={ICON} />,
+    name: "Star",
+    meaning: "always welcome",
     activeClass: "text-primary bg-primary/15",
     hoverClass:
       "hover:text-primary hover:bg-primary/25 dark:hover:bg-primary/25",
   },
 ];
 
+const describe = ({ name, meaning }: Preference) => `${name} — ${meaning}`;
+
+export function preferenceName(state: PreferenceState): string {
+  return PREFERENCES.find((p) => p.value === state)?.name ?? state;
+}
+
 interface PreferenceToggleProps {
   value: NullablePreferenceState;
   onChange: (state: NullablePreferenceState) => void;
-  disabled?: boolean;
-  size?: "sm" | "default";
 }
 
-export function PreferenceToggle({
-  value,
-  onChange,
-  disabled = false,
-  size = "default",
-}: PreferenceToggleProps) {
+export function PreferenceToggle({ value, onChange }: PreferenceToggleProps) {
   // Side by side, a tap area wider than its button would cover the next one.
-  const buttonClass = cn("after:min-w-full", size === "default" && "size-7");
+  const buttonClass = "size-7 after:min-w-full";
 
   return (
-    <div
-      className={cn(
-        "inline-flex items-center rounded-lg border border-border-muted bg-surface-sunken",
-        size === "sm" ? "gap-0.5 p-0.5" : "gap-1 p-1",
-      )}
-    >
-      {STATES.map((state) => {
+    <div className="inline-flex items-center gap-1 rounded-lg border border-border-muted bg-surface-sunken p-1">
+      {PREFERENCES.map((state) => {
         const isActive = value === state.value;
         return (
           <IconButton
             key={state.value}
-            label={state.label}
+            label={describe(state)}
             size="icon-xs"
             aria-pressed={isActive}
-            disabled={disabled}
             onClick={() => onChange(isActive ? null : state.value)}
             className={cn(
               buttonClass,
@@ -97,7 +103,6 @@ export function PreferenceToggle({
         <IconButton
           label="Clear preference"
           size="icon-xs"
-          disabled={disabled}
           onClick={() => onChange(null)}
           className={cn(
             buttonClass,
@@ -111,9 +116,15 @@ export function PreferenceToggle({
   );
 }
 
-/** Compact read-only preference badge for table cells */
-export function PreferenceBadge({ state }: { state: PreferenceState }) {
-  const config = STATES.find((s) => s.value === state);
+interface PreferenceBadgeProps {
+  state: PreferenceState;
+  /** Set inside a control that already names the preference. */
+  decorative?: boolean;
+}
+
+/** Compact read-only preference badge */
+export function PreferenceBadge({ state, decorative }: PreferenceBadgeProps) {
+  const config = PREFERENCES.find((s) => s.value === state);
   if (!config) return null;
   return (
     <span
@@ -121,7 +132,7 @@ export function PreferenceBadge({ state }: { state: PreferenceState }) {
         "inline-flex items-center justify-center rounded-md size-5",
         config.activeClass,
       )}
-      title={config.label}
+      title={decorative ? undefined : describe(config)}
     >
       {config.icon}
     </span>

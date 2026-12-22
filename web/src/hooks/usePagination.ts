@@ -7,7 +7,7 @@
  * needs, so a list page does not reimplement it.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 import type { TablePaginationProps } from "#/components/shared/TablePagination";
@@ -50,6 +50,7 @@ interface UsePaginationResult extends PageRequest {
 
 /** The slice of a list response this module reads. */
 interface KeysetResponse {
+  data?: readonly unknown[];
   total?: number | null;
   next_cursor?: string | null;
 }
@@ -65,8 +66,14 @@ interface UseKeysetPaginationResult extends PageRequest, PageControls {
   rememberNextCursor: (response: KeysetResponse | undefined) => void;
 }
 
+/** Page 1 is the URL with no page in it. */
+const setPageParam = (page: number) => (params: URLSearchParams) => {
+  if (page <= 1) params.delete(PAGE_PARAM);
+  else params.set(PAGE_PARAM, String(page));
+};
+
 /** The page that the URL names, coerced to a whole page at or above 1. */
-function usePageParam(limit: number): PageRequest & { rawPage: number } {
+function usePageParam(limit: number) {
   const { searchParams, updateParams } = useUrlParams();
 
   const raw = Number(searchParams.get(PAGE_PARAM) ?? "1");
@@ -74,17 +81,17 @@ function usePageParam(limit: number): PageRequest & { rawPage: number } {
 
   const setPage = useCallback(
     (nextPage: number) =>
-      updateParams(
-        (params) => {
-          if (nextPage <= 1) params.delete(PAGE_PARAM);
-          else params.set(PAGE_PARAM, String(nextPage));
-        },
-        { replace: false },
-      ),
+      updateParams(setPageParam(nextPage), { replace: false }),
     [updateParams],
   );
 
-  return { rawPage, limit, offset: (rawPage - 1) * limit, setPage };
+  return {
+    rawPage,
+    limit,
+    offset: (rawPage - 1) * limit,
+    setPage,
+    updateParams,
+  };
 }
 
 /** Names the list that the URL describes: everything in it except the page. */
@@ -111,10 +118,11 @@ function derivePages(
 export function usePagination({
   defaultLimit = 50,
 }: UsePaginationOptions = {}): UsePaginationResult {
-  const { rawPage, ...request } = usePageParam(defaultLimit);
-  const { limit, setPage } = request;
+  const { rawPage, limit, offset, setPage } = usePageParam(defaultLimit);
   return {
-    ...request,
+    limit,
+    offset,
+    setPage,
     controlsFor: (total) => ({
       ...derivePages(rawPage, total, limit),
       total,
@@ -138,7 +146,7 @@ export function usePagination({
 export function useKeysetPagination({
   defaultLimit = 50,
 }: UsePaginationOptions = {}): UseKeysetPaginationResult {
-  const { rawPage, ...request } = usePageParam(defaultLimit);
+  const { rawPage, limit, offset, setPage } = usePageParam(defaultLimit);
   const resultSet = useResultSet();
   const [total, setTotal] = useState(0);
   // Page number → cursor for the page AFTER it.
@@ -163,6 +171,8 @@ export function useKeysetPagination({
         recordedRef.current = response;
         const next = response?.next_cursor;
         if (next) cursorsRef.current.set(rawPage, next);
+        // Past the end. A page asked for by offset reports the new total.
+        if (response?.data?.length === 0) cursorsRef.current.clear();
       }
       // The backend only sends `total` on the first page of a result set
       // (`include_total=not has_cursor`) — a cursor page reports `total: null`.
@@ -179,9 +189,47 @@ export function useKeysetPagination({
   );
 
   return {
-    ...request,
-    ...derivePages(rawPage, total, defaultLimit),
+    limit,
+    offset,
+    setPage,
+    ...derivePages(rawPage, total, limit),
     cursor: cursorsRef.current.get(rawPage - 1),
     rememberNextCursor,
   };
+}
+
+interface ListQuery {
+  data: { data: unknown } | undefined;
+  isFetching: boolean;
+}
+
+/**
+ * Goes to the last page when the URL names one after it: an old link, or a list
+ * that got shorter. A response with no total only says that this page is empty,
+ * so it goes back by one.
+ *
+ * Call it with the page's list query. True while it is on its way, when the page
+ * must show its loading state and not "nothing here".
+ */
+export function usePageInRange(
+  { data, isFetching }: ListQuery,
+  limit: number,
+): boolean {
+  const { updateParams, rawPage } = usePageParam(limit);
+
+  const list = data?.data as KeysetResponse | undefined;
+  // An empty page from the cache can have rows again by now.
+  const isEmpty = !isFetching && list?.data?.length === 0;
+  const lastPage =
+    list?.total == null
+      ? rawPage - 1
+      : derivePages(rawPage, list.total, limit).totalPages;
+  const isPastEnd = isEmpty && lastPage >= 1 && lastPage < rawPage;
+
+  useLayoutEffect(() => {
+    // Back must not return to the page that is not there.
+    if (isPastEnd) updateParams(setPageParam(lastPage), { replace: true });
+  }, [isPastEnd, lastPage, updateParams]);
+
+  return isPastEnd;
 }

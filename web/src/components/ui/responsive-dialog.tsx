@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import {
   Dialog,
   DialogContent,
   DialogTrigger,
 } from "#/components/ui/dialog";
+import { menuTrigger } from "#/components/ui/dropdown-menu";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import { cn } from "#/lib/utils";
 
@@ -34,6 +35,15 @@ const MOBILE_SHEET_CLASS =
   "data-[state=closed]:slide-out-to-bottom data-[state=closed]:zoom-out-100 " +
   "data-[state=open]:slide-in-from-bottom data-[state=open]:zoom-in-100";
 
+/** The focused element, or the button that opened the menu it is in. */
+function focusedControl(): HTMLElement | null {
+  const focused = document.activeElement as HTMLElement;
+  // Safari does not focus a clicked button.
+  if (focused === document.body) return null;
+  const menu = focused.closest("[role=menu]");
+  return menu ? menuTrigger(menu) : focused;
+}
+
 /**
  * Renders as a centered modal Dialog on desktop and a bottom-anchored
  * sheet on mobile, while preserving the same children contract as
@@ -49,6 +59,12 @@ export function ResponsiveDialog({
   showCloseButton,
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile();
+  // Radix gives the focus back only to a `trigger`, and most callers have none.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) openerRef.current = focusedControl();
+  }, [open]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
@@ -58,6 +74,11 @@ export function ResponsiveDialog({
           isMobile ? MOBILE_SHEET_CLASS : className,
         )}
         showCloseButton={showCloseButton}
+        onCloseAutoFocus={(event) => {
+          if (!openerRef.current?.isConnected) return;
+          event.preventDefault();
+          openerRef.current.focus();
+        }}
       >
         {children}
       </DialogContent>

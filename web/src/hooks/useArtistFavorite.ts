@@ -1,27 +1,13 @@
-/**
- * One optimistic favorite toggle for every surface that shows an artist heart.
- *
- * The heart flips in the cache before the request leaves and flips back if it
- * fails. Both the list pages and the detail page are rewritten on every toggle,
- * so a favorite made on one is already true on the other when it is reached —
- * whichever page owns the click.
- *
- * Nothing is invalidated here: the route-derived cache tags on the generated
- * mutations dirty the whole `artists` family, so the global
- * `MutationCache.onSuccess` refetches the truth for both queries.
- */
-
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import {
+  favoriteArtistApiV1ArtistsArtistIdFavoritePost,
   getGetArtistDetailApiV1ArtistsArtistIdGetQueryKey,
   getListArtistsApiV1ArtistsGetQueryKey,
-  useFavoriteArtistApiV1ArtistsArtistIdFavoritePost,
-  useUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete,
+  unfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete,
 } from "#/api/generated/artists/artists";
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
-import { patchCachedEntities } from "#/api/optimistic-patch";
+import { useOptimisticWrite } from "#/hooks/useOptimisticWrite";
 
 /** Without params, the list key is the prefix of every cached page. */
 const ARTIST_COPIES = {
@@ -34,38 +20,31 @@ export interface UseArtistFavoriteResult {
   toggle: (artistId: string, isFavorited: boolean) => void;
 }
 
+/**
+ * One favorite toggle for every surface that shows an artist heart. The list and
+ * the artist's own page change together, whichever one owns the click.
+ */
 export function useArtistFavorite(): UseArtistFavoriteResult {
-  const queryClient = useQueryClient();
-
-  const showFavorite = (artistId: string, isFavorited: boolean) =>
-    patchCachedEntities<ArtistSummarySchema>(
-      queryClient,
-      ARTIST_COPIES,
-      new Map([[artistId, { is_favorited: isFavorited }]]),
-    );
-
-  const favorite = useFavoriteArtistApiV1ArtistsArtistIdFavoritePost({
-    mutation: {
-      meta: { errorLabel: "Failed to favorite artist" },
-      onMutate: ({ artistId }) => showFavorite(artistId, true),
-      onError: (_error, _variables, rollback) => rollback?.(),
-    },
-  });
-
-  const unfavorite = useUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete({
-    mutation: {
-      meta: { errorLabel: "Failed to remove favorite" },
-      onMutate: ({ artistId }) => showFavorite(artistId, false),
-      onError: (_error, _variables, rollback) => rollback?.(),
-    },
+  const write = useOptimisticWrite<ArtistSummarySchema>({
+    queue: "artists",
+    copies: ARTIST_COPIES,
+    invalidates: ["artists"],
   });
 
   const toggle = useCallback(
     (artistId: string, isFavorited: boolean) => {
-      const mutation = isFavorited ? unfavorite : favorite;
-      mutation.mutate({ artistId });
+      const send: (id: string) => Promise<unknown> = isFavorited
+        ? unfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete
+        : favoriteArtistApiV1ArtistsArtistIdFavoritePost;
+      void write({
+        changes: new Map([[artistId, () => ({ is_favorited: !isFavorited })]]),
+        send: () => send(artistId),
+        errorLabel: isFavorited
+          ? "Failed to remove favorite"
+          : "Failed to favorite artist",
+      });
     },
-    [favorite, unfavorite],
+    [write],
   );
 
   return { toggle };

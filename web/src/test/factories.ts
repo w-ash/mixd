@@ -8,6 +8,7 @@
 import type {
   ConnectorMetadataSchema,
   ConnectorPlaylistBrowseSchema,
+  LibraryTrackSchema,
   PlaylistDetailSchema,
   PlaylistEntrySchema,
   PlaylistSummarySchema,
@@ -188,6 +189,24 @@ export function makePlaylistEntries(
     },
     added_at: item.added_at ?? null,
   }));
+}
+
+export function makeLibraryTrack(
+  overrides: Partial<LibraryTrackSchema> = {},
+): LibraryTrackSchema {
+  return {
+    id: "019d0000-0000-7000-8000-000000000001",
+    title: "Test Track",
+    artists: [{ name: "Test Artist" }],
+    album: null,
+    duration_ms: 210_000,
+    isrc: null,
+    connector_names: ["spotify"],
+    is_liked: false,
+    preference: null,
+    tags: [],
+    ...overrides,
+  };
 }
 
 export function makeArtistSummary(

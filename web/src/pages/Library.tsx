@@ -2,6 +2,7 @@ import { Bookmark, Music } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
+import type { LibraryTrackSchema } from "#/api/generated/model";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
 import { keepPreviousRows, STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -12,27 +13,37 @@ import {
 } from "#/components/library/LibraryFilterPanel";
 import { SaveFiltersAsWorkflowDialog } from "#/components/library/SaveFiltersAsWorkflowDialog";
 import { TrackTable } from "#/components/library/TrackTable";
+import { useTrackDialogs } from "#/components/library/useTrackDialogs";
 import { BulkSelectionBar } from "#/components/shared/BulkSelectionBar";
 import { BulkTagDialog } from "#/components/shared/BulkTagDialog";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { ListSearchInput } from "#/components/shared/ListSearchInput";
+import { PendingResults } from "#/components/shared/PendingResults";
+import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
+import type { PreferenceState } from "#/components/shared/PreferenceToggle";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ResultCount } from "#/components/shared/ResultCount";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TablePagination } from "#/components/shared/TablePagination";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
-import type { SortDirection } from "#/hooks/sort-param";
-import type { SortField } from "#/hooks/useLibraryFilters";
 import { useLibraryFilters } from "#/hooks/useLibraryFilters";
-import { useKeysetPagination } from "#/hooks/usePagination";
+import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
+import { useTrackPreference } from "#/hooks/useTrackPreference";
 import { isConnectable } from "#/lib/connectors";
 import { formatCount, formatList } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
-import { cn } from "#/lib/utils";
 
 const PAGE_SIZE = 50;
+
+/** The preference that all of the tracks have, or `undefined` if they differ. */
+function sharedPreference(
+  tracks: readonly LibraryTrackSchema[],
+): PreferenceState | null | undefined {
+  const [first, ...rest] = new Set(tracks.map((t) => t.preference ?? null));
+  return rest.length === 0 ? first : undefined;
+}
 
 export function Library() {
   const {
@@ -63,6 +74,7 @@ export function Library() {
     activeCount,
     mappableCount,
     searchInput,
+    tableSort,
     toQueryParams,
   } = useLibraryFilters({ onMutate: resetLocalState });
 
@@ -78,19 +90,26 @@ export function Library() {
     if (activeCount > prevActiveCount) setFilterPanelOpen(true);
   }
 
-  const { data, isLoading, isError, error, isPlaceholderData } =
-    useListTracksApiV1TracksGet(
-      {
-        ...toQueryParams(),
-        limit,
-        offset,
-        // Only pay for GROUP BYs when the user is looking at the filters.
-        include_facets: filterPanelOpen,
-        ...(cursor ? { cursor } : {}),
-      },
-      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
-    );
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isLoadingError,
+    error,
+    isPlaceholderData,
+  } = useListTracksApiV1TracksGet(
+    {
+      ...toQueryParams(),
+      limit,
+      offset,
+      // Only pay for GROUP BYs when the user is looking at the filters.
+      include_facets: filterPanelOpen,
+      ...(cursor ? { cursor } : {}),
+    },
+    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
+  );
 
+  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const tracks = response?.data ?? [];
   const total = response?.total ?? 0;
@@ -100,17 +119,16 @@ export function Library() {
   const trackIds = useMemo(() => tracks.map((t) => t.id), [tracks]);
   const selection = useSelectionSet(trackIds);
   clearSelectionRef.current = selection.clear;
+  const selectedTracks = tracks.filter((t) => selection.isSelected(t.id));
+
+  const setPreference = useTrackPreference();
+  const { actions, dialogs } = useTrackDialogs();
 
   // Connectors list for filter dropdown
   const { data: connectorsData } = useGetConnectorsApiV1ConnectorsGet({
     query: { staleTime: STALE.STATIC },
   });
   const connectors = connectorsData?.status === 200 ? connectorsData.data : [];
-
-  const handleSort = useCallback(
-    (field: SortField, dir: SortDirection) => setFilter("sort", { field, dir }),
-    [setFilter],
-  );
 
   const hasFilters = activeCount > 0 || Boolean(filters.search);
 
@@ -206,15 +224,9 @@ export function Library() {
         />
       )}
 
-      <BulkSelectionBar count={selection.size} onClear={selection.clear}>
-        <Button size="sm" onClick={() => setBulkTagOpen(true)}>
-          Tag selected
-        </Button>
-      </BulkSelectionBar>
-
       <QueryStates
-        loading={isLoading}
-        isError={isError}
+        loading={isLoading || isLeavingPage}
+        isError={isLoadingError}
         error={error}
         errorHeading="Failed to load tracks"
         skeleton={
@@ -250,20 +262,12 @@ export function Library() {
         }
       >
         {/* Track results — table on wide containers, cards on narrow */}
-        <div
-          className={cn(
-            "transition-all duration-200",
-            isPlaceholderData && "opacity-70 blur-[0.5px]",
-          )}
-        >
+        <PendingResults pending={isPlaceholderData}>
           <TrackTable
             tracks={tracks}
             selection={selection}
-            sort={{
-              field: filters.sort.field,
-              dir: filters.sort.dir,
-              onSort: handleSort,
-            }}
+            sort={tableSort}
+            actions={actions}
           />
 
           <TablePagination
@@ -276,7 +280,7 @@ export function Library() {
               setPage(nextPage);
             }}
           />
-        </div>
+        </PendingResults>
       </QueryStates>
 
       <BulkTagDialog
@@ -285,6 +289,36 @@ export function Library() {
         trackIds={Array.from(selection.selected)}
         onTagged={selection.clear}
       />
+      {dialogs}
+
+      {/* Last, because it docks to the bottom of the page. */}
+      <BulkSelectionBar count={selection.size} onClear={selection.clear}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setBulkTagOpen(true)}
+        >
+          Add tags
+        </Button>
+        <PreferenceMenu
+          align="start"
+          value={sharedPreference(selectedTracks)}
+          onChange={(state) =>
+            setPreference(selectedTracks, state, selection.clear)
+          }
+        >
+          <Button variant="outline" size="sm">
+            Set preference
+          </Button>
+        </PreferenceMenu>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => actions.addToPlaylist(selectedTracks, selection.clear)}
+        >
+          Add to playlist
+        </Button>
+      </BulkSelectionBar>
     </div>
   );
 }

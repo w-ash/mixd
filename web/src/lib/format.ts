@@ -1,3 +1,5 @@
+import { pluralize } from "#/lib/pluralize";
+
 /**
  * Shared date/time formatting utilities.
  *
@@ -149,4 +151,11 @@ export function formatElapsed(elapsedMs: number): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ago`;
   return `${Math.floor(m / 60)}h ago`;
+}
+
+/** Names one track by its title, and more by their number: "3 tracks". */
+export function tracksLabel(tracks: readonly { title: string }[]): string {
+  return tracks.length === 1
+    ? tracks[0].title
+    : pluralize(tracks.length, "track");
 }

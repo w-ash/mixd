@@ -91,7 +91,7 @@ export function AddTracksDialog({
         limit={20}
         enabled={open}
         loop
-        listClassName="max-h-72 overflow-y-auto p-1"
+        listClassName="max-h-72"
         placeholder="Search your library…"
         onSelect={toggle}
         rowLeading={(track) => {

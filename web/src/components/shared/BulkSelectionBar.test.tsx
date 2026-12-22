@@ -9,13 +9,13 @@ describe("BulkSelectionBar", () => {
     const onClear = vi.fn();
     render(
       <BulkSelectionBar count={3} onClear={onClear}>
-        <button type="button">Tag selected</button>
+        <button type="button">Add tags</button>
       </BulkSelectionBar>,
     );
 
     const bar = screen.getByRole("region", { name: "Bulk selection" });
     expect(bar).toHaveTextContent("3 selected");
-    expect(screen.getByRole("button", { name: "Tag selected" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add tags" })).toBeVisible();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Clear selection" }),

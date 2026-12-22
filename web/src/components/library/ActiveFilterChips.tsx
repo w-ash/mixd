@@ -1,4 +1,5 @@
 import { DismissibleChip } from "#/components/shared/DismissibleChip";
+import { preferenceName } from "#/components/shared/PreferenceToggle";
 import { TagChip } from "#/components/shared/TagChip";
 import type {
   LibraryFilters,
@@ -7,13 +8,6 @@ import type {
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { recencyLabel } from "#/lib/play-filters";
 import { cn } from "#/lib/utils";
-
-const PREFERENCE_LABELS: Record<string, string> = {
-  star: "★ Starred",
-  yah: "Yah",
-  hmm: "Hmm",
-  nah: "Nah",
-};
 
 interface ActiveFilterChipsProps {
   filters: LibraryFilters;
@@ -48,11 +42,10 @@ export function ActiveFilterChips({
   }
 
   if (filters.preference) {
-    const label = PREFERENCE_LABELS[filters.preference] ?? filters.preference;
     chips.push(
       <DismissibleChip
         key="preference"
-        label={`Preference: ${label}`}
+        label={`Preference: ${preferenceName(filters.preference)}`}
         onRemove={() => setFilter("preference", null)}
       />,
     );

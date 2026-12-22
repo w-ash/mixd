@@ -1,11 +1,7 @@
-import {
-  MutationObserver,
-  QueryClient,
-  QueryObserver,
-} from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
 
-import { patchCachedEntities } from "./optimistic-patch";
+import { showPendingWrite } from "./optimistic-patch";
 
 type Track = { id: string; title: string; preference: string | null };
 
@@ -36,16 +32,21 @@ function seededClient() {
   return client;
 }
 
-describe("patchCachedEntities", () => {
+const set = (preference: string) => () => ({ preference });
+const shownIn = (client: QueryClient, index: number) =>
+  client.getQueryData<ReturnType<typeof page>>(PAGE)?.data.data[index]
+    .preference;
+
+describe("showPendingWrite", () => {
   it("shows several changes in the list and the detail, then restores each old value", async () => {
     const client = seededClient();
 
-    const rollback = await patchCachedEntities<Track>(
+    const write = await showPendingWrite<Track>(
       client,
       COPIES,
       new Map([
-        ["a", { preference: "yah" }],
-        ["b", { preference: "yah" }],
+        ["a", set("yah")],
+        ["b", set("yah")],
       ]),
     );
     expect(client.getQueryData(PAGE)).toEqual(
@@ -56,7 +57,7 @@ describe("patchCachedEntities", () => {
       data: track("a", "yah"),
     });
 
-    rollback();
+    write.rollBack();
     expect(client.getQueryData(PAGE)).toEqual(
       page(track("a", "star"), track("b", null), track("c", "nah")),
     );
@@ -66,20 +67,41 @@ describe("patchCachedEntities", () => {
     });
   });
 
+  it("restores a field that holds an array", async () => {
+    const client = new QueryClient();
+    const tagged = (...tags: string[]) => ({
+      status: 200,
+      data: { id: "a", tags },
+    });
+    client.setQueryData(["/tracks/a"], tagged("autumn"));
+
+    const write = await showPendingWrite<{ id: string; tags: string[] }>(
+      client,
+      COPIES,
+      new Map([["a", ({ tags }) => ({ tags: [...tags, "low tide"] })]]),
+    );
+    expect(client.getQueryData(["/tracks/a"])).toEqual(
+      tagged("autumn", "low tide"),
+    );
+    write.rollBack();
+
+    expect(client.getQueryData(["/tracks/a"])).toEqual(tagged("autumn"));
+  });
+
   it("keeps a later change to another track when the first one rolls back", async () => {
     const client = seededClient();
 
-    const rollbackA = await patchCachedEntities<Track>(
+    const first = await showPendingWrite<Track>(
       client,
       COPIES,
-      new Map([["a", { preference: "nah" }]]),
+      new Map([["a", set("nah")]]),
     );
-    await patchCachedEntities<Track>(
+    await showPendingWrite<Track>(
       client,
       COPIES,
-      new Map([["c", { preference: "star" }]]),
+      new Map([["c", set("star")]]),
     );
-    rollbackA();
+    first.rollBack();
 
     expect(client.getQueryData(PAGE)).toEqual(
       page(track("a", "star"), track("b", null), track("c", "star")),
@@ -103,11 +125,7 @@ describe("patchCachedEntities", () => {
       queryFn: answerWith(page(track("z", null))),
     });
 
-    await patchCachedEntities<Track>(
-      client,
-      COPIES,
-      new Map([["a", { preference: "nah" }]]),
-    );
+    await showPendingWrite<Track>(client, COPIES, new Map([["a", set("nah")]]));
     for (const answer of answers) answer();
     await Promise.all([refetch, firstLoad]);
 
@@ -121,60 +139,43 @@ describe("patchCachedEntities", () => {
     /** Star track c, then yah it, over a list that the server still has as nah. */
     async function starThenYah() {
       const client = seededClient();
-      const truth = page(
-        track("a", "star"),
-        track("b", null),
-        track("c", "nah"),
-      );
-      const stop = new QueryObserver(client, {
-        queryKey: PAGE,
-        queryFn: async () => truth,
-        staleTime: Number.POSITIVE_INFINITY,
-      }).subscribe(() => {});
       const change = (preference: string) =>
-        patchCachedEntities<Track>(
+        showPendingWrite<Track>(
           client,
           COPIES,
-          new Map([["c", { preference }]]),
+          new Map([["c", set(preference)]]),
         );
-      const rollbackStar = await change("star");
-      const rollbackYah = await change("yah");
-      const shown = () =>
-        client.getQueryData<typeof truth>(PAGE)?.data.data[2].preference;
-      return { client, shown, rollbackStar, rollbackYah, stop };
+      const star = await change("star");
+      const yah = await change("yah");
+      return { star, yah, shown: () => shownIn(client, 2) };
     }
 
-    it("keeps the newer change when the older one fails", async () => {
-      const { shown, rollbackStar, stop } = await starThenYah();
+    it("keeps the newer change when the older one fails, and knows that it was never saved", async () => {
+      const { star, yah, shown } = await starThenYah();
 
-      rollbackStar();
+      star.rollBack();
       expect(shown()).toBe("yah");
-      stop();
+
+      expect(yah.confirm().get("c")?.preference).toBe("nah");
+      expect(shown()).toBe("yah");
     });
 
-    it("reads the list again only once no other write is out", async () => {
-      const { client, shown, rollbackStar, stop } = await starThenYah();
-      // The failing write still counts while its `onError` runs.
-      for (let i = 0; i < 2; i += 1) {
-        void new MutationObserver(client, {
-          mutationFn: () => new Promise(() => {}),
-        }).mutate();
-      }
+    it("goes back to the older change when only the newer one fails", async () => {
+      const { star, yah, shown } = await starThenYah();
 
-      rollbackStar();
-      expect(client.isFetching()).toBe(0);
-      expect(shown()).toBe("yah");
-      expect(client.getQueryState(PAGE)?.isInvalidated).toBe(true);
-      stop();
+      expect(star.confirm().get("c")?.preference).toBe("nah");
+      yah.rollBack();
+
+      expect(shown()).toBe("star");
     });
 
-    it("ends on the server's value when both fail", async () => {
-      const { shown, rollbackStar, rollbackYah, stop } = await starThenYah();
+    it("ends on the saved value when both fail", async () => {
+      const { star, yah, shown } = await starThenYah();
 
-      rollbackStar();
-      rollbackYah();
-      await vi.waitFor(() => expect(shown()).toBe("nah"));
-      stop();
+      star.rollBack();
+      yah.rollBack();
+
+      expect(shown()).toBe("nah");
     });
   });
 });

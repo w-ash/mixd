@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import { useKeysetPagination, usePagination } from "./usePagination";
+import {
+  useKeysetPagination,
+  usePageInRange,
+  usePagination,
+} from "./usePagination";
 
 function wrapper(initialPath = "/") {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -246,5 +250,74 @@ describe("useKeysetPagination", () => {
     act(() => result.current.rememberNextCursor({ total: null }));
 
     expect(result.current.totalPages).toBe(3);
+  });
+});
+
+describe("usePageInRange", () => {
+  type Query = Parameters<typeof usePageInRange>[0];
+  const WAITING: Query = { data: undefined, isFetching: true };
+  const answer = (body: {
+    data: unknown[];
+    total: number | null;
+    next_cursor?: string;
+  }): Query => ({ data: { data: body }, isFetching: false });
+
+  /** A list page. `answerPage` gives it an answer for one page of the URL. */
+  function openList(path: string) {
+    const { result, rerender } = renderHook(
+      ({ page, query }: { page: number; query: Query }) => {
+        const pages = useKeysetPagination({ defaultLimit: 50 });
+        const current = pages.offset === (page - 1) * 50 ? query : WAITING;
+        pages.rememberNextCursor(
+          current.data?.data as Parameters<typeof pages.rememberNextCursor>[0],
+        );
+        usePageInRange(current, pages.limit);
+        return { pages, search: useLocation().search };
+      },
+      {
+        wrapper: wrapper(path),
+        initialProps: { page: 0, query: WAITING },
+      },
+    );
+    return {
+      result,
+      answerPage: (page: number, query: Query) => rerender({ page, query }),
+    };
+  }
+
+  it("goes to the last page, and keeps the filters", () => {
+    const { result, answerPage } = openList("/library?q=eno&page=99");
+    answerPage(99, answer({ data: [], total: 101 }));
+    expect(result.current.search).toBe("?q=eno&page=3");
+  });
+
+  it("goes to page 1 when nothing is left, and stays there", () => {
+    const { result, answerPage } = openList("/library?q=eno&page=2");
+    answerPage(2, answer({ data: [], total: 0 }));
+    expect(result.current.search).toBe("?q=eno");
+    answerPage(1, answer({ data: [], total: 0 }));
+    expect(result.current.search).toBe("?q=eno");
+  });
+
+  it("waits for the answer when an empty page is only the cached one", () => {
+    const { result, answerPage } = openList("/library?page=2");
+    answerPage(2, { ...answer({ data: [], total: 50 }), isFetching: true });
+    expect(result.current.search).toBe("?page=2");
+  });
+
+  it("goes back one page when the total is unknown, and asks for it by offset", () => {
+    const { result, answerPage } = openList("/library");
+    answerPage(1, answer({ data: ["row"], total: 101, next_cursor: "two" }));
+    act(() => result.current.pages.setPage(2));
+    answerPage(2, answer({ data: ["row"], total: null, next_cursor: "three" }));
+    act(() => result.current.pages.setPage(3));
+    expect(result.current.pages.cursor).toBe("three");
+
+    answerPage(3, answer({ data: [], total: null }));
+
+    expect(result.current.search).toBe("?page=2");
+    // Without a cursor the API counts the list again.
+    expect(result.current.pages.cursor).toBeUndefined();
+    expect(result.current.pages.offset).toBe(50);
   });
 });

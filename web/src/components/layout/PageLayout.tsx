@@ -41,7 +41,7 @@ export function PageLayout() {
     <div className="flex min-h-screen">
       <SkipToMainContent />
       <Sidebar />
-      <main id="main-content" className="flex-1 overflow-y-auto px-page py-8">
+      <main id="main-content" className="min-w-0 flex-1 px-page py-8">
         <RouteOutlet />
       </main>
       {chatAvailable &&

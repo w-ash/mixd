@@ -1,9 +1,10 @@
-import { Command } from "cmdk";
 import { Plus, Tag } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import { useListTagsApiV1TagsGet } from "#/api/generated/tags/tags";
 import { cn } from "#/lib/utils";
+
+import { CommandSearchItem, CommandSearchShell } from "./CommandSearchShell";
 
 interface TagAutocompleteProps {
   /** Tags already attached to the track — hidden from suggestions. */
@@ -13,6 +14,8 @@ interface TagAutocompleteProps {
   placeholder?: string;
   autoFocus?: boolean;
   className?: string;
+  /** Height of the suggestion list. */
+  listClassName?: string;
 }
 
 const SUGGESTION_LIMIT = 20;
@@ -23,10 +26,10 @@ export function TagAutocomplete({
   placeholder = "Add a tag…",
   autoFocus = false,
   className,
+  listClassName = "max-h-56",
 }: TagAutocompleteProps) {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const { data } = useListTagsApiV1TagsGet({
     q: deferredSearch.trim() || undefined,
@@ -47,71 +50,49 @@ export function TagAutocomplete({
     !excludeSet.has(trimmedLower) &&
     !suggestions.some((s) => s.tag === trimmedLower);
 
-  useEffect(() => {
-    if (autoFocus) {
-      inputRef.current?.focus();
-    }
-  }, [autoFocus]);
-
   const submit = (value: string) => {
     if (!value.trim()) return;
     onAdd(value);
     setSearch("");
-    inputRef.current?.focus();
   };
 
   return (
-    <Command
-      className={cn(
-        "rounded-md border border-border-muted bg-surface",
-        className,
-      )}
-      shouldFilter={false}
+    <CommandSearchShell
+      search={search}
+      onSearchChange={setSearch}
+      placeholder={placeholder}
+      icon={Tag}
+      autoFocus={autoFocus}
+      className={cn("rounded-md", className)}
+      inputClassName="h-9 font-mono"
+      listClassName={listClassName}
+      emptyMessage="Type to add or search your tags."
     >
-      <div className="flex items-center gap-2 border-b border-border-muted px-3">
-        <Tag className="size-4 text-text-muted" />
-        <Command.Input
-          ref={inputRef}
-          value={search}
-          onValueChange={setSearch}
-          placeholder={placeholder}
-          className="flex h-9 w-full bg-transparent font-mono text-sm text-text outline-none placeholder:text-text-faint"
-        />
-      </div>
-      <Command.List className="max-h-56 overflow-y-auto p-1">
-        {!trimmed && suggestions.length === 0 && (
-          <Command.Empty className="p-3 text-center text-xs text-text-muted">
-            Type to add or search your tags.
-          </Command.Empty>
-        )}
+      {showAddNew && (
+        <CommandSearchItem
+          value={`__add_new_${trimmed}`}
+          onSelect={() => submit(trimmed)}
+          className="gap-2"
+        >
+          <Plus className="size-3.5 text-text-muted" />
+          <span className="text-text-muted">Add</span>
+          <span className="font-mono text-text">{trimmed}</span>
+        </CommandSearchItem>
+      )}
 
-        {showAddNew && (
-          <Command.Item
-            key="__add_new"
-            value={`__add_new_${trimmed}`}
-            onSelect={() => submit(trimmed)}
-            className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-surface-sunken aria-selected:bg-surface-sunken"
-          >
-            <Plus className="size-3.5 text-text-muted" />
-            <span className="text-text-muted">Add</span>
-            <span className="font-mono text-text">{trimmed}</span>
-          </Command.Item>
-        )}
-
-        {suggestions.map((s) => (
-          <Command.Item
-            key={s.tag}
-            value={s.tag}
-            onSelect={() => submit(s.tag)}
-            className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm hover:bg-surface-sunken aria-selected:bg-surface-sunken"
-          >
-            <span className="truncate font-mono text-text">{s.tag}</span>
-            <span className="shrink-0 font-mono text-xs text-text-muted">
-              {s.track_count}
-            </span>
-          </Command.Item>
-        ))}
-      </Command.List>
-    </Command>
+      {suggestions.map((s) => (
+        <CommandSearchItem
+          key={s.tag}
+          value={s.tag}
+          onSelect={() => submit(s.tag)}
+          className="justify-between"
+        >
+          <span className="truncate font-mono text-text">{s.tag}</span>
+          <span className="shrink-0 font-mono text-xs text-text-muted">
+            {s.track_count}
+          </span>
+        </CommandSearchItem>
+      ))}
+    </CommandSearchShell>
   );
 }

@@ -3,12 +3,13 @@ import { Music } from "lucide-react";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
 import { keepPreviousRows } from "#/api/query-client";
 import { TrackTable } from "#/components/library/TrackTable";
+import { useTrackDialogs } from "#/components/library/useTrackDialogs";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TablePagination } from "#/components/shared/TablePagination";
-import { useKeysetPagination } from "#/hooks/usePagination";
+import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 
 const PAGE_SIZE = 25;
 
@@ -31,25 +32,33 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
     rememberNextCursor,
   } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
-  const { data, isLoading, isLoadingError, error, isPlaceholderData } =
-    useListTracksApiV1TracksGet(
-      {
-        artist_id: artistId,
-        limit,
-        offset,
-        ...(cursor ? { cursor } : {}),
-      },
-      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
-    );
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isLoadingError,
+    error,
+    isPlaceholderData,
+  } = useListTracksApiV1TracksGet(
+    {
+      artist_id: artistId,
+      limit,
+      offset,
+      ...(cursor ? { cursor } : {}),
+    },
+    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
+  );
 
+  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const tracks = response?.data ?? [];
   const total = response?.total ?? 0;
   rememberNextCursor(response);
+  const { actions, dialogs } = useTrackDialogs();
 
   return (
     <QueryStates
-      loading={isLoading}
+      loading={isLoading || isLeavingPage}
       isError={isLoadingError}
       error={error}
       errorHeading="Failed to load tracks"
@@ -69,7 +78,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
       }
     >
       <PendingResults pending={isPlaceholderData}>
-        <TrackTable tracks={tracks} />
+        <TrackTable tracks={tracks} actions={actions} />
         <TablePagination
           page={page}
           totalPages={totalPages}
@@ -77,6 +86,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
           limit={limit}
           onPageChange={setPage}
         />
+        {dialogs}
       </PendingResults>
     </QueryStates>
   );

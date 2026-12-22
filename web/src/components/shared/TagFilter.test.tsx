@@ -31,7 +31,7 @@ describe("TagFilter", () => {
   it("shows a single 'Filter by tag' button when empty", () => {
     setup();
     expect(
-      screen.getByRole("button", { name: "Add tag filter" }),
+      screen.getByRole("button", { name: "Filter by tag…" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
@@ -84,9 +84,7 @@ describe("TagFilter", () => {
       />,
     );
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add tag filter" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Add tag" }));
     await waitFor(() => {
       expect(screen.getByText("banger")).toBeInTheDocument();
     });
