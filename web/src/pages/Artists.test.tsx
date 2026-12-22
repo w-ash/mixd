@@ -315,6 +315,11 @@ describe("Artists", () => {
       );
     });
     expect(screen.getByLabelText("Go to next page")).toBeInTheDocument();
+    expect(screen.getByText("51–100 of 120")).toBeInTheDocument();
+    expect(screen.getByText("120 artists across all services.")).toBeVisible();
+    expect(
+      screen.getByText("120 artists match current filters."),
+    ).toBeInTheDocument();
   });
 
   it("renders an error state when the list fails", async () => {

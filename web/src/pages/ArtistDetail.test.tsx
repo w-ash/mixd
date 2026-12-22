@@ -2,6 +2,7 @@ import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
+import { makeLibraryTrack } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -272,5 +273,28 @@ describe("ArtistDetail", () => {
     expect(
       (await screen.findAllByText("Paranoid Android")).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("counts all of the artist's tracks on the second page", async () => {
+    overrideArtist(mockArtist);
+    server.use(
+      http.get("*/api/v1/tracks", ({ request }) => {
+        const hasCursor = new URL(request.url).searchParams.has("cursor");
+        return HttpResponse.json({
+          data: [makeLibraryTrack({ title: "Paranoid Android" })],
+          total: hasCursor ? null : 60,
+          limit: 25,
+          offset: hasCursor ? 25 : 0,
+          next_cursor: "cursor",
+        });
+      }),
+    );
+    renderArtistDetail();
+    // The tracks mount anew when the artist arrives.
+    await screen.findByRole("heading", { level: 1, name: "Radiohead" });
+
+    await userEvent.click(await screen.findByLabelText("Go to next page"));
+
+    expect(await screen.findByText("26–50 of 60")).toBeInTheDocument();
   });
 });

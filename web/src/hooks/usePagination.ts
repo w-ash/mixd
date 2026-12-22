@@ -55,11 +55,16 @@ interface KeysetResponse {
   next_cursor?: string | null;
 }
 
-interface UseKeysetPaginationResult extends PageRequest, PageControls {
+interface UseKeysetPaginationResult extends PageRequest {
+  /** The size of the whole result set, once a response has given it. */
+  total: number | undefined;
+  /** The `TablePagination` props. */
+  controls: TablePaginationProps;
   /** Cursor for the requested page, once a previous response has supplied one. */
   cursor: string | undefined;
   /**
-   * Record the list response. Its `total` drives the controls; its
+   * Record the answer to the current request, and never the rows of the request
+   * before it that stay on screen. Its `total` drives the controls; its
    * `next_cursor` becomes the cursor for the page after the current one.
    * Call it during render, right after the query.
    */
@@ -148,7 +153,7 @@ export function useKeysetPagination({
 }: UsePaginationOptions = {}): UseKeysetPaginationResult {
   const { rawPage, limit, offset, setPage } = usePageParam(defaultLimit);
   const resultSet = useResultSet();
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number>();
   // Page number → cursor for the page AFTER it.
   const cursorsRef = useRef<Map<number, string>>(new Map());
   const recordedRef = useRef<KeysetResponse>(undefined);
@@ -158,7 +163,7 @@ export function useKeysetPagination({
   const [knownSet, setKnownSet] = useState(resultSet);
   if (knownSet !== resultSet) {
     setKnownSet(resultSet);
-    setTotal(0);
+    setTotal(undefined);
     cursorsRef.current.clear();
   }
 
@@ -192,7 +197,13 @@ export function useKeysetPagination({
     limit,
     offset,
     setPage,
-    ...derivePages(rawPage, total, limit),
+    total,
+    controls: {
+      ...derivePages(rawPage, total ?? 0, limit),
+      total: total ?? 0,
+      limit,
+      onPageChange: setPage,
+    },
     cursor: cursorsRef.current.get(rawPage - 1),
     rememberNextCursor,
   };

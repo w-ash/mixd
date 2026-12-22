@@ -22,15 +22,8 @@ const PAGE_SIZE = 25;
  * navigation is keyset rather than a deepening offset scan.
  */
 export function ArtistTracksSection({ artistId }: { artistId: string }) {
-  const {
-    page,
-    limit,
-    offset,
-    cursor,
-    totalPages,
-    setPage,
-    rememberNextCursor,
-  } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
+  const { limit, offset, cursor, controls, rememberNextCursor } =
+    useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
   const {
     data,
@@ -52,8 +45,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const tracks = response?.data ?? [];
-  const total = response?.total ?? 0;
-  rememberNextCursor(response);
+  rememberNextCursor(isPlaceholderData ? undefined : response);
   const { actions, dialogs } = useTrackDialogs();
 
   return (
@@ -79,13 +71,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
     >
       <PendingResults pending={isPlaceholderData}>
         <TrackTable tracks={tracks} actions={actions} />
-        <TablePagination
-          page={page}
-          totalPages={totalPages}
-          total={total}
-          limit={limit}
-          onPageChange={setPage}
-        />
+        <TablePagination {...controls} />
         {dialogs}
       </PendingResults>
     </QueryStates>

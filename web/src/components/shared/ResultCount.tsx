@@ -2,7 +2,8 @@ import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 
 interface ResultCountProps {
-  total: number;
+  /** Undefined while it is not known, and then nothing is announced. */
+  total: number | undefined;
   /** Singular entity name, e.g. "track". */
   noun: string;
 }
@@ -14,7 +15,8 @@ interface ResultCountProps {
 export function ResultCount({ total, noun }: ResultCountProps) {
   return (
     <span className="sr-only" aria-live="polite">
-      {`${total === 0 ? "No" : formatCount(total)} ${noun}${pluralSuffix(total)} match${total === 1 ? "es" : ""} current filters.`}
+      {total !== undefined &&
+        `${total === 0 ? "No" : formatCount(total)} ${noun}${pluralSuffix(total)} match${total === 1 ? "es" : ""} current filters.`}
     </span>
   );
 }

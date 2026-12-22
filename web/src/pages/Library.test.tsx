@@ -1,5 +1,6 @@
 import { fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
+import { Link } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { makeConnectorMetadata } from "#/test/factories";
@@ -209,6 +210,60 @@ describe("Library", () => {
       );
     });
     expect(screen.getByLabelText("Go to next page")).toBeInTheDocument();
+    expect(screen.getByText("51–100 of 120")).toBeInTheDocument();
+    expect(screen.getByText("120 tracks across all services.")).toBeVisible();
+    expect(
+      screen.getByText("120 tracks match current filters."),
+    ).toBeInTheDocument();
+  });
+
+  it("counts the whole library on a page opened directly", async () => {
+    overrideTracks(makeTracks(50), 120);
+
+    renderWithProviders(<Library />, {
+      routerProps: { initialEntries: ["/library?page=2"] },
+    });
+
+    expect(await screen.findByText("51–100 of 120")).toBeInTheDocument();
+    expect(screen.getByText("120 tracks across all services.")).toBeVisible();
+  });
+
+  it("shows no count from the old filters while the new ones load", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get("*/api/v1/tracks", async ({ request }) => {
+        const isFiltered = new URL(request.url).searchParams.has("tag");
+        if (isFiltered) await answered;
+        return HttpResponse.json({
+          data: makeTracks(50),
+          total: isFiltered ? 60 : 120,
+          limit: 50,
+          offset: 0,
+        });
+      }),
+    );
+    renderWithProviders(
+      <>
+        <Library />
+        <Link to="/library?tag=calm">Calm tracks</Link>
+      </>,
+      { routerProps: { initialEntries: ["/library"] } },
+    );
+    await screen.findByText("1–50 of 120");
+
+    await userEvent.click(screen.getByRole("link", { name: "Calm tracks" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(/120/)).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/match current filters/)).not.toBeInTheDocument();
+
+    answer();
+    expect(await screen.findByText("1–50 of 60")).toBeInTheDocument();
+    expect(screen.getByText("60 tracks across all services.")).toBeVisible();
   });
 
   it("displays duration formatted as m:ss", async () => {

@@ -153,9 +153,9 @@ describe("useKeysetPagination", () => {
 
     act(() => result.current.rememberNextCursor({ total: 100 }));
 
-    expect(result.current.page).toBe(2);
+    expect(result.current.controls.page).toBe(2);
     expect(result.current.offset).toBe(25);
-    expect(result.current.totalPages).toBe(4);
+    expect(result.current.controls.totalPages).toBe(4);
   });
 
   it("hands the next page the cursor the previous one reported", () => {
@@ -199,7 +199,7 @@ describe("useKeysetPagination", () => {
 
     expect(result.current.pages.cursor).toBeUndefined();
     expect(result.current.pages.offset).toBe(25);
-    expect(result.current.pages.totalPages).toBe(1);
+    expect(result.current.pages.controls.totalPages).toBe(1);
   });
 
   it("does not take the previous list's cursor while its rows still show", () => {
@@ -227,8 +227,8 @@ describe("useKeysetPagination", () => {
 
     act(() => result.current.rememberNextCursor(undefined));
 
-    expect(result.current.totalPages).toBe(1);
-    expect(result.current.page).toBe(1);
+    expect(result.current.controls.totalPages).toBe(1);
+    expect(result.current.controls.page).toBe(1);
   });
 
   // Regression: the backend only sends `total` on the first page of a result
@@ -244,12 +244,12 @@ describe("useKeysetPagination", () => {
     act(() =>
       result.current.rememberNextCursor({ total: 120, next_cursor: "c1" }),
     );
-    expect(result.current.totalPages).toBe(3);
+    expect(result.current.controls.totalPages).toBe(3);
 
     act(() => result.current.setPage(2));
     act(() => result.current.rememberNextCursor({ total: null }));
 
-    expect(result.current.totalPages).toBe(3);
+    expect(result.current.controls.totalPages).toBe(3);
   });
 });
 

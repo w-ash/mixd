@@ -98,15 +98,8 @@ const SCOPES = [
 /* ── Page ────────────────────────────────────────────────── */
 
 export function Artists() {
-  const {
-    page,
-    limit,
-    offset,
-    cursor,
-    totalPages,
-    setPage,
-    rememberNextCursor,
-  } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
+  const { limit, offset, cursor, total, controls, rememberNextCursor } =
+    useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
   const { filters, setFilter, tableSort, searchInput, toQueryParams } =
     useArtistFilters();
@@ -131,8 +124,7 @@ export function Artists() {
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const artists = response?.data ?? [];
-  const total = response?.total ?? 0;
-  rememberNextCursor(response);
+  rememberNextCursor(isPlaceholderData ? undefined : response);
 
   const backState = useBackLinkState();
   const { toggle } = useArtistFavorite();
@@ -148,7 +140,7 @@ export function Artists() {
       <PageHeader
         title="Artists"
         description={
-          total > 0
+          total
             ? `${formatCount(total)} artist${pluralSuffix(total)} across all services.`
             : "Everyone who plays on a track in your library."
         }
@@ -304,13 +296,7 @@ export function Artists() {
             }
           />
 
-          <TablePagination
-            page={page}
-            totalPages={totalPages}
-            total={total}
-            limit={limit}
-            onPageChange={setPage}
-          />
+          <TablePagination {...controls} />
         </PendingResults>
       </QueryStates>
     </div>

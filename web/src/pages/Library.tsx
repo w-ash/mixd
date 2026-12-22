@@ -46,15 +46,8 @@ function sharedPreference(
 }
 
 export function Library() {
-  const {
-    page,
-    limit,
-    offset,
-    cursor,
-    totalPages,
-    setPage,
-    rememberNextCursor,
-  } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
+  const { limit, offset, cursor, total, controls, rememberNextCursor } =
+    useKeysetPagination({ defaultLimit: PAGE_SIZE });
   // The selection lives below the tracks query, but the filter-write callback
   // above it has to clear it — the ref bridges the two without re-running.
   const clearSelectionRef = useRef<(() => void) | null>(null);
@@ -112,9 +105,8 @@ export function Library() {
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
   const tracks = response?.data ?? [];
-  const total = response?.total ?? 0;
   const facets = response?.facets ?? null;
-  rememberNextCursor(response);
+  rememberNextCursor(isPlaceholderData ? undefined : response);
 
   const trackIds = useMemo(() => tracks.map((t) => t.id), [tracks]);
   const selection = useSelectionSet(trackIds);
@@ -138,7 +130,7 @@ export function Library() {
       <PageHeader
         title="Library"
         description={
-          total > 0
+          total
             ? `${formatCount(total)} track${pluralSuffix(total)} across all services.`
             : "Your complete track collection."
         }
@@ -271,13 +263,10 @@ export function Library() {
           />
 
           <TablePagination
-            page={page}
-            totalPages={totalPages}
-            total={total}
-            limit={limit}
+            {...controls}
             onPageChange={(nextPage) => {
               selection.clear();
-              setPage(nextPage);
+              controls.onPageChange(nextPage);
             }}
           />
         </PendingResults>
