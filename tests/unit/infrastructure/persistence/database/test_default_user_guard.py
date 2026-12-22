@@ -19,7 +19,7 @@ import pytest
 from src.config.settings import database_host_and_mode
 from src.infrastructure.persistence.database.user_context import (
     DefaultUserOnRemoteDatabaseError,
-    _refuse_default_user_on_remote,
+    refuse_default_user_on_remote,
     set_rls_user_on_begin,
     user_context,
 )
@@ -104,7 +104,7 @@ class TestGuard:
     ) -> None:
         monkeypatch.setenv("DATABASE_URL", REMOTE)
         with pytest.raises(DefaultUserOnRemoteDatabaseError) as exc:
-            _refuse_default_user_on_remote(DEFAULT)
+            refuse_default_user_on_remote(DEFAULT)
         # The message has to say what to do, not just that it said no.
         assert "MIXD_USER_ID" in str(exc.value)
         assert "ep-super-glade.neon.tech" in str(exc.value)
@@ -116,14 +116,14 @@ class TestGuard:
             "DATABASE_URL", "postgresql+psycopg:///neondb?host=ep-super-glade.neon.tech"
         )
         with pytest.raises(DefaultUserOnRemoteDatabaseError):
-            _refuse_default_user_on_remote(DEFAULT)
+            refuse_default_user_on_remote(DEFAULT)
 
     def test_default_user_on_localhost_is_allowed(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Local single-user dev is the case ``default`` exists to serve."""
         monkeypatch.setenv("DATABASE_URL", LOCAL)
-        _refuse_default_user_on_remote(DEFAULT)  # must not raise
+        refuse_default_user_on_remote(DEFAULT)  # must not raise
 
 
 class TestGuardDoesNotBlockLegitimateWork:

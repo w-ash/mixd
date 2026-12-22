@@ -182,6 +182,7 @@ from sqlalchemy import String, bindparam, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 import typer
 
+from scripts._owner_target import confirm_repair_target
 from src.config import get_logger, setup_script_logger
 from src.config.constants import BusinessLimits
 from src.domain.entities.track import ArtistCredit, Track
@@ -1422,6 +1423,7 @@ def main(
     ),
 ) -> None:
     """Re-own cross-tenant tracks onto the user whose plays need them."""
+    confirm_repair_target(user=user, apply=apply)
     # The batched UPDATEs touch tracks plus four companion tables; give them the
     # bulk-import ceiling rather than the 30s connection default.
     with statement_timeout_context(BusinessLimits.BULK_IMPORT_STATEMENT_TIMEOUT):

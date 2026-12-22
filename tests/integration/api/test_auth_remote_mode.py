@@ -41,7 +41,7 @@ REAL_USER = "neon-auth-sub-remote-regression"
 def remote_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the default-user guard treat the test database as hosted.
 
-    ``_refuse_default_user_on_remote`` resolves ``database_host_and_mode``
+    ``refuse_default_user_on_remote`` resolves ``database_host_and_mode``
     from ``src.config.settings`` at call time, so patching the module
     attribute arms the guard without touching the (testcontainer) URL.
     """

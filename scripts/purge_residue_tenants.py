@@ -144,7 +144,9 @@ from psycopg import sql
 from psycopg.rows import DictRow, dict_row
 import typer
 
+from scripts._owner_target import print_owner_target
 from src.config import get_logger, setup_script_logger
+from src.config.settings import database_host_and_mode
 
 logger = get_logger(__name__)
 
@@ -1235,8 +1237,6 @@ def _open_transaction(conn: Conn, *, read_only: bool, tenant: str) -> None:
 
 
 def _run(tenant: str, backup: Path | None, apply: bool, stale_days: int) -> int:
-    from src.config.settings import database_host_and_mode, get_owner_database_url
-
     if tenant not in _KNOWN_RESIDUE:
         raise PurgeRefusedError(
             f"{tenant!r} is not a known residue tenant. This script deletes only: "
@@ -1262,13 +1262,10 @@ def _run(tenant: str, backup: Path | None, apply: bool, stale_days: int) -> int:
             f"overwriting the first backup with the third loses it silently."
         )
 
-    db_url = get_owner_database_url()
-    if not db_url:
-        raise PurgeRefusedError("no database URL resolved — set DATABASE_URL.")
-    host, mode = database_host_and_mode(db_url)
+    db_url = print_owner_target()
+    host = database_host_and_mode(db_url)[0]
     sync_url = db_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
-    print(f"\ntarget database: {host} ({mode})")
     print(f"tenant:          {tenant!r}")
     print(
         f"mode:            {'APPLY — will delete' if apply else 'dry run (READ ONLY)'}"

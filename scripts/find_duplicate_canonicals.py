@@ -85,6 +85,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from scripts._owner_target import print_owner_target
 from src.config import setup_script_logger
 from src.config.constants import BusinessLimits
 from src.config.settings import settings
@@ -654,6 +655,7 @@ async def main() -> None:
     if "--user-id" in args:
         user_id = args[args.index("--user-id") + 1]
 
+    _ = print_owner_target()
     async with get_system_session() as session:
         groups = await load_groups(session, user_id)
         pairs = await load_cross_tenant_pairs(session, user_id)

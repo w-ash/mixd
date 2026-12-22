@@ -15,9 +15,11 @@ def complete_workflow_id(incomplete: str) -> list[tuple[str, str]]:
         from src.interface.cli.cli_helpers import get_cli_user_id
         from src.interface.cli.sync_db import read_as_user
 
-        with read_as_user(get_cli_user_id()) as conn:
+        user_id = get_cli_user_id()
+        with read_as_user(user_id) as conn:
             rows = conn.execute(
-                "SELECT id, name, definition->>'id' FROM workflows"
+                "SELECT id, name, definition->>'id' FROM workflows WHERE user_id = %s",
+                (user_id,),
             ).fetchall()
 
         for row in rows:

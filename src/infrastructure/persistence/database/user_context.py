@@ -91,8 +91,12 @@ def system_context() -> Generator[None]:
         _system_operation.reset(token)
 
 
-def _refuse_default_user_on_remote(uid: str) -> None:
+def refuse_default_user_on_remote(uid: str, db_url: str | None = None) -> None:
     """Refuse to open a transaction as ``default`` against a remote database.
+
+    ``db_url`` is the database to check, ``DATABASE_URL`` when it is ``None``.
+    Scripts that connect as the table owner pass the owner URL: those sessions
+    run in :func:`system_context`, where the ``after_begin`` check is off.
 
     ``DEFAULT_USER_ID`` is local-dev scaffolding (``config/constants.py``): it
     is never a real account, so rows written under it on a hosted database are
@@ -109,7 +113,9 @@ def _refuse_default_user_on_remote(uid: str) -> None:
     """
     from src.config.settings import database_host_and_mode, get_database_url
 
-    host, mode = database_host_and_mode(get_database_url())
+    if uid != BusinessLimits.DEFAULT_USER_ID:
+        return
+    host, mode = database_host_and_mode(db_url or get_database_url())
     if mode == "local":
         return
     raise DefaultUserOnRemoteDatabaseError(
@@ -178,8 +184,8 @@ def set_rls_user_on_begin(
         return  # Savepoint — inherit parent transaction's settings
 
     uid = _current_user_id.get()
-    if uid == BusinessLimits.DEFAULT_USER_ID and not _system_operation.get():
-        _refuse_default_user_on_remote(uid)
+    if not _system_operation.get():
+        refuse_default_user_on_remote(uid)
     timeout = _current_statement_timeout.get()
 
     if timeout is None:

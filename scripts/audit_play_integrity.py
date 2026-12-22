@@ -26,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from scripts._owner_target import print_owner_target
 from src.config import setup_script_logger
 from src.infrastructure.persistence.database.system_engine import get_system_session
 
@@ -991,6 +992,7 @@ async def main() -> None:
             return
         selected = [name]
 
+    _ = print_owner_target()
     async with get_system_session() as session:
         for name in selected:
             _render(await CHECKS[name](session))

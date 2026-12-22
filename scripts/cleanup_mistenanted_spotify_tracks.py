@@ -108,6 +108,7 @@ from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 import typer
 
+from scripts._owner_target import confirm_repair_target
 from src.config import get_logger, setup_script_logger
 from src.config.constants import BusinessLimits
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
@@ -733,6 +734,7 @@ def main(
     ),
 ) -> None:
     """Repair mistenanted Spotify-import tracks (dry-run unless --apply)."""
+    confirm_repair_target(user=user, apply=apply)
     # Phase 2's batched UPDATE and phase 3's cascading DELETE both outrun the
     # 30s connection default the way a bulk import does.
     with statement_timeout_context(BusinessLimits.BULK_IMPORT_STATEMENT_TIMEOUT):

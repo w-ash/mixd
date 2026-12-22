@@ -3,6 +3,12 @@
 
 This script replicates the exact same matching flow that the workflow enricher uses,
 allowing us to debug why specific tracks are failing to match with external services.
+
+Matching writes mappings, reviews and rejections. The script rolls them back
+unless you pass ``--apply``.
+
+Usage:
+    uv run python scripts/debug_track_matching.py <track_id> --user <user_id> [--apply]
 """
 
 import asyncio
@@ -138,68 +144,78 @@ async def _run_and_show_matching(
 
 
 async def debug_track_matching(
-    track_id: UUID, user_id: str, connector_name: str = "lastfm"
+    track_id: UUID, user_id: str, connector_name: str, *, apply: bool
 ) -> None:
-    """Debug track matching for a specific canonical track ID."""
+    """Run the matching pipeline, and keep what it writes only with ``apply``."""
+    async with get_session() as session:
+        await _debug_in_session(
+            get_unit_of_work(session), track_id, user_id, connector_name
+        )
+        if not apply:
+            await session.rollback()
+            console.print("\n[dim]Nothing was saved. Pass --apply to save.[/dim]")
+
+
+async def _debug_in_session(
+    uow: UnitOfWorkProtocol, track_id: UUID, user_id: str, connector_name: str
+) -> None:
+    """Load the track, match it, and print each step."""
     console.print(
         f"\n[bold blue]🔍 Debugging track matching for ID {track_id} with {connector_name}[/bold blue]\n"
     )
 
-    async with get_session() as session:
-        uow = get_unit_of_work(session)
+    # Step 1: Load the track from database
+    console.print("[yellow]Step 1: Loading track from database...[/yellow]")
+    try:
+        track = await _load_and_show_track(uow, track_id, user_id)
+    except Exception as e:
+        console.print(f"❌ Failed to load track: [red]{e}[/red]")
+        return
 
-        # Step 1: Load the track from database
-        console.print("[yellow]Step 1: Loading track from database...[/yellow]")
-        try:
-            track = await _load_and_show_track(uow, track_id, user_id)
-        except Exception as e:
-            console.print(f"❌ Failed to load track: [red]{e}[/red]")
+    # Step 2: Initialize connector
+    console.print(
+        f"\n[yellow]Step 2: Initializing {connector_name} connector...[/yellow]"
+    )
+    try:
+        if connector_name == "lastfm":
+            connector_instance = LastFMConnector()
+        else:
+            console.print(f"❌ Unsupported connector: {connector_name}")
             return
 
-        # Step 2: Initialize connector
-        console.print(
-            f"\n[yellow]Step 2: Initializing {connector_name} connector...[/yellow]"
+        console.print(f"✅ {connector_name} connector initialized")
+
+    except Exception as e:
+        console.print(f"❌ Failed to initialize connector: [red]{e}[/red]")
+        return
+
+    # Step 3: Create tracklist and command
+    console.print("\n[yellow]Step 3: Setting up matching command...[/yellow]")
+    try:
+        tracklist = TrackList(tracks=[track])
+        command = MatchAndIdentifyTracksCommand(
+            user_id=user_id,
+            tracklist=tracklist,
+            connector=connector_name,
+            connector_instance=connector_instance,
+            max_age_hours=None,  # Accept any cached data
         )
-        try:
-            if connector_name == "lastfm":
-                connector_instance = LastFMConnector()
-            else:
-                console.print(f"❌ Unsupported connector: {connector_name}")
-                return
+        console.print("✅ Command created")
 
-            console.print(f"✅ {connector_name} connector initialized")
+    except Exception as e:
+        console.print(f"❌ Failed to create command: [red]{e}[/red]")
+        return
 
-        except Exception as e:
-            console.print(f"❌ Failed to initialize connector: [red]{e}[/red]")
-            return
+    # Step 4: Execute matching (same as workflow)
+    console.print("\n[yellow]Step 4: Executing identity resolution...[/yellow]")
+    try:
+        await _run_and_show_matching(command, uow)
+    except Exception as e:
+        console.print(f"❌ Matching failed: [red]{e}[/red]")
+        import traceback
 
-        # Step 3: Create tracklist and command
-        console.print("\n[yellow]Step 3: Setting up matching command...[/yellow]")
-        try:
-            tracklist = TrackList(tracks=[track])
-            command = MatchAndIdentifyTracksCommand(
-                user_id=user_id,
-                tracklist=tracklist,
-                connector=connector_name,
-                connector_instance=connector_instance,
-                max_age_hours=None,  # Accept any cached data
-            )
-            console.print("✅ Command created")
-
-        except Exception as e:
-            console.print(f"❌ Failed to create command: [red]{e}[/red]")
-            return
-
-        # Step 4: Execute matching (same as workflow)
-        console.print("\n[yellow]Step 4: Executing identity resolution...[/yellow]")
-        try:
-            await _run_and_show_matching(command, uow)
-        except Exception as e:
-            console.print(f"❌ Matching failed: [red]{e}[/red]")
-            import traceback
-
-            console.print(f"[dim]Traceback: {traceback.format_exc()}[/dim]")
-            return
+        console.print(f"[dim]Traceback: {traceback.format_exc()}[/dim]")
+        return
 
 
 def main(
@@ -208,11 +224,15 @@ def main(
     ],
     user: Annotated[str, typer.Option(help="The user who owns the track")],
     connector: str = typer.Option("lastfm", help="Connector to test (default: lastfm)"),
+    apply: bool = typer.Option(
+        default=False,
+        help="Save the mappings, reviews and rejections that the match produces.",
+    ),
 ) -> None:
     """Debug track matching pipeline for a specific canonical track ID."""
     setup_script_logger("debug_track_matching")
     with user_context(user):
-        asyncio.run(debug_track_matching(track_id, user, connector))
+        asyncio.run(debug_track_matching(track_id, user, connector, apply=apply))
 
 
 if __name__ == "__main__":

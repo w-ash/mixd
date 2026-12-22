@@ -27,6 +27,8 @@ now detects "process up, database unreachable" automatically; that surfaces as
 failing requests instead.
 """
 
+import asyncio
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -37,6 +39,9 @@ from src.infrastructure.persistence.database.db_connection import get_engine
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["health"])
+
+# The deploy gate drops the request after 10 seconds and reads that as "idle".
+_BUSY_PROBE_TIMEOUT_SECONDS = 5
 
 
 async def _probe_database() -> str | None:
@@ -83,8 +88,12 @@ async def _probe_busy() -> dict[str, bool | int | str]:
     # only the DB count needs the guard.
     queue_pending = any_queue_undrained()
     streaming = uploads_streaming()
+    count_task = asyncio.create_task(execute_system_use_case(count_running_runs))
     try:
-        counts = await execute_system_use_case(count_running_runs)
+        # Shielded, because a cancelled query on a silent connection can take 10
+        # more seconds to end. The probe answers without waiting for that.
+        async with asyncio.timeout(_BUSY_PROBE_TIMEOUT_SECONDS):
+            counts = await asyncio.shield(count_task)
     except Exception as exc:
         # Two distinct failure modes, two distinct answers. An UNREACHABLE
         # endpoint means the app is not serving, so it cannot be importing —
@@ -94,6 +103,7 @@ async def _probe_busy() -> dict[str, bool | int | str]:
         # — would deploy over a live import. Fail closed instead: report busy,
         # let the gate retry on its 30s cadence, and let a persistent DB
         # outage surface at the 30-minute deadline with the gate's message.
+        # A count that never answers reaches the same place through the timeout.
         logger.warning(
             "Busy probe: run count query failed — reporting busy (fail-closed)",
             error=str(exc),
@@ -105,6 +115,8 @@ async def _probe_busy() -> dict[str, bool | int | str]:
             "import_queue_pending": queue_pending,
             "uploads_streaming": streaming,
         }
+    finally:
+        _ = count_task.cancel()
     return {
         "busy": counts.live > 0 or queue_pending or streaming > 0,
         "running_operation_runs": counts.live,
