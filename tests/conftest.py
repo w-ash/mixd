@@ -55,6 +55,8 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["DATABASE_URL"] = (
         "postgresql+psycopg://guard:guard@localhost:1/DO_NOT_USE"
     )
+    # Alembic prefers this one, so an exported value would skip the guard above.
+    _ = os.environ.pop("MIGRATION_DATABASE_URL", None)
 
     # Force monochrome Rich/Click output. Some CI runners enable ANSI color
     # detection where local shells don't; Typer's Rich-rendered error panels

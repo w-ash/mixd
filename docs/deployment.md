@@ -39,7 +39,13 @@ docker compose up -d                        # Default: PostgreSQL only (for pnpm
 docker compose --profile full up --build    # Full stack: PostgreSQL + app container
 ```
 
-The `full` profile builds the production Dockerfile and runs the app in a container — useful for testing the production build locally before deploying.
+The `full` profile builds the production Dockerfile and runs the app in a container — useful for testing the production build locally before deploying. It connects as `mixd_app`, the role that the row-level security policies apply to; `pnpm dev` connects as the `mixd` superuser, which bypasses them.
+
+PostgreSQL creates `mixd_app` with a new data volume. For a volume that already exists, run once:
+
+```bash
+docker compose exec -T postgres psql -U mixd -d mixd < docker/init-app-role.sql
+```
 
 ### Environment configuration
 
@@ -117,6 +123,61 @@ Required for full functionality:
    ```bash
    fly deploy
    ```
+
+### Database roles
+
+Row-level security filters rows only when the app's role cannot bypass it, so production uses two roles:
+
+| Secret | Role | Used by |
+|---|---|---|
+| `DATABASE_URL` | `mixd_app`, no `BYPASSRLS`, pooled host | The app |
+| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs |
+
+Without `MIGRATION_DATABASE_URL`, everything uses `DATABASE_URL`. If that is the owner, the app works but the policies filter nothing, and startup logs `Row-level security is NOT enforcing`.
+
+`alembic` refuses to run as a role that does not own the schema, so a release with a missing `MIGRATION_DATABASE_URL` stops before it deploys.
+
+Migration 063 grants table access to the `mixd_readwrite` group role, for current tables and for every table that the same owner creates later. The login role gets its access by joining the group.
+
+On Neon, `mixd_app` also holds grants of its own, because `--access read_write` makes them. Leaving the group, or downgrading 063, therefore does not remove its access. To remove it, run as the owner: †
+
+```sql
+REVOKE mixd_readwrite FROM mixd_app;
+GRANT mixd_app TO CURRENT_USER;  -- DROP OWNED needs the role's own rights
+DROP OWNED BY mixd_app;          -- it owns no table; this drops its grants
+```
+
+**Turn enforcement on.** Use `mixd_app` only with v0.12.1.6 or later. An earlier release runs the deploy busy gate as the app's role, which sees no runs, so a deploy would kill a live import. The SQL is tested on PostgreSQL 17; the steps marked † have not been run on Neon or Fly.
+
+1. Deploy with the secrets you have. The release command runs migration 063 as the owner. †
+2. Create the login role with the Neon CLI: †
+   ```bash
+   npx neon@latest roles create --name mixd_app --access read_write
+   ```
+   Do not use the Neon Console, and do not leave out `--access`: both create a role that [bypasses row-level security](https://neon.com/docs/manage/roles#the-neonsuperuser-role).
+3. As the owner, add it to the group: †
+   ```sql
+   GRANT mixd_readwrite TO mixd_app;
+   ```
+4. As `mixd_app`, check that the policies apply. This must return `t`: †
+   ```sql
+   SELECT row_security_active('tracks');
+   ```
+5. Make sure no import is running, because the next step restarts the machine. `busy` must be `false`: †
+   ```bash
+   curl -fsS "https://mixd.fly.dev/api/v1/health?busy=true"
+   ```
+6. Set both secrets in one command, so that the app never has one without the other: †
+   ```bash
+   fly secrets set \
+     MIGRATION_DATABASE_URL="<owner URL, direct host>" \
+     DATABASE_URL="<mixd_app URL, pooled host>"
+   ```
+7. Check that `fly logs` shows `Row-level security is enforcing`. Then sign in, open the library, and run an import. †
+
+**Roll back** by setting `DATABASE_URL` to the owner's pooled URL again. Do this first if you go back to an earlier release. The role and its grants can stay. †
+
+On another PostgreSQL host, the migrating role needs `CREATEROLE`. If it does not have it, an administrator runs `CREATE ROLE mixd_readwrite NOLOGIN;` before the deploy and does step 3.
 
 ### Automated deploys (CI/CD)
 

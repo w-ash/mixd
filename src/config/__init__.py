@@ -51,6 +51,7 @@ from .logging import (
 )
 from .settings import (
     get_database_url,
+    get_owner_database_url,
     get_sync_database_url,
     log_startup_warnings,
     settings,
@@ -72,6 +73,7 @@ __all__ = [
     "enable_unified_console_output",
     "get_database_url",
     "get_logger",
+    "get_owner_database_url",
     "get_sync_database_url",
     "log_startup_warnings",
     "logging_context",

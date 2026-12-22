@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: mixd
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/init-app-role.sql:/docker-entrypoint-initdb.d/init-app-role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mixd"]
       interval: 10s
@@ -25,7 +26,9 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://mixd:mixd@postgres:5432/mixd
+      # Two roles, as in production: the policies apply to mixd_app only.
+      DATABASE_URL: postgresql+psycopg://mixd_app:mixd_app@postgres:5432/mixd
+      MIGRATION_DATABASE_URL: postgresql+psycopg://mixd:mixd@postgres:5432/mixd
       CORS_ORIGINS: '["http://localhost:8000"]'
     env_file:
       - path: .env

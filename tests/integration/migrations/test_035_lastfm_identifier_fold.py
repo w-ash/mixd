@@ -764,8 +764,8 @@ def test_035_fold_runs_under_non_superuser_owner_role(migration_db: str) -> None
             )
 
             # Create a NON-superuser, NON-bypassrls role and hand it ownership of
-            # the two RLS tables (needed to ALTER their FORCE state) plus full
-            # privileges elsewhere.
+            # the two RLS tables (needed to ALTER their FORCE state) and of
+            # alembic_version (needed to migrate), plus full privileges elsewhere.
             conn.execute(sa.text("DROP ROLE IF EXISTS mig_owner"))
             conn.execute(
                 sa.text(
@@ -780,7 +780,7 @@ def test_035_fold_runs_under_non_superuser_owner_role(migration_db: str) -> None
             conn.execute(
                 sa.text("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO mig_owner")
             )
-            for table in ("track_mappings", "match_reviews"):
+            for table in ("track_mappings", "match_reviews", "alembic_version"):
                 conn.execute(sa.text(f"ALTER TABLE {table} OWNER TO mig_owner"))
 
         # Run the fold connected AS the non-superuser owner (env.py binds its

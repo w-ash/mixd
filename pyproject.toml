@@ -659,6 +659,9 @@ ignore_imports = [
     # nothing in application/ owns adapter lifetime.
     "src.interface.api.app -> src.infrastructure.chat.anthropic_adapter",
     "src.interface.api.app -> src.infrastructure.connectors.spotify.status",
+    # Same operational-probe exception as `routes/health.py`: the startup check
+    # reads which role the connection has, never a row.
+    "src.interface.api.app -> src.infrastructure.persistence.database.rls_check",
 ]
 
 # Sixth contract, v0.11.3 Tidal churn defense: the hand-written models derived

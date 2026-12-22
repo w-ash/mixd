@@ -133,7 +133,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     # connections immediately. On cold starts (Fly machine + Neon DB waking
     # together), blocking here caused the server to miss Fly.io's health
     # check grace period.
+    from src.infrastructure.persistence.database.rls_check import log_rls_enforcement
+
     startup_tasks = [
+        asyncio.create_task(log_rls_enforcement()),
         asyncio.create_task(_prune_expired_oauth_states()),
         asyncio.create_task(_reap_dead_operation_runs()),
     ]

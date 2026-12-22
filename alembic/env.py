@@ -2,27 +2,18 @@
 
 import asyncio
 from logging.config import fileConfig
-import os
 
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
+from src.config import get_owner_database_url
 from src.infrastructure.persistence.database.models import DatabaseModel
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-
-# Override sqlalchemy.url from DATABASE_URL env var when present.
-# Reuse the single-source normalizer that handles postgres://, postgresql://,
-# and +psycopg_async:// variants → postgresql+psycopg://.
-database_url = os.environ.get("DATABASE_URL")
-if database_url:
-    from src.config.settings import _normalize_database_url
-
-    config.set_main_option("sqlalchemy.url", _normalize_database_url(database_url))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -45,9 +36,8 @@ def run_migrations_offline() -> None:
     Calls to context.execute() here emit the given string to the
     script output.
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=get_owner_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -57,7 +47,30 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _require_schema_owner(connection: Connection) -> None:
+    """Refuse a role that does not have the rights of the schema's owner.
+
+    The row-level security policies hide every row from such a role. A
+    migration that only changes data would then do nothing, and Alembic would
+    still record it as done. A new database has no ``alembic_version`` yet.
+    """
+    owns_schema = connection.scalar(
+        text(
+            "SELECT pg_has_role(current_user, relowner, 'USAGE') "
+            "FROM pg_class WHERE oid = to_regclass('alembic_version')"
+        )
+    )
+    # Alembic commits only a transaction that it opened itself.
+    connection.rollback()
+    if owns_schema is False:
+        raise RuntimeError(
+            "This database role does not own the schema, so migrations cannot run. "
+            "Set MIGRATION_DATABASE_URL to the owner role's URL."
+        )
+
+
 def do_run_migrations(connection: Connection) -> None:
+    _require_schema_owner(connection)
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
@@ -66,11 +79,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations in an async context."""
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_async_engine(get_owner_database_url(), poolclass=pool.NullPool)
 
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

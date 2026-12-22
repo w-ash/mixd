@@ -40,15 +40,20 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # regardless of cwd (e.g. when invoked from ``web/``), eagerly load both files
 # into ``os.environ`` at import time. Precedence (highest first):
 # shell-exported vars > ``.env.local`` > ``.env``.
-_shell_env = set(os.environ)
-_dotenv_stack = {
-    **dotenv_values(_PROJECT_ROOT / ".env"),
-    **dotenv_values(_PROJECT_ROOT / ".env.local"),
-}
-for _key, _value in _dotenv_stack.items():
-    if _value is not None and _key not in _shell_env:
-        os.environ[_key] = _value
-del _shell_env, _dotenv_stack
+def _load_dotenv_stack(root: Path) -> None:
+    """Merge ``root``'s dotenv files into ``os.environ``, under the shell's values.
+
+    ``MIGRATION_DATABASE_URL`` is skipped. It outranks ``DATABASE_URL`` for work
+    that runs as the owner, so a dotenv value would beat an exported local
+    ``DATABASE_URL`` and send ``alembic`` to the remote database.
+    """
+    stack = {**dotenv_values(root / ".env"), **dotenv_values(root / ".env.local")}
+    for key, value in stack.items():
+        if value is not None and key != "MIGRATION_DATABASE_URL":
+            _ = os.environ.setdefault(key, value)
+
+
+_load_dotenv_stack(_PROJECT_ROOT)
 
 # =============================================================================
 # CONSTRAINED TYPE ALIASES
@@ -1004,6 +1009,38 @@ def get_database_url() -> str:
 
     raw = os.environ.get("DATABASE_URL", "") or settings.database.url
     return _normalize_database_url(raw)
+
+
+def get_owner_database_url() -> str:
+    """Get the database URL of the role that owns the tables.
+
+    ``MIGRATION_DATABASE_URL`` comes from the process environment only (see
+    ``_load_dotenv_stack``). When it is unset, one role owns the tables and
+    runs the app, so this is ``DATABASE_URL``.
+
+    Raises:
+        ValueError: The environment points at two different places. The owner
+            can change or drop every table, so this refuses instead of picking
+            one: a set-but-empty value would fall through to the dotenv URL,
+            and a remote owner beside a local ``DATABASE_URL`` is a leftover.
+    """
+    for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
+        if name in os.environ and not os.environ[name].strip():
+            raise ValueError(f"{name} is set but empty. Unset it or give it a value.")
+
+    raw = os.environ.get("MIGRATION_DATABASE_URL")
+    if raw is None:
+        return get_database_url()
+    owner_url = _normalize_database_url(raw)
+    if (
+        database_host_and_mode(get_database_url())[1] == "local"
+        and database_host_and_mode(owner_url)[1] == "remote"
+    ):
+        raise ValueError(
+            "DATABASE_URL is local but MIGRATION_DATABASE_URL is remote. "
+            "Unset MIGRATION_DATABASE_URL to work on the local database."
+        )
+    return owner_url
 
 
 # Hosts that mean "this developer's own machine". Everything else — Neon, Fly,

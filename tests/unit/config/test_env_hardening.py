@@ -12,7 +12,9 @@ import structlog
 from src.config.settings import (
     ServerConfig,
     Settings,
+    _load_dotenv_stack,
     get_database_url,
+    get_owner_database_url,
     log_startup_warnings,
     settings,
 )
@@ -76,6 +78,58 @@ class TestGetDatabaseUrl:
             # Empty environ falls through to settings, so pin that empty too.
             with patch.object(settings.database, "url", ""):
                 assert get_database_url() == expected
+
+
+class TestGetOwnerDatabaseUrl:
+    """Migrations use the owner's URL when the process environment gives one."""
+
+    APP = "postgresql+psycopg://localhost/app"
+    REMOTE = "postgresql+psycopg://u:secret@ep-x.neon.tech/db"
+
+    def test_owner_url_wins_and_is_normalized(self):
+        env = {
+            "DATABASE_URL": self.REMOTE,
+            "MIGRATION_DATABASE_URL": "postgres://owner-host/db",
+        }
+        with patch.dict("os.environ", env):
+            assert get_owner_database_url() == "postgresql+psycopg://owner-host/db"
+
+    def test_falls_back_to_the_app_url(self):
+        with patch.dict("os.environ", {"DATABASE_URL": self.REMOTE}, clear=True):
+            assert get_owner_database_url() == self.REMOTE
+
+    def test_refuses_a_remote_owner_beside_a_local_app_url(self):
+        # An exported local DATABASE_URL means "work locally". A leftover owner
+        # URL would send `alembic downgrade` to production.
+        env = {"DATABASE_URL": self.APP, "MIGRATION_DATABASE_URL": self.REMOTE}
+        with (
+            patch.dict("os.environ", env),
+            pytest.raises(ValueError, match="MIGRATION_DATABASE_URL") as raised,
+        ):
+            get_owner_database_url()
+        assert "secret" not in str(raised.value)
+
+    @pytest.mark.parametrize("empty", ["DATABASE_URL", "MIGRATION_DATABASE_URL"])
+    def test_refuses_a_set_but_empty_url(self, empty: str):
+        # Falling through would reach the dotenv URL, which can be production.
+        env = {"DATABASE_URL": self.REMOTE, empty: ""}
+        with (
+            patch.dict("os.environ", env, clear=True),
+            patch.object(settings.database, "url", self.REMOTE),
+            pytest.raises(ValueError, match=f"^{empty} is set but empty"),
+        ):
+            get_owner_database_url()
+
+    def test_a_dotenv_owner_url_never_beats_an_exported_local_url(self, tmp_path: Path):
+        # .env.local can hold the production URLs. The documented way to work
+        # locally exports DATABASE_URL only, and that has to be enough.
+        _ = (tmp_path / ".env.local").write_text(
+            "DATABASE_URL=postgresql://prod-host/db\n"
+            "MIGRATION_DATABASE_URL=postgresql://prod-host/db\n"
+        )
+        with patch.dict("os.environ", {"DATABASE_URL": self.APP}, clear=True):
+            _load_dotenv_stack(tmp_path)
+            assert get_owner_database_url() == self.APP
 
 
 class TestFlatEnvPrecedence:
