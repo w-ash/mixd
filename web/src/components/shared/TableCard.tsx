@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * Visual shell shared by every page-level Card that ResponsiveTable swaps in
- * below the @2xl/table container threshold (TrackCard, PlaylistTrackCard,
+ * when the content area is narrow (TrackCard, PlaylistTrackCard,
  * WorkflowCard, OutputTrackCard, etc.).
  *
  * Centralizes the radius / border / background / padding so a design tweak
@@ -19,7 +19,7 @@ export interface TableCardProps {
 
 export function TableCard({ leading, trailing, children }: TableCardProps) {
   return (
-    <article className="flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-3">
+    <article className="relative flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-3">
       {leading}
       <div className="min-w-0 flex-1">{children}</div>
       {trailing && <div className="shrink-0">{trailing}</div>}

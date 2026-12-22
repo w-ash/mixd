@@ -19,6 +19,7 @@ import type { NodeType } from "#/api/generated/model";
 
 export interface NodeCategoryConfig {
   Icon: LucideIcon;
+  /** CSS color; its value follows the theme. */
   accentColor: string;
   label: string;
 }
@@ -31,37 +32,37 @@ export interface NodeCategoryConfig {
 const CATEGORY_CONFIG = {
   source: {
     Icon: Database,
-    accentColor: "oklch(0.7 0.12 250)",
+    accentColor: "var(--color-node-source)",
     label: "Source",
   },
   enricher: {
     Icon: Sparkles,
-    accentColor: "oklch(0.7 0.14 300)",
+    accentColor: "var(--color-node-enricher)",
     label: "Enricher",
   },
   filter: {
     Icon: Filter,
-    accentColor: "oklch(0.75 0.14 55)",
+    accentColor: "var(--color-node-filter)",
     label: "Filter",
   },
   sorter: {
     Icon: ArrowUpDown,
-    accentColor: "oklch(0.8 0.14 85)",
+    accentColor: "var(--color-node-sorter)",
     label: "Sorter",
   },
   selector: {
     Icon: Target,
-    accentColor: "oklch(0.7 0.1 185)",
+    accentColor: "var(--color-node-selector)",
     label: "Selector",
   },
   combiner: {
     Icon: Merge,
-    accentColor: "oklch(0.7 0.14 350)",
+    accentColor: "var(--color-node-combiner)",
     label: "Combiner",
   },
   destination: {
     Icon: Send,
-    accentColor: "oklch(0.7 0.14 155)",
+    accentColor: "var(--color-node-destination)",
     label: "Destination",
   },
 } satisfies Record<NodeType, NodeCategoryConfig>;
@@ -115,12 +116,21 @@ export function resolveNodeCategory(
   return (declared && NODE_CONFIG[declared]) ?? getNodeCategory(nodeType);
 }
 
+/**
+ * Fit a whole pipeline in view, however long. The zoom stops at 100%, so a
+ * workflow of one node does not fill the canvas. The padding is in pixels.
+ */
+export const FIT_VIEW = { padding: 24, minZoom: 0.1, maxZoom: 1 } as const;
+
+/** Dots of a graph canvas, large enough to show when the graph is zoomed out. */
+export const CANVAS_DOTS = { gap: 40, size: 2 } as const;
+
 /** Color function for React Flow MiniMap nodes — maps category accent to a muted fill. */
 export function miniMapNodeColor(node: { type?: string }) {
   const accent = NODE_CONFIG[node.type ?? ""]?.accentColor;
   return accent
-    ? `color-mix(in oklch, ${accent} 35%, oklch(0.15 0.01 60))`
-    : "oklch(0.25 0.01 60)";
+    ? `color-mix(in srgb, ${accent} 60%, var(--color-surface-sunken))`
+    : "var(--color-border)";
 }
 
 /** Format a dotted node type into a human-readable display name (e.g. "by_metric" → "by metric"). */

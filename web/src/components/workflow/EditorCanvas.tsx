@@ -1,17 +1,18 @@
 import {
   Background,
-  BackgroundVariant,
   Controls,
   type EdgeTypes,
   MiniMap,
+  type Node,
   type NodeTypes,
   ReactFlow,
   useReactFlow,
+  useReactFlowStoreApi,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { SmartBezierEdge } from "@jalez/react-flow-smart-edge";
 import type { DragEvent } from "react";
-import { createContext, use, useCallback } from "react";
+import { createContext, use, useCallback, useEffect } from "react";
 
 import {
   BaseWorkflowNode,
@@ -19,11 +20,14 @@ import {
 } from "#/components/workflow/BaseWorkflowNode";
 import { type NodeSchemas, useNodeSchemas } from "#/hooks/useNodeSchemas";
 import {
+  CANVAS_DOTS,
+  FIT_VIEW,
   fallbackNodeHandles,
   getNodeCategory,
   miniMapNodeColor,
   NODE_CONFIG,
 } from "#/lib/workflow-config";
+import { openingViewport } from "#/lib/workflow-layout";
 import { useEditorStore } from "#/stores/editor-store";
 
 /**
@@ -69,7 +73,21 @@ export function EditorCanvas() {
   const selectNode = useEditorStore((s) => s.selectNode);
   const removeSelected = useEditorStore((s) => s.removeSelected);
 
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, setViewport } = useReactFlow();
+  const { viewportStore } = useReactFlowStoreApi();
+
+  // Frame a graph that is already loaded, and every layout applied later. A
+  // node dropped on a blank canvas leaves the view alone.
+  useEffect(() => {
+    const frame = (graph: Node[]) => {
+      if (graph.length === 0) return;
+      setViewport(openingViewport(graph, viewportStore.getState()));
+    };
+    frame(useEditorStore.getState().nodes);
+    return useEditorStore.subscribe((state, previous) => {
+      if (state.layoutRevision !== previous.layoutRevision) frame(state.nodes);
+    });
+  }, [setViewport, viewportStore]);
 
   const onDragOver = useCallback((event: DragEvent) => {
     event.preventDefault();
@@ -121,29 +139,13 @@ export function EditorCanvas() {
         elementsSelectable
         deleteKeyCode="Delete"
         onDelete={removeSelected}
-        fitView
+        minZoom={FIT_VIEW.minZoom}
         proOptions={{ hideAttribution: true }}
       >
         <Controls showInteractive={false} />
-        <MiniMap
-          zoomable
-          pannable
-          bgColor="oklch(0.1 0.01 60)"
-          maskColor="oklch(0.08 0.01 60 / 0.7)"
-          nodeColor={miniMapNodeColor}
-        />
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={20}
-          size={1}
-          color="oklch(0.25 0.01 60)"
-        />
+        <MiniMap zoomable pannable nodeColor={miniMapNodeColor} />
+        <Background {...CANVAS_DOTS} />
       </ReactFlow>
     </NodeSchemasContext>
   );
 }
-
-// Need Node type for onNodeClick
-type Node = Parameters<
-  NonNullable<React.ComponentProps<typeof ReactFlow>["onNodeClick"]>
->[1];

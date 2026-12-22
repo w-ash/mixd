@@ -32,7 +32,7 @@ export function EmptyState({
       {description && (
         <p className="max-w-sm text-sm text-text-muted">{description}</p>
       )}
-      {action && <div className="mt-2">{action}</div>}
+      {action && <div className="action-row mt-2 justify-center">{action}</div>}
     </div>
   );
 }

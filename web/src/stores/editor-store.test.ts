@@ -1,4 +1,9 @@
-import { type Edge, EdgeChangeset, type Node } from "@xyflow/react";
+import {
+  type Edge,
+  EdgeChangeset,
+  type Node,
+  NodeChangeset,
+} from "@xyflow/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigFieldSchema } from "#/api/generated/model";
@@ -179,5 +184,71 @@ describe("task_ref upkeep on structural edits", () => {
       exclusion_source: "src_2",
       limit: 10,
     });
+  });
+});
+
+describe("loadWorkflow", () => {
+  /** A chain of filters, each fed by the one before it. */
+  const chain = (...tasks: [id: string, plays: number][]) => ({
+    id: "w",
+    name: "Weekly",
+    tasks: tasks.map(([id, min_plays], i) => ({
+      id,
+      type: "filter.by_plays",
+      config: { min_plays },
+      upstream: i > 0 ? [tasks[i - 1][0]] : [],
+    })),
+  });
+  const state = () => useEditorStore.getState();
+
+  /** Load a workflow, report its nodes' sizes as the canvas does, and wait. */
+  async function open(definition: ReturnType<typeof chain>) {
+    const { layoutRevision } = state();
+    state().loadWorkflow(definition, "wf-1");
+    state().onNodesChange(
+      new NodeChangeset(
+        state().nodes.map(({ id }) => ({
+          id,
+          type: "dimensions",
+          dimensions: { width: 280, height: 60 },
+        })),
+      ),
+    );
+    await vi.waitUntil(() => state().layoutRevision > layoutRevision);
+  }
+
+  beforeEach(() => state().resetWorkflow());
+
+  it("keeps the canvas as the user left it when the open workflow reloads", async () => {
+    await open(chain(["a", 1], ["b", 1]));
+    const { layoutRevision } = state();
+    useEditorStore.setState({
+      nodes: state().nodes.map((n) => ({ ...n, position: { x: 7, y: 9 } })),
+      selectedNodeId: "b",
+      isDirty: true,
+    });
+
+    state().loadWorkflow(chain(["a", 1], ["b", 5]), "wf-1");
+    expect(state().nodes.map((n) => n.position)).toEqual([
+      { x: 7, y: 9 },
+      { x: 7, y: 9 },
+    ]);
+    expect(state().nodes[1].data.config).toEqual({ min_plays: 5 });
+    expect(state()).toMatchObject({
+      layoutRevision,
+      isAwaitingLayout: false,
+      selectedNodeId: "b",
+      isDirty: false,
+    });
+  });
+
+  it("lays the graph out again when a reload brings a step with no place yet", async () => {
+    await open(chain(["a", 1]));
+
+    await open(chain(["a", 1], ["b", 1]));
+
+    // Each step starts 48px after the measured end of the one before it.
+    const [a, b] = state().nodes;
+    expect(b.position.x - a.position.x).toBe(280 + 48);
   });
 });

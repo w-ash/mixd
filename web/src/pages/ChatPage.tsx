@@ -8,8 +8,9 @@ import { useChatStore } from "#/stores/chat-store";
 
 // MobileShell chrome to subtract from the viewport so the message list
 // scrolls internally instead of the page: header is h-14 (56px) and main's
-// vertical padding is py-6 top (24px) + pb-24 bottom (96px) = 176px = 11rem.
-const CHAT_HEIGHT_CLASS = "h-[calc(100svh-11rem)]";
+// vertical padding is 24px top + 96px bottom = 176px = 11rem, plus the inset
+// under the nav on devices that have one.
+const CHAT_HEIGHT_CLASS = "h-[calc(100svh-11rem-env(safe-area-inset-bottom))]";
 
 /**
  * Full-screen chat route for mobile. Desktop has no dedicated route — the

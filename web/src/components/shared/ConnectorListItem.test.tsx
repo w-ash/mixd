@@ -72,7 +72,7 @@ describe("ConnectorListItem", () => {
     );
 
     const outerDiv = container.firstElementChild as HTMLElement;
-    expect(outerDiv.className).toContain("opacity-75");
+    expect(outerDiv.className).toContain("border-dashed");
   });
 
   it("does not apply muted styling by default", () => {
@@ -83,6 +83,6 @@ describe("ConnectorListItem", () => {
     );
 
     const outerDiv = container.firstElementChild as HTMLElement;
-    expect(outerDiv.className).not.toContain("opacity-75");
+    expect(outerDiv.className).not.toContain("border-dashed");
   });
 });

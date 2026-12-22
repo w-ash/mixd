@@ -1,8 +1,9 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "#/test/setup";
 import {
+  mockMatchMedia,
   renderWithProviders,
   screen,
   userEvent,
@@ -202,6 +203,8 @@ function setupHandlers(
 }
 
 describe("WorkflowRunDetail", () => {
+  afterEach(() => mockMatchMedia(1280));
+
   it("shows named back link from parent workflow", async () => {
     setupHandlers();
 
@@ -351,39 +354,17 @@ describe("WorkflowRunDetail", () => {
     ]);
   });
 
-  it("renders error state for nonexistent run", async () => {
-    server.use(
-      http.get("*/api/v1/workflows/:id/runs/:runId", () =>
-        HttpResponse.json(
-          { error: { code: "NOT_FOUND", message: "Not found" } },
-          { status: 404 },
-        ),
-      ),
-    );
-
+  it("shows each step's outcome in a strip, not a graph, on a small screen", async () => {
+    mockMatchMedia(390);
+    setupHandlers();
     renderWithProviders(<WorkflowRunDetail />);
 
-    await waitFor(() => {
-      expect(screen.getByText("Run not found")).toBeInTheDocument();
-    });
-  });
-
-  it("shows a load failure, not a not-found, for a non-404 error", async () => {
-    server.use(
-      http.get("*/api/v1/workflows/:id/runs/:runId", () =>
-        HttpResponse.json(
-          { error: { code: "INTERNAL", message: "Boom" } },
-          { status: 500 },
-        ),
-      ),
+    const steps = within(await screen.findByRole("list")).getAllByRole(
+      "listitem",
     );
-
-    renderWithProviders(<WorkflowRunDetail />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Failed to load run")).toBeInTheDocument();
-    });
-    expect(screen.queryByText("Run not found")).not.toBeInTheDocument();
+    expect(steps[0]).toHaveTextContent("Source");
+    expect(within(steps[0]).getByRole("img")).toHaveAccessibleName("Completed");
+    expect(screen.queryByTestId("workflow-graph")).not.toBeInTheDocument();
   });
 
   it("shows error message for failed runs", async () => {

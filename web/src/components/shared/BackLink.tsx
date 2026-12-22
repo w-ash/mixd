@@ -35,7 +35,7 @@ export function BackLink({ to, children }: BackLinkProps) {
   return (
     <Link
       to={cameFromList ? from : to}
-      className="mb-4 inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-text transition-colors"
+      className="mb-4 inline-flex items-center gap-1.5 pointer-coarse:-mt-3 pointer-coarse:mb-1 pointer-coarse:py-3 text-sm text-text-muted hover:text-text transition-colors"
     >
       <ArrowLeft className="size-3.5" />
       {children}

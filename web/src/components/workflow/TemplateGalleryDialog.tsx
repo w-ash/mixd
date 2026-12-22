@@ -78,7 +78,7 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError, error } =
+  const { data, isLoading, isLoadingError, error } =
     useListWorkflowTemplatesApiV1WorkflowsTemplatesGet({
       query: { enabled: open },
     });
@@ -123,7 +123,7 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
       <div className="mt-4 max-h-[60vh] overflow-y-auto">
         <QueryStates
           loading={isLoading}
-          isError={isError}
+          isError={isLoadingError}
           error={error}
           errorHeading="Failed to load templates"
           skeleton={

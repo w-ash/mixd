@@ -8,7 +8,7 @@
 import { ChevronDown, ChevronUp, Eye, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import {
   type PreviewResult,
   useWorkflowPreview,
@@ -176,22 +176,20 @@ export function PreviewPanel() {
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
+          <IconButton
+            label="Collapse"
             size="icon-xs"
             onClick={() => setIsOpen(false)}
-            aria-label="Collapse"
           >
             <ChevronDown className="size-3" />
-          </Button>
-          <Button
-            variant="ghost"
+          </IconButton>
+          <IconButton
+            label="Close preview"
             size="icon-xs"
             onClick={handleClose}
-            aria-label="Close preview"
           >
             <X className="size-3" />
-          </Button>
+          </IconButton>
         </div>
       </div>
 
@@ -199,7 +197,7 @@ export function PreviewPanel() {
       <div className="flex-1 overflow-y-auto p-4">
         {/* Banner */}
         <div className="mb-3 rounded border border-primary/20 bg-primary/5 px-3 py-1.5">
-          <p className="font-body text-[11px] text-primary/80">
+          <p className="font-body text-[11px] text-primary">
             Preview mode — no playlists were modified
           </p>
         </div>

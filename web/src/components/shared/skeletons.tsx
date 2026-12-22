@@ -110,26 +110,39 @@ export function CardGridSkeleton({
   );
 }
 
-/** The detail-page header stanza: title bar + subtitle bar. */
+interface DetailHeaderSkeletonProps {
+  subtitleWidth?: string;
+  /** Keep the row that labelled actions take under the title on phones. */
+  hasActions?: boolean;
+}
+
+/** The PageHeader stanza of a detail page, at the height the header takes. */
 export function DetailHeaderSkeleton({
   subtitleWidth = "w-96",
-}: {
-  subtitleWidth?: string;
-}) {
+  hasActions = false,
+}: DetailHeaderSkeletonProps) {
   return (
-    <div className="space-y-2">
-      <Skeleton className="h-8 w-64" />
-      <Skeleton className={cn("h-4", subtitleWidth)} />
+    <div className="mb-8 border-b border-border-muted pb-6">
+      <div className="flex h-9 items-center">
+        <Skeleton className="h-7 w-64" />
+      </div>
+      <div className="mt-1 flex h-6 items-center">
+        <Skeleton className={cn("h-4", subtitleWidth)} />
+      </div>
+      {hasActions && <Skeleton className="mt-4 h-11 w-full sm:hidden" />}
     </div>
   );
 }
 
 /** An entity detail page while it loads: header stanza above its section cards. */
-export function DetailSkeleton({ cards }: { cards: number }) {
+export function DetailSkeleton({
+  cards,
+  ...header
+}: { cards: number } & DetailHeaderSkeletonProps) {
   return (
     <div className="space-y-6">
-      <DetailHeaderSkeleton subtitleWidth="w-48" />
-      <CardGridSkeleton count={cards} gridClassName="grid-cols-2" />
+      <DetailHeaderSkeleton subtitleWidth="w-48" {...header} />
+      <CardGridSkeleton count={cards} gridClassName="md:grid-cols-2" />
     </div>
   );
 }

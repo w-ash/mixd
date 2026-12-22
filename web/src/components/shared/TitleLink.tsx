@@ -26,7 +26,8 @@ export function TitleLink({
       to={to}
       viewTransition={viewTransition}
       state={state}
-      className="block truncate font-display text-sm font-medium text-text transition-colors hover:text-primary"
+      // Under touch, the target grows to 44px and the row keeps its height.
+      className="block truncate font-display text-sm font-medium text-text transition-colors hover:text-primary pointer-coarse:-my-3 pointer-coarse:py-3"
     >
       {children}
     </Link>

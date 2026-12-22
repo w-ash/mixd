@@ -1,7 +1,6 @@
 import { type ReactNode, useRef } from "react";
 
 import { useContainerQuery } from "#/hooks/useContainerQuery";
-import { cn } from "#/lib/utils";
 
 /** Below this content width, table columns become unreadable (Tailwind `@2xl`). */
 const TABLE_MIN_WIDTH_PX = 672;
@@ -9,7 +8,8 @@ const TABLE_MIN_WIDTH_PX = 672;
 interface ResponsiveTableProps {
   /**
    * Tabular layout shown when the *content area* is wide enough (≥ 672px).
-   * Typically a `<Table>` from `#/components/ui/table` with full columns.
+   * Typically a `<Table>` from `#/components/ui/table`, whose cells say with
+   * `fit` which column flexes and which hide first.
    */
   table: ReactNode;
   /**
@@ -41,7 +41,7 @@ export function ResponsiveTable({
   const isWide = useContainerQuery(wrapperRef, TABLE_MIN_WIDTH_PX);
 
   return (
-    <div ref={wrapperRef} className={cn("@container/table", className)}>
+    <div ref={wrapperRef} className={className}>
       {isWide ? table : cards}
     </div>
   );

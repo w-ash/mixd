@@ -118,7 +118,7 @@ export default function WorkflowEditor() {
 
   return (
     <ReactFlowProvider>
-      <div className="flex h-[calc(100vh-3.5rem)] flex-col">
+      <div className="flex h-[calc(100svh-4rem)] flex-col overflow-hidden rounded-lg border border-border">
         <EditorToolbar />
         <div className="flex flex-1 overflow-hidden">
           <NodePalette />

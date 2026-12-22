@@ -121,7 +121,7 @@ test.describe("Workflow save feedback", () => {
     });
 
     await test.step("save", async () => {
-      await page.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Workflow saved")).toBeVisible();
     });
 
@@ -163,11 +163,11 @@ test.describe("Workflow run feedback", () => {
     await expect(table.getByText("Weekly Obsessions")).toBeVisible();
 
     await test.step("the row flips to running immediately", async () => {
-      await table.getByTitle("Run workflow").click();
+      await table.getByLabel("Run workflow").click();
       // In-tab execution state carries this one; the start-invalidation that
       // serves *other* surfaces is pinned by the third test below and by
       // `useWorkflowExecution.test.ts`.
-      await expect(table.getByTitle("Workflow is running")).toBeVisible();
+      await expect(table.getByLabel("Workflow is running")).toBeVisible();
     });
 
     await test.step("the row settles once the run completes", async () => {
@@ -219,11 +219,11 @@ test.describe("Workflow run feedback", () => {
     const table = page.getByRole("table");
 
     await expect(table.getByText("Deep Cuts")).toBeVisible();
-    await expect(table.getByTitle("Workflow is running")).toBeVisible();
+    await expect(table.getByLabel("Workflow is running")).toBeVisible();
     // Live state wins over the stale "Completed" the row was serving.
     await expect(table.getByText("Completed")).toHaveCount(0);
     // The other row is unaffected — the active-run guard is per-workflow.
-    await expect(table.getByTitle("Run workflow")).toBeEnabled();
+    await expect(table.getByLabel("Run workflow")).toBeEnabled();
   });
 
   test("the run detail page follows a live run instead of freezing", async ({

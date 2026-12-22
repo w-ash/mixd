@@ -1,21 +1,20 @@
-import { ExternalLink, HelpCircle } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Link, useParams } from "react-router";
 
-import { ApiError } from "#/api/client";
+import { isNotFound } from "#/api/client";
 import { useGetArtistDetailApiV1ArtistsArtistIdGet } from "#/api/generated/artists/artists";
 import { ArtistTracksSection } from "#/components/artist/ArtistTracksSection";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { BackLink } from "#/components/shared/BackLink";
 import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
+import { DetailFallback } from "#/components/shared/DetailFallback";
 import { DetailField, DetailSection } from "#/components/shared/detail";
-import { EmptyState } from "#/components/shared/EmptyState";
 import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
 import {
   MatchMethodBadge,
   PrimaryBadge,
   SMALL_BADGE,
 } from "#/components/shared/MappingBadges";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
 import { DetailSkeleton } from "#/components/shared/skeletons";
 import { Badge } from "#/components/ui/badge";
 import { useArtistFavorite } from "#/hooks/useArtistFavorite";
@@ -48,42 +47,33 @@ export function ArtistDetail() {
   const { id } = useParams<{ id: string }>();
   const artistId = id ?? "";
 
-  const { data, isLoading, isError, error } =
-    useGetArtistDetailApiV1ArtistsArtistIdGet(artistId, {
-      query: { staleTime: 2 * 60_000 },
-    });
+  const { data, error } = useGetArtistDetailApiV1ArtistsArtistIdGet(artistId, {
+    query: { staleTime: 2 * 60_000 },
+  });
 
   const { toggle } = useArtistFavorite();
 
-  // The tracks section mounts under the skeleton rather than after it: its
-  // query is independent of this one, so making it wait would serialize two
-  // requests that can run together.
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <DetailSkeleton cards={2} />
-        <TracksSection artistId={artistId} />
-      </div>
-    );
-  }
+  const artist = data?.status === 200 ? data.data : undefined;
+  const back = <BackLink to="/artists">Artists</BackLink>;
 
-  if (isError) {
-    const is404 = error instanceof ApiError && error.status === 404;
-    if (!is404)
-      return <QueryErrorState error={error} heading="Failed to load artist" />;
-
+  if (!artist || isNotFound(error)) {
     return (
-      <EmptyState
-        icon={<HelpCircle className="size-10" />}
-        heading="Artist not found"
-        description="This artist doesn't exist or has been removed."
-        role="alert"
+      <DetailFallback
+        noun="artist"
+        error={error}
+        back={back}
+        // The tracks section mounts under the skeleton rather than after it:
+        // its query is independent of this one, so making it wait would
+        // serialize two requests that can run together.
+        skeleton={
+          <div className="space-y-4">
+            <DetailSkeleton cards={2} />
+            <TracksSection artistId={artistId} />
+          </div>
+        }
       />
     );
   }
-
-  const artist = data?.status === 200 ? data.data : undefined;
-  if (!artist) return null;
 
   const isFavorited = artist.is_favorited ?? false;
   const mappings = artist.connector_mappings ?? [];
@@ -92,8 +82,8 @@ export function ArtistDetail() {
 
   return (
     <div>
-      <title>{artist.name} — Mixd</title>
-      <BackLink to="/artists">Artists</BackLink>
+      <title>{`${artist.name} — Mixd`}</title>
+      {back}
 
       <PageHeader
         title={artist.name}
@@ -132,7 +122,7 @@ export function ArtistDetail() {
         </DetailField>
       </dl>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Connector mappings — one row per service that knows this artist */}
         <DetailSection title="Connectors">
           {mappings.length === 0 ? (

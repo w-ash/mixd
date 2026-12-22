@@ -13,8 +13,8 @@ import {
   useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet,
   useRevertWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionRevertPost,
 } from "#/api/generated/workflows/workflows";
-import { Button } from "#/components/ui/button";
 import { DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import { IconButton } from "#/components/ui/icon-button";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { WorkflowDiff } from "#/components/workflow/WorkflowDiff";
 import { formatDateTime } from "#/lib/format";
@@ -95,9 +95,9 @@ export function VersionHistory({ workflowId }: { workflowId: string }) {
               onOpenChange={(open) => setDiffVersion(open ? v.version : null)}
               className="max-w-5xl"
               trigger={
-                <Button variant="ghost" size="icon-xs" title="View diff">
+                <IconButton label="View diff" size="icon-xs">
                   <Eye className="size-3" />
-                </Button>
+                </IconButton>
               }
             >
               <DialogHeader>
@@ -105,14 +105,13 @@ export function VersionHistory({ workflowId }: { workflowId: string }) {
               </DialogHeader>
               <WorkflowDiff workflowId={workflowId} version={v.version} />
             </ResponsiveDialog>
-            <Button
-              variant="ghost"
+            <IconButton
+              label="Restore this version"
               size="icon-xs"
-              title="Restore this version"
               onClick={() => handleRevert(v.version)}
             >
               <RotateCcw className="size-3" />
-            </Button>
+            </IconButton>
           </div>
         </div>
       ))}

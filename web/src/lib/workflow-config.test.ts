@@ -68,6 +68,6 @@ describe("miniMapNodeColor", () => {
   });
 
   it("returns the neutral fill when the type is unknown", () => {
-    expect(miniMapNodeColor({})).toBe("oklch(0.25 0.01 60)");
+    expect(miniMapNodeColor({})).toBe("var(--color-border)");
   });
 });

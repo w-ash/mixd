@@ -317,6 +317,29 @@ const COMPLETED_RUN = runDetail({
   })),
 });
 
+/** A run whose output carries more metrics than a narrow table can show. */
+export const manyMetricsRun = runDetail({
+  ...COMPLETED_RUN,
+  metric_columns: [
+    "total_plays",
+    "lastfm_user_playcount",
+    "lastfm_global_playcount",
+    "lastfm_listeners",
+    "spotify_popularity",
+  ],
+  output_tracks: LIBRARY.map((track, i) => ({
+    title: track.title,
+    artists: formatArtists(track.artists),
+    metrics: {
+      total_plays: track.total_plays,
+      lastfm_user_playcount: track.total_plays,
+      lastfm_global_playcount: 4_812_330 + i * 91_007,
+      lastfm_listeners: 612_045 + i * 7_919,
+      spotify_popularity: 71 - i,
+    },
+  })),
+});
+
 const VERSIONS: WorkflowVersionSchema[] = [2, 1].map((version) => ({
   id: `version-${version}`,
   workflow_id: WF_A,
@@ -340,6 +363,8 @@ const NODE_TYPES: NodeTypeInfoSchema[] = [
   type,
   category: category as NodeTypeInfoSchema["category"],
   description,
+  input_type: category === "source" ? null : "tracklist",
+  output_type: category === "destination" ? "playlist_id" : "tracklist",
   config_fields: [],
 }));
 

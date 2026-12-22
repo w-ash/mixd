@@ -8,7 +8,8 @@ vi.mock("@jalez/react-flow-smart-edge", () => ({
   SmartBezierEdge: () => null,
 }));
 
-vi.mock("@xyflow/react", () => ({
+vi.mock("@xyflow/react", async (importActual) => ({
+  ...(await importActual<typeof import("@xyflow/react")>()),
   ReactFlow: ({ children }: { children?: React.ReactNode }) => (
     <div data-testid="react-flow">{children}</div>
   ),
@@ -21,6 +22,9 @@ vi.mock("@xyflow/react", () => ({
   MiniMap: () => null,
   Handle: () => null,
   Position: { Left: "left", Right: "right" },
+  useReactFlowStoreApi: () => ({
+    viewportStore: { getState: () => ({ width: 800, height: 600 }) },
+  }),
   useReactFlow: () => ({
     fitView: vi.fn(),
     screenToFlowPosition: vi.fn().mockReturnValue({ x: 0, y: 0 }),

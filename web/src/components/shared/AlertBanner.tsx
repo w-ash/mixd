@@ -30,11 +30,11 @@ export function AlertBanner({
     <div
       role="alert"
       className={cn(
-        "flex items-start gap-2.5 rounded-md border-l-2 border-secondary bg-secondary/10 px-4 py-3",
+        "flex items-start gap-2.5 rounded-md border-l-2 border-status-warning bg-status-warning/10 px-4 py-3",
         className,
       )}
     >
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-secondary" />
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
       <div className="min-w-0">
         <p className="font-display text-sm text-text">{title}</p>
         {detail && (

@@ -27,7 +27,12 @@ import {
 import type { SortField } from "#/hooks/useLibraryFilters";
 import { SORT_LABELS } from "#/hooks/useLibraryFilters";
 import type { SelectionSet } from "#/hooks/useSelectionSet";
-import { formatCount, formatDuration, formatRelativeTime } from "#/lib/format";
+import {
+  formatArtists,
+  formatCount,
+  formatDuration,
+  formatRelativeTime,
+} from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 
 const TAGS_PREVIEW_CAP = 3;
@@ -174,40 +179,42 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
               <TableHead className="w-8">
                 <span className="sr-only">Liked</span>
               </TableHead>
-              <SortableHead field="title" sort={headSort}>
+              <SortableHead
+                field="title"
+                sort={headSort}
+                fit="flex"
+                className="w-3/5"
+              >
                 Title
               </SortableHead>
-              <TableHead>Artist</TableHead>
-              {/* Column priority: Album/Tags yield below 2xl so the
-                  play columns (the default sort) stay in view without
-                  horizontal scrolling. */}
-              <TableHead className="hidden w-48 2xl:table-cell">
-                Album
+              <TableHead fit="flex" className="w-2/5">
+                Artist
               </TableHead>
+              <TableHead fit="hide-first">Album</TableHead>
               <SortableHead
                 field="duration"
                 sort={headSort}
-                className="w-20 text-right"
+                className="text-right"
               >
                 Duration
               </SortableHead>
               <SortableHead
                 field="plays"
                 sort={headSort}
-                className="w-16 text-right"
+                className="text-right"
               >
                 Plays
               </SortableHead>
-              <SortableHead
-                field="last_played"
-                sort={headSort}
-                className="w-28"
-              >
+              <SortableHead field="last_played" sort={headSort}>
                 Last Played
               </SortableHead>
-              <TableHead className="w-10 text-center">Pref</TableHead>
-              <TableHead className="hidden w-48 2xl:table-cell">Tags</TableHead>
-              <TableHead className="w-24 text-center">Sources</TableHead>
+              <TableHead fit="hide-second" className="text-center">
+                Pref
+              </TableHead>
+              <TableHead fit="hide-first">Tags</TableHead>
+              <TableHead fit="hide-second" className="text-center">
+                Sources
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -239,9 +246,8 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                     />
                   )}
                 </TableCell>
-                {/* Title — truncated so one long title can't push the
-                    play columns past the viewport edge. */}
-                <TableCell className="max-w-96 truncate" title={track.title}>
+                {/* Title */}
+                <TableCell fit="flex" className="w-3/5" title={track.title}>
                   <Link
                     to={`/library/${track.id}`}
                     viewTransition
@@ -251,11 +257,19 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                   </Link>
                 </TableCell>
                 {/* Artist */}
-                <TableCell className="text-text-muted text-sm truncate max-w-48">
+                <TableCell
+                  fit="flex"
+                  className="w-2/5 text-text-muted text-sm"
+                  title={formatArtists(track.artists)}
+                >
                   <ArtistCredits artists={track.artists} />
                 </TableCell>
                 {/* Album */}
-                <TableCell className="hidden max-w-48 truncate text-text-muted text-sm 2xl:table-cell">
+                <TableCell
+                  fit="hide-first"
+                  className="max-w-48 truncate text-text-muted text-sm"
+                  title={track.album ?? undefined}
+                >
                   {track.album ?? "—"}
                 </TableCell>
                 {/* Duration */}
@@ -268,7 +282,7 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                 </TableCell>
                 {/* Last Played */}
                 <TableCell
-                  className="whitespace-nowrap text-text-muted text-sm"
+                  className="text-text-muted text-sm"
                   title={track.last_played ?? undefined}
                 >
                   {track.last_played
@@ -276,19 +290,19 @@ export function TrackTable({ tracks, selection, sort }: TrackTableProps) {
                     : "—"}
                 </TableCell>
                 {/* Preference */}
-                <TableCell className="w-10 text-center">
+                <TableCell fit="hide-second" className="text-center">
                   {track.preference && (
                     <PreferenceBadge state={track.preference} />
                   )}
                 </TableCell>
                 {/* Tags */}
-                <TableCell className="hidden w-48 2xl:table-cell">
+                <TableCell fit="hide-first">
                   {track.tags && track.tags.length > 0 && (
                     <TagRowChips tags={track.tags} />
                   )}
                 </TableCell>
                 {/* Sources */}
-                <TableCell className="w-24">
+                <TableCell fit="hide-second">
                   <span className="flex justify-center gap-1">
                     {track.connector_names.map((name) => (
                       <ConnectorIcon key={name} name={name} labelHidden />

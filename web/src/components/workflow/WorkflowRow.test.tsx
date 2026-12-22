@@ -47,9 +47,9 @@ describe("WorkflowRow", () => {
         "href",
         `/workflows/${wf.id}`,
       );
-      expect(screen.getByTitle("Edit workflow")).toBeInTheDocument();
-      expect(screen.getByTitle("Duplicate workflow")).toBeInTheDocument();
-      expect(screen.getByTitle("Run workflow")).toBeInTheDocument();
+      expect(screen.getByLabelText("Edit workflow")).toBeInTheDocument();
+      expect(screen.getByLabelText("Duplicate workflow")).toBeInTheDocument();
+      expect(screen.getByLabelText("Run workflow")).toBeInTheDocument();
     },
   );
 
@@ -63,7 +63,7 @@ describe("WorkflowRow", () => {
       />,
     );
 
-    expect(screen.getByTitle("Edit workflow").closest("a")).toHaveAttribute(
+    expect(screen.getByLabelText("Edit workflow").closest("a")).toHaveAttribute(
       "href",
       `/workflows/${wf.id}/edit`,
     );
@@ -161,7 +161,10 @@ describe("WorkflowRow", () => {
       );
 
       expect(screen.getByText("Running")).toBeInTheDocument();
-      expect(screen.getByTitle("Workflow is running")).toBeDisabled();
+      expect(screen.getByLabelText("Workflow is running")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     });
 
     it("prefers the live state over a stale completed last_run", () => {
@@ -205,7 +208,7 @@ describe("WorkflowRow", () => {
         </Table>,
       );
 
-      expect(screen.getByTitle("Run workflow")).toBeEnabled();
+      expect(screen.getByLabelText("Run workflow")).toBeEnabled();
     });
 
     it("disables other rows while this tab streams a different workflow", () => {
@@ -222,7 +225,7 @@ describe("WorkflowRow", () => {
         </Table>,
       );
 
-      expect(screen.getByTitle("Run workflow")).toBeDisabled();
+      expect(screen.getByLabelText("Run workflow")).toBeDisabled();
     });
   });
 });

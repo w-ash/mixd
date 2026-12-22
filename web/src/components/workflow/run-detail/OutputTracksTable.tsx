@@ -2,6 +2,7 @@ import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { TableCard } from "#/components/shared/TableCard";
 import {
+  type ColumnFit,
   Table,
   TableBody,
   TableCell,
@@ -57,6 +58,12 @@ function OutputTrackCard({
   );
 }
 
+/** The first metrics always show; the rest yield before the title gets cramped. */
+function metricFit(index: number): ColumnFit | undefined {
+  if (index < 2) return undefined;
+  return index < 4 ? "hide-second" : "hide-first";
+}
+
 /** Output tracks table showing the final playlist result with dynamic metric columns. */
 export function OutputTracksTable({
   tracks,
@@ -88,10 +95,18 @@ export function OutputTracksTable({
             <TableHeader>
               <TableRow>
                 <TableHead className="w-12 text-right">#</TableHead>
-                <TableHead>Title</TableHead>
-                <TableHead>Artist</TableHead>
-                {metricColumns.map((col) => (
-                  <TableHead key={col} className="text-right">
+                <TableHead fit="flex" className="w-3/5">
+                  Title
+                </TableHead>
+                <TableHead fit="flex" className="w-2/5">
+                  Artist
+                </TableHead>
+                {metricColumns.map((col, index) => (
+                  <TableHead
+                    key={col}
+                    fit={metricFit(index)}
+                    className="text-right"
+                  >
                     {formatMetricHeader(col)}
                   </TableHead>
                 ))}
@@ -103,14 +118,26 @@ export function OutputTracksTable({
                   <TableCell className="text-right font-mono text-xs tabular-nums text-text-faint">
                     {(track.rank as number) ?? i + 1}
                   </TableCell>
-                  <TableCell className="font-medium text-text">
+                  <TableCell
+                    fit="flex"
+                    className="w-3/5 font-medium text-text"
+                    title={String(track.title ?? "")}
+                  >
                     {String(track.title ?? "")}
                   </TableCell>
-                  <TableCell className="text-text-muted">
+                  <TableCell
+                    fit="flex"
+                    className="w-2/5 text-text-muted"
+                    title={String(track.artists ?? "")}
+                  >
                     {String(track.artists ?? "")}
                   </TableCell>
-                  {metricColumns.map((col) => (
-                    <TableCell key={col} className={numericCellClass}>
+                  {metricColumns.map((col, index) => (
+                    <TableCell
+                      key={col}
+                      fit={metricFit(index)}
+                      className={numericCellClass}
+                    >
                       {formatMetricValue(
                         (track.metrics as Record<string, unknown>)?.[col],
                       )}

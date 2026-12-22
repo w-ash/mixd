@@ -78,7 +78,7 @@ export function BaseWorkflowNode({
       : data.diffStatus === "removed"
         ? "ring-2 ring-destructive/60 opacity-50 line-through"
         : data.diffStatus === "modified"
-          ? "ring-2 ring-[oklch(0.8_0.14_85)]/60"
+          ? "ring-2 ring-status-warning/60"
           : undefined;
 
   return (
@@ -88,7 +88,7 @@ export function BaseWorkflowNode({
       )}
       <div
         className={cn(
-          "relative flex min-w-[180px] max-w-[280px] items-start gap-3 rounded-lg border bg-surface-elevated px-3 py-2.5 shadow-elevated transition-all duration-300",
+          "relative flex min-w-[140px] max-w-[280px] items-start gap-2.5 rounded-lg border bg-surface-elevated px-3 py-2.5 shadow-elevated transition-all duration-300",
           statusStyle?.border ?? "border-border",
           statusStyle?.glow,
           data.selected && "ring-2 ring-primary",
@@ -112,24 +112,22 @@ export function BaseWorkflowNode({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-display text-xs font-medium text-text">
-              {label}
-            </span>
-            <span className="font-mono text-[10px] text-text-faint">
-              {data.taskId}
-            </span>
-          </div>
+          <p className="font-display text-[13px] leading-tight font-medium text-text">
+            {label}
+          </p>
+          <p className="truncate font-mono text-[11px] text-text-faint">
+            {data.taskId}
+          </p>
           {/* Execution status line — track counts or error */}
           {status === "completed" &&
           data.inputTrackCount != null &&
           data.outputTrackCount != null ? (
-            <p className="mt-0.5 font-mono text-[10px] text-status-connected">
-              {data.inputTrackCount} &rarr; {data.outputTrackCount} tracks
+            <p className="mt-0.5 font-mono text-[11px] text-status-connected">
+              {data.inputTrackCount} &rarr; {data.outputTrackCount}
             </p>
           ) : status === "failed" && data.errorMessage ? (
             <p
-              className="mt-0.5 truncate font-mono text-[10px] text-destructive"
+              className="mt-0.5 truncate font-mono text-[11px] text-destructive"
               title={data.errorMessage}
             >
               {data.errorMessage}
@@ -139,7 +137,7 @@ export function BaseWorkflowNode({
               {configEntries.map(({ key, value }) => (
                 <p
                   key={key}
-                  className="truncate font-mono text-[10px] text-text-muted"
+                  className="truncate font-mono text-[11px] text-text-muted"
                 >
                   <span className="text-text-faint">{key}:</span> {value}
                 </p>

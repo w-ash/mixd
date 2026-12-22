@@ -11,11 +11,11 @@ import { PlaylistChangesPanel } from "./PlaylistChangesPanel";
  * Desktop column template for the grid that hosts NodeExecutionRow items.
  * The rows subgrid into these tracks (order, name, status, duration,
  * counts, chevron) — keep this in sync with the cells rendered below.
- * Below `lg:` the parent falls back to one column and each row lays out
+ * Below `sm:` the parent falls back to one column and each row lays out
  * as a wrapping flex line instead.
  */
 export const NODE_ROW_GRID_COLS =
-  "lg:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto]";
+  "sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto]";
 
 /** Single node row with expand/collapse for details. */
 export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
@@ -30,7 +30,7 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
 
   const containerClass = cn(
     "col-span-full flex flex-wrap items-center gap-x-4 gap-y-2",
-    "lg:grid lg:grid-cols-subgrid",
+    "sm:grid sm:grid-cols-subgrid",
     "rounded-lg border border-border bg-surface-elevated px-4 py-3",
     hasDetails && "cursor-pointer",
   );
@@ -39,8 +39,11 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
     ? {
         onClick: toggle,
         onKeyDown: (e: React.KeyboardEvent) => {
-          if (e.key === "Enter" || e.key === " ") toggle();
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          toggle();
         },
+        "aria-expanded": expanded,
         role: "button" as const,
         tabIndex: 0,
       }
@@ -48,10 +51,10 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
 
   return (
     <div className={containerClass} {...interactiveProps}>
-      <span className="font-mono text-xs text-text-faint">
+      <span className="w-4 font-mono text-xs text-text-faint">
         {node.execution_order}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2rem)]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-display text-sm font-medium text-text">
             {node.node_id}
@@ -72,17 +75,20 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
           </p>
         )}
       </div>
-      <RunStatusBadge status={node.status} className="justify-self-end" />
+      <RunStatusBadge
+        status={node.status}
+        className="justify-self-end max-sm:ml-8"
+      />
       <span className={numericCellClass}>
         {formatDuration(node.duration_ms || undefined)}
       </span>
       {node.input_track_count != null && node.output_track_count != null && (
-        <span className={cn(numericCellClass, "lg:col-start-5")}>
+        <span className={cn(numericCellClass, "sm:col-start-5")}>
           {node.input_track_count} &rarr; {node.output_track_count}
         </span>
       )}
       {hasDetails && (
-        <span className="text-text-faint lg:col-start-6">
+        <span className="text-text-faint max-sm:ml-auto sm:col-start-6">
           {expanded ? (
             <ChevronDown className="size-3.5" />
           ) : (
@@ -91,7 +97,7 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
         </span>
       )}
       {expanded && (
-        <div className="w-full lg:col-span-full">
+        <div className="w-full sm:col-span-full">
           <PlaylistChangesPanel node={node} />
         </div>
       )}

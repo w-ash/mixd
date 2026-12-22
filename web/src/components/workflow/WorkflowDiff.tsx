@@ -86,7 +86,7 @@ export function WorkflowDiff({ workflowId, version }: WorkflowDiffProps) {
           Removed ({diff.removed.length})
         </span>
         <span className="flex items-center gap-1.5 font-display text-[10px] text-text-muted">
-          <span className="inline-block size-2.5 rounded-full bg-[oklch(0.8_0.14_85)]/60" />
+          <span className="inline-block size-2.5 rounded-full bg-status-warning/60" />
           Modified ({diff.modified.length})
         </span>
       </div>

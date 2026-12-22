@@ -1,10 +1,10 @@
 import {
   Background,
-  BackgroundVariant,
   ControlButton,
   Controls,
   MiniMap,
   type NodeTypes,
+  type OnNodesChange,
   ReactFlow,
   ReactFlowProvider,
   useNodesInitialized,
@@ -24,6 +24,8 @@ import {
 import { useKeyboardShortcut } from "#/hooks/useKeyboardShortcut";
 import type { NodeStatus } from "#/lib/sse-types";
 import {
+  CANVAS_DOTS,
+  FIT_VIEW,
   miniMapNodeColor,
   NODE_CONFIG,
   type NodeCategoryConfig,
@@ -32,7 +34,7 @@ import type { DiffStatus } from "#/lib/workflow-diff";
 import {
   createInitialNodes,
   layoutWorkflow,
-  type NodeDimension,
+  measuredSizes,
 } from "#/lib/workflow-layout";
 
 function createNodeComponent(config: NodeCategoryConfig) {
@@ -94,16 +96,23 @@ function WorkflowGraphInner({
   // Fullscreen toggle
   const [expanded, setExpanded] = useState(false);
 
-  useKeyboardShortcut(["Escape"], () => setExpanded(false), {
+  const toggleExpanded = useCallback(() => {
+    setExpanded((v) => !v);
+    // Re-center after the container resizes from the toggle
+    requestAnimationFrame(() => fitView({ ...FIT_VIEW, duration: 200 }));
+  }, [fitView]);
+
+  useKeyboardShortcut(["Escape"], toggleExpanded, {
     enabled: expanded,
     inDialogs: true,
   });
 
-  const toggleExpanded = useCallback(() => {
-    setExpanded((v) => !v);
-    // Re-center after the container resizes from the toggle
-    requestAnimationFrame(() => fitView({ duration: 200 }));
-  }, [fitView]);
+  // React Flow reports each node's rendered size as a change. Until the sizes
+  // are applied, the nodes never count as initialized.
+  const onNodesChange = useCallback<OnNodesChange>(
+    (changes) => setNodes((current) => changes.applyTo(current)),
+    [],
+  );
 
   // Phase 1: Tasks change → create invisible measurement nodes
   useEffect(() => {
@@ -125,17 +134,7 @@ function WorkflowGraphInner({
       if (phaseRef.current !== "measuring") return;
       setPhase("layouting");
 
-      const dimensions = new Map<string, NodeDimension>();
-      if (!useFallback) {
-        for (const node of getNodes()) {
-          if (node.measured?.width && node.measured?.height) {
-            dimensions.set(node.id, {
-              width: node.measured.width,
-              height: node.measured.height,
-            });
-          }
-        }
-      }
+      const dimensions = useFallback ? undefined : measuredSizes(getNodes());
 
       const currentTasks = tasksRef.current;
       layoutWorkflow(currentTasks, dimensions)
@@ -145,7 +144,7 @@ function WorkflowGraphInner({
           setNodes(result.nodes);
           setEdges(result.edges);
           setPhase("done");
-          fitView({ duration: 200 });
+          fitView({ ...FIT_VIEW, duration: 200 });
         })
         .catch(() => {
           setPhase("done");
@@ -211,6 +210,7 @@ function WorkflowGraphInner({
       <ReactFlow
         nodes={displayNodes}
         edges={edges}
+        onNodesChange={onNodesChange}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         nodesDraggable={false}
@@ -218,9 +218,11 @@ function WorkflowGraphInner({
         elementsSelectable={true}
         deleteKeyCode={null}
         fitView
+        fitViewOptions={FIT_VIEW}
+        minZoom={FIT_VIEW.minZoom}
         proOptions={{ hideAttribution: true }}
       >
-        <Controls showInteractive={false}>
+        <Controls orientation="horizontal" showInteractive={false}>
           <ControlButton
             onClick={toggleExpanded}
             title={expanded ? "Exit fullscreen" : "Fullscreen"}
@@ -228,19 +230,9 @@ function WorkflowGraphInner({
             {expanded ? <Minimize2 /> : <Maximize2 />}
           </ControlButton>
         </Controls>
-        <MiniMap
-          zoomable
-          pannable
-          bgColor="oklch(0.1 0.01 60)"
-          maskColor="oklch(0.08 0.01 60 / 0.7)"
-          nodeColor={miniMapNodeColor}
-        />
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={20}
-          size={1}
-          color="oklch(0.25 0.01 60)"
-        />
+        {/* Inline, the whole graph is already in view. */}
+        {expanded && <MiniMap zoomable pannable nodeColor={miniMapNodeColor} />}
+        <Background {...CANVAS_DOTS} />
       </ReactFlow>
     </div>
   );

@@ -22,6 +22,7 @@ import { toasts } from "#/lib/toasts";
 import { useEditorStore } from "#/stores/editor-store";
 import { server } from "#/test/setup";
 import {
+  createTestQueryClient,
   renderWithProviders,
   screen,
   userEvent,
@@ -64,6 +65,34 @@ describe("Workflows", () => {
 
     const skeletons = document.querySelectorAll('[data-slot="skeleton"]');
     expect(skeletons.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the list on screen when a refresh fails", async () => {
+    server.use(http.get("*/api/v1/workflows", () => listResponse(ONE_ROW)));
+    const queryClient = createTestQueryClient();
+    renderWithProviders(<Workflows />, { queryClient });
+    await screen.findByText("Flow A");
+
+    server.use(
+      http.get("*/api/v1/workflows", () =>
+        HttpResponse.json(
+          { error: { code: "BAD_REQUEST", message: "Boom" } },
+          { status: 400 },
+        ),
+      ),
+    );
+    await queryClient.refetchQueries();
+
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .some((query) => query.state.status === "error"),
+      ).toBe(true),
+    );
+    expect(screen.getByText("Flow A")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load workflows")).toBeNull();
   });
 
   it("renders workflow table when API returns data", async () => {
@@ -194,7 +223,7 @@ describe("Workflows", () => {
       expect(screen.getAllByText("Flow A").length).toBeGreaterThan(0);
     });
 
-    await user.click(screen.getAllByTitle("Duplicate workflow")[0]);
+    await user.click(screen.getAllByLabelText("Duplicate workflow")[0]);
 
     await waitFor(() => {
       expect(duplicatedId).toBe(WF_A);
@@ -369,7 +398,7 @@ describe("Workflows", () => {
       renderWithProviders(<Workflows />);
 
       await waitFor(() => {
-        expect(screen.getAllByTitle("Workflow is running")).toHaveLength(1);
+        expect(screen.getAllByLabelText("Workflow is running")).toHaveLength(1);
       });
 
       // Flow B shows Running rather than its stale "Completed" last_run...
@@ -377,7 +406,7 @@ describe("Workflows", () => {
       expect(screen.queryByText("Completed")).not.toBeInTheDocument();
       // ...and Flow A stays runnable, because the active-run guard is
       // per-workflow, not per-user.
-      const runnable = screen.getAllByTitle("Run workflow");
+      const runnable = screen.getAllByLabelText("Run workflow");
       expect(runnable).toHaveLength(1);
       for (const button of runnable) expect(button).toBeEnabled();
     });

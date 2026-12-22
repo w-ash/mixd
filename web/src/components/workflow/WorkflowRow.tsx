@@ -1,20 +1,17 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, Copy, Pencil, Play } from "lucide-react";
 import { memo } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import type { WorkflowSummarySchema } from "#/api/generated/model";
-import { useDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePost } from "#/api/generated/workflows/workflows";
-import { getStatusConfig } from "#/components/shared/RunStatusBadge";
+import { RunStatusBadge } from "#/components/shared/RunStatusBadge";
 import { TableCard } from "#/components/shared/TableCard";
 import { TitleLink } from "#/components/shared/TitleLink";
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { TableCell, TableRow } from "#/components/ui/table";
+import { useDuplicateWorkflow } from "#/hooks/useDuplicateWorkflow";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
 import { formatDate } from "#/lib/format";
 import { pluralize, pluralSuffix } from "#/lib/pluralize";
-import { toasts } from "#/lib/toasts";
-import { cn } from "#/lib/utils";
-import { writeWorkflowDetail } from "#/lib/workflow-queries";
+import { numericCellClass } from "#/lib/utils";
 
 /** Inline run button for a single workflow row. */
 function WorkflowRunButton({
@@ -31,22 +28,15 @@ function WorkflowRunButton({
   const spinning = isExecuting || isRunning;
 
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="size-7"
-      disabled={disabled || spinning}
+    <IconButton
+      label={spinning ? "Workflow is running" : "Run workflow"}
+      pending={spinning}
+      disabled={disabled}
       onClick={execute}
-      title={spinning ? "Workflow is running" : "Run workflow"}
+      className="text-text-muted"
     >
-      <Play
-        className={cn(
-          "size-3.5",
-          spinning && "animate-spin",
-          "text-text-muted",
-        )}
-      />
-    </Button>
+      <Play className="size-3.5" />
+    </IconButton>
   );
 }
 
@@ -66,9 +56,6 @@ export function WorkflowRowActions({
   /** The workflow this tab is streaming, if any. */
   localRunWorkflowId: string | null;
 }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
   // Two independent reasons a Run button is unavailable, deliberately kept
   // apart. The backend's uq_workflow_runs_active index is per-workflow, so a
   // run elsewhere only blocks THAT workflow — but this tab has a single SSE
@@ -77,53 +64,40 @@ export function WorkflowRowActions({
   const localSlotBusy =
     localRunWorkflowId !== null && localRunWorkflowId !== wf.id;
 
-  const duplicate = useDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePost({
-    mutation: {
-      onSuccess: async (res) => {
-        if (res.status === 201) {
-          await writeWorkflowDetail(
-            queryClient,
-            res.data.id,
-            res.data,
-            res.headers,
-          );
-          toasts.success("Workflow duplicated");
-          navigate(`/workflows/${res.data.id}/edit`);
-        }
-      },
-      meta: { errorLabel: "Failed to duplicate workflow" },
-    },
-  });
+  const duplicate = useDuplicateWorkflow();
 
   return (
-    <div className="flex items-center gap-1">
-      <Button
-        size="icon"
-        variant="ghost"
-        className="size-7"
-        title="Edit workflow"
-        asChild
-      >
+    // Under touch, the gap keeps each button's 44px target clear of the next.
+    <div className="flex items-center gap-1 pointer-coarse:gap-3">
+      <IconButton label="Edit workflow" className="text-text-muted" asChild>
         <Link to={`/workflows/${wf.id}/edit`}>
-          <Pencil className="size-3.5 text-text-muted" />
+          <Pencil className="size-3.5" />
         </Link>
-      </Button>
-      <Button
-        size="icon"
-        variant="ghost"
-        className="size-7"
-        title="Duplicate workflow"
-        disabled={duplicate.isPending}
+      </IconButton>
+      <IconButton
+        label="Duplicate workflow"
+        className="text-text-muted"
+        pending={duplicate.isPending}
         onClick={() => duplicate.mutate({ workflowId: wf.id })}
       >
-        <Copy className="size-3.5 text-text-muted" />
-      </Button>
+        <Copy className="size-3.5" />
+      </IconButton>
       <WorkflowRunButton
         workflowId={wf.id}
         disabled={localSlotBusy}
         isRunning={isRunning}
       />
     </div>
+  );
+}
+
+/** When the workflow's schedule runs it next. */
+function NextRun({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 font-display">
+      <CalendarClock className="size-3" aria-hidden="true" />
+      {label}
+    </span>
   );
 }
 
@@ -165,15 +139,9 @@ export const WorkflowRow = memo(function WorkflowRow({
   /** True when the workflow's schedule has a non-zero failure streak. */
   scheduleFailing?: boolean;
 }) {
-  // A live run outranks the last finished one — showing "Completed" while the
-  // workflow is mid-run is the stale reading this change exists to remove.
+  // A live run outranks the last finished one.
   const isRunning = runningWorkflowIds.has(wf.id);
-  const lastRun = wf.last_run;
-  const runConf = isRunning
-    ? getStatusConfig("running")
-    : lastRun
-      ? getStatusConfig(lastRun.status)
-      : null;
+  const status = isRunning ? "running" : wf.last_run?.status;
   const runCount = wf.successful_run_count ?? 0;
   const actions = (
     <WorkflowRowActions
@@ -199,27 +167,10 @@ export const WorkflowRow = memo(function WorkflowRow({
             {pluralize(wf.task_count, "task")}
           </span>
           {runCount > 0 && (
-            <span className="font-mono tabular-nums">
-              {pluralize(runCount, "run")}
-            </span>
+            <span className="tabular-nums">{pluralize(runCount, "run")}</span>
           )}
-          {runConf && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 font-display",
-                runConf.className,
-              )}
-            >
-              {runConf.icon}
-              {runConf.label}
-            </span>
-          )}
-          {nextRun && (
-            <span className="inline-flex items-center gap-1 font-display text-primary">
-              <CalendarClock className="size-3" />
-              {nextRun}
-            </span>
-          )}
+          {status && <RunStatusBadge status={status} />}
+          {nextRun && <NextRun label={nextRun} />}
           {scheduleFailing && <FailingMarker />}
           <span>Updated {formatDate(wf.updated_at)}</span>
         </div>
@@ -229,23 +180,25 @@ export const WorkflowRow = memo(function WorkflowRow({
 
   return (
     <TableRow>
-      <TableCell>
-        <Link
-          to={`/workflows/${wf.id}`}
-          viewTransition
-          className="font-medium text-text transition-colors hover:text-primary"
-        >
+      <TableCell fit="flex">
+        <TitleLink to={`/workflows/${wf.id}`} viewTransition>
           {wf.name}
-        </Link>
+        </TitleLink>
         {wf.description && (
-          <p className="mt-0.5 line-clamp-1 text-xs text-text-muted">
+          <p
+            className="mt-0.5 truncate text-xs text-text-muted"
+            title={wf.description}
+          >
             {wf.description}
           </p>
         )}
       </TableCell>
-      <TableCell className="text-right tabular-nums">{wf.task_count}</TableCell>
+      <TableCell fit="hide-second" className={numericCellClass}>
+        {wf.task_count}
+      </TableCell>
       <TableCell
-        className="text-right font-mono text-sm tabular-nums"
+        fit="hide-second"
+        className={numericCellClass}
         title={`${runCount} successful run${pluralSuffix(runCount)}`}
       >
         {runCount > 0 ? (
@@ -254,17 +207,9 @@ export const WorkflowRow = memo(function WorkflowRow({
           <span className="text-text-faint">&mdash;</span>
         )}
       </TableCell>
-      <TableCell>
-        {runConf ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 font-display text-xs",
-              runConf.className,
-            )}
-          >
-            {runConf.icon}
-            {runConf.label}
-          </span>
+      <TableCell className="pl-6">
+        {status ? (
+          <RunStatusBadge status={status} />
         ) : (
           <span className="text-xs text-text-faint">&mdash;</span>
         )}
@@ -272,17 +217,17 @@ export const WorkflowRow = memo(function WorkflowRow({
       <TableCell className="text-xs text-text-muted">
         <div className="flex flex-col gap-0.5">
           {nextRun ? (
-            <span className="inline-flex items-center gap-1 font-display text-primary">
-              <CalendarClock className="size-3" />
-              {nextRun}
-            </span>
+            <NextRun label={nextRun} />
           ) : (
             !scheduleFailing && <span className="text-text-faint">&mdash;</span>
           )}
           {scheduleFailing && <FailingMarker />}
         </div>
       </TableCell>
-      <TableCell className="text-right text-sm text-text-muted">
+      <TableCell
+        fit="hide-second"
+        className="text-right text-xs text-text-muted"
+      >
         {formatDate(wf.updated_at)}
       </TableCell>
       <TableCell className="text-right">

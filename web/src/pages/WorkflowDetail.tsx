@@ -1,11 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { Copy, HelpCircle, Pencil, Play } from "lucide-react";
+import { Copy, Pencil, Play } from "lucide-react";
 import { useEffect } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
-import { ApiError } from "#/api/client";
+import { isNotFound } from "#/api/client";
 import {
-  useDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePost,
   useGetWorkflowApiV1WorkflowsWorkflowIdGet,
   useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet,
   useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet,
@@ -13,8 +11,7 @@ import {
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { BackLink } from "#/components/shared/BackLink";
-import { EmptyState } from "#/components/shared/EmptyState";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
+import { DetailFallback } from "#/components/shared/DetailFallback";
 import { DetailHeaderSkeleton } from "#/components/shared/skeletons";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
@@ -23,17 +20,16 @@ import { WorkflowScheduleCard } from "#/components/workflow/WorkflowScheduleCard
 import { WorkflowStatusPanel } from "#/components/workflow/WorkflowStatusPanel";
 import { useWorkflowExecutionContext } from "#/contexts/WorkflowExecutionContext";
 import { useActiveRun } from "#/hooks/useActiveRuns";
+import { useDuplicateWorkflow } from "#/hooks/useDuplicateWorkflow";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
 import { formatNextRun } from "#/lib/schedule";
-import { toasts } from "#/lib/toasts";
 import { cn } from "#/lib/utils";
-import { writeWorkflowDetail } from "#/lib/workflow-queries";
 
-function DetailSkeleton() {
+function WorkflowSkeleton() {
   return (
     <div className="space-y-6">
-      <DetailHeaderSkeleton />
-      <Skeleton className="h-16 w-full rounded-lg" />
+      <DetailHeaderSkeleton hasActions />
+      <Skeleton className="h-[11.5rem] w-full rounded-lg sm:h-[7.5rem]" />
       <Skeleton className="h-24 w-full rounded-lg" />
     </div>
   );
@@ -42,31 +38,15 @@ function DetailSkeleton() {
 export function WorkflowDetail() {
   const { id } = useParams<{ id: string }>();
   const workflowId = id ?? "";
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
 
-  const { data, isLoading, isError, error } =
-    useGetWorkflowApiV1WorkflowsWorkflowIdGet(workflowId, {
+  const { data, error } = useGetWorkflowApiV1WorkflowsWorkflowIdGet(
+    workflowId,
+    {
       query: { staleTime: STALE.SLOW },
-    });
-
-  const duplicate = useDuplicateWorkflowApiV1WorkflowsWorkflowIdDuplicatePost({
-    mutation: {
-      onSuccess: async (res) => {
-        if (res.status === 201) {
-          await writeWorkflowDetail(
-            queryClient,
-            res.data.id,
-            res.data,
-            res.headers,
-          );
-          toasts.success("Workflow duplicated");
-          navigate(`/workflows/${res.data.id}/edit`);
-        }
-      },
-      meta: { errorLabel: "Failed to duplicate workflow" },
     },
-  });
+  );
+
+  const duplicate = useDuplicateWorkflow();
 
   const { data: runsData } = useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet(
     workflowId,
@@ -112,27 +92,19 @@ export function WorkflowDetail() {
     adoptRun(workflowId, opId, activeRun.id);
   }, [activeRun, operationId, drivingWorkflowId, workflowId, adoptRun]);
 
-  if (isLoading) return <DetailSkeleton />;
+  const workflow = data?.status === 200 ? data.data : undefined;
+  const back = <BackLink to="/workflows">Workflows</BackLink>;
 
-  if (isError) {
-    const is404 = error instanceof ApiError && error.status === 404;
-    if (!is404)
-      return (
-        <QueryErrorState error={error} heading="Failed to load workflow" />
-      );
-
+  if (!workflow || isNotFound(error)) {
     return (
-      <EmptyState
-        icon={<HelpCircle className="size-10" />}
-        heading="Workflow not found"
-        description="This workflow doesn't exist or has been deleted."
-        role="alert"
+      <DetailFallback
+        noun="workflow"
+        error={error}
+        back={back}
+        skeleton={<WorkflowSkeleton />}
       />
     );
   }
-
-  const workflow = data?.status === 200 ? data.data : undefined;
-  if (!workflow) return null;
 
   const tasks = workflow.definition.tasks ?? [];
   const runs = runsData?.status === 200 ? (runsData.data.data ?? []) : [];
@@ -148,14 +120,14 @@ export function WorkflowDetail() {
 
   return (
     <div>
-      <title>{workflow.name} — Mixd</title>
-      <BackLink to="/workflows">Workflows</BackLink>
+      <title>{`${workflow.name} — Mixd`}</title>
+      {back}
 
       <PageHeader
         title={workflow.name}
         description={workflow.description ?? undefined}
         action={
-          <div className="flex items-center gap-2">
+          <>
             <Button
               variant="outline"
               size="sm"
@@ -181,7 +153,7 @@ export function WorkflowDetail() {
               <Play className={cn("size-3.5", runDisabled && "animate-spin")} />
               {runDisabled ? "Running..." : "Run"}
             </Button>
-          </div>
+          </>
         }
       />
 

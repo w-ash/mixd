@@ -21,7 +21,9 @@ type LogoComponent = (props: ComponentProps<"svg">) => ReactElement;
 export interface ConnectorBrand {
   label: string;
   logo: LogoComponent;
-  /** Tailwind text-color class for icons + accents (e.g. `text-spotify`). */
+  /** Tailwind color class for the logo (e.g. `text-spotify`). */
+  iconColor: string;
+  /** Tailwind color class for the service's name (e.g. `text-spotify-text`). */
   textColor: string;
   /** Tailwind border-left class for active connector rows. */
   borderColor: string;
@@ -70,53 +72,59 @@ export const connectorBrand: Record<string, ConnectorBrand> = {
   spotify: {
     label: "Spotify",
     logo: logoFromPath(SPOTIFY_PATH),
-    textColor: "text-spotify",
+    iconColor: "text-spotify",
+    textColor: "text-spotify-text",
     borderColor: "border-l-spotify",
     buttonClass:
-      "bg-spotify/15 text-spotify border border-spotify/30 hover:bg-spotify/25",
+      "bg-spotify/15 text-spotify-text border border-spotify/30 hover:bg-spotify/25",
     description: "Playlists, liked tracks, and library sync",
   },
   lastfm: {
     label: "Last.fm",
     logo: logoFromPath(LASTFM_PATH),
-    textColor: "text-lastfm",
+    iconColor: "text-lastfm",
+    textColor: "text-lastfm-text",
     borderColor: "border-l-lastfm",
     buttonClass:
-      "bg-lastfm/15 text-lastfm border border-lastfm/30 hover:bg-lastfm/25",
+      "bg-lastfm/15 text-lastfm-text border border-lastfm/30 hover:bg-lastfm/25",
     description: "Listening history, play counts, and loved tracks",
   },
   apple_music: {
     label: "Apple Music",
     logo: logoFromPath(APPLE_MUSIC_PATH),
-    textColor: "text-apple-music",
+    iconColor: "text-apple-music",
+    textColor: "text-apple-music-text",
     borderColor: "border-l-apple-music",
     buttonClass:
-      "bg-apple-music/15 text-apple-music border border-apple-music/30 hover:bg-apple-music/25",
+      "bg-apple-music/15 text-apple-music-text border border-apple-music/30 hover:bg-apple-music/25",
     description: "Playlists and library sync",
   },
   discogs: {
     label: "Discogs",
     logo: logoFromPath(DISCOGS_PATH),
-    textColor: "text-discogs",
+    iconColor: "text-discogs",
+    textColor: "text-discogs-text",
     borderColor: "border-l-discogs",
     buttonClass:
-      "bg-discogs/15 text-discogs border border-discogs/30 hover:bg-discogs/25",
+      "bg-discogs/15 text-discogs-text border border-discogs/30 hover:bg-discogs/25",
     description: "Release-grade metadata and your record collection",
   },
   musicbrainz: {
     label: "MusicBrainz",
     logo: logoFromPath(MUSICBRAINZ_PATH),
-    textColor: "text-musicbrainz",
+    iconColor: "text-musicbrainz",
+    textColor: "text-musicbrainz-text",
     borderColor: "border-l-musicbrainz",
     description: "Track metadata enrichment and identification",
   },
   tidal: {
     label: "TIDAL",
     logo: logoFromPath(TIDAL_PATH),
-    textColor: "text-tidal",
+    iconColor: "text-tidal",
+    textColor: "text-tidal-text",
     borderColor: "border-l-tidal",
     buttonClass:
-      "bg-tidal/15 text-tidal border border-tidal/30 hover:bg-tidal/25",
+      "bg-tidal/15 text-tidal-text border border-tidal/30 hover:bg-tidal/25",
     description: "Playlists, favorites, and library sync",
   },
 };

@@ -1,7 +1,7 @@
-import { HelpCircle, Music } from "lucide-react";
+import { Music } from "lucide-react";
 import { useMemo } from "react";
 import { useParams } from "react-router";
-import { ApiError } from "#/api/client";
+import { isNotFound } from "#/api/client";
 import {
   useGetPlaylistApiV1PlaylistsPlaylistIdGet,
   useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet,
@@ -16,8 +16,8 @@ import { PlaylistTrackEditor } from "#/components/playlist/PlaylistTrackEditor";
 import { RepairUnresolvedBar } from "#/components/playlist/RepairUnresolvedBar";
 import { BackLink } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { DetailFallback } from "#/components/shared/DetailFallback";
 import { EmptyState } from "#/components/shared/EmptyState";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
 import {
   DetailHeaderSkeleton,
   ListRowsSkeleton,
@@ -38,10 +38,10 @@ const TRACK_ROW_BARS = [
   "h-5 w-12",
 ];
 
-function DetailSkeleton() {
+function PlaylistSkeleton() {
   return (
     <div className="space-y-6">
-      <DetailHeaderSkeleton />
+      <DetailHeaderSkeleton hasActions />
       <ListRowsSkeleton rows={8} bars={TRACK_ROW_BARS} />
     </div>
   );
@@ -53,14 +53,10 @@ export function PlaylistDetail() {
   const { id } = useParams<{ id: string }>();
   const playlistId = id ?? "";
 
-  const {
-    data: playlistData,
-    isLoading: playlistLoading,
-    isError: playlistError,
-    error: playlistErrorValue,
-  } = useGetPlaylistApiV1PlaylistsPlaylistIdGet(playlistId, {
-    query: { staleTime: STALE.MEDIUM },
-  });
+  const { data: playlistData, error } =
+    useGetPlaylistApiV1PlaylistsPlaylistIdGet(playlistId, {
+      query: { staleTime: STALE.MEDIUM },
+    });
 
   const { data: tracksData, isLoading: tracksLoading } =
     useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet(
@@ -89,37 +85,24 @@ export function PlaylistDetail() {
     return { unresolvedCount: unresolved, existingTrackIds: ids };
   }, [entries]);
 
-  if (playlistLoading) return <DetailSkeleton />;
+  const playlist = playlistData?.status === 200 ? playlistData.data : undefined;
+  const back = <BackLink to="/playlists">Playlists</BackLink>;
 
-  if (playlistError) {
-    const is404 =
-      playlistErrorValue instanceof ApiError &&
-      playlistErrorValue.status === 404;
-    if (!is404) {
-      return (
-        <QueryErrorState
-          error={playlistErrorValue}
-          heading="Failed to load playlist"
-        />
-      );
-    }
+  if (!playlist || isNotFound(error)) {
     return (
-      <EmptyState
-        icon={<HelpCircle className="size-10" />}
-        heading="Playlist not found"
-        description="This playlist doesn't exist or has been deleted."
-        role="alert"
+      <DetailFallback
+        noun="playlist"
+        error={error}
+        back={back}
+        skeleton={<PlaylistSkeleton />}
       />
     );
   }
 
-  const playlist = playlistData?.status === 200 ? playlistData.data : undefined;
-  if (!playlist) return null;
-
   return (
     <div>
-      <title>{playlist.name} — Mixd</title>
-      <BackLink to="/playlists">Playlists</BackLink>
+      <title>{`${playlist.name} — Mixd`}</title>
+      {back}
       <PageHeader
         title={playlist.name}
         description={
@@ -128,7 +111,7 @@ export function PlaylistDetail() {
             : undefined
         }
         action={
-          <div className="flex gap-2">
+          <>
             <AddTracksDialog
               playlistId={playlist.id}
               existingTrackIds={existingTrackIds}
@@ -139,7 +122,7 @@ export function PlaylistDetail() {
               currentDescription={playlist.description}
             />
             <DeletePlaylistDialog playlistId={playlist.id} />
-          </div>
+          </>
         }
       />
 

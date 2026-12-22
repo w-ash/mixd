@@ -69,8 +69,7 @@ describe("BaseWorkflowNode", () => {
       outputTrackCount: 20,
     };
     render(<BaseWorkflowNode {...defaultProps} data={data} />);
-    expect(screen.getByText(/50/)).toBeInTheDocument();
-    expect(screen.getByText(/20 tracks/)).toBeInTheDocument();
+    expect(screen.getByText("50 → 20")).toBeInTheDocument();
   });
 
   it("shows error message for failed status", () => {

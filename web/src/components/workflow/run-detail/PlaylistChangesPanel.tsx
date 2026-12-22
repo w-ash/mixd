@@ -24,7 +24,7 @@ export function PlaylistChangesPanel({
           label="Removed from playlist"
           tracks={changes.tracks_removed}
           total={changes.tracks_removed_total}
-          className="text-destructive/80"
+          className="text-destructive"
         />
       )}
       {changes.tracks_added.length > 0 && (
@@ -32,7 +32,7 @@ export function PlaylistChangesPanel({
           label="Added to playlist"
           tracks={changes.tracks_added}
           total={changes.tracks_added_total}
-          className="text-status-connected/80"
+          className="text-status-connected"
         />
       )}
       {changes.tracks_moved > 0 && (

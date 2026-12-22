@@ -112,7 +112,7 @@ export function SchedulePicker({
 
         <ScheduleFailureBanner schedule={schedule} />
 
-        <div className="flex items-center gap-2">
+        <div className="action-row">
           <Button
             variant="outline"
             size="sm"
@@ -128,7 +128,7 @@ export function SchedulePicker({
             variant="ghost"
             size="sm"
             disabled={isPending}
-            className="gap-1.5 text-text-muted hover:text-secondary"
+            className="gap-1.5 text-text-muted hover:text-destructive"
             onClick={onRemove}
           >
             <Trash2 className="size-3.5" />
@@ -234,7 +234,7 @@ export function SchedulePicker({
 
       <p className="font-body text-sm text-text-muted">{preview}</p>
 
-      <div className="flex items-center gap-2">
+      <div className="action-row">
         <Button size="sm" disabled={isPending} onClick={handleSave}>
           {schedule ? "Update schedule" : "Schedule"}
         </Button>

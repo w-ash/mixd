@@ -21,7 +21,7 @@ export function ConnectorIcon({
       className={`inline-flex items-center gap-2 font-display text-sm font-medium ${brand.textColor} ${className}`}
       {...(labelHidden ? { "aria-hidden": true } : { title: brand.label })}
     >
-      <brand.logo className="size-4 shrink-0" />
+      <brand.logo className={`size-4 shrink-0 ${brand.iconColor}`} />
       {!labelHidden && brand.label}
     </span>
   );

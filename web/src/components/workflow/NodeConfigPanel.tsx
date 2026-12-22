@@ -11,7 +11,7 @@ import { useMemo } from "react";
 
 import type { ConfigFieldSchema } from "#/api/generated/model";
 import { NodeTypeBadge } from "#/components/shared/NodeTypeBadge";
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { Input } from "#/components/ui/input";
 import {
   Select,
@@ -322,14 +322,13 @@ export function NodeConfigPanel() {
           />
           <NodeTypeBadge nodeType={nodeType} />
         </div>
-        <Button
-          variant="ghost"
+        <IconButton
+          label="Close panel"
           size="icon-xs"
           onClick={() => selectNode(null)}
-          aria-label="Close panel"
         >
           <X className="size-3.5" />
-        </Button>
+        </IconButton>
       </div>
 
       {/* Form — keyed by node ID for content crossfade */}

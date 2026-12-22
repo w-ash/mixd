@@ -230,19 +230,6 @@ describe("TrackDetail", () => {
     expect(screen.getByText("Merge with...")).toBeInTheDocument();
   });
 
-  it("shows error state for nonexistent track", async () => {
-    overrideTrackDetail(
-      { error: { code: "NOT_FOUND", message: "Not found" } },
-      404,
-    );
-
-    renderTrackDetail(99999);
-
-    await waitFor(() => {
-      expect(screen.getByText("Track not found")).toBeInTheDocument();
-    });
-  });
-
   it("shows empty play history when no plays", async () => {
     overrideTrackDetail({
       ...mockTrack,

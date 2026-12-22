@@ -8,7 +8,7 @@ const STATUS_CONFIG: Record<
 > = {
   pending: {
     label: "Pending",
-    className: "bg-text-faint/15 text-text-faint",
+    className: "bg-text-faint/15 text-text-muted",
     icon: <Clock className="size-2.5" />,
   },
   // Import-queue vocabulary: a file waiting its turn in the upload queue. It
@@ -16,7 +16,7 @@ const STATUS_CONFIG: Record<
   // rather than borrowing any run status tone.
   queued: {
     label: "Queued",
-    className: "bg-text-faint/15 text-text-faint",
+    className: "bg-text-faint/15 text-text-muted",
     icon: <Clock className="size-2.5" />,
   },
   running: {

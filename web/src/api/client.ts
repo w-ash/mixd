@@ -38,6 +38,11 @@ export class ApiError extends Error {
   }
 }
 
+/** True when the server says that the resource does not exist. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
 export async function customFetch<T>(
   url: string,
   init: RequestInit = {},

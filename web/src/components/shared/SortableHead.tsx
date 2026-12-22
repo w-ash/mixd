@@ -13,12 +13,14 @@ export interface TableSort<F extends string> {
   onSort: (field: F, dir: SortDirection) => void;
 }
 
-interface SortableHeadProps<F extends string> {
+interface SortableHeadProps<F extends string>
+  extends Pick<
+    React.ComponentProps<typeof TableHead>,
+    "className" | "fit" | "children"
+  > {
   field: F;
   /** Omitted where the caller owns no sort state; the header goes plain. */
   sort: TableSort<F> | undefined;
-  className?: string;
-  children: React.ReactNode;
 }
 
 /**
@@ -29,11 +31,11 @@ interface SortableHeadProps<F extends string> {
 export function SortableHead<F extends string>({
   field,
   sort,
-  className,
   children,
+  ...head
 }: SortableHeadProps<F>) {
   if (!sort) {
-    return <TableHead className={className}>{children}</TableHead>;
+    return <TableHead {...head}>{children}</TableHead>;
   }
 
   const isActive = field === sort.field;
@@ -42,7 +44,7 @@ export function SortableHead<F extends string>({
 
   return (
     <TableHead
-      className={className}
+      {...head}
       aria-sort={
         isActive ? (sort.dir === "asc" ? "ascending" : "descending") : "none"
       }

@@ -7,7 +7,7 @@ interface ConnectorListItemProps {
   connectorName: string;
   children: ReactNode;
   actions?: ReactNode;
-  /** Dim the item (e.g. non-primary mappings). Default false. */
+  /** Mark a secondary item (e.g. a non-primary mapping) with a dashed edge. */
   muted?: boolean;
 }
 
@@ -27,7 +27,7 @@ export function ConnectorListItem({
     <div
       className={cn(
         "group flex flex-col gap-2 rounded-md border-l-2 bg-surface-inset px-4 py-3 transition-colors hover:border-primary/40 lg:flex-row lg:items-center lg:gap-3",
-        muted ? "border-border/50 opacity-75" : "border-border",
+        muted ? "border-dashed border-border" : "border-border",
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">

@@ -47,7 +47,8 @@ export function RunHistoryTable({
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     to={`/workflows/${workflowId}/runs/${run.id}`}
-                    className="font-mono text-sm text-text transition-colors hover:text-primary"
+                    // The link covers the card, so all of it is the touch target.
+                    className="font-mono text-sm text-text transition-colors after:absolute after:inset-0 hover:text-primary"
                   >
                     #{run.run_number}
                   </Link>

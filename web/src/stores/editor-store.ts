@@ -20,6 +20,7 @@ import {
   buildEdges,
   generateNodeId,
   layoutWorkflow,
+  measuredSizes,
 } from "#/lib/workflow-layout";
 
 const HISTORY_LIMIT = 50;
@@ -47,6 +48,11 @@ interface EditorState {
   workflowDescription: string;
   isDirty: boolean;
   selectedNodeId: string | null;
+
+  /** A loaded graph waits here for the canvas to measure its nodes. */
+  isAwaitingLayout: boolean;
+  /** Counts the layouts applied, so the canvas can frame each one. */
+  layoutRevision: number;
 
   /** Field declarations the structural edits consult (see `mapTaskRefs`). */
   nodeSchemas: NodeSchemaMap;
@@ -80,8 +86,8 @@ interface EditorState {
   resetDirty: () => void;
   setName: (name: string) => void;
   setDescription: (desc: string) => void;
-  setNodes: (nodes: Node[]) => void;
-  setEdges: (edges: Edge[]) => void;
+  /** Move every node to where the automatic layout puts it. */
+  arrange: () => Promise<void>;
 }
 
 /** One upstream task of a node, as offered by `task_ref` pickers. */
@@ -172,6 +178,7 @@ function initialWorkflowState(): Pick<
   | "workflowDescription"
   | "isDirty"
   | "selectedNodeId"
+  | "isAwaitingLayout"
 > {
   return {
     nodes: [],
@@ -183,12 +190,14 @@ function initialWorkflowState(): Pick<
     workflowDescription: "",
     isDirty: false,
     selectedNodeId: null,
+    isAwaitingLayout: false,
   };
 }
 
 export const useEditorStore = create<EditorState>()((set, get) => ({
   // Initial state
   ...initialWorkflowState(),
+  layoutRevision: 0,
   nodeSchemas: new Map(),
 
   // React Flow event handlers
@@ -201,6 +210,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       nodes: changes.applyTo(state.nodes),
       isDirty: state.isDirty || isStructural,
     }));
+
+    const { isAwaitingLayout, nodes, arrange } = get();
+    if (isAwaitingLayout && measuredSizes(nodes).size === nodes.length) {
+      void arrange();
+    }
   },
 
   onEdgesChange: (changes) => {
@@ -372,11 +386,19 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   loadWorkflow: (def, workflowId) => {
     const tasks = def.tasks ?? [];
 
+    const current = get();
+    const isReload =
+      workflowId !== undefined && workflowId === current.workflowId;
+    const placed = new Map(
+      isReload ? current.nodes.map((node) => [node.id, node]) : [],
+    );
+
     const nodes: Node[] = tasks.map((task) => ({
-      id: task.id,
-      type: getNodeCategoryName(task.type),
       position: { x: 0, y: 0 },
       style: { opacity: 0 },
+      ...placed.get(task.id),
+      id: task.id,
+      type: getNodeCategoryName(task.type),
       data: {
         taskId: task.id,
         nodeType: task.type,
@@ -384,36 +406,28 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     }));
 
-    const edges = buildEdges(tasks).flowEdges;
-
     set({
       nodes,
-      edges,
+      edges: buildEdges(tasks).flowEdges,
       workflowId: workflowId ?? null,
       workflowName: def.name,
       workflowDescription: def.description ?? "",
       isDirty: false,
-      past: [],
-      future: [],
-      selectedNodeId: null,
+      selectedNodeId:
+        isReload && tasks.some(({ id }) => id === current.selectedNodeId)
+          ? current.selectedNodeId
+          : null,
     });
 
-    // Run async ELK layout and update positions. Layout is best-effort: if ELK
-    // rejects (e.g. a malformed imported graph that slipped the parse guard),
-    // reveal the nodes where they were seeded instead of leaving a blank canvas
-    // or an unhandled rejection.
-    layoutWorkflow(tasks)
-      .then((result) => {
-        set({ nodes: result.nodes, edges: result.edges });
-      })
-      .catch(() => {
-        set((state) => ({
-          nodes: state.nodes.map((n) => ({
-            ...n,
-            style: { ...n.style, opacity: 1 },
-          })),
-        }));
-      });
+    // A save reloads the open workflow. Its steps already have their places, so
+    // the canvas, the selection, and the undo history stay as the user has them.
+    if (isReload && tasks.every((task) => placed.has(task.id))) return;
+
+    set({
+      past: [],
+      future: [],
+      isAwaitingLayout: tasks.length > 0,
+    });
   },
 
   resetWorkflow: () => {
@@ -452,11 +466,26 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set({ workflowDescription: desc, isDirty: true });
   },
 
-  setNodes: (nodes) => {
-    set({ nodes });
-  },
+  arrange: async () => {
+    const { nodes, toWorkflowDef } = get();
+    set({ isAwaitingLayout: false });
 
-  setEdges: (edges) => {
-    set({ edges });
+    // Best-effort: when ELK rejects a malformed import, show the nodes where
+    // they are instead of a blank canvas.
+    const arranged = await layoutWorkflow(
+      toWorkflowDef().tasks ?? [],
+      measuredSizes(nodes),
+    ).catch(() => ({ nodes: [] }));
+    const places = new Map(arranged.nodes.map((n) => [n.id, n.position]));
+
+    // Only the places come from the layout, so edits made meanwhile survive it.
+    set((state) => ({
+      nodes: state.nodes.map((node) => ({
+        ...node,
+        position: places.get(node.id) ?? node.position,
+        style: undefined,
+      })),
+      layoutRevision: state.layoutRevision + 1,
+    }));
   },
 }));

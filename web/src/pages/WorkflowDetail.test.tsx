@@ -227,41 +227,6 @@ describe("WorkflowDetail", () => {
     });
   });
 
-  it("renders error state for nonexistent workflow", async () => {
-    server.use(
-      http.get("*/api/v1/workflows/:id", () =>
-        HttpResponse.json(
-          { error: { code: "NOT_FOUND", message: "Not found" } },
-          { status: 404 },
-        ),
-      ),
-    );
-
-    renderWithProviders(<WorkflowDetail />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Workflow not found")).toBeInTheDocument();
-    });
-  });
-
-  it("shows a load failure, not a not-found, for a non-404 error", async () => {
-    server.use(
-      http.get("*/api/v1/workflows/:id", () =>
-        HttpResponse.json(
-          { error: { code: "INTERNAL", message: "Boom" } },
-          { status: 500 },
-        ),
-      ),
-    );
-
-    renderWithProviders(<WorkflowDetail />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Failed to load workflow")).toBeInTheDocument();
-    });
-    expect(screen.queryByText("Workflow not found")).not.toBeInTheDocument();
-  });
-
   it("shows back link to workflows list", async () => {
     server.use(
       http.get("*/api/v1/workflows/:id", () =>

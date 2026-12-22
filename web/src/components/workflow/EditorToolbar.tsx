@@ -13,6 +13,8 @@ import {
   Download,
   Eye,
   LayoutGrid,
+  Loader2,
+  type LucideIcon,
   Maximize2,
   Play,
   Redo2,
@@ -21,25 +23,55 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useRef } from "react";
+import { type ComponentProps, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
-import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model";
 import {
   useCreateWorkflowApiV1WorkflowsPost,
   useUpdateWorkflowApiV1WorkflowsWorkflowIdPatch,
 } from "#/api/generated/workflows/workflows";
 import { Button } from "#/components/ui/button";
 import { DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import { IconButton } from "#/components/ui/icon-button";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { VersionHistory } from "#/components/workflow/VersionHistory";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
 import { useWorkflowImport } from "#/hooks/useWorkflowImport";
 import { toasts } from "#/lib/toasts";
 import { cn } from "#/lib/utils";
+import { FIT_VIEW } from "#/lib/workflow-config";
 import { downloadWorkflowDef } from "#/lib/workflow-file";
-import { layoutWorkflow } from "#/lib/workflow-layout";
 import { writeWorkflowDetail } from "#/lib/workflow-queries";
 import { useEditorStore } from "#/stores/editor-store";
+
+interface ToolbarButtonProps extends ComponentProps<typeof Button> {
+  Icon: LucideIcon;
+  label: string;
+}
+
+/** A labelled action. Where the toolbar is narrow, only its icon shows. */
+function ToolbarButton({
+  Icon,
+  label,
+  title = label,
+  ...props
+}: ToolbarButtonProps) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="gap-1.5"
+      title={title}
+      {...props}
+    >
+      <Icon className={cn("size-3.5", Icon === Loader2 && "animate-spin")} />
+      <span className="text-xs @max-4xl/toolbar:sr-only">{label}</span>
+    </Button>
+  );
+}
+
+function ToolbarDivider() {
+  return <div className="mx-1 h-5 w-px shrink-0 bg-border" />;
+}
 
 export function EditorToolbar() {
   const navigate = useNavigate();
@@ -56,8 +88,7 @@ export function EditorToolbar() {
   const canUndo = useEditorStore((s) => s.past.length > 0);
   const canRedo = useEditorStore((s) => s.future.length > 0);
   const removeSelected = useEditorStore((s) => s.removeSelected);
-  const setNodes = useEditorStore((s) => s.setNodes);
-  const setEdges = useEditorStore((s) => s.setEdges);
+  const arrange = useEditorStore((s) => s.arrange);
   const hasNodes = useEditorStore((s) => s.nodes.length > 0);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -144,18 +175,6 @@ export function EditorToolbar() {
     return () => window.removeEventListener("workflow:save", handler);
   }, [handleSave]);
 
-  const handleAutoLayout = useCallback(async () => {
-    const def = toWorkflowDef();
-    const tasks: WorkflowTaskDefSchemaInput[] = def.tasks ?? [];
-    if (tasks.length === 0) return;
-
-    const result = await layoutWorkflow(tasks);
-    setNodes(result.nodes);
-    setEdges(result.edges);
-    // fitView after layout settles
-    requestAnimationFrame(() => fitView({ padding: 0.2, duration: 300 }));
-  }, [toWorkflowDef, setNodes, setEdges, fitView]);
-
   const handleExport = useCallback(() => {
     downloadWorkflowDef(toWorkflowDef());
   }, [toWorkflowDef]);
@@ -169,191 +188,137 @@ export function EditorToolbar() {
   }, [workflowId, navigate]);
 
   return (
-    <div className="flex h-12 items-center gap-1 border-b border-border bg-surface-sunken px-3">
-      {/* Back */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={handleBack}
-        aria-label="Back"
-      >
-        <ArrowLeft />
-      </Button>
+    <div className="@container/toolbar border-b border-border bg-surface-sunken">
+      <div className="flex min-h-12 flex-wrap items-center gap-1 px-3">
+        <IconButton label="Back" onClick={handleBack}>
+          <ArrowLeft />
+        </IconButton>
 
-      {/* Workflow name — inline editable */}
-      <input
-        ref={nameInputRef}
-        value={workflowName}
-        onChange={(e) => setName(e.target.value)}
-        className="mx-2 h-7 max-w-[200px] truncate rounded border border-transparent bg-transparent px-1.5 font-display text-sm text-text outline-none transition-colors hover:border-border focus:border-ring focus:ring-1 focus:ring-ring/50"
-        aria-label="Workflow name"
-      />
-
-      {/* Save indicator dot */}
-      {isDirty && (
-        <span
-          className="size-1.5 rounded-full bg-primary"
-          title="Unsaved changes"
+        {/* Workflow name — inline editable */}
+        <input
+          ref={nameInputRef}
+          value={workflowName}
+          onChange={(e) => setName(e.target.value)}
+          className="mx-2 h-7 min-w-24 max-w-[200px] flex-1 truncate rounded border border-transparent bg-transparent px-1.5 font-display text-sm text-text outline-none transition-colors hover:border-border focus:border-ring focus:ring-1 focus:ring-ring/50"
+          aria-label="Workflow name"
         />
-      )}
 
-      <div className="mx-2 h-5 w-px bg-border" />
+        {/* Save indicator dot */}
+        {isDirty && (
+          <span
+            className="size-1.5 rounded-full bg-primary"
+            title="Unsaved changes"
+          />
+        )}
 
-      {/* Save */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleSave}
-        disabled={isSaving || (!isDirty && workflowId !== null)}
-        className="gap-1.5"
-      >
-        <Save className="size-3.5" />
-        <span className="text-xs">{isSaving ? "Saving..." : "Save"}</span>
-      </Button>
+        <ToolbarDivider />
 
-      {/* Preview */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          // PreviewPanel listens for this event
-          window.dispatchEvent(new CustomEvent("workflow:preview"));
-        }}
-        disabled={!hasNodes}
-        className="gap-1.5"
-      >
-        <Eye className="size-3.5" />
-        <span className="text-xs">Preview</span>
-      </Button>
+        <ToolbarButton
+          Icon={Save}
+          label={isSaving ? "Saving..." : "Save"}
+          onClick={handleSave}
+          disabled={isSaving || (!isDirty && workflowId !== null)}
+        />
 
-      {/* Export — download the current canvas as a portable .json */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleExport}
-        disabled={!hasNodes}
-        aria-label="Export workflow"
-        title="Export workflow as JSON"
-        className="gap-1.5"
-      >
-        <Download className="size-3.5" />
-        <span className="text-xs">Export</span>
-      </Button>
-
-      {/* Import — load a .json file as an unsaved draft (Save creates it) */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={importer.open}
-        aria-label="Import workflow"
-        title="Import a workflow from a JSON file"
-        className="gap-1.5"
-      >
-        <Upload className="size-3.5" />
-        <span className="text-xs">Import</span>
-      </Button>
-      <input ref={importer.inputRef} {...importer.inputProps} />
-
-      {/* Run — only for saved workflows; executes the persisted definition.
-          Disabled while dirty so it never silently runs the stale saved version
-          behind the user's unsaved canvas edits (Preview honors the canvas). */}
-      {workflowId !== null && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={runWorkflow}
-          disabled={isExecuting || isDirty}
-          title={isDirty ? "Save your changes to run the workflow" : undefined}
-          className="gap-1.5"
-        >
-          <Play className={cn("size-3.5", isExecuting && "animate-spin")} />
-          <span className="text-xs">{isExecuting ? "Running..." : "Run"}</span>
-        </Button>
-      )}
-
-      {/* Version History — only for saved workflows */}
-      {workflowId !== null && (
-        <ResponsiveDialog
-          className="max-w-md"
-          trigger={
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5"
-              title="Version history"
-            >
-              <Clock className="size-3.5" />
-              <span className="text-xs">History</span>
-            </Button>
+        {/* PreviewPanel listens for this event */}
+        <ToolbarButton
+          Icon={Eye}
+          label="Preview"
+          onClick={() =>
+            window.dispatchEvent(new CustomEvent("workflow:preview"))
           }
-        >
-          <DialogHeader>
-            <DialogTitle>Version History</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-96 overflow-y-auto">
-            <VersionHistory workflowId={workflowId} />
-          </div>
-        </ResponsiveDialog>
-      )}
+          disabled={!hasNodes}
+        />
 
-      <div className="flex-1" />
+        <ToolbarButton
+          Icon={Download}
+          label="Export"
+          aria-label="Export workflow"
+          title="Export workflow as JSON"
+          onClick={handleExport}
+          disabled={!hasNodes}
+        />
 
-      {/* Undo / Redo */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={undo}
-        disabled={!canUndo}
-        aria-label="Undo"
-        title="Undo (Ctrl+Z)"
-      >
-        <Undo2 className="size-3.5" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={redo}
-        disabled={!canRedo}
-        aria-label="Redo"
-        title="Redo (Ctrl+Shift+Z)"
-      >
-        <Redo2 className="size-3.5" />
-      </Button>
+        {/* Loads a .json file as an unsaved draft; Save creates it. */}
+        <ToolbarButton
+          Icon={Upload}
+          label="Import"
+          aria-label="Import workflow"
+          title="Import a workflow from a JSON file"
+          onClick={importer.open}
+        />
+        <input ref={importer.inputRef} {...importer.inputProps} />
 
-      <div className="mx-1 h-5 w-px bg-border" />
+        {/* Run — only for saved workflows; executes the persisted definition.
+            Disabled while dirty so it never silently runs the stale saved version
+            behind the user's unsaved canvas edits (Preview honors the canvas). */}
+        {workflowId !== null && (
+          <ToolbarButton
+            Icon={isExecuting ? Loader2 : Play}
+            label={isExecuting ? "Running..." : "Run"}
+            title={
+              isDirty ? "Save your changes to run the workflow" : undefined
+            }
+            onClick={runWorkflow}
+            disabled={isExecuting || isDirty}
+          />
+        )}
 
-      {/* Auto Layout */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={handleAutoLayout}
-        aria-label="Auto layout"
-        title="Auto layout"
-      >
-        <LayoutGrid className="size-3.5" />
-      </Button>
+        {/* Version History — only for saved workflows */}
+        {workflowId !== null && (
+          <ResponsiveDialog
+            className="max-w-md"
+            trigger={
+              <ToolbarButton
+                Icon={Clock}
+                label="History"
+                title="Version history"
+              />
+            }
+          >
+            <DialogHeader>
+              <DialogTitle>Version History</DialogTitle>
+            </DialogHeader>
+            <div className="max-h-96 overflow-y-auto">
+              <VersionHistory workflowId={workflowId} />
+            </div>
+          </ResponsiveDialog>
+        )}
 
-      {/* Zoom to Fit */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={() => fitView({ padding: 0.2, duration: 300 })}
-        aria-label="Zoom to fit"
-        title="Zoom to fit"
-      >
-        <Maximize2 className="size-3.5" />
-      </Button>
+        <div className="ml-auto flex items-center gap-1">
+          <IconButton
+            label="Undo"
+            tooltip="Ctrl+Z"
+            onClick={undo}
+            disabled={!canUndo}
+          >
+            <Undo2 className="size-3.5" />
+          </IconButton>
+          <IconButton
+            label="Redo"
+            tooltip="Ctrl+Shift+Z"
+            onClick={redo}
+            disabled={!canRedo}
+          >
+            <Redo2 className="size-3.5" />
+          </IconButton>
 
-      {/* Delete selected */}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={removeSelected}
-        aria-label="Delete selected"
-        title="Delete selected"
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
+          <ToolbarDivider />
+
+          <IconButton label="Auto layout" onClick={arrange}>
+            <LayoutGrid className="size-3.5" />
+          </IconButton>
+          <IconButton
+            label="Zoom to fit"
+            onClick={() => fitView({ ...FIT_VIEW, duration: 300 })}
+          >
+            <Maximize2 className="size-3.5" />
+          </IconButton>
+          <IconButton label="Delete selected" onClick={removeSelected}>
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        </div>
+      </div>
     </div>
   );
 }

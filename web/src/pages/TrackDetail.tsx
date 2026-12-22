@@ -1,6 +1,5 @@
-import { HelpCircle } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { ApiError } from "#/api/client";
+import { isNotFound } from "#/api/client";
 import {
   useAddTrackTagApiV1TracksTrackIdTagsPost,
   useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDelete,
@@ -12,11 +11,10 @@ import { PageHeader } from "#/components/layout/PageHeader";
 import { TrackPlaysSection } from "#/components/plays/TrackPlaysSection";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { BackLink } from "#/components/shared/BackLink";
+import { DetailFallback } from "#/components/shared/DetailFallback";
 import { DetailField, DetailSection } from "#/components/shared/detail";
-import { EmptyState } from "#/components/shared/EmptyState";
 import { MergeTrackDialog } from "#/components/shared/MergeTrackDialog";
 import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
 import { DetailSkeleton } from "#/components/shared/skeletons";
 import { TagEditor } from "#/components/shared/TagEditor";
 import { MappingList } from "#/components/track/MappingList";
@@ -33,10 +31,9 @@ export function TrackDetail() {
   const { id } = useParams<{ id: string }>();
   const trackId = id ?? "";
 
-  const { data, isLoading, isError, error } =
-    useGetTrackDetailApiV1TracksTrackIdGet(trackId, {
-      query: { staleTime: 2 * 60_000 },
-    });
+  const { data, error } = useGetTrackDetailApiV1TracksTrackIdGet(trackId, {
+    query: { staleTime: 2 * 60_000 },
+  });
 
   const setPref = useSetTrackPreferenceApiV1TracksTrackIdPreferencePut({
     mutation: {
@@ -74,33 +71,27 @@ export function TrackDetail() {
     },
   });
 
-  if (isLoading) return <DetailSkeleton cards={4} />;
+  const track = data?.status === 200 ? data.data : undefined;
+  const back = <BackLink to="/library">Library</BackLink>;
 
-  if (isError) {
-    const is404 = error instanceof ApiError && error.status === 404;
-    if (!is404)
-      return <QueryErrorState error={error} heading="Failed to load track" />;
-
+  if (!track || isNotFound(error)) {
     return (
-      <EmptyState
-        icon={<HelpCircle className="size-10" />}
-        heading="Track not found"
-        description="This track doesn't exist or has been removed."
-        role="alert"
+      <DetailFallback
+        noun="track"
+        error={error}
+        back={back}
+        skeleton={<DetailSkeleton cards={4} hasActions />}
       />
     );
   }
-
-  const track = data?.status === 200 ? data.data : undefined;
-  if (!track) return null;
 
   const likeEntries = Object.entries(track.like_status);
   const hasPlays = track.play_summary.total_plays > 0;
 
   return (
     <div>
-      <title>{track.title} — Mixd</title>
-      <BackLink to="/library">Library</BackLink>
+      <title>{`${track.title} — Mixd`}</title>
+      {back}
 
       <PageHeader
         title={track.title}
@@ -154,7 +145,7 @@ export function TrackDetail() {
         />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Connector Mappings with Provenance */}
         <DetailSection title="Connectors">
           {track.connector_mappings.length === 0 ? (
@@ -183,7 +174,7 @@ export function TrackDetail() {
                   {status.is_liked ? (
                     <Badge
                       variant="default"
-                      className="bg-status-liked/20 text-status-liked border-status-liked/30"
+                      className="bg-status-liked/15 text-status-liked border-status-liked/30"
                     >
                       Liked
                     </Badge>

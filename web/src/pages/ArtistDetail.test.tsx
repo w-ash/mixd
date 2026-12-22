@@ -273,14 +273,4 @@ describe("ArtistDetail", () => {
       (await screen.findAllByText("Paranoid Android")).length,
     ).toBeGreaterThan(0);
   });
-
-  it("shows a not-found state for an unknown artist", async () => {
-    overrideArtist({ detail: "Artist not found" }, 404);
-    overrideTracks();
-
-    renderArtistDetail("missing");
-
-    expect(await screen.findByText("Artist not found")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-  });
 });

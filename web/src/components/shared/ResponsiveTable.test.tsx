@@ -81,6 +81,5 @@ describe("ResponsiveTable", () => {
     const { container } = renderTable("custom-class");
 
     expect(container.firstChild).toHaveClass("custom-class");
-    expect(container.firstChild).toHaveClass("@container/table");
   });
 });

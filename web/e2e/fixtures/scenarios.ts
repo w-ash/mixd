@@ -20,7 +20,7 @@ import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
 import { LIBRARY, makeTrackDetail, trackMocks } from "./tracks";
-import { RUN_ID, WF_A, workflowMocks } from "./workflows";
+import { manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
 export const populatedApp: ApiMocks = {
@@ -271,6 +271,13 @@ export const SCENARIOS: Scenario[] = [
     `${WORKFLOW}/runs/${RUN_ID}`,
     "GET /workflows/{workflow_id}/runs/{run_id}",
   ),
+  {
+    name: "workflow-run/many-metrics",
+    path: `${WORKFLOW}/runs/${RUN_ID}`,
+    mocks: {
+      "GET /workflows/{workflow_id}/runs/{run_id}": json(manyMetricsRun),
+    },
+  },
 
   ...readStates(
     "settings-integrations",

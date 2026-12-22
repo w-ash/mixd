@@ -304,7 +304,7 @@ export function SyncConfirmationDialog({
                     This sync will remove {pluralize(removals, "track")}
                     {total > 0 ? ` of ${total}` : ""} from "{playlistName}".
                   </p>
-                  <p className="mt-1 text-status-error/80">
+                  <p className="mt-1 text-status-error">
                     {preview.safety_message ??
                       "Removing these tracks can't be undone."}
                   </p>

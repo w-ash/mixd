@@ -1,7 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { NODE_CONFIG } from "#/lib/workflow-config";
 import { NodeTypeBadge } from "./NodeTypeBadge";
 
 describe("NodeTypeBadge", () => {
@@ -11,7 +10,7 @@ describe("NodeTypeBadge", () => {
     );
     const badge = container.querySelector("span");
     expect(badge).toHaveTextContent("Filter");
-    expect(badge).toHaveStyle({ color: NODE_CONFIG.filter.accentColor });
+    expect(badge?.style.color).toBe("var(--color-node-filter)");
   });
 
   it("falls back to muted styling and the raw prefix for unknown categories", () => {

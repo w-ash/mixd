@@ -97,6 +97,7 @@ export function FileUpload({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: drop zone uses native drag events; keyboard path is the Choose files button inside
     <div
+      aria-disabled={disabled}
       className={cn(
         "rounded-lg border border-dashed p-4 text-center transition-colors",
         isDragging ? "border-primary/50 bg-primary/5" : "border-border-muted",

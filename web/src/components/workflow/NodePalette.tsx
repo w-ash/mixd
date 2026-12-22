@@ -2,23 +2,28 @@
  * Draggable palette of node types for the workflow editor.
  *
  * Fetches available node types from the API, groups by category,
- * and makes each item draggable for drop onto the editor canvas.
+ * and makes each item draggable for drop onto the editor canvas. A click or a
+ * key press adds the node after the last one instead.
  */
 
+import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { DragEvent } from "react";
 import { useMemo, useState } from "react";
 
 import { useListNodeTypesApiV1WorkflowsNodesGet } from "#/api/generated/workflows/workflows";
 import { Input } from "#/components/ui/input";
 import { formatNodeTypeName, NODE_CONFIG } from "#/lib/workflow-config";
+import { centerIfHidden, positionAfterLast } from "#/lib/workflow-layout";
+import { useEditorStore } from "#/stores/editor-store";
 
 interface PaletteItemProps {
   type: string;
   category: string;
   description: string;
+  onAdd: (type: string) => void;
 }
 
-function PaletteItem({ type, category, description }: PaletteItemProps) {
+function PaletteItem({ type, category, description, onAdd }: PaletteItemProps) {
   const config = NODE_CONFIG[category] ?? NODE_CONFIG.source;
   const Icon = config.Icon;
 
@@ -28,11 +33,12 @@ function PaletteItem({ type, category, description }: PaletteItemProps) {
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: draggable DnD palette item — interactive via native drag API
-    <div
+    <button
+      type="button"
       draggable
       onDragStart={onDragStart}
-      className="group flex cursor-grab items-center gap-2.5 rounded-md border-l-2 bg-surface-elevated px-2.5 py-2 transition-colors hover:bg-surface-elevated/80 active:cursor-grabbing"
+      onClick={() => onAdd(type)}
+      className="flex w-full cursor-grab text-left focus-visible:outline-2 focus-visible:outline-ring items-center gap-2.5 rounded-md border-l-2 bg-surface-elevated px-2.5 py-2 transition-colors hover:bg-surface-elevated/80 active:cursor-grabbing"
       style={{ borderLeftColor: config.accentColor }}
       title={description}
     >
@@ -57,7 +63,7 @@ function PaletteItem({ type, category, description }: PaletteItemProps) {
           {description}
         </p>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -75,6 +81,20 @@ export function NodePalette() {
   const [search, setSearch] = useState("");
   const { data: nodesData } = useListNodeTypesApiV1WorkflowsNodesGet();
   const nodes = nodesData?.status === 200 ? nodesData.data : [];
+  const { getViewport, setCenter } = useReactFlow();
+  const { viewportStore } = useReactFlowStoreApi();
+
+  const addAfterLast = (type: string) => {
+    const { nodes: placed, addNode } = useEditorStore.getState();
+    const position = positionAfterLast(placed);
+    addNode(type, position);
+
+    const view = getViewport();
+    const center = centerIfHidden(position, view, viewportStore.getState());
+    if (center) {
+      setCenter(center.x, center.y, { zoom: view.zoom, duration: 200 });
+    }
+  };
 
   const grouped = useMemo(() => {
     const filtered = search
@@ -124,6 +144,7 @@ export function NodePalette() {
                     type={node.type}
                     category={node.category}
                     description={node.description}
+                    onAdd={addAfterLast}
                   />
                 ))}
               </div>

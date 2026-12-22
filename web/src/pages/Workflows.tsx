@@ -33,7 +33,7 @@ function NewWorkflowActions() {
   const { open, inputRef, inputProps } = useWorkflowImport();
 
   return (
-    <div className="flex items-center gap-2">
+    <>
       <Button size="sm" variant="outline" className="gap-1.5" onClick={open}>
         <Upload className="size-3.5" />
         Import
@@ -53,7 +53,7 @@ function NewWorkflowActions() {
           New Workflow
         </Link>
       </Button>
-    </div>
+    </>
   );
 }
 
@@ -68,10 +68,11 @@ export function Workflows() {
 
   // Templates live in the gallery now, not the list — this is purely the
   // user's own, editable workflows.
-  const { data, isLoading, isError, error } = useListWorkflowsApiV1WorkflowsGet(
-    { limit, offset },
-    { query: { staleTime: STALE.SLOW, placeholderData: (prev) => prev } },
-  );
+  const { data, isLoading, isLoadingError, error } =
+    useListWorkflowsApiV1WorkflowsGet(
+      { limit, offset },
+      { query: { staleTime: STALE.SLOW, placeholderData: (prev) => prev } },
+    );
 
   const response = data?.status === 200 ? data.data : undefined;
   const workflows = response?.data ?? [];
@@ -115,7 +116,7 @@ export function Workflows() {
 
       <QueryStates
         loading={isLoading}
-        isError={isError}
+        isError={isLoadingError}
         error={error}
         errorHeading="Failed to load workflows"
         skeleton={
@@ -153,13 +154,21 @@ export function Workflows() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="w-20 text-right">Tasks</TableHead>
-                  <TableHead className="w-20 text-right">Runs</TableHead>
-                  <TableHead className="w-28">Last Run</TableHead>
-                  <TableHead className="w-40">Next Run</TableHead>
-                  <TableHead className="w-36 text-right">Updated</TableHead>
-                  <TableHead className="w-12" />
+                  <TableHead fit="flex">Name</TableHead>
+                  <TableHead fit="hide-second" className="text-right">
+                    Tasks
+                  </TableHead>
+                  <TableHead fit="hide-second" className="text-right">
+                    Runs
+                  </TableHead>
+                  <TableHead className="pl-6">Last Run</TableHead>
+                  <TableHead>Next Run</TableHead>
+                  <TableHead fit="hide-second" className="text-right">
+                    Updated
+                  </TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

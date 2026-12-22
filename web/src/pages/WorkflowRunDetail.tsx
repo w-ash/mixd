@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, HelpCircle, Play } from "lucide-react";
+import { AlertTriangle, Play } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { useParams } from "react-router";
 
-import { ApiError } from "#/api/client";
+import { isNotFound } from "#/api/client";
 import {
   useGetWorkflowApiV1WorkflowsWorkflowIdGet,
   useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet,
@@ -11,9 +11,11 @@ import {
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { BackLink } from "#/components/shared/BackLink";
+import { DetailFallback } from "#/components/shared/DetailFallback";
+import { DetailField } from "#/components/shared/detail";
 import { EmptyState } from "#/components/shared/EmptyState";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
-import { getStatusConfig } from "#/components/shared/RunStatusBadge";
+import { PipelineStrip } from "#/components/shared/PipelineStrip";
+import { RunStatusBadge } from "#/components/shared/RunStatusBadge";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { DetailHeaderSkeleton } from "#/components/shared/skeletons";
 import { WorkflowGraph } from "#/components/shared/WorkflowGraph";
@@ -26,36 +28,43 @@ import {
 import { OutputTracksTable } from "#/components/workflow/run-detail/OutputTracksTable";
 import { useWorkflowExecutionContext } from "#/contexts/WorkflowExecutionContext";
 import { useActiveRun } from "#/hooks/useActiveRuns";
+import { useIsMobile } from "#/hooks/useIsMobile";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
 import { formatDate, formatDuration } from "#/lib/format";
+import { pluralize } from "#/lib/pluralize";
 import type { NodeStatus } from "#/lib/sse-types";
 import { cn } from "#/lib/utils";
 import { afterRunStateChanged } from "#/lib/workflow-queries";
 
-// --- Sub-components ---
+/** Height of the pipeline: a strip below `lg`, and a graph above it. */
+const PIPELINE_HEIGHT =
+  "h-[9.75rem] sm:h-[5.75rem] lg:h-[clamp(20rem,45vh,40rem)]";
 
 function RunDetailSkeleton() {
   return (
-    <div className="space-y-6">
-      <DetailHeaderSkeleton />
-      <Skeleton className="h-[700px] w-full rounded-lg" />
+    <div>
+      <DetailHeaderSkeleton hasActions />
+      <div className="mb-6 flex gap-6">
+        {["w-20", "w-14", "w-16"].map((width) => (
+          <Skeleton key={width} className={cn("h-[2.375rem]", width)} />
+        ))}
+      </div>
+      <Skeleton className={cn("w-full rounded-lg", PIPELINE_HEIGHT)} />
     </div>
   );
 }
-
-// --- Main page component ---
 
 export function WorkflowRunDetail() {
   const { id, runId } = useParams<{ id: string; runId: string }>();
   const workflowId = id ?? "";
   const runIdStr = runId ?? "";
+  const isMobile = useIsMobile();
 
-  const { data, isLoading, isError, error } =
-    useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet(
-      workflowId,
-      runIdStr,
-      { query: { staleTime: STALE.SLOW } },
-    );
+  const { data, error } = useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet(
+    workflowId,
+    runIdStr,
+    { query: { staleTime: STALE.SLOW } },
+  );
 
   const { data: workflowData } = useGetWorkflowApiV1WorkflowsWorkflowIdGet(
     workflowId,
@@ -153,34 +162,27 @@ export function WorkflowRunDetail() {
     [nodes],
   );
 
-  if (isLoading) return <RunDetailSkeleton />;
+  const workflow = workflowData?.status === 200 ? workflowData.data : undefined;
+  const workflowName = workflow?.name ?? "Workflow";
+  const back = (
+    <BackLink to={`/workflows/${workflowId}`}>{workflowName}</BackLink>
+  );
 
-  if (isError) {
-    const is404 = error instanceof ApiError && error.status === 404;
-    if (!is404)
-      return <QueryErrorState error={error} heading="Failed to load run" />;
-
+  if (!run || isNotFound(error)) {
     return (
-      <EmptyState
-        icon={<HelpCircle className="size-10" />}
-        heading="Run not found"
-        description="This run doesn't exist or has been deleted."
-        role="alert"
+      <DetailFallback
+        noun="run"
+        error={error}
+        back={back}
+        skeleton={<RunDetailSkeleton />}
       />
     );
   }
 
-  if (!run) return null;
-
-  const workflow = workflowData?.status === 200 ? workflowData.data : undefined;
-  const workflowName = workflow?.name ?? "Workflow";
   const currentDefVersion = workflow?.definition_version ?? 1;
 
   const tasks = run.definition_snapshot.tasks ?? [];
   const outputTracks = (run.output_tracks ?? []) as Record<string, unknown>[];
-  // While this run streams, the persisted row still says "running" (or worse,
-  // "pending") until it finishes — the live status is the honest one.
-  const statusConf = getStatusConfig(isThisRunLive ? "running" : run.status);
 
   const versionMismatch =
     run.definition_version != null &&
@@ -189,22 +191,19 @@ export function WorkflowRunDetail() {
   return (
     <div>
       <title>{`Run #${run.run_number} — Mixd`}</title>
-      <BackLink to={`/workflows/${workflowId}`}>{workflowName}</BackLink>
+      {back}
 
       <PageHeader
         title={`Run #${run.run_number}`}
         description={`${workflowName} — definition v${run.definition_version ?? 1}`}
         action={
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-display font-medium",
-                statusConf.className,
-              )}
-            >
-              {statusConf.icon}
-              {statusConf.label}
-            </span>
+          <>
+            {/* While this run streams, the persisted row still says "running" (or
+                worse, "pending") until it finishes: the live status is the honest one. */}
+            <RunStatusBadge
+              status={isThisRunLive ? "running" : run.status}
+              className="gap-1.5 px-3 py-1 text-xs"
+            />
             <Button
               size="sm"
               disabled={isExecuting}
@@ -214,7 +213,7 @@ export function WorkflowRunDetail() {
               <Play className={cn("size-3.5", isExecuting && "animate-spin")} />
               {isExecuting ? "Running..." : "Run Again"}
             </Button>
-          </div>
+          </>
         }
       />
 
@@ -230,33 +229,23 @@ export function WorkflowRunDetail() {
         </div>
       )}
 
-      {/* Run metadata */}
-      <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-text-muted">
+      <dl className="mb-6 flex flex-wrap gap-x-6 gap-y-2">
         {run.started_at && (
-          <span>
-            Started{" "}
-            <span className="font-mono text-text">
-              {formatDate(run.started_at)}
-            </span>
-          </span>
+          <DetailField label="Started">
+            {formatDate(run.started_at)}
+          </DetailField>
         )}
         {run.duration_ms != null && (
-          <span>
-            Duration{" "}
-            <span className="font-mono text-text">
-              {formatDuration(run.duration_ms)}
-            </span>
-          </span>
+          <DetailField label="Duration">
+            {formatDuration(run.duration_ms)}
+          </DetailField>
         )}
         {run.output_track_count != null && (
-          <span>
-            Output{" "}
-            <span className="font-mono text-text">
-              {run.output_track_count} tracks
-            </span>
-          </span>
+          <DetailField label="Output">
+            {pluralize(run.output_track_count, "track")}
+          </DetailField>
         )}
-      </div>
+      </dl>
 
       {run.error_message && (
         <div className="mb-6 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
@@ -264,19 +253,33 @@ export function WorkflowRunDetail() {
         </div>
       )}
 
-      {/* DAG from definition snapshot with execution overlay */}
-      {tasks.length > 0 ? (
-        <div className="h-[clamp(400px,60vh,900px)] rounded-lg border border-border-muted bg-surface-sunken">
+      {/* Definition snapshot with execution overlay. A graph that fits a small
+          screen is too small to read, so there the steps wrap in a strip. */}
+      {tasks.length === 0 ? (
+        <EmptyState
+          heading="No tasks in snapshot"
+          description="The workflow definition snapshot has no tasks."
+        />
+      ) : isMobile ? (
+        <div className="rounded-lg border border-border-muted bg-surface-elevated/50 p-5">
+          <PipelineStrip
+            tasks={tasks}
+            nodeStatuses={nodeStatuses}
+            isExecuting={isThisRunLive}
+          />
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "rounded-lg border border-border-muted bg-surface-sunken",
+            PIPELINE_HEIGHT,
+          )}
+        >
           <WorkflowGraph
             tasks={tasks}
             nodeStatuses={nodeStatuses.size > 0 ? nodeStatuses : undefined}
           />
         </div>
-      ) : (
-        <EmptyState
-          heading="No tasks in snapshot"
-          description="The workflow definition snapshot has no tasks."
-        />
       )}
 
       {/* Per-node execution details (expandable) */}

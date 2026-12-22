@@ -1,18 +1,9 @@
-import { render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model";
 import type { NodeStatus } from "#/lib/sse-types";
 import { PipelineStrip } from "./PipelineStrip";
-
-// Override the global scrollIntoView no-op with a spy for assertion
-const scrollIntoViewMock = vi.fn();
-beforeEach(() => {
-  Element.prototype.scrollIntoView = scrollIntoViewMock;
-});
-afterEach(() => {
-  scrollIntoViewMock.mockClear();
-});
 
 const mockTasks: WorkflowTaskDefSchemaInput[] = [
   {
@@ -81,7 +72,9 @@ describe("PipelineStrip", () => {
       ],
     ]);
 
-    render(<PipelineStrip tasks={mockTasks} nodeStatuses={statuses} />);
+    render(
+      <PipelineStrip tasks={mockTasks} nodeStatuses={statuses} isExecuting />,
+    );
 
     expect(screen.getByText("Step 2/3 — Filter")).toBeInTheDocument();
   });
@@ -115,44 +108,28 @@ describe("PipelineStrip", () => {
     expect(screen.queryByText("Initializing…")).not.toBeInTheDocument();
   });
 
-  it("wraps dot chain in a scrollable container", () => {
-    render(<PipelineStrip tasks={mockTasks} />);
+  it("names each step's state for assistive technology", () => {
+    const step = (
+      nodeId: string,
+      status: NodeStatus["status"],
+      executionOrder: number,
+    ): [string, NodeStatus] => [
+      nodeId,
+      { nodeId, nodeType: nodeId, status, executionOrder, totalNodes: 3 },
+    ];
 
-    const dot = screen.getByTitle("Source: source");
-    const scrollContainer = dot.closest(".overflow-x-auto");
-    expect(scrollContainer).toBeInTheDocument();
-  });
+    render(
+      <PipelineStrip
+        tasks={mockTasks}
+        nodeStatuses={
+          new Map([step("source", "completed", 1), step("filter", "failed", 2)])
+        }
+      />,
+    );
 
-  it("scrolls active node into view during execution", () => {
-    const statuses = new Map<string, NodeStatus>([
-      [
-        "source",
-        {
-          nodeId: "source",
-          nodeType: "source.liked_tracks",
-          status: "completed",
-          executionOrder: 1,
-          totalNodes: 3,
-        },
-      ],
-      [
-        "filter",
-        {
-          nodeId: "filter",
-          nodeType: "filter.play_count",
-          status: "running",
-          executionOrder: 2,
-          totalNodes: 3,
-        },
-      ],
-    ]);
-
-    render(<PipelineStrip tasks={mockTasks} nodeStatuses={statuses} />);
-
-    expect(scrollIntoViewMock).toHaveBeenCalledWith({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "center",
-    });
+    const [source, filter, destination] = screen.getAllByRole("listitem");
+    expect(within(source).getByRole("img")).toHaveAccessibleName("Completed");
+    expect(within(filter).getByRole("img")).toHaveAccessibleName("Failed");
+    expect(within(destination).queryByRole("img")).not.toBeInTheDocument();
   });
 });
