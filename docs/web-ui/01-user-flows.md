@@ -237,7 +237,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 6. **Acting on tracks** (v0.12.1.5):
    - **Preference**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
    - **Row menu**: **Edit tags** and **Add to playlist**. Phone cards carry the same menu.
-   - **Selected tracks**: **Tag selected**, **Set preference** and **Add to playlist** in the selection bar.
+   - **Selected tracks**: **Add tags**, **Set preference** and **Add to playlist** in the selection bar.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -247,7 +247,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Filter by connector | `GET /tracks?connector=spotify` | `ListTracksUseCase` (with filter param) | ✅ Implemented (v0.3.2) |
 | Sort | `GET /tracks?sort=last_played_desc` | `ListTracksUseCase` (with sort param) | ✅ Implemented (v0.3.2; play sorts v0.10.4) |
 | Play filters | `GET /tracks?min_plays=10`, `?never_played=true`, `?played_within=7`, `?not_played_within=730` | `ListTracksUseCase` | ✅ Implemented (v0.10.4) |
-| Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | Planned (v0.12.1.5) |
+| Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.8.11) |
 
 **Edge cases**:
@@ -293,7 +293,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Play chart | `GET /plays/histogram?track_id={id}&tz=...` | `GetPlaysHistogramUseCase` | ✅ Implemented (v0.10.4) |
 | Like track | `POST /tracks/{id}/like` | `SyncLikesUseCase` (single-track variant) | Needs implementation |
 | Unlike track | `DELETE /tracks/{id}/like` | `SyncLikesUseCase` (single-track variant) | Needs implementation |
-| Add to playlist | `POST /playlists/{id}/tracks` | `UpdateCanonicalPlaylistUseCase` | Needs implementation |
+| Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.12.1.5) |
 
 **Edge cases**:
 - Track has no connector mappings: Show "Not mapped to any services. This track exists only in your Mixd library."
@@ -389,7 +389,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
 | Load list | `GET /playlists?limit=50&offset=0` | `ListPlaylistsUseCase` | ✅ Implemented (v0.3.0) |
-| Search and sort | `GET /playlists?q=...&sort=name_asc` | `ListPlaylistsUseCase` | Planned (v0.12.1.5) |
+| Search and sort | `GET /playlists?q=...&sort=name_asc` | `ListPlaylistsUseCase` | ✅ Implemented (v0.12.1.5) |
 
 **Edge cases**:
 - User has many playlists (>100): Paginate; search covers every page.
@@ -1208,7 +1208,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Draft feedback | `POST /chat/feedback` | `RecordChatFeedbackUseCase` (prompt + generated def + signal + note) | ✅ Implemented (v0.9.0) |
 
 **Edge cases**:
-- Model skipped the save proposal, or it expired: **Save** degrades to a synthetic chat message ("Save this workflow."), which re-proposes.
+- Model skipped the save proposal: **Save** sends "Save this workflow." as a chat message, which proposes it. An expired proposal says so on its card and asks the user to ask again.
 - Generated draft has issues (unknown metric, unconfigured field): warnings listed on the card before the user decides to save.
 - Editing context: on `/workflows/:id/edit` the open workflow rides the request, so "add a filter to this" updates the current workflow (proposal mode "Save changes") instead of creating a new one.
 

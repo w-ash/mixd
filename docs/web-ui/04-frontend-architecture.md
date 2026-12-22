@@ -93,35 +93,12 @@ Load from Google Fonts. Never fall back to system fonts for display text.
 
 Dark surfaces first — warm-tinted, not cold gray. Think vinyl sleeve, not spreadsheet.
 
-| Token | Value | Purpose |
-|-------|-------|---------|
-| `--color-surface` | `oklch(0.13 0.01 60)` | Warm near-black (default background) |
-| `--color-surface-elevated` | `oklch(0.18 0.01 60)` | Cards, modals, popovers |
-| `--color-surface-sunken` | `oklch(0.10 0.01 60)` | Inset areas, code blocks |
-| `--color-border` | `oklch(0.25 0.01 60)` | Subtle warm dividers |
-| `--color-text` | `oklch(0.93 0.005 80)` | Primary text (warm white) |
-| `--color-text-muted` | `oklch(0.60 0.01 60)` | Secondary text, labels |
-| `--color-text-faint` | `oklch(0.55 0.01 60)` | Tertiary text, descriptions (WCAG 4.1:1 on bg) |
-| `--color-primary` | `oklch(0.75 0.15 85)` | **Warm gold** — pops against dark, evokes vinyl warmth |
-| `--color-secondary` | `oklch(0.70 0.12 25)` | **Soft coral** — active states, emphasis |
-| `--color-destructive` | `oklch(0.60 0.20 25)` | Destructive actions |
-| `--color-success` | `oklch(0.72 0.17 155)` | Completion, connected status |
+`web/src/theme.css` holds every value, for both themes. The roles:
 
-Status badge colors (semantic, not connector-specific):
-
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--color-status-connected` | `oklch(0.72 0.17 155)` | Authenticated connector |
-| `--color-status-expired` | `oklch(0.70 0.15 70)` | Token needs refresh |
-| `--color-status-available` | `oklch(0.65 0.12 230)` | Public API (MusicBrainz) |
-
-Connector identity colors (used sparingly for service identification only):
-
-| Connector | Token | Value |
-|-----------|-------|-------|
-| Spotify | `--color-spotify` | `oklch(0.72 0.22 155)` |
-| Last.fm | `--color-lastfm` | `oklch(0.55 0.22 25)` |
-| Apple Music | `--color-apple` | `oklch(0.65 0.25 350)` |
+- **Surfaces**: `surface` (warm near-black), `surface-elevated` (cards, dialogs), `surface-sunken` (insets, code), `border`.
+- **Text**: `text`, `text-muted`, `text-faint`, in that order. Each passes 4.5:1 on every surface it is used on.
+- **Accents**: `primary` (warm gold), `destructive`, and the status tokens. Status colors carry meaning, so no two may look alike in either theme.
+- **Service brands**: the brand color is for icons; words use the matching `-text` shade.
 
 Album art is a color source — let it breathe and glow against the dark canvas. Light mode alternative uses warm cream `oklch(0.97 0.005 80)`, not pure white.
 
@@ -403,30 +380,7 @@ The `customFetch` mutator **must** return `{ data: body, status, headers }` — 
   --font-body: "Newsreader", Georgia, serif;
   --font-mono: "JetBrains Mono", monospace;
 
-  /* Dark palette (default) — warm, not cold */
-  --color-surface: oklch(0.13 0.01 60);           /* warm near-black */
-  --color-surface-elevated: oklch(0.18 0.01 60);   /* cards, modals */
-  --color-surface-sunken: oklch(0.10 0.01 60);     /* inset areas */
-  --color-border: oklch(0.25 0.01 60);             /* subtle warm dividers */
-  --color-text: oklch(0.93 0.005 80);              /* warm white */
-  --color-text-muted: oklch(0.60 0.01 60);         /* secondary text */
-  --color-text-faint: oklch(0.55 0.01 60);         /* tertiary text, descriptions */
-
-  /* Accents — sharp against dark */
-  --color-primary: oklch(0.75 0.15 85);            /* warm gold */
-  --color-secondary: oklch(0.70 0.12 25);          /* soft coral */
-  --color-success: oklch(0.72 0.17 155);           /* green */
-  --color-destructive: oklch(0.60 0.20 25);        /* warm red */
-
-  /* Status badges */
-  --color-status-connected: oklch(0.72 0.17 155);
-  --color-status-expired: oklch(0.70 0.15 70);
-  --color-status-available: oklch(0.65 0.12 230);
-
-  /* Connector identity */
-  --color-spotify: oklch(0.72 0.22 155);
-  --color-lastfm: oklch(0.55 0.22 25);
-  --color-apple: oklch(0.65 0.25 350);
+  /* Colors: see web/src/theme.css, the only place that holds their values */
 
   /* Light mode overrides (via .light or prefers-color-scheme) */
   /* --color-surface: oklch(0.97 0.005 80);  warm cream */

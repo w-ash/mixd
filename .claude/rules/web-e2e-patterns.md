@@ -23,34 +23,29 @@ E2E covers full user flows that span routing, auth, and rendering. Component-lev
 
 ## Network mocking
 
-E2E runs against a Vite dev server with no real backend. Use `page.route()` for single-page interception (`browserContext.route()` only when popups need the same handler). The pass-through filter pattern is canonical in `auth-smoke.spec.ts`:
-- Static assets (Vite-served) pass through.
-- Auth/session endpoints → 401 (or 200 with fixture in auth tests).
-- Other API calls → 503 by default; fulfill specific routes earlier in the handler for the test scenario.
-- For mocking shared across many tests, prefer a custom fixture via `test.extend()` over duplicating `test.beforeEach` blocks.
+E2E runs against a Vite dev server with no real backend. Use `page.route()` for single-page interception (`browserContext.route()` only when popups need the same handler).
+- `installApi` in `fixtures/route-mock.ts` is the one mocker; `openPage` in `helpers.ts` installs it, fixes the clock, sets the theme, and settles the page. Start from `populatedApp` (`fixtures/scenarios.ts`) and override single endpoints.
+- A call with no mock gets a 404 and fails `openPage`. To expect a 404, mock it with `errorRes`. Never mock an error as a 5xx: `query-client` retries those, so the page shows its loading state.
+- Only `/api/v1/` is the backend. Vite serves the app's own source under `/src/api/`, so a bare `/api/` match hijacks the module graph.
 
 ## Visual regression
 
 `visual.spec.ts` baselines each route × theme via `toHaveScreenshot`. Snapshots live under `web/e2e/__screenshots__/visual.spec.ts/`.
 
 - **Baselines are Linux amd64-only**: generated in the Playwright Docker image pinned in `.github/workflows/ci.yml` (currently `mcr.microsoft.com/playwright:v1.65.2-noble`; the tag MUST match `@playwright/test` in `web/pnpm-lock.yaml` or browsers fail to launch) run with `--platform linux/amd64`. Local macOS PNGs won't match, and neither do arm64 Docker renders: the grain overlay rasterizes 1–3 levels apart between arm64 and amd64, enough to move a diff across `maxDiffPixelRatio`. Regenerate via the Docker procedure in `web/e2e/README.md`; a browser bump drifts antialiasing ~1%, so baselines regenerate with every Playwright bump.
-- **`visual.spec.ts` mocks every `/api/v1/` call** (404 default, `/operation-runs` empty, `/settings` returning the test's theme) and fixes the clock before `goto`. The page reads its theme from `/settings` and defaults to dark, so `emulateMedia` alone never produces a light render.
-- Settle deterministically before capture: `await Promise.all([page.evaluate(() => document.fonts.ready), page.waitForLoadState("networkidle")])`.
+- **Every route renders populated data** through `openPage`. The page reads its theme from `/settings` and defaults to dark, so `emulateMedia` alone never produces a light render.
 - Diff config (in `playwright.config.ts`): `maxDiffPixelRatio: 0.005`, `animations: "disabled"`, `caret: "hide"`.
 - Mask dynamic content (relative timestamps, avatars) at the locator level when adding new pages.
 - The blanket `*.png` rule in `.gitignore` is overridden by `!web/e2e/__screenshots__/**/*.png` so baselines commit.
 
-## Visual-audit harness (full-state inventory)
+## Page audit (every state of every page)
 
-Distinct from `visual.spec.ts` (a CI baseline gate): `*.audit.spec.ts` are **local inspection tools**. They drive one page into *every* state via route-mocked fixtures and write plain `page.screenshot()`s to the gitignored `web/e2e/__audit__/` for a human/agent to review side by side — **no `toHaveScreenshot` baselines** (so no Docker/Linux dependency), no assertions. Run via `pnpm --prefix web test:e2e:audit`. This is the tool that un-defers the detail pages `visual.spec.ts` skipped (`/library/:id`, `/workflows/:id`, run details).
+`pages.audit.spec.ts` captures each entry of `SCENARIOS` at 390, 820, 1280, and 1440 px, light and dark, into the gitignored `web/e2e/__audit__/`, then fails on a serious axe finding, a sideways scroll, or an API call with no mock. It is a **local** tool, apart from `visual.spec.ts` (the CI baselines). Usage and the port variable are in `web/e2e/README.md`.
 
-Worked example: **Playlist Detail** — `playlist-detail-states.audit.spec.ts` + `web/e2e/fixtures/{playlist-detail,route-mock}.ts`. To audit another page, write per-state fixture factories like `fixtures/playlist-detail.ts` and reuse `installPlaylistDetailRoutes` from `fixtures/route-mock.ts`. Load-bearing details:
-
-- **Type the fixtures against the generated model** (`import type … from "../../src/api/generated/model"`) so schema drift is a `tsc` error. A sibling Vitest test in `src/` that imports the fixtures pulls them into the type program (`tsconfig` only includes `src/`).
-- **Route-mock gotcha:** key the API branch on the precise **`/api/v1/`** prefix, *not* a bare `/api/` — Vite serves the app's own source under `/src/api/`, so a bare match hijacks the module graph and React never mounts (and a blank screenshot still "passes"). Default unmocked `/api/v1/` calls to **404, not 503**: `query-client` retries `status >= 500`, and that churn never lets `networkidle` settle.
-- **Determinism:** `await page.clock.setFixedTime(new Date(...))` *before* `goto` so relative timestamps ("4d ago") are stable; pass `{ animations: "disabled", caret: "hide" }` to `page.screenshot()` (plain screenshots, unlike `toHaveScreenshot`, don't freeze CSS animations or hide the caret).
-- **Theme + viewport:** the theme comes from the mocked `/settings` response (the app defaults to dark when it is absent; `emulateMedia({ colorScheme })` alone does not flip it); loop `{mobile, desktop} × {light, dark}` with `setViewportSize`. Full-page for composition, a dialog/section locator for detail.
-- Then **read the PNGs and audit each against `web-design-system.md`** — fix what's indefensible. `__audit__/*.png` is auto-gitignored by the blanket `*.png` rule.
+- To cover a new state, add a few lines to `SCENARIOS`, with an interaction step if it needs one.
+- Fixtures are typed against the generated model, and `src/test/e2e-fixtures.test.ts` fails on an endpoint that the API doesn't have.
+- `expectNothingMoved` proves that opening an editor or menu shifts nothing.
+- Open the images and judge them against `web-design-system.md`; passing checks don't make a page look right.
 
 ## Assertions
 
