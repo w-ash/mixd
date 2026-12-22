@@ -36,7 +36,7 @@ def _cmd(
 def _uow(*existing: TrackPreference, owned: set[UUID]):
     """A UoW whose user owns ``owned`` and has the ``existing`` preferences."""
     uow = make_mock_uow()
-    uow.get_track_repository().find_owned_ids.return_value = owned
+    uow.get_track_repository().find_owned_ids.side_effect = [owned]
     uow.get_preference_repository().get_preferences.return_value = {
         p.track_id: p for p in existing
     }

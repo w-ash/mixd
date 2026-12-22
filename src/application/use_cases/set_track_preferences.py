@@ -11,12 +11,12 @@ from uuid import UUID
 from attrs import define
 
 from src.application.use_cases._shared.event_log import apply_with_event_log
+from src.application.use_cases._shared.track_guard import require_owned_tracks
 from src.domain.entities.preference import (
     PreferenceState,
     plan_preference_changes,
 )
 from src.domain.entities.sourced_metadata import MetadataSource
-from src.domain.exceptions import NotFoundError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -79,13 +79,7 @@ class SetTrackPreferencesUseCase:
         track_ids = list(desired)
 
         async with uow:
-            owned = await uow.get_track_repository().find_owned_ids(
-                track_ids, user_id=command.user_id
-            )
-            if missing := [tid for tid in track_ids if tid not in owned]:
-                raise NotFoundError(
-                    f"{len(missing)} track(s) not found, first: {missing[0]}"
-                )
+            await require_owned_tracks(uow, track_ids, user_id=command.user_id)
 
             pref_repo = uow.get_preference_repository()
             existing = await pref_repo.get_preferences(

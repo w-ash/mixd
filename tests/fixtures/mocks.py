@@ -14,13 +14,13 @@ Usage::
 from __future__ import annotations
 
 from annotationlib import Format
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from functools import cache
 import inspect
 from typing import Any, get_origin
 from unittest.mock import AsyncMock, MagicMock, NonCallableMagicMock, create_autospec
-from uuid import uuid7
+from uuid import UUID, uuid7
 
 from src.application.connector_protocols import PlaylistConnector
 from src.domain.entities import SyncCheckpoint
@@ -177,10 +177,16 @@ def protocol_mock(protocol: type, **attributes: object) -> NonCallableMagicMock:
 # ---------------------------------------------------------------------------
 
 
+def _all_owned(track_ids: Sequence[UUID], *, user_id: str) -> set[UUID]:
+    del user_id
+    return set(track_ids)
+
+
 def make_mock_track_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`TrackRepositoryProtocol`."""
     repo = protocol_mock(TrackRepositoryProtocol)
     repo.find_tracks_by_ids.return_value = overrides.pop("find_tracks_by_ids", {})
+    repo.find_owned_ids.side_effect = _all_owned
     repo.find_tracks_by_isrcs.return_value = overrides.pop("find_tracks_by_isrcs", {})
     repo.find_tracks_by_title_artist.return_value = overrides.pop(
         "find_tracks_by_title_artist", {}

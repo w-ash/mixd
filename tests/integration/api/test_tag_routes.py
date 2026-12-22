@@ -12,7 +12,9 @@ from uuid import UUID, uuid7
 
 import httpx2
 
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.db_seeds import seed_db_track
 
 
 async def _create_track(
@@ -154,6 +156,23 @@ class TestBatchTag:
         for tid in ids:
             detail = await client.get(f"/api/v1/tracks/{tid}")
             assert detail.json()["tags"] == []
+
+    async def test_another_users_track_rejects_whole_batch_with_404(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        # The policies let this through: the new row carries the caller's own
+        # user_id, and the foreign key check ignores the policies.
+        mine = await _create_track(client, "Mine")
+        async with get_system_session() as session:
+            theirs = await seed_db_track(session, user_id="someone-else")
+
+        response = await client.post(
+            "/api/v1/tracks/tags/batch",
+            json={"track_ids": [str(mine), str(theirs.id)], "tag": "mood:chill"},
+        )
+
+        assert response.status_code == 404
+        assert (await client.get(f"/api/v1/tracks/{mine}")).json()["tags"] == []
 
     async def test_over_15k_returns_422(self, client: httpx2.AsyncClient) -> None:
         response = await client.post(

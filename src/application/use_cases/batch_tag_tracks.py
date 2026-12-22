@@ -2,8 +2,9 @@
 
 "Tag all tracks in this playlist as ``mood:chill``" is the central flow
 for migrating Spotify playlist folders into Mixd tags. Validation
-happens entirely before any DB write — a single invalid input aborts
-the whole batch so the user never ends up with half-tagged tracks.
+happens entirely before any DB write — a single invalid input, or one
+track that is not the user's own, aborts the whole batch so the user
+never ends up with half-tagged tracks.
 
 At 15k-track scale this must be one bulk upsert + one bulk event
 insert. The cap is enforced in the route (Pydantic ``max_length``);
@@ -17,6 +18,7 @@ from uuid import UUID
 from attrs import define
 
 from src.application.use_cases._shared.event_log import apply_with_event_log
+from src.application.use_cases._shared.track_guard import require_owned_tracks
 from src.config import get_logger
 from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.entities.tag import TagEvent, TrackTag
@@ -82,6 +84,8 @@ class BatchTagTracksUseCase:
         normalized_tag = tags[0].tag
 
         async with uow:
+            await require_owned_tracks(uow, unique_track_ids, user_id=command.user_id)
+
             tag_repo = uow.get_tag_repository()
             inserted = await tag_repo.add_tags(tags, user_id=command.user_id)
 
