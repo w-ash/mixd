@@ -232,7 +232,12 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
    - Click again to reverse. Active sort column shows arrow indicator.
    - The play columns always show their values ("47", "3h ago"), so a play sort is never ordering by an invisible field.
 
-5. **Selection**: Clicking a track row navigates to the track detail page (`/library/{id}`).
+5. **Selection**: Clicking a track's title navigates to the track detail page (`/library/{id}`). The back link returns to the list with its search, filters, sort and page.
+
+6. **Acting on tracks** (v0.12.1.5):
+   - **Preference**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
+   - **Row menu**: **Edit tags** and **Add to playlist**. Phone cards carry the same menu.
+   - **Selected tracks**: **Tag selected**, **Set preference** and **Add to playlist** in the selection bar.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -242,6 +247,8 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Filter by connector | `GET /tracks?connector=spotify` | `ListTracksUseCase` (with filter param) | ✅ Implemented (v0.3.2) |
 | Sort | `GET /tracks?sort=last_played_desc` | `ListTracksUseCase` (with sort param) | ✅ Implemented (v0.3.2; play sorts v0.10.4) |
 | Play filters | `GET /tracks?min_plays=10`, `?never_played=true`, `?played_within=7`, `?not_played_within=730` | `ListTracksUseCase` | ✅ Implemented (v0.10.4) |
+| Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | Planned (v0.12.1.5) |
+| Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.8.11) |
 
 **Edge cases**:
 - Very large libraries (>50,000 tracks): Offset pagination remains functional. Consider adding "jump to page" input for deep navigation.
@@ -371,7 +378,8 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 1. Playlist list page loads showing all canonical playlists.
    - Each row: Playlist name, Track count, Description (truncated), Connector icons (linked services), Last modified date.
-   - Sort by: Name (A-Z), Track count, Last modified (default).
+   - Search by name (v0.12.1.5); `/` focuses the search box.
+   - Sort by: Name (A-Z), Track count, Last modified (default). Search, sort and page live in the URL.
 
 2. **Create Playlist** button in the top-right corner.
 
@@ -381,9 +389,10 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
 | Load list | `GET /playlists?limit=50&offset=0` | `ListPlaylistsUseCase` | ✅ Implemented (v0.3.0) |
+| Search and sort | `GET /playlists?q=...&sort=name_asc` | `ListPlaylistsUseCase` | Planned (v0.12.1.5) |
 
 **Edge cases**:
-- User has many playlists (>100): Paginate. Add search/filter bar.
+- User has many playlists (>100): Paginate; search covers every page.
 
 ---
 
@@ -400,13 +409,13 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
    - **Connector Links** summary: "Linked to Spotify: 'My Playlist'" with sync status badge
 
 2. The track table supports:
-   - **Reorder** via drag-and-drop (or up/down arrow buttons for accessibility)
-   - **Remove** individual tracks (X button with confirmation)
+   - **Reorder** by drag, keyboard or menu (see Flow 3.5)
+   - **Remove** individual tracks (see Flow 3.6)
    - **Batch operations**: Multi-select checkbox column. Selected tracks enable "Remove Selected" action.
 
 3. **Action buttons** in the header:
    - **Add Tracks** (see Flow 3.4)
-   - **Edit Details** (inline edit of name/description)
+   - **Edit Details**: name and description are edited where they are read (v0.12.1.5). Enter or leaving the field saves, Escape restores, and an emptied description is cleared.
    - **Manage Links** (navigates to `/playlists/{id}/links`)
    - **Delete Playlist** (danger action with confirmation)
 
@@ -421,7 +430,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Delete | `DELETE /playlists/{id}` | `DeleteCanonicalPlaylistUseCase` | ✅ Implemented (v0.3.0) |
 
 **Edge cases**:
-- Very large playlist (>1,000 tracks): Paginate the track table. Drag-and-drop reorder only works within visible page; full reorder uses a "Move to position" input.
+- Very large playlist (>1,000 tracks): Move to position (Flow 3.5) reaches any place without a long drag.
 - Concurrent edit: If another operation (workflow, sync) modifies the playlist while user is viewing, stale data is possible. Tanstack Query's stale-while-revalidate handles this, but destructive operations should re-fetch before applying.
 
 ---
@@ -496,9 +505,14 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
    - **Drag-and-drop**: grab the handle (⠿) on the left of a row and drag to a new position; a lifted row + gap indicate the drop target.
    - **Keyboard accessible**: focus the handle, Space/Enter to lift, Up/Down arrows to move, Space/Enter to drop, Esc to cancel. Live-region announces "Moved {title} to position n of N".
 
+   - **Shortcuts** (v0.12.1.5): Alt+Up / Alt+Down moves the focused row one place; presses within half a second count as one move, and focus follows the row.
+   - **Row menu** (v0.12.1.5): Move to top, Move to bottom, Move to position.
+   - **Selection** (v0.12.1.5): dragging or moving a selected row moves every selected track together, in their current order.
+
 2. After repositioning, the new order is submitted.
    - Frontend calls `PATCH /playlists/{id}/tracks/reorder` with `{ entry_ids: [...] }` (the full ordered list of entry ids).
    - Optimistic update: UI immediately reflects the new order. Reverts (+ error toast) on failure.
+   - **Undo** (v0.12.1.5): the toast, or Cmd/Ctrl+Z, puts the tracks back beside their old neighbour. If the playlist changed in a way that prevents it, the toast says so and the list reloads.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
