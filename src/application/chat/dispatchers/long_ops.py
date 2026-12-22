@@ -29,13 +29,28 @@ from src.application.chat.dispatchers._common import (
     opt_choice,
     opt_int,
     opt_str,
+    plural,
     propose_action,
     require_choice,
     require_str,
     require_str_list,
     require_uuid,
+    require_uuid_list,
+)
+from src.application.chat.dispatchers._targets import (
+    FORCED_FETCH,
+    assignment_text,
+    connector_label,
+    connector_playlist_names,
+    direction_text,
+    load_assignments,
+    load_link,
+    load_workflow,
+    name_lines,
+    quoted,
 )
 from src.application.chat.protocols import ToolContext
+from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
 
@@ -43,7 +58,12 @@ from src.domain.exceptions import ToolExecutionError
 # out of chat — its route ingests an uploaded file, which chat can't supply —
 # but the recently-played API import needs no file, so it is offered here.
 _SYNC_DIRECTIONS = ("pull", "push")
-_IMPORT_SOURCES = ("lastfm_history", "spotify_likes", "spotify_recent")
+_IMPORT_LABELS = {
+    "lastfm_history": "your Last.fm plays",
+    "spotify_likes": "your Spotify likes",
+    "spotify_recent": "your recent Spotify plays",
+}
+_IMPORT_SOURCES = tuple(_IMPORT_LABELS)
 
 # --- run_workflow -----------------------------------------------------------
 
@@ -64,13 +84,19 @@ async def handle_run_workflow(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     workflow_id = require_uuid(tool_input, "workflow_id")
+    workflow = await load_workflow(ctx, workflow_id)
     details: JsonDict = {
         "operation": "run_workflow",
         "workflow_id": str(workflow_id),
-        "changes": [f"Run workflow {workflow_id} now"],
+        "changes": ["It runs the version that is saved when you confirm"],
     }
     return await propose_action(
-        ctx, "run_workflow", tool_input, f"Run workflow {workflow_id}", details
+        ctx,
+        "run_workflow",
+        tool_input,
+        f"Run workflow {quoted(workflow.definition.name)}",
+        details,
+        label="Run workflow",
     )
 
 
@@ -109,19 +135,28 @@ async def handle_import_connector_playlists(
     connector = require_str(tool_input, "connector")
     identifiers = require_str_list(tool_input, "identifiers")
     direction = opt_choice(tool_input, "sync_direction", _SYNC_DIRECTIONS, "pull")
+    count = len(identifiers)
+    service = connector_label(connector)
+    names = await connector_playlist_names(ctx, connector, identifiers)
+    force = opt_bool(tool_input, "force", default=False)
+    changes = [*name_lines(names), direction_text(direction, service)]
+    if force:
+        changes.append(FORCED_FETCH)
     details: JsonDict = {
         "operation": "import_connector_playlists",
         "connector_name": connector,
         "identifiers": identifiers,
         "sync_direction": direction,
-        "force": opt_bool(tool_input, "force", default=False),
-        "changes": [
-            f"Import {len(identifiers)} {connector} playlist(s) as canonical playlists"
-        ],
+        "force": force,
+        "changes": changes,
     }
-    description = f"Import {len(identifiers)} {connector} playlist(s)"
     return await propose_action(
-        ctx, "import_connector_playlists", tool_input, description, details
+        ctx,
+        "import_connector_playlists",
+        tool_input,
+        f"Import {count} playlist{plural(count)} from {service}",
+        details,
+        label=f"Import playlist{plural(count)}",
     )
 
 
@@ -147,26 +182,43 @@ APPLY_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
 async def handle_apply_playlist_assignments(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    connector = opt_str(tool_input, "connector")
+    connector = opt_str(tool_input, "connector") or SPOTIFY_CONNECTOR
+    service = connector_label(connector)
     raw_ids = tool_input.get("assignment_ids")
     assignment_ids = (
-        require_str_list(tool_input, "assignment_ids") if raw_ids is not None else None
+        require_uuid_list(tool_input, "assignment_ids") if raw_ids is not None else None
     )
-    scope = (
-        f"{len(assignment_ids)} assignment(s)" if assignment_ids else "all assignments"
-    )
+    if assignment_ids:
+        count = len(assignment_ids)
+        rows = await load_assignments(ctx, assignment_ids)
+        if any(playlist.connector_name != connector for _, playlist in rows):
+            services = {connector_label(p.connector_name) for _, p in rows}
+            raise ToolExecutionError(
+                f"One call applies the rules of one service. These are for "
+                f"{', '.join(sorted(services))}; 'connector' says {service}."
+            )
+        description = f"Apply {count} {service} playlist rule{plural(count)}"
+        changes = name_lines([
+            f"{quoted(playlist.name)} "
+            f"{assignment_text(row.action_type, row.action_value)}"
+            for row, playlist in rows
+        ])
+    else:
+        description = f"Apply all your {service} playlist rules"
+        changes = ["Each one tags or rates the tracks of its playlist"]
     details: JsonDict = {
         "operation": "apply_playlist_assignments",
         "connector_name": connector,
-        "assignment_ids": assignment_ids,
-        "changes": [f"Apply {scope} to populate playlists"],
+        "assignment_ids": [str(i) for i in assignment_ids] if assignment_ids else None,
+        "changes": changes,
     }
     return await propose_action(
         ctx,
         "apply_playlist_assignments",
         tool_input,
-        f"Apply {scope}",
+        description,
         details,
+        label="Apply rules",
     )
 
 
@@ -201,22 +253,33 @@ async def handle_sync_playlist_link(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     link_id = require_uuid(tool_input, "link_id")
-    # Omitted -> None (use the link's configured direction); present -> validated
-    # against the allowed set, raising an actionable error on a bad value.
     direction = (
         require_choice(tool_input, "direction_override", _SYNC_DIRECTIONS)
         if tool_input.get("direction_override") is not None
         else None
     )
+    link, playlists = await load_link(ctx, link_id)
+    # The direction on the card is the one to run, even if the link changes first.
+    direction = direction or link.sync_direction.value
     details: JsonDict = {
         "operation": "sync_playlist_link",
         "link_id": str(link_id),
         "direction_override": direction,
         "confirm_token": opt_str(tool_input, "confirm_token"),
-        "changes": [f"Sync playlist link {link_id}"],
+        "changes": [
+            direction_text(
+                direction,
+                connector_label(link.connector_name),
+            )
+        ],
     }
     return await propose_action(
-        ctx, "sync_playlist_link", tool_input, f"Sync playlist link {link_id}", details
+        ctx,
+        "sync_playlist_link",
+        tool_input,
+        f"Sync {playlists}",
+        details,
+        label="Sync playlists",
     )
 
 
@@ -261,16 +324,27 @@ async def handle_import_data(
         raise ToolExecutionError("'username' is required to import Last.fm history")
     # 0 is the "no cap" sentinel -> None (import all); a real cap is 1-50000.
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=50000)
+    force = opt_bool(tool_input, "force", default=False)
+    changes = ["It starts from the beginning" if force else "It adds what is new"]
+    if limit:
+        changes.append(f"It stops after {limit:,}")
+    if source == "lastfm_history" and username:
+        changes.append(f"The Last.fm account is {quoted(username)}")
     details: JsonDict = {
         "operation": "import_data",
         "source": source,
         "username": username,
         "limit": limit or None,
-        "force": opt_bool(tool_input, "force", default=False),
-        "changes": [f"Import {source.replace('_', ' ')}"],
+        "force": force,
+        "changes": changes,
     }
     return await propose_action(
-        ctx, "import_data", tool_input, f"Import {source.replace('_', ' ')}", details
+        ctx,
+        "import_data",
+        tool_input,
+        f"Import {_IMPORT_LABELS[source]}",
+        details,
+        label="Start import",
     )
 
 
@@ -295,21 +369,25 @@ async def handle_rebuild_play_history(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     dry_run = opt_bool(tool_input, "dry_run", default=False)
-    action = "Preview a rebuild of" if dry_run else "Rebuild"
     details: JsonDict = {
         "operation": "rebuild_play_history",
         "dry_run": dry_run,
         "changes": [
-            f"{action} the canonical play history from the observation ledger"
-            + ("" if dry_run else " (rows may be updated, merged, or deleted)")
+            "Your plays are worked out again from the imported records",
+            "Nothing is saved"
+            if dry_run
+            else "Some plays can change, merge or go away",
         ],
     }
     return await propose_action(
         ctx,
         "rebuild_play_history",
         tool_input,
-        f"{action} canonical play history",
+        "Preview a rebuild of your play history"
+        if dry_run
+        else "Rebuild your play history",
         details,
+        label="Preview rebuild" if dry_run else "Rebuild history",
     )
 
 
@@ -342,20 +420,20 @@ async def handle_enrich_artists(
     refresh_days = opt_int(
         tool_input, "refresh_older_than_days", default=30, minimum=0, maximum=3650
     )
-    scope = f"{limit} artist(s)" if limit else "every artist"
+    scope = f"{limit:,} artist{plural(limit)}" if limit else "every artist"
     details: JsonDict = {
         "operation": "enrich_artists",
         "limit": limit or None,
         "refresh_older_than_days": refresh_days,
-        "changes": [
-            (
-                f"Resolve {scope} against MusicBrainz, writing identity, "
-                "aliases and connector mappings"
-            )
-        ],
+        "changes": ["It adds other names and links to your services"],
     }
     return await propose_action(
-        ctx, "enrich_artists", tool_input, f"Enrich {scope}", details
+        ctx,
+        "enrich_artists",
+        tool_input,
+        f"Look up {scope} on MusicBrainz",
+        details,
+        label="Look up artists",
     )
 
 
@@ -383,22 +461,23 @@ async def handle_mint_artists(
     # 0 is the "no cap" sentinel -> None (walk the whole library).
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=100000)
     dry_run = opt_bool(tool_input, "dry_run", default=False)
-    scope = f"{limit} track(s)" if limit else "every track"
-    action = "Preview minting" if dry_run else "Mint"
+    scope = f"{limit:,} track{plural(limit)}" if limit else "every track"
     details: JsonDict = {
         "operation": "mint_artists",
         "limit": limit or None,
         "dry_run": dry_run,
         "changes": [
-            (
-                f"Read the stored connector credits on {scope} and "
-                "mint the canonical artists they name"
-                + ("" if dry_run else ", filling each credit's artist")
-            )
+            "The artists come from the credits your services gave",
+            "Nothing is saved" if dry_run else "Artists you already have are reused",
         ],
     }
     return await propose_action(
-        ctx, "mint_artists", tool_input, f"{action} artists for {scope}", details
+        ctx,
+        "mint_artists",
+        tool_input,
+        f"{'Preview' if dry_run else 'Create'} artists from {scope}",
+        details,
+        label="Preview artists" if dry_run else "Create artists",
     )
 
 

@@ -159,11 +159,12 @@ describe("ChatMessage", () => {
         <ChatMessage
           message={makeMessage({
             content: "Let me check that.",
-            toolCalls: [{ id: "tc-1", name: "search_tracks", kind: "read" }],
+            isStreaming: true,
+            toolCalls: [{ id: "tc-1", name: "query_library", kind: "read" }],
           })}
         />,
       );
-      expect(screen.getByText(/looking up tracks/i)).toBeInTheDocument();
+      expect(screen.getByText(/looking up your library/i)).toBeInTheDocument();
     });
 
     it("renders a generic result card when a result is present", () => {
@@ -174,7 +175,7 @@ describe("ChatMessage", () => {
             toolCalls: [
               {
                 id: "tc-1",
-                name: "search_tracks",
+                name: "query_library",
                 kind: "read",
                 result: { total_count: 3, showing: 3 },
               },
@@ -183,7 +184,7 @@ describe("ChatMessage", () => {
         />,
       );
       expect(screen.getByText("total count")).toBeInTheDocument();
-      expect(screen.getByText(/checked tracks/i)).toBeInTheDocument();
+      expect(screen.getByText(/checked your library/i)).toBeInTheDocument();
     });
 
     it("does not render a result card for error results", () => {
@@ -194,7 +195,7 @@ describe("ChatMessage", () => {
             toolCalls: [
               {
                 id: "tc-1",
-                name: "search_tracks",
+                name: "query_library",
                 kind: "read",
                 result: { error: "failed" },
                 isError: true,
@@ -203,7 +204,9 @@ describe("ChatMessage", () => {
           })}
         />,
       );
-      expect(screen.getByText(/checked tracks/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/couldn't check your library/i),
+      ).toBeInTheDocument();
       expect(screen.queryByText("total count")).not.toBeInTheDocument();
     });
   });

@@ -12,7 +12,13 @@ from datetime import date
 
 import pytest
 
-from src.application.chat.events import TextDelta, ToolResultEvent, ToolStartEvent
+from src.application.chat.events import (
+    ServerToolResultEvent,
+    ServerToolStartEvent,
+    TextDelta,
+    ToolResultEvent,
+    ToolStartEvent,
+)
 from src.application.chat.protocols import (
     LLMRequest,
     LLMResponse,
@@ -169,6 +175,49 @@ async def test_end_turn_stops_cleanly() -> None:
     ]
     events = await _collect(ChatUseCase(_FakeLLM(turns), execute_tool), _command())
     assert [e.text for e in events if isinstance(e, TextDelta)] == ["hello"]
+
+
+async def test_no_event_carries_user_data_tags() -> None:
+    # The model echoes the tags into its prose, where one can span two deltas,
+    # and into the sandbox code it writes, whose output repeats them.
+    turns: list[_Turn] = [
+        (
+            [
+                TextDelta(text="Checking <user_"),
+                TextDelta(text="data>Teardrop</user_data>, bpm <"),
+                ServerToolStartEvent(
+                    name="code_execution",
+                    tool_use_id="c1",
+                    input={"code": "print('<user_data>Teardrop</user_data>')"},
+                ),
+                ServerToolResultEvent(
+                    tool_use_id="c1",
+                    stdout="<user_data>Teardrop</user_data>",
+                    stderr="no <user_data>Angel</user_data>",
+                    return_code=0,
+                ),
+                TextDelta(text="Done</user_data"),
+                TextDelta(text=">"),
+            ],
+            LLMResponse(stop_reason="end_turn", content=[]),
+        )
+    ]
+    events = await _collect(ChatUseCase(_FakeLLM(turns), execute_tool), _command())
+
+    assert events == [
+        TextDelta(text="Checking "),
+        TextDelta(text="Teardrop, bpm "),
+        TextDelta(text="<"),
+        ServerToolStartEvent(
+            name="code_execution",
+            tool_use_id="c1",
+            input={"code": "print('Teardrop')"},
+        ),
+        ServerToolResultEvent(
+            tool_use_id="c1", stdout="Teardrop", stderr="no Angel", return_code=0
+        ),
+        TextDelta(text="Done"),
+    ]
 
 
 async def test_runaway_tool_loop_hits_the_round_budget() -> None:

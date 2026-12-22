@@ -1,8 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type ConfirmationState, useChatStore } from "#/stores/chat-store";
+import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { ConfirmationCard } from "./ConfirmationCard";
 
@@ -14,6 +13,7 @@ const BASE_PROPS = {
     track_count: 24,
     source: "liked tracks",
   },
+  confirmLabel: "Create playlist",
   toolName: "create_playlist",
   onConfirm: vi.fn(),
   onCancel: vi.fn(),
@@ -25,18 +25,20 @@ function renderCard(
   state: ConfirmationState = "pending",
 ) {
   useChatStore.setState({ confirmationStates: { [props.actionId]: state } });
-  return render(<ConfirmationCard {...props} />);
+  return renderWithProviders(<ConfirmationCard {...props} />);
 }
 
 beforeEach(() => {
-  useChatStore.setState({ confirmationStates: {} });
+  useChatStore.setState({ confirmationStates: {}, messages: [] });
 });
 
 describe("ConfirmationCard", () => {
   it("renders the description and enabled buttons in the pending state", () => {
     renderCard();
     expect(screen.getByText(BASE_PROPS.description)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Create playlist" }),
+    ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
@@ -83,7 +85,7 @@ describe("ConfirmationCard", () => {
     expect(screen.getByText("Delete tag 'archive'")).toBeInTheDocument();
   });
 
-  it("renders a soft (non-destructive) warning in a muted banner", () => {
+  it("shows a warning that is not destructive", () => {
     // A `warning` without `severity: "destructive"` still surfaces — e.g. the
     // delete-link / delete-assignment dispatchers attach a soft caveat. It must
     // reach the user, just without the red destructive treatment.
@@ -100,9 +102,6 @@ describe("ConfirmationCard", () => {
     expect(alert).toHaveTextContent(
       "removes the sync link; the playlist and connector data stay intact",
     );
-    // Muted styling, not the destructive red treatment.
-    expect(alert.className).toContain("text-text-muted");
-    expect(alert.className).not.toContain("text-destructive");
   });
 
   it("does not render a warning banner when no warning is present", () => {
@@ -119,10 +118,12 @@ describe("ConfirmationCard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("calls onConfirm with the actionId when Confirm is clicked", async () => {
+  it("calls onConfirm with the actionId when the approve button is clicked", async () => {
     const onConfirm = vi.fn();
     renderCard({ ...BASE_PROPS, onConfirm });
-    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create playlist" }),
+    );
     expect(onConfirm).toHaveBeenCalledWith("abc-123");
   });
 
@@ -133,25 +134,36 @@ describe("ConfirmationCard", () => {
     expect(onCancel).toHaveBeenCalledWith("abc-123");
   });
 
-  it("disables both buttons in the loading state", () => {
-    renderCard(BASE_PROPS, "loading");
-    expect(screen.getByRole("button", { name: /confirm/i })).toBeDisabled();
+  it("waits while another reply is streaming, when a click would do nothing", () => {
+    useChatStore.setState({
+      messages: [
+        { id: "m1", role: "assistant", content: "Hm", isStreaming: true },
+      ],
+    });
+    renderCard();
+    expect(
+      screen.getByRole("button", { name: "Create playlist" }),
+    ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
-  it("shows the Confirmed label in the confirmed state", () => {
-    renderCard(BASE_PROPS, "confirmed");
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Confirm" }),
-    ).not.toBeInTheDocument();
+  it("drops the warning and the buttons once the action is settled", () => {
+    renderCard(
+      { ...BASE_PROPS, details: { warning: "This cannot be undone." } },
+      "cancelled",
+    );
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("shows the Cancelled label in the cancelled state", () => {
-    renderCard(BASE_PROPS, "cancelled");
-    expect(screen.getByText("Cancelled")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Confirm" }),
-    ).not.toBeInTheDocument();
+  it.each([
+    ["manage_playlist", "your playlists", "/playlists"],
+    ["import_data", "your import history", "/settings/imports"],
+    // A tool with no place of its own.
+    ["merge_tracks", "your library", "/library"],
+  ])("sends the user to where the effect of %s shows", (toolName, name, to) => {
+    renderCard({ ...BASE_PROPS, toolName }, "unanswered");
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", to);
   });
 });

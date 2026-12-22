@@ -1,5 +1,5 @@
-import { MessageSquarePlus, RotateCcw, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { MessageSquarePlus, X } from "lucide-react";
+import { useCallback } from "react";
 import { matchPath, useLocation } from "react-router";
 
 import {
@@ -9,14 +9,17 @@ import {
 } from "#/api/chat-sse";
 import { AlertBanner } from "#/components/shared/AlertBanner";
 import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
+import { SegmentedControl } from "#/components/ui/segmented-control";
 import { useKeyboardShortcut } from "#/hooks/useKeyboardShortcut";
 import { EFFORT_API_VALUES, EFFORT_OPTIONS } from "#/lib/effort";
 import { pluralize } from "#/lib/pluralize";
-import { cn } from "#/lib/utils";
 import {
-  MESSAGE_CAP,
+  type ConfirmationEvent,
   SOFT_WARN_THRESHOLD,
+  selectCanDecide,
   selectIsStreaming,
+  selectRemaining,
   useChatStore,
 } from "#/stores/chat-store";
 
@@ -24,23 +27,30 @@ import { ChatInput } from "./ChatInput";
 import { ChatMessageList } from "./ChatMessageList";
 import { SuggestedQuestions } from "./SuggestedQuestions";
 
-const LIMIT_FULL_MESSAGE =
-  "This conversation is full. Start a new one to continue.";
-
 const closePanel = () => useChatStore.getState().setPanelOpen(false);
 
-/**
- * Wire the SSE callbacks to the store for a given assistant message. When the
- * turn is resolving a confirmation, the terminal callbacks also commit the
- * card's state: `onDone` records confirmed/cancelled, while `onError` rolls the
- * card back to `pending` so its buttons reappear for a retry.
- */
+/** What an error code says about the decision that the request carried. */
+const EVENT_BY_ERROR: Record<string, ConfirmationEvent> = {
+  CHAT_UNAVAILABLE: "refused",
+  RATE_LIMIT_EXCEEDED: "refused",
+  UNAUTHORIZED: "refused",
+  REQUEST_REJECTED: "refused",
+  TOOL_EXECUTION_ERROR: "failed",
+  ACTION_EXPIRED: "gone",
+};
+
+/** Wire the SSE callbacks to the store for one assistant message. */
 function buildCallbacks(
   assistantId: string,
   confirmation?: ConfirmationPayload,
 ): ChatSSECallbacks {
   const store = useChatStore.getState();
+  const settle = (event: ConfirmationEvent) => {
+    if (confirmation)
+      store.sendConfirmationEvent(confirmation.action_id, event);
+  };
   return {
+    onOpen: () => settle("accepted"),
     onToken: (text) => store.appendToken(assistantId, text),
     onToolStart: (name, id, kind) =>
       store.addToolCall(assistantId, id, name, kind),
@@ -50,20 +60,12 @@ function buildCallbacks(
       store.addCodeExecution(assistantId, id, command),
     onCodeResult: (id, stdout, stderr, returnCode) =>
       store.setCodeResult(assistantId, id, stdout, stderr, returnCode),
-    onDone: () => {
-      store.completeMessage(assistantId);
-      if (confirmation) {
-        store.setConfirmationState(
-          confirmation.action_id,
-          confirmation.approved ? "confirmed" : "cancelled",
-        );
-      }
-    },
+    onDone: () => store.completeMessage(assistantId),
     onError: (code, message) => {
+      settle(EVENT_BY_ERROR[code] ?? "lost");
       store.setMessageError(assistantId, code, message);
-      if (confirmation) {
-        store.setConfirmationState(confirmation.action_id, "pending");
-      }
+      // The card explains an action that is gone, so no reply repeats it.
+      if (code === "ACTION_EXPIRED") store.removeLastAssistantMessage();
     },
   };
 }
@@ -87,7 +89,8 @@ const SECTION_BY_SEGMENT: Record<string, string> = {
 
 function pageSection(pathname: string): string | undefined {
   const segment = pathname.split("/").filter(Boolean)[0] ?? "";
-  return SECTION_BY_SEGMENT[segment];
+  // The router ignores case too.
+  return SECTION_BY_SEGMENT[segment.toLowerCase()];
 }
 
 /** Open an SSE stream for the freshly-created assistant message. */
@@ -99,13 +102,21 @@ function startStream(
 ) {
   if (!assistantId) return;
   const store = useChatStore.getState();
-  // Send the history minus the empty placeholder being generated and any
-  // errored turns (they'd confuse the model).
+  // Leave out errored turns, which would confuse the model, and turns with no
+  // text, which the API rejects: the placeholder for this reply, and replies
+  // that were stopped early. The API joins user turns that end up adjacent.
   const apiMessages = store.messages
-    .filter((m) => m.id !== assistantId && !m.error)
+    .filter((m) => !m.error && m.content.trim() !== "")
     .map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
   store.setAbortController(controller);
+  if (confirmation) {
+    const { action_id, approved } = confirmation;
+    store.sendConfirmationEvent(action_id, approved ? "confirm" : "cancel");
+    controller.signal.addEventListener("abort", () =>
+      store.sendConfirmationEvent(action_id, "lost"),
+    );
+  }
   void sendChatMessage(
     apiMessages,
     buildCallbacks(assistantId, confirmation),
@@ -122,7 +133,6 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   const isStreaming = useChatStore(selectIsStreaming);
   const effort = useChatStore((s) => s.effort);
   const setEffort = useChatStore((s) => s.setEffort);
-  const [limitError, setLimitError] = useState<string | null>(null);
   const { pathname } = useLocation();
   const currentWorkflowId = matchWorkflowEditId(pathname);
   const page = pageSection(pathname);
@@ -130,14 +140,8 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   const sendQuestion = useCallback(
     (text: string) => {
       const store = useChatStore.getState();
-      if (selectIsStreaming(store)) return;
+      if (selectIsStreaming(store) || selectRemaining(store) === 0) return;
 
-      if (store.messages.length >= MESSAGE_CAP) {
-        setLimitError(LIMIT_FULL_MESSAGE);
-        return;
-      }
-
-      setLimitError(null);
       store.addUserMessage(text);
       startStream(
         store.startAssistantMessage(),
@@ -168,23 +172,13 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
     const store = useChatStore.getState();
     store.abortController?.abort();
     store.clearMessages();
-    setLimitError(null);
   }, []);
 
-  // One resolution path for both Save/Confirm and Discard/Cancel. The card goes
-  // to `loading` immediately, then the stream's terminal callback commits it to
-  // confirmed/cancelled (onDone) or rolls it back to pending (onError).
+  // One resolution path for both Save/Confirm and Discard/Cancel.
   const resolveConfirmation = useCallback(
     (actionId: string, approved: boolean) => {
       const store = useChatStore.getState();
-      if (selectIsStreaming(store)) return;
-      // Guard the cap BEFORE flipping the card to loading — otherwise
-      // startAssistantMessage returns "" and the card sticks in loading.
-      if (store.messages.length >= MESSAGE_CAP) {
-        setLimitError(LIMIT_FULL_MESSAGE);
-        return;
-      }
-      store.setConfirmationState(actionId, "loading");
+      if (!selectCanDecide(store)) return;
       startStream(
         store.startAssistantMessage(),
         currentWorkflowId,
@@ -208,8 +202,6 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   const handleStop = useCallback(() => {
     const store = useChatStore.getState();
     store.abortController?.abort();
-    // The SSE reader returns cleanly on abort (no onDone/onError), so finalize
-    // the streaming message here or the UI stays stuck in the thinking state.
     store.stopStreaming();
   }, []);
 
@@ -220,29 +212,30 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   });
 
   const hasMessages = messages.length > 0;
-  const canRegenerate = !isStreaming && messages.at(-1)?.role === "assistant";
-  const showNewConversation = hasMessages || limitError !== null;
-  const nearLimit =
-    !limitError &&
-    messages.length >= SOFT_WARN_THRESHOLD &&
-    messages.length < MESSAGE_CAP;
-  const remaining = MESSAGE_CAP - messages.length;
+  // Only a reply that follows a question has something to ask again. The reply
+  // to a confirmation follows the assistant's own proposal.
+  const canRegenerate =
+    !isStreaming &&
+    messages.at(-1)?.role === "assistant" &&
+    messages.at(-2)?.role === "user";
+  const remaining = selectRemaining({ messages });
+  const isFull = remaining === 0;
+  const nearLimit = !isFull && messages.length >= SOFT_WARN_THRESHOLD;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-w-0 flex-1 flex-col">
       {!fullScreen && (
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-border pr-3 pl-4">
           <h2 className="font-display text-sm font-medium text-text">
             Assistant
           </h2>
-          <button
-            type="button"
+          <IconButton
+            label="Close chat"
+            className="text-text-muted"
             onClick={closePanel}
-            className="rounded-md p-1 text-text-muted transition-colors hover:text-text"
-            aria-label="Close chat"
           >
-            <X className="size-4" />
-          </button>
+            <X />
+          </IconButton>
         </div>
       )}
 
@@ -252,72 +245,66 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
           onConfirm={handleConfirm}
           onCancel={handleCancel}
           onSendMessage={sendQuestion}
+          onRegenerate={canRegenerate ? handleRegenerate : undefined}
         />
       ) : (
         <SuggestedQuestions onSelect={sendQuestion} />
       )}
 
-      {(showNewConversation || canRegenerate || nearLimit) && (
-        <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
-          {limitError && <AlertBanner title={limitError} />}
+      <div className="border-t border-border">
+        <div className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-3">
+          {isFull && (
+            <>
+              <AlertBanner title="This conversation is full. Start a new one to continue." />
+              <div className="action-row">
+                <Button
+                  size="sm"
+                  className="grow"
+                  onClick={handleNewConversation}
+                >
+                  <MessageSquarePlus />
+                  New conversation
+                </Button>
+              </div>
+            </>
+          )}
           {nearLimit && (
             <AlertBanner
               title={`This conversation is getting long — ${pluralize(remaining, "message")} left before you'll need a new one.`}
             />
           )}
-          {(showNewConversation || canRegenerate) && (
-            <div className="flex items-center justify-between gap-2">
-              {showNewConversation ? (
-                <Button
-                  size="sm"
-                  variant={limitError ? "default" : "secondary"}
-                  onClick={handleNewConversation}
-                >
-                  <MessageSquarePlus className="size-3.5" />
-                  New conversation
-                </Button>
-              ) : (
-                <span />
-              )}
-              {canRegenerate && (
-                <Button size="sm" variant="outline" onClick={handleRegenerate}>
-                  <RotateCcw className="size-3.5" />
-                  Regenerate
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <fieldset className="flex items-center justify-between gap-2 px-4 pt-2">
-        <legend className="sr-only">Reasoning effort</legend>
-        <span className="font-display text-xs text-text-muted">Effort</span>
-        <div className="inline-flex rounded-full border border-border p-0.5">
-          {EFFORT_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={effort === opt.value}
-              onClick={() => setEffort(opt.value)}
-              className={cn(
-                "rounded-full px-2.5 py-1 font-display text-xs transition-colors",
-                effort === opt.value
-                  ? "bg-primary text-primary-foreground"
-                  : "text-text-muted hover:text-text",
-              )}
+          <ChatInput
+            onSubmit={sendQuestion}
+            isStreaming={isStreaming}
+            isFull={isFull}
+            onStop={handleStop}
+          />
+          <div className="flex h-8 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="font-display text-xs text-text-muted"
             >
-              {opt.label}
-            </button>
-          ))}
+              Effort
+            </span>
+            <SegmentedControl
+              label="Reasoning effort"
+              size="sm"
+              options={EFFORT_OPTIONS}
+              value={effort}
+              onValueChange={setEffort}
+            />
+            {hasMessages && !isFull && (
+              <IconButton
+                label="New conversation"
+                className="ml-auto text-text-muted"
+                onClick={handleNewConversation}
+              >
+                <MessageSquarePlus />
+              </IconButton>
+            )}
+          </div>
         </div>
-      </fieldset>
-
-      <ChatInput
-        onSubmit={sendQuestion}
-        isStreaming={isStreaming}
-        onStop={handleStop}
-      />
+      </div>
     </div>
   );
 }

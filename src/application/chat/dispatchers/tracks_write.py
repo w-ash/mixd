@@ -18,6 +18,11 @@ from src.application.chat.dispatchers._common import (
     propose_action,
     require_uuid,
 )
+from src.application.chat.dispatchers._targets import (
+    load_tracks,
+    quoted,
+    track_label,
+)
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.merge_tracks import (
@@ -67,23 +72,30 @@ async def handle_merge_tracks(
             "merged into itself."
         )
 
+    winner, loser = await load_tracks(ctx, [winner_id, loser_id])
     details: JsonDict = {
         "operation": "merge",
         "winner_id": str(winner_id),
         "loser_id": str(loser_id),
         "changes": [
-            f"Track {loser_id} is folded into track {winner_id}",
-            f"All plays, likes, playlist entries, and mappings move to {winner_id}",
-            f"Track {loser_id} is soft-deleted and ceases to exist independently",
+            f"{track_label(winner)} is kept",
+            (
+                "It takes over the plays, likes, playlist places and service "
+                "matches of the other"
+            ),
+            f"{track_label(loser)} is removed",
         ],
         "severity": "destructive",
-        "warning": (
-            "the loser track and its identity are merged into the winner and "
-            "cease to exist independently"
-        ),
+        "warning": "You can't undo a merge.",
     }
-    description = f"Merge track {loser_id} into {winner_id}"
-    return await propose_action(ctx, "merge_tracks", tool_input, description, details)
+    return await propose_action(
+        ctx,
+        "merge_tracks",
+        tool_input,
+        f"Merge {quoted(loser.title)} into {quoted(winner.title)}",
+        details,
+        label="Merge tracks",
+    )
 
 
 async def exec_merge_tracks(action: PendingAction, user_id: str) -> JsonValue:

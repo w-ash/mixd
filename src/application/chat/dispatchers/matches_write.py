@@ -26,6 +26,16 @@ from src.application.chat.dispatchers._common import (
     require_choice,
     require_uuid,
 )
+from src.application.chat.dispatchers._targets import (
+    connector_label,
+    load_mapping,
+    load_rejection,
+    load_review,
+    load_track,
+    load_tracks,
+    quoted,
+    track_label,
+)
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.relink_connector_track import (
@@ -137,24 +147,27 @@ async def _propose_relink(
     mapping_id = require_uuid(tool_input, "mapping_id")
     new_track_id = require_uuid(tool_input, "new_track_id")
     current_track_id = require_uuid(tool_input, "current_track_id")
+    source = await load_mapping(ctx, mapping_id, current_track_id)
+    current, new = await load_tracks(ctx, [current_track_id, new_track_id])
+    service = connector_label(source.connector_name)
     details: JsonDict = {
         "operation": "relink",
         "mapping_id": str(mapping_id),
         "new_track_id": str(new_track_id),
         "current_track_id": str(current_track_id),
         "changes": [
-            (
-                f"Mapping {mapping_id} moves from track {current_track_id} "
-                f"to track {new_track_id}"
-            ),
+            f"It is {track_label(source)} on {service}",
+            f"Now matched to {track_label(current)}",
+            f"Then matched to {track_label(new)}",
         ],
     }
-    description = (
-        f"Relink mapping {mapping_id} from track {current_track_id} "
-        f"to track {new_track_id}"
-    )
     return await propose_action(
-        ctx, "manage_track_matches", tool_input, description, details
+        ctx,
+        "manage_track_matches",
+        tool_input,
+        f"Move a {service} match to {quoted(new.title)}",
+        details,
+        label="Move match",
     )
 
 
@@ -163,20 +176,28 @@ async def _propose_unlink(
 ) -> JsonValue:
     mapping_id = require_uuid(tool_input, "mapping_id")
     current_track_id = require_uuid(tool_input, "current_track_id")
+    source = await load_mapping(ctx, mapping_id, current_track_id)
+    track = await load_track(ctx, current_track_id)
+    service = connector_label(source.connector_name)
     details: JsonDict = {
         "operation": "unlink",
         "mapping_id": str(mapping_id),
         "current_track_id": str(current_track_id),
         "changes": [
-            f"Mapping {mapping_id} is removed from track {current_track_id}",
-            "If the connector track is left unmapped, a new orphan track is created",
+            f"It is {track_label(source)} on {service}",
+            f"It no longer counts as {track_label(track)}",
+            "If nothing else matches it, it becomes a track of its own",
         ],
         "severity": "destructive",
-        "warning": "severs the connector mapping",
+        "warning": "The two tracks stop sharing plays and likes.",
     }
-    description = f"Unlink mapping {mapping_id} from track {current_track_id}"
     return await propose_action(
-        ctx, "manage_track_matches", tool_input, description, details
+        ctx,
+        "manage_track_matches",
+        tool_input,
+        f"Remove the {service} match from {quoted(track.title)}",
+        details,
+        label="Remove match",
     )
 
 
@@ -185,20 +206,22 @@ async def _propose_set_primary(
 ) -> JsonValue:
     mapping_id = require_uuid(tool_input, "mapping_id")
     track_id = require_uuid(tool_input, "track_id")
+    source = await load_mapping(ctx, mapping_id, track_id)
+    track = await load_track(ctx, track_id)
+    service = connector_label(source.connector_name)
     details: JsonDict = {
         "operation": "set_primary",
         "mapping_id": str(mapping_id),
         "track_id": str(track_id),
-        "changes": [
-            (
-                f"Mapping {mapping_id} becomes the primary mapping for its "
-                f"connector on track {track_id}"
-            ),
-        ],
+        "changes": [f"{track_label(source)} becomes the one Mixd uses on {service}"],
     }
-    description = f"Set mapping {mapping_id} as primary for track {track_id}"
     return await propose_action(
-        ctx, "manage_track_matches", tool_input, description, details
+        ctx,
+        "manage_track_matches",
+        tool_input,
+        f"Set the main {service} match of {quoted(track.title)}",
+        details,
+        label="Set main match",
     )
 
 
@@ -207,21 +230,25 @@ async def _propose_resolve_review(
 ) -> JsonValue:
     review_id = require_uuid(tool_input, "review_id")
     review_action = require_choice(tool_input, "action", _REVIEW_ACTIONS)
-    verb = "Accept" if review_action == "accept" else "Reject"
-    outcome = (
-        "a real connector mapping is created"
+    source, track = await load_review(ctx, review_id)
+    verb, outcome = (
+        ("Accept", "They count as the same track from now on")
         if review_action == "accept"
-        else "it is marked rejected and will not be re-queued"
+        else ("Reject", "Mixd won't suggest this pair again")
     )
     details: JsonDict = {
         "operation": "resolve_review",
         "review_id": str(review_id),
         "action": review_action,
-        "changes": [f"Match review {review_id} is {review_action}ed — {outcome}"],
+        "changes": [f"{source}, matched to {track}", outcome],
     }
-    description = f"{verb} match review {review_id}"
     return await propose_action(
-        ctx, "manage_track_matches", tool_input, description, details
+        ctx,
+        "manage_track_matches",
+        tool_input,
+        f"{verb} a suggested match",
+        details,
+        label=f"{verb} match",
     )
 
 
@@ -230,24 +257,24 @@ async def _propose_unreject(
 ) -> JsonValue:
     connector_track_id = require_uuid(tool_input, "connector_track_id")
     candidate_track_id = require_uuid(tool_input, "candidate_track_id")
+    source, track = await load_rejection(ctx, connector_track_id, candidate_track_id)
+    service = connector_label(source.connector_name)
     details: JsonDict = {
         "operation": "unreject",
         "connector_track_id": str(connector_track_id),
         "candidate_track_id": str(candidate_track_id),
         "changes": [
-            (
-                f"Rejection between connector track {connector_track_id} and "
-                f"candidate track {candidate_track_id} is withdrawn — the pair "
-                "is a candidate again"
-            ),
+            f"{track_label(source)} on {service}, with {track_label(track)}",
+            "Mixd can suggest this pair again",
         ],
     }
-    description = (
-        f"Withdraw rejection between connector track {connector_track_id} "
-        f"and candidate track {candidate_track_id}"
-    )
     return await propose_action(
-        ctx, "manage_track_matches", tool_input, description, details
+        ctx,
+        "manage_track_matches",
+        tool_input,
+        "Allow a match you rejected",
+        details,
+        label="Allow match",
     )
 
 

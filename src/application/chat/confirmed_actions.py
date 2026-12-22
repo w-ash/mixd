@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction
+from src.application.chat.user_data import wrap
 from src.application.runner import execute_use_case
 from src.application.use_cases.workflow_crud import (
     CreateWorkflowCommand,
@@ -75,6 +76,6 @@ async def exec_save_workflow(action: PendingAction, user_id: str) -> JsonValue:
         "status": "confirmed",
         "description": action.description,
         "workflow_id": str(workflow.id),
-        "name": workflow.definition.name,
+        "name": wrap(workflow.definition.name),
         "definition_version": workflow.definition_version,
     }

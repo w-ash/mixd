@@ -61,7 +61,9 @@ export interface SSEFrame {
 }
 
 /** A complete event stream, in the frame format that the app's parser reads. */
-export const sse = (frames: SSEFrame[]): MockResponse => ({
+export const sse = (
+  frames: SSEFrame[],
+): Extract<MockResponse, { kind: "sse" }> => ({
   kind: "sse",
   body: frames
     .map(({ event, data }, i) => {

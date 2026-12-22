@@ -1,7 +1,8 @@
-import { lazy, Suspense } from "react";
+import { useState } from "react";
 import { ConfirmationCard } from "#/components/chat/ConfirmationCard";
 import { OperationProgressCard } from "#/components/chat/cards/OperationProgressCard";
 import { isOperationStartedResult } from "#/components/chat/cards/operation-progress-types";
+import { WorkflowPreviewCard } from "#/components/chat/cards/WorkflowPreviewCard";
 import {
   findSaveProposal,
   hasGeneratePreview,
@@ -9,33 +10,53 @@ import {
   isPendingConfirmation,
   projectSaveDetails,
 } from "#/components/chat/cards/workflow-preview-types";
+import { ScrollRegion } from "#/components/chat/ScrollRegion";
+import { Button } from "#/components/ui/button";
+import { formatCount, formatDateTime, formatMetricValue } from "#/lib/format";
 import type { ToolCall } from "#/stores/chat-store";
 
-// Lazy: the preview card pulls in React Flow + ELK, which must stay out of
-// the chat panel's initial bundle (it mounts on every page).
-const WorkflowPreviewCard = lazy(() =>
-  import("#/components/chat/cards/WorkflowPreviewCard").then((m) => ({
-    default: m.WorkflowPreviewCard,
-  })),
-);
-
 // --- Generic renderer (default for every tool without a bespoke card) ---
-//
-// Phase 0 ships only the domain-agnostic key/value + list renderer plus the
-// confirmation dispatch. Bespoke mixd cards (playlist preview, track table)
-// slot into the `switch` in the dispatcher below in a later phase.
 
-function formatGenericValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
+/** Rows to show before the user asks for the rest. */
+const ROW_LIMIT = 5;
+
+/** Ids, codes and cursors are for the model. They tell the user nothing. */
+const MODEL_ONLY_KEY = /(^|_)(ids?|mbid|isrc|cursor)$/;
+
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T/;
+
+const YEAR_KEY = /(^|_)year$/;
+
+/** The fields worth showing: not model-only, and not empty. */
+function visibleEntries(record: Record<string, unknown>): [string, unknown][] {
+  return Object.entries(record).filter(
+    ([key, value]) =>
+      !MODEL_ONLY_KEY.test(key) &&
+      value !== null &&
+      value !== undefined &&
+      value !== "",
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function formatGenericValue(value: unknown, key = ""): string {
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
-  if (typeof value === "object") {
-    return Object.entries(value as Record<string, unknown>)
-      .map(([k, v]) => `${formatGenericKey(k)}: ${formatGenericValue(v)}`)
+  if (Array.isArray(value)) {
+    return value.map((item) => formatGenericValue(item, key)).join(", ");
+  }
+  if (isRecord(value)) {
+    return visibleEntries(value)
+      .map(([k, v]) => `${formatGenericKey(k)}: ${formatGenericValue(v, k)}`)
       .join(" · ");
   }
-  return String(value);
+  if (typeof value === "string" && ISO_DATE_TIME.test(value)) {
+    return formatDateTime(value);
+  }
+  if (YEAR_KEY.test(key)) return String(value ?? "—");
+  return formatMetricValue(value);
 }
 
 function formatGenericKey(key: string): string {
@@ -43,36 +64,54 @@ function formatGenericKey(key: string): string {
 }
 
 function GenericListTable({ rows }: { rows: Record<string, unknown>[] }) {
-  const columns = Object.keys(rows[0]);
+  const [showAll, setShowAll] = useState(false);
+  const keys = new Set(
+    rows.flatMap((row) => visibleEntries(row).map(([key]) => key)),
+  );
+  // A track reads as one thing, so its artists go under its title.
+  const subtitle = keys.has("title") && keys.has("artists") ? "artists" : null;
+  const columns = [...keys].filter((key) => key !== subtitle);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="border-b border-border text-left">
-            {columns.map((col) => (
-              <th
-                key={col}
-                className="py-1 pr-2 font-display font-medium text-text-muted"
-              >
-                {formatGenericKey(col)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows are static render-once data
-            <tr key={i} className="border-b border-border-muted">
+    <>
+      <ScrollRegion label="Results">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-border text-left">
               {columns.map((col) => (
-                <td key={col} className="py-1 pr-2 tabular-nums">
-                  {formatGenericValue(row[col])}
-                </td>
+                <th
+                  key={col}
+                  className="py-1.5 pr-3 font-display font-medium text-text-muted last:pr-0"
+                >
+                  {formatGenericKey(col)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.slice(0, showAll ? undefined : ROW_LIMIT).map((row, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows are static render-once data
+              <tr key={i} className="border-b border-border-muted align-top">
+                {columns.map((col) => (
+                  <td key={col} className="py-1.5 pr-3 tabular-nums last:pr-0">
+                    {formatGenericValue(row[col], col)}{" "}
+                    {subtitle && col === "title" && (
+                      <span className="block text-text-muted">
+                        {formatGenericValue(row[subtitle])}
+                      </span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      {!showAll && rows.length > ROW_LIMIT && (
+        <Button size="sm" variant="ghost" onClick={() => setShowAll(true)}>
+          Show all {formatCount(rows.length)}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -81,7 +120,7 @@ export function GenericToolResultCard({
 }: {
   result: Record<string, unknown>;
 }) {
-  const entries = Object.entries(result);
+  const entries = visibleEntries(result);
   if (entries.length === 0) return null;
   const scalars = entries.filter(([, v]) => !Array.isArray(v));
   const lists = entries.filter((entry): entry is [string, unknown[]] =>
@@ -89,30 +128,34 @@ export function GenericToolResultCard({
   );
 
   return (
-    <div className="space-y-2 text-xs text-text">
+    <div className="w-full space-y-2 text-xs text-text">
       {scalars.length > 0 && (
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           {scalars.map(([key, value]) => (
             <div key={key} className="flex justify-between gap-4">
-              <span className="text-text-muted">{formatGenericKey(key)}</span>
-              <span className="text-right tabular-nums">
-                {formatGenericValue(value)}
+              <span className="shrink-0 text-text-muted">
+                {formatGenericKey(key)}
+              </span>
+              <span className="min-w-0 break-words text-right tabular-nums">
+                {formatGenericValue(value, key)}
               </span>
             </div>
           ))}
         </div>
       )}
       {lists.map(([key, items]) => (
-        <div key={key} className="space-y-0.5">
-          <p className="font-display font-medium text-text-muted">
-            {formatGenericKey(key)}
-          </p>
+        <div key={key} className="space-y-1">
+          {lists.length > 1 && (
+            <p className="font-display font-medium text-text-muted">
+              {formatGenericKey(key)}
+            </p>
+          )}
           {items.length === 0 ? (
             <p className="text-text-muted">none</p>
-          ) : typeof items[0] === "object" && items[0] !== null ? (
-            <GenericListTable rows={items as Record<string, unknown>[]} />
+          ) : items.every(isRecord) ? (
+            <GenericListTable rows={items} />
           ) : (
-            <p>{items.map(formatGenericValue).join(", ")}</p>
+            <p>{formatGenericValue(items)}</p>
           )}
         </div>
       ))}
@@ -152,23 +195,15 @@ export function ToolResultCard({
     isGenerateWorkflowResult(result)
   ) {
     return (
-      <Suspense
-        fallback={
-          <p className="rounded-lg border border-border-muted px-4 py-2 font-body text-xs text-text-muted">
-            Loading preview…
-          </p>
-        }
-      >
-        <WorkflowPreviewCard
-          toolCallId={toolCall.id}
-          messageId={messageId}
-          result={result}
-          saveProposal={findSaveProposal(siblingToolCalls)}
-          onConfirm={onConfirm}
-          onCancel={onCancel}
-          onSendMessage={onSendMessage}
-        />
-      </Suspense>
+      <WorkflowPreviewCard
+        toolCallId={toolCall.id}
+        messageId={messageId}
+        result={result}
+        saveProposal={findSaveProposal(siblingToolCalls)}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+        onSendMessage={onSendMessage}
+      />
     );
   }
 
@@ -188,6 +223,7 @@ export function ToolResultCard({
       <ConfirmationCard
         actionId={result.action_id}
         description={result.description}
+        confirmLabel={result.confirm_label}
         details={details}
         toolName={toolCall.name}
         onConfirm={onConfirm}
@@ -204,8 +240,5 @@ export function ToolResultCard({
 
   // Every read tool renders through the generic key/value card until a bespoke
   // mixd card is added here.
-  if (result && typeof result === "object" && !Array.isArray(result)) {
-    return <GenericToolResultCard result={result as Record<string, unknown>} />;
-  }
-  return null;
+  return isRecord(result) ? <GenericToolResultCard result={result} /> : null;
 }

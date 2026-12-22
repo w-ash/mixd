@@ -28,6 +28,17 @@ function seedMessages(items: Partial<ChatMessage>[]) {
   useChatStore.setState({ messages });
 }
 
+const FRIDAY = "Build me a Friday-night dinner playlist";
+
+function ask(question: string) {
+  const input = screen.getByPlaceholderText(/ask about your music/i);
+  fireEvent.change(input, { target: { value: question } });
+  fireEvent.keyDown(input, { key: "Enter" });
+}
+
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
 function resetStore() {
   useChatStore.setState({
     messages: [],
@@ -116,6 +127,16 @@ describe("ChatPanel", () => {
     expect(page).toBeUndefined();
   });
 
+  it("matches the section without regard to case, as the router does", () => {
+    renderWithProviders(<ChatPanel />, {
+      routerProps: { initialEntries: ["/Playlists/xyz"] },
+    });
+    ask("Which of these are oldest?");
+
+    const page = mockSend.mock.calls.at(-1)?.[6];
+    expect(page).toBe("playlists");
+  });
+
   it("renders streamed tokens into the assistant message", () => {
     renderWithProviders(<ChatPanel />);
     fireEvent.click(
@@ -202,6 +223,239 @@ describe("ChatPanel", () => {
     ]);
   });
 
+  it("offers no Regenerate for a reply to a confirmation, which has no question to ask again", () => {
+    seedMessages([
+      { role: "user", content: "Make it" },
+      { role: "assistant", content: "Ready to approve." },
+      { role: "assistant", content: "Done." },
+    ]);
+    renderWithProviders(<ChatPanel />);
+    expect(
+      screen.queryByRole("button", { name: /regenerate/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  describe("a stopped reply", () => {
+    it("is not sent back when it has no text", () => {
+      renderWithProviders(<ChatPanel />);
+      ask(FRIDAY);
+      act(() => lastCallbacks().onToken("\n"));
+      click("Stop generating");
+      ask("Just 20 tracks");
+
+      expect(mockSend.mock.calls.at(-1)?.[0]).toEqual([
+        { role: "user", content: FRIDAY },
+        { role: "user", content: "Just 20 tracks" },
+      ]);
+    });
+
+    it("keeps the text it had, on screen and in the next request", () => {
+      renderWithProviders(<ChatPanel />);
+      ask(FRIDAY);
+      act(() => lastCallbacks().onToken("Here's a mix"));
+      click("Stop generating");
+      ask("Just 20 tracks");
+
+      expect(screen.getByText("Here's a mix")).toBeInTheDocument();
+      expect(mockSend.mock.calls.at(-1)?.[0]).toEqual([
+        { role: "user", content: FRIDAY },
+        { role: "assistant", content: "Here's a mix" },
+        { role: "user", content: "Just 20 tracks" },
+      ]);
+    });
+
+    it("shows the tool it stopped, and that it stopped", () => {
+      renderWithProviders(<ChatPanel />);
+      ask(FRIDAY);
+      act(() => lastCallbacks().onToolStart("query_plays", "t1", "read"));
+      expect(screen.getByText("Looking up your plays…")).toBeInTheDocument();
+      click("Stop generating");
+
+      expect(
+        screen.getByText("Stopped looking up your plays"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Stopped")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Thinking")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a confirmation", () => {
+    const proposal = {
+      id: "t1",
+      name: "manage_playlist",
+      kind: "write" as const,
+      result: {
+        status: "pending_confirmation",
+        action_id: "a1",
+        description: "Create playlist “Friday Mix”",
+        confirm_label: "Create playlist",
+        details: { changes: ["A new empty playlist is created"] },
+      },
+    };
+
+    function renderProposal() {
+      seedMessages([
+        { role: "user", content: "Make it" },
+        {
+          role: "assistant",
+          content: "Ready to approve.",
+          toolCalls: [proposal],
+        },
+      ]);
+      renderWithProviders(<ChatPanel />);
+    }
+
+    it("keeps the keyboard focus, on the outcome and then on the message", () => {
+      renderProposal();
+      const confirm = screen.getByRole("button", { name: "Create playlist" });
+      confirm.focus();
+      fireEvent.click(confirm);
+      expect(document.activeElement).toHaveTextContent("Create playlist…");
+
+      const stop = screen.getByRole("button", { name: "Stop generating" });
+      stop.focus();
+      fireEvent.click(stop);
+      expect(
+        screen.getByPlaceholderText(/ask about your music/i),
+      ).toHaveFocus();
+    });
+
+    it("is settled when the server accepts it, before the reply ends", () => {
+      renderProposal();
+      click("Create playlist");
+      expect(mockSend.mock.calls.at(-1)?.[3]).toEqual({
+        action_id: "a1",
+        approved: true,
+      });
+      expect(screen.getByText("Create playlist…")).toBeInTheDocument();
+      expect(screen.queryByText("Confirmed")).not.toBeInTheDocument();
+
+      act(() => lastCallbacks().onOpen());
+      expect(screen.getByText("Confirmed")).toBeInTheDocument();
+
+      click("Stop generating");
+      expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    });
+
+    it("stays confirmed when the reply after it fails", () => {
+      renderProposal();
+      click("Create playlist");
+      act(() => {
+        lastCallbacks().onOpen();
+        lastCallbacks().onError("STREAM_ENDED", "It ended early");
+      });
+
+      expect(screen.getByText("Confirmed")).toBeInTheDocument();
+      expect(screen.getByText("It ended early")).toBeInTheDocument();
+    });
+
+    it("says it may have run when it is stopped, and can be sent again", () => {
+      renderProposal();
+      click("Create playlist");
+      click("Stop generating");
+
+      expect(screen.queryByText("Create playlist…")).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/this may already have run/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "your playlists" }),
+      ).toHaveAttribute("href", "/playlists");
+      // The server drops the action either way, so Cancel could not undo it.
+      expect(
+        screen.queryByRole("button", { name: "Cancel" }),
+      ).not.toBeInTheDocument();
+
+      click("Try again");
+      act(() => lastCallbacks().onOpen());
+      expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    });
+
+    it("does not claim that nothing ran when a second try finds it gone", () => {
+      renderProposal();
+      click("Create playlist");
+      click("Stop generating");
+      click("Try again");
+      act(() =>
+        lastCallbacks().onError(
+          "ACTION_EXPIRED",
+          "This action has expired. Please try again.",
+        ),
+      );
+
+      expect(
+        screen.getByText(/already acted on it, or it expired/i),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/nothing ran/i)).not.toBeInTheDocument();
+      // The card says what to do, so the server's "try again" is not shown.
+      expect(screen.queryByText(/please try again/i)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Try again" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says that nothing ran when it expired before the first try", () => {
+      renderProposal();
+      click("Create playlist");
+      act(() => lastCallbacks().onError("ACTION_EXPIRED", "Expired"));
+
+      expect(screen.getByText(/nothing ran/i)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Create playlist" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it.each(["RATE_LIMIT_EXCEEDED", "UNAUTHORIZED", "REQUEST_REJECTED"])(
+      "can be sent again after %s, which comes before the action is read",
+      (code) => {
+        renderProposal();
+        click("Create playlist");
+        act(() => lastCallbacks().onError(code, "Slow down"));
+
+        expect(
+          screen.getByRole("button", { name: "Create playlist" }),
+        ).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+        expect(screen.queryByText(/may already have run/i)).toBeNull();
+      },
+    );
+
+    it("offers no second try when the action itself failed", () => {
+      renderProposal();
+      click("Create playlist");
+      act(() =>
+        lastCallbacks().onError("TOOL_EXECUTION_ERROR", "The name is taken"),
+      );
+
+      expect(screen.getByText("Failed")).toBeInTheDocument();
+      expect(screen.getByText("The name is taken")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /create|try again/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("is cancelled only once the server answers", () => {
+      renderProposal();
+      click("Cancel");
+      expect(screen.getByText("Cancelling…")).toBeInTheDocument();
+      expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
+
+      act(() => lastCallbacks().onOpen());
+      expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    });
+
+    it("is open again when the cancel is stopped, because nothing ran", () => {
+      renderProposal();
+      click("Cancel");
+      click("Stop generating");
+
+      expect(
+        screen.getByRole("button", { name: "Create playlist" }),
+      ).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    });
+  });
+
   it("Escape closes the panel", () => {
     useChatStore.setState({ isPanelOpen: true });
     renderWithProviders(<ChatPanel />);
@@ -230,29 +484,80 @@ describe("ChatPanel", () => {
     expect(useChatStore.getState().messages).toHaveLength(47);
   });
 
-  it("surfaces the limit error and blocks sending when the conversation is full", () => {
+  it("says that the conversation is full before a send, and keeps the text", () => {
     seedMessages(
       Array.from({ length: 50 }, (_, i) => ({
         role: i % 2 === 0 ? "user" : "assistant",
-        content: `msg ${i}`,
       })),
     );
     renderWithProviders(<ChatPanel />);
-
-    const textarea = screen.getByPlaceholderText(/ask about your music/i);
-    fireEvent.change(textarea, { target: { value: "one more question" } });
-    fireEvent.keyDown(textarea, { key: "Enter" });
-
     expect(screen.getByRole("alert")).toHaveTextContent(
       /conversation is full/i,
     );
-    expect(useChatStore.getState().messages).toHaveLength(50);
 
-    const newButton = screen.getByRole("button", { name: /new conversation/i });
-    expect(newButton.className).toMatch(/bg-primary/);
+    ask("one more question");
+    expect(screen.getByPlaceholderText(/ask about your music/i)).toHaveValue(
+      "one more question",
+    );
+    expect(mockSend).not.toHaveBeenCalled();
 
+    // The way out stands out.
+    const newButton = screen.getByRole("button", { name: "New conversation" });
+    expect(newButton).toHaveAttribute("data-variant", "default");
     fireEvent.click(newButton);
     expect(useChatStore.getState().messages).toEqual([]);
     expect(screen.queryByText(/conversation is full/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps room for the approval of what the last reply proposes", () => {
+    seedMessages(
+      Array.from({ length: 47 }, (_, i) => ({
+        role: i % 2 === 0 ? "user" : "assistant",
+      })),
+    );
+    renderWithProviders(<ChatPanel />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 message left/i);
+
+    ask("Make it");
+    act(() => {
+      const reply = lastCallbacks();
+      reply.onToolResult(
+        "manage_playlist",
+        "t1",
+        {
+          status: "pending_confirmation",
+          action_id: "a1",
+          description: "Create playlist “Friday Mix”",
+          confirm_label: "Create playlist",
+          details: { changes: ["It starts empty"] },
+        },
+        false,
+      );
+      reply.onDone();
+    });
+
+    // Full for questions, and still open for this decision.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /conversation is full/i,
+    );
+    click("Create playlist");
+    act(() => lastCallbacks().onOpen());
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(useChatStore.getState().messages).toHaveLength(50);
+  });
+
+  it("takes no question at 48 messages, where its reply could propose too late", () => {
+    seedMessages(
+      Array.from({ length: 48 }, (_, i) => ({
+        role: i % 2 === 0 ? "user" : "assistant",
+      })),
+    );
+    renderWithProviders(<ChatPanel />);
+    ask("one more question");
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /conversation is full/i,
+    );
   });
 });

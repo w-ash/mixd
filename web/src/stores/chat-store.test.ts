@@ -176,7 +176,7 @@ describe("chat-store", () => {
     it("clearMessages resets the conversation but keeps the panel open", () => {
       useChatStore.getState().setPanelOpen(true);
       useChatStore.getState().addUserMessage("hi");
-      useChatStore.getState().setConfirmationState("a1", "pending");
+      useChatStore.getState().sendConfirmationEvent("a1", "confirm");
 
       useChatStore.getState().clearMessages();
 
@@ -256,6 +256,40 @@ describe("conversation helpers", () => {
         },
       ];
       expect(findLatestSaveProposal(messages)?.actionId).toBe("new");
+    });
+
+    it("does not give a new draft the proposal of the draft before it", () => {
+      const draft = (id: string) => ({
+        id,
+        name: "generate_workflow_def",
+        kind: "read" as const,
+        result: {},
+      });
+      const messages = [
+        {
+          id: "a1",
+          role: "assistant" as const,
+          content: "",
+          toolCalls: [draft("g1"), savePendingCall("first")],
+        },
+        {
+          id: "a2",
+          role: "assistant" as const,
+          content: "",
+          toolCalls: [draft("g2")],
+        },
+      ];
+      expect(findLatestSaveProposal(messages)).toBeNull();
+
+      const proposedLater = {
+        id: "a3",
+        role: "assistant" as const,
+        content: "",
+        toolCalls: [savePendingCall("second")],
+      };
+      expect(
+        findLatestSaveProposal([...messages, proposedLater])?.actionId,
+      ).toBe("second");
     });
 
     it("ignores errored calls, other tools, and non-pending results", () => {

@@ -18,6 +18,7 @@ case the web UI calls (identical RLS scoping and validation), mapping
 commit-time ``NotFoundError``/``ValueError`` back to actionable errors.
 """
 
+from calendar import day_name
 from collections.abc import Mapping
 from uuid import UUID
 
@@ -27,16 +28,25 @@ from src.application.chat.dispatchers._common import (
     opt_int,
     opt_str,
     opt_uuid,
+    plural,
     propose_action,
     require_bool,
     require_choice,
     require_uuid,
     user_text,
 )
+from src.application.chat.dispatchers._targets import (
+    load_workflow,
+    quoted,
+    require_schedule,
+)
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.chat.workflow_schema import workflow_def_to_dict
-from src.application.use_cases._shared.sync_targets import USER_SCHEDULABLE_TARGETS
+from src.application.use_cases._shared.sync_targets import (
+    USER_SCHEDULABLE_TARGETS,
+    sync_target_label,
+)
 from src.application.use_cases.schedules import (
     DeleteScheduleCommand,
     DeleteScheduleUseCase,
@@ -147,36 +157,34 @@ async def handle_manage_workflow(
                 f"'workflow_def' is not a parseable workflow definition: {e}"
             ) from e
         task_count = len(wf_def.tasks)
-        description = f"Create workflow '{wf_def.name}' from the provided definition"
+        description = f"Create workflow {quoted(wf_def.name)}"
+        label = "Create workflow"
         details: JsonDict = {
             "operation": operation,
             "workflow_def": workflow_def_to_dict(wf_def),
-            "changes": [
-                (
-                    f"Create a new workflow '{wf_def.name}' with "
-                    f"{task_count} task{'s' if task_count != 1 else ''}"
-                )
-            ],
+            "changes": [f"It has {task_count} step{plural(task_count)}"],
         }
     elif operation == "duplicate":
         workflow_id = require_uuid(tool_input, "workflow_id")
-        description = f"Duplicate workflow {workflow_id}"
+        name = quoted((await load_workflow(ctx, workflow_id)).definition.name)
+        description = f"Duplicate workflow {name}"
+        label = "Duplicate workflow"
         details = {
             "operation": operation,
             "workflow_id": str(workflow_id),
-            "changes": [f"Create an independent copy of workflow {workflow_id}"],
+            "changes": ["The copy has no link to the original"],
         }
     elif operation == "delete":
         workflow_id = require_uuid(tool_input, "workflow_id")
-        description = f"Delete workflow {workflow_id}"
+        name = quoted((await load_workflow(ctx, workflow_id)).definition.name)
+        description = f"Delete workflow {name}"
+        label = "Delete workflow"
         details = {
             "operation": operation,
             "workflow_id": str(workflow_id),
             "severity": "destructive",
-            "warning": "permanently deletes the workflow and its version history",
-            "changes": [
-                f"Permanently delete workflow {workflow_id} and its version history"
-            ],
+            "warning": "You can't undo this.",
+            "changes": ["Its version history goes with it"],
         }
     else:  # revert_version
         workflow_id = require_uuid(tool_input, "workflow_id")
@@ -189,16 +197,19 @@ async def handle_manage_workflow(
         version = opt_int(
             tool_input, "version", default=1, minimum=1, maximum=1_000_000
         )
-        description = f"Revert workflow {workflow_id} to version {version}"
+        workflow = await load_workflow(ctx, workflow_id, version=version)
+        name = quoted(workflow.definition.name)
+        description = f"Restore workflow {name} to version {version}"
+        label = "Restore version"
         details = {
             "operation": operation,
             "workflow_id": str(workflow_id),
             "version": version,
-            "changes": [f"Restore workflow {workflow_id} to version {version}"],
+            "changes": [f"It is now at version {workflow.definition_version}"],
         }
 
     return await propose_action(
-        ctx, "manage_workflow", tool_input, description, details
+        ctx, "manage_workflow", tool_input, description, details, label=label
     )
 
 
@@ -358,12 +369,12 @@ def _project_schedule(schedule: Schedule) -> JsonDict:
     }
 
 
-def _target_desc(workflow_id: UUID | None, sync_target: str | None) -> str:
-    return (
-        f"workflow {workflow_id}"
-        if workflow_id is not None
-        else f"sync '{sync_target}'"
-    )
+async def _target_name(
+    ctx: ToolContext, workflow_id: UUID | None, sync_target: str | None
+) -> str:
+    if workflow_id is not None:
+        return quoted((await load_workflow(ctx, workflow_id)).definition.name)
+    return sync_target_label(str(sync_target))
 
 
 async def handle_manage_schedule(
@@ -373,7 +384,9 @@ async def handle_manage_schedule(
     operation = require_choice(tool_input, "operation", _SCHEDULE_OPERATIONS)
     workflow_id, sync_target = _resolve_target(tool_input)
     target_id = str(workflow_id) if workflow_id is not None else None
-    target = _target_desc(workflow_id, sync_target)
+    target = await _target_name(ctx, workflow_id, sync_target)
+    if operation != "upsert":
+        await require_schedule(ctx, workflow_id, sync_target)
 
     if operation == "upsert":
         # opt_int only enforces "a non-negative integer"; the domain validators
@@ -392,10 +405,14 @@ async def handle_manage_schedule(
         except ValueError as e:
             raise ToolExecutionError(str(e)) from e
         timezone = opt_str(tool_input, "timezone") or "UTC"
-        cadence = "daily" if day_of_week is None else f"weekly (day {day_of_week})"
-        description = (
-            f"Schedule {target}: {cadence} at {hour:02d}:{minute:02d} {timezone}"
+        # The schedule counts days from Sunday, and calendar from Monday.
+        cadence = (
+            "every day"
+            if day_of_week is None
+            else f"every {day_name[(day_of_week - 1) % 7]}"
         )
+        description = f"Schedule {target}"
+        label = "Set schedule"
         details: JsonDict = {
             "operation": operation,
             "workflow_id": target_id,
@@ -404,37 +421,37 @@ async def handle_manage_schedule(
             "minute": minute,
             "day_of_week": day_of_week,
             "timezone": timezone,
-            "changes": [
-                (
-                    f"Set {cadence} schedule for {target} at "
-                    f"{hour:02d}:{minute:02d} {timezone}"
-                )
-            ],
+            "changes": [f"It runs {cadence} at {hour:02d}:{minute:02d}, {timezone}"],
         }
     elif operation == "toggle":
         enabled = require_bool(tool_input, "enabled")
-        verb = "Enable" if enabled else "Disable"
-        description = f"{verb} schedule for {target}"
+        verb = "Resume" if enabled else "Pause"
+        description = f"{verb} the schedule of {target}"
+        label = f"{verb} schedule"
         details = {
             "operation": operation,
             "workflow_id": target_id,
             "sync_target": sync_target,
             "enabled": enabled,
-            "changes": [f"{verb} the schedule for {target}"],
+            "changes": [
+                "It runs at its usual times again"
+                if enabled
+                else "It keeps its times, and does not run"
+            ],
         }
     else:  # delete
-        description = f"Delete schedule for {target}"
+        description = f"Delete the schedule of {target}"
+        label = "Delete schedule"
         details = {
             "operation": operation,
             "workflow_id": target_id,
             "sync_target": sync_target,
             "severity": "destructive",
-            "warning": "removes the automated schedule for this target",
-            "changes": [f"Delete the schedule for {target}"],
+            "warning": "It no longer runs by itself.",
         }
 
     return await propose_action(
-        ctx, "manage_schedule", tool_input, description, details
+        ctx, "manage_schedule", tool_input, description, details, label=label
     )
 
 

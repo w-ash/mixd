@@ -22,6 +22,14 @@ from src.application.chat.dispatchers._common import (
     require_choice,
     require_str,
     require_uuid,
+    user_text,
+)
+from src.application.chat.dispatchers._targets import (
+    assignment_text,
+    connector_label,
+    load_assignments,
+    load_connector_playlist,
+    quoted,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
@@ -129,51 +137,52 @@ async def handle_manage_playlist_assignments(
         connector_playlist_id = require_uuid(tool_input, "connector_playlist_id")
         action_type = require_choice(tool_input, "action_type", _ACTION_TYPES)
         action_value = require_str(tool_input, "action_value")
-        verb = "Create and apply" if operation == "create_and_apply" else "Create"
-        change_tail = (
-            " and apply it to every track" if operation == "create_and_apply" else ""
-        )
-        description = (
-            f"{verb} assignment {action_type}={action_value} on playlist "
-            f"{connector_playlist_id}"
-        )
+        playlist, name = await load_connector_playlist(ctx, connector_playlist_id)
+        service = connector_label(playlist.connector_name)
+        rule = assignment_text(action_type, action_value)
+        applies_now = operation == "create_and_apply"
+        description = f"Add a rule to {quoted(name)} on {service}"
+        label = "Add and apply rule" if applies_now else "Add rule"
         details: JsonDict = {
             "operation": operation,
             "connector_playlist_id": str(connector_playlist_id),
             "action_type": action_type,
             "action_value": action_value,
             "changes": [
-                (
-                    f"Set {action_type}={action_value} for connector playlist "
-                    f"{connector_playlist_id}{change_tail}"
-                )
+                f"The rule {rule}",
+                "It runs now" if applies_now else "It runs when you apply your rules",
             ],
         }
     else:  # delete
         assignment_id = require_uuid(tool_input, "assignment_id")
-        description = f"Delete assignment {assignment_id}"
+        [(assignment, playlist)] = await load_assignments(ctx, [assignment_id])
+        rule = assignment_text(assignment.action_type, assignment.action_value)
+        description = f"Delete a rule of {quoted(playlist.name)}"
+        label = "Delete rule"
         details = {
             "operation": operation,
             "assignment_id": str(assignment_id),
-            "warning": (
-                "removes the assignment; metadata already written by past "
-                "applies is left in place"
-            ),
-            "changes": [f"Delete assignment {assignment_id}"],
+            "warning": "Tags and preferences it already set stay in place.",
+            "changes": [f"The rule {rule}"],
         }
 
     return await propose_action(
-        ctx, "manage_playlist_assignments", tool_input, description, details
+        ctx,
+        "manage_playlist_assignments",
+        tool_input,
+        description,
+        details,
+        label=label,
     )
 
 
 def _project_assignment(assignment: PlaylistAssignment) -> JsonDict:
-    """Compact model-facing view of an assignment — ids raw, action verbatim."""
+    """Compact model-facing view of an assignment — ids raw, value marked."""
     return {
         "assignment_id": str(assignment.id),
         "connector_playlist_id": str(assignment.connector_playlist_id),
         "action_type": assignment.action_type,
-        "action_value": assignment.action_value,
+        "action_value": user_text(assignment.action_value),
     }
 
 

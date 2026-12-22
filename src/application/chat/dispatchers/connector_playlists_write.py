@@ -26,6 +26,12 @@ from src.application.chat.dispatchers._common import (
     require_str,
     require_str_list,
 )
+from src.application.chat.dispatchers._targets import (
+    FORCED_FETCH,
+    connector_label,
+    connector_playlist_names,
+    name_lines,
+)
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.refresh_connector_playlists import (
@@ -93,19 +99,25 @@ async def handle_manage_connector_playlist(
     force = opt_bool(tool_input, "force", default=False)
 
     count = len(identifiers)
-    description = f"Refresh {count} cached {connector} playlist{plural(count)}"
+    service = connector_label(connector)
+    names = await connector_playlist_names(ctx, connector, identifiers)
+    changes = name_lines(names)
+    if force:
+        changes.append(FORCED_FETCH)
     details: JsonDict = {
         "operation": operation,
         "connector": connector,
         "identifiers": list(identifiers),
         "force": force,
-        "changes": [
-            f"Re-fetch {count} {connector} playlist{plural(count)} into the "
-            f"local cache" + (" (force)" if force else "")
-        ],
+        "changes": changes,
     }
     return await propose_action(
-        ctx, "manage_connector_playlist", tool_input, description, details
+        ctx,
+        "manage_connector_playlist",
+        tool_input,
+        f"Refresh {count} playlist{plural(count)} from {service}",
+        details,
+        label=f"Refresh playlist{plural(count)}",
     )
 
 

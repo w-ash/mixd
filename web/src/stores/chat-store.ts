@@ -39,16 +39,85 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   isStreaming?: boolean;
+  /** The user stopped the reply before it was complete. */
+  isStopped?: boolean;
   error?: { code: string; message: string };
   toolCalls?: ToolCall[];
   codeExecutions?: CodeExecution[];
 }
 
+/**
+ * Where a proposed action stands. The server runs an action at most once: the
+ * first confirmation it receives removes the action, and a later one finds
+ * nothing.
+ */
 export type ConfirmationState =
   | "pending"
-  | "loading"
+  | "confirming"
+  /** Confirming again, after a confirmation that got no answer. */
+  | "reconfirming"
+  | "cancelling"
   | "confirmed"
-  | "cancelled";
+  | "cancelled"
+  /** The server ran the action, and the action itself failed. */
+  | "failed"
+  /** Sent, but no answer came back, so the action may have run. */
+  | "unanswered"
+  /** Gone before any confirmation could reach it, so nothing ran. */
+  | "expired"
+  /** Gone after an unanswered confirmation, so nobody can tell if it ran. */
+  | "unknown";
+
+/** What the user does to a proposed action, and what the server answers. */
+export type ConfirmationEvent =
+  | "confirm"
+  | "cancel"
+  | "accepted"
+  /** Refused before the server looked at the action. */
+  | "refused"
+  | "failed"
+  | "gone"
+  /** The request ended with no answer. */
+  | "lost";
+
+/** An event that has no entry for a state changes nothing. */
+const TRANSITIONS: Record<
+  ConfirmationEvent,
+  Partial<Record<ConfirmationState, ConfirmationState>>
+> = {
+  confirm: { pending: "confirming", unanswered: "reconfirming" },
+  cancel: { pending: "cancelling" },
+  accepted: {
+    confirming: "confirmed",
+    reconfirming: "confirmed",
+    cancelling: "cancelled",
+  },
+  refused: {
+    confirming: "pending",
+    reconfirming: "unanswered",
+    cancelling: "pending",
+  },
+  failed: {
+    confirming: "failed",
+    reconfirming: "failed",
+    cancelling: "pending",
+  },
+  gone: { confirming: "expired", reconfirming: "unknown" },
+  // A lost cancel ran nothing. A lost confirmation may have run.
+  lost: {
+    confirming: "unanswered",
+    reconfirming: "unanswered",
+    cancelling: "pending",
+  },
+};
+
+/** The user decided, and the server has not answered. */
+export const isInFlight = (state: ConfirmationState): boolean =>
+  ["confirming", "reconfirming", "cancelling"].includes(state);
+
+/** The action is over, so its card asks nothing more. */
+export const isSettled = (state: ConfirmationState): boolean =>
+  ["confirmed", "cancelled", "failed", "expired", "unknown"].includes(state);
 
 interface ChatState {
   // Conversation data
@@ -101,7 +170,7 @@ interface ChatState {
   clearMessages: () => void;
 
   // Actions - confirmation, effort
-  setConfirmationState: (actionId: string, state: ConfirmationState) => void;
+  sendConfirmationEvent: (actionId: string, event: ConfirmationEvent) => void;
   setEffort: (choice: EffortChoice) => void;
 }
 
@@ -112,6 +181,18 @@ interface ChatState {
  */
 export const selectIsStreaming = (s: ChatState): boolean =>
   s.messages.some((m) => m.isStreaming);
+
+/**
+ * How many more messages the user can add before the conversation is full.
+ * A question needs its own place, one for the reply, and one for the answer to
+ * an approval that the reply asks for.
+ */
+export const selectRemaining = (s: Pick<ChatState, "messages">): number =>
+  Math.max(0, MESSAGE_CAP - 2 - s.messages.length);
+
+/** A decision needs an idle conversation, and room for the reply to it. */
+export const selectCanDecide = (s: ChatState): boolean =>
+  !selectIsStreaming(s) && s.messages.length < MESSAGE_CAP;
 
 /** The empty-conversation state, fresh each call (new array/object refs).
  *  Single source for the store's initial values and `clearMessages`, so they
@@ -258,13 +339,12 @@ export const useChatStore = create<ChatState>()((set) => ({
   // Panel + streaming
   setAbortController: (c) => set({ abortController: c }),
 
-  // Finalize a user-aborted stream: clear the trailing streaming flag(s) so the
-  // UI leaves the "thinking" state, and drop the controller. The SSE reader
-  // returns cleanly on abort, so no onDone/onError fires to do this for us.
+  // Finalize a user-aborted stream. The SSE reader returns cleanly on abort, so
+  // no onDone/onError fires to do this for us.
   stopStreaming: () =>
     set((s) => ({
       messages: s.messages.map((m) =>
-        m.isStreaming ? { ...m, isStreaming: false } : m,
+        m.isStreaming ? { ...m, isStreaming: false, isStopped: true } : m,
       ),
       abortController: null,
     })),
@@ -276,10 +356,16 @@ export const useChatStore = create<ChatState>()((set) => ({
   clearMessages: () => set(initialConversationState()),
 
   // Confirmation, effort
-  setConfirmationState: (actionId, state) =>
-    set((s) => ({
-      confirmationStates: { ...s.confirmationStates, [actionId]: state },
-    })),
+  sendConfirmationEvent: (actionId, event) =>
+    set((s) => {
+      const state = s.confirmationStates[actionId] ?? "pending";
+      return {
+        confirmationStates: {
+          ...s.confirmationStates,
+          [actionId]: TRANSITIONS[event][state] ?? state,
+        },
+      };
+    }),
 
   setEffort: (choice) => {
     storeEffort(choice);
@@ -289,14 +375,15 @@ export const useChatStore = create<ChatState>()((set) => ({
 
 // --- Pure helpers over conversation state -----------------------------------
 
+const isDraft = (tc: ToolCall): boolean =>
+  tc.name === "generate_workflow_def" && !tc.isError;
+
 /**
- * The newest live save_workflow proposal in the conversation — scanning from
- * the end for the last non-error `save_workflow` result still in
- * `pending_confirmation`. A preview card whose own turn carried no save
- * proposal (the model saved in a later turn, or the pending action expired)
- * uses this cross-turn fallback to find the action_id its Save button confirms.
- * Mirrors `findSaveProposal`'s `details.mode` convention. Returns the same
- * `{ actionId, mode }` shape as `SaveProposal` in `workflow-preview-types`.
+ * The newest live save_workflow proposal for the newest workflow draft: the last
+ * non-error `save_workflow` result that waits for confirmation, looking back no
+ * further than the draft itself. A proposal from before the draft saves another
+ * one. A preview card whose own turn carried no proposal uses this to find the
+ * action that its Save button confirms.
  */
 export function findLatestSaveProposal(
   messages: ChatMessage[],
@@ -305,6 +392,7 @@ export function findLatestSaveProposal(
     const calls = messages[i].toolCalls ?? [];
     for (let j = calls.length - 1; j >= 0; j--) {
       const tc = calls[j];
+      if (isDraft(tc)) return null;
       if (tc.name !== "save_workflow" || tc.isError) continue;
       const r = tc.result as
         | {
@@ -338,7 +426,7 @@ export function findLatestGenerateToolCallId(
   for (let i = messages.length - 1; i >= 0; i--) {
     const calls = messages[i].toolCalls ?? [];
     for (let j = calls.length - 1; j >= 0; j--) {
-      if (calls[j].name === "generate_workflow_def" && !calls[j].isError) {
+      if (isDraft(calls[j])) {
         return calls[j].id;
       }
     }

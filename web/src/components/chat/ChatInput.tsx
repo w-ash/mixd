@@ -1,30 +1,36 @@
 import { ArrowUp, Square } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
+import { useIsMobile } from "#/hooks/useIsMobile";
 import { cn } from "#/lib/utils";
 
 export function ChatInput({
   onSubmit,
   isStreaming,
+  isFull,
   onStop,
 }: {
   onSubmit: (text: string) => void;
   isStreaming: boolean;
+  /** No room for another question. What the user typed stays, to copy. */
+  isFull: boolean;
   onStop: () => void;
 }) {
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const isMobile = useIsMobile();
+  const canSend = value.trim().length > 0 && !isStreaming && !isFull;
+
   const handleSubmit = useCallback(() => {
-    const trimmed = value.trim();
-    if (!trimmed || isStreaming) return;
-    onSubmit(trimmed);
+    if (!canSend) return;
+    onSubmit(value.trim());
     setValue("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [value, isStreaming, onSubmit]);
+  }, [value, canSend, onSubmit]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -41,57 +47,55 @@ export function ChatInput({
     }
   };
 
-  const canSend = value.trim().length > 0 && !isStreaming;
+  // Stop becomes a disabled Send, which can't hold the focus. A tap has no focus
+  // to keep, and moving it would open the phone's keyboard.
+  const handleStop = (event: React.MouseEvent) => {
+    onStop();
+    if (!isMobile || event.detail === 0) textareaRef.current?.focus();
+  };
 
   return (
-    <div className="px-3 pb-3 pt-2">
-      <div
+    <div
+      className={cn(
+        "flex items-end gap-2 rounded-2xl border border-input bg-surface-elevated py-2 pr-2 pl-4",
+        "transition-[border-color,box-shadow] duration-150",
+        "focus-within:border-ring focus-within:ring-1 focus-within:ring-ring",
+      )}
+    >
+      <textarea
+        ref={textareaRef}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          resize();
+        }}
+        onKeyDown={handleKeyDown}
+        aria-label="Message to the assistant"
+        placeholder="Ask about your music…"
+        rows={1}
         className={cn(
-          "flex items-end gap-2 rounded-2xl border border-input bg-surface-elevated px-3 py-2",
-          "transition-[border-color,box-shadow] duration-150",
-          "focus-within:border-ring focus-within:ring-1 focus-within:ring-ring",
+          "min-w-0 flex-1 resize-none self-center bg-transparent py-1 font-body text-base leading-normal lg:text-sm",
+          "text-text placeholder:text-text-muted focus:outline-none",
         )}
-      >
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            resize();
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask about your music…"
-          disabled={isStreaming}
-          rows={1}
-          className={cn(
-            "flex-1 resize-none self-center bg-transparent py-1.5 font-body text-sm leading-relaxed",
-            "text-text placeholder:text-text-faint",
-            "focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
-          )}
-        />
-        {isStreaming ? (
-          <Button
-            variant="secondary"
-            size="icon-sm"
-            onClick={onStop}
-            aria-label="Stop generating"
-            title="Stop generating"
-          >
-            <Square className="size-3.5 fill-current" />
-          </Button>
-        ) : (
-          <Button
-            variant="default"
-            size="icon-sm"
-            onClick={handleSubmit}
-            disabled={!canSend}
-            aria-label="Send message"
-            title="Send"
-          >
-            <ArrowUp className="size-4" />
-          </Button>
-        )}
-      </div>
+      />
+      {isStreaming ? (
+        <IconButton
+          label="Stop generating"
+          variant="secondary"
+          onClick={handleStop}
+        >
+          <Square className="size-3.5 fill-current" />
+        </IconButton>
+      ) : (
+        <IconButton
+          label="Send message"
+          variant="default"
+          onClick={handleSubmit}
+          disabled={!canSend}
+        >
+          <ArrowUp />
+        </IconButton>
+      )}
     </div>
   );
 }

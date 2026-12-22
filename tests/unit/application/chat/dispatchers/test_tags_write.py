@@ -132,7 +132,7 @@ class TestManageTagsPropose:
         )
 
         assert result["details"]["severity"] == "destructive"
-        assert "collapses" in result["details"]["warning"]
+        assert "is gone" in result["details"]["warning"]
 
     async def test_delete_is_destructive(
         self, fresh_store: InMemoryPendingActionStore
@@ -142,7 +142,7 @@ class TestManageTagsPropose:
         )
 
         assert result["details"]["severity"] == "destructive"
-        assert "removes all associations" in result["details"]["warning"]
+        assert result["details"]["changes"] == ["It comes off 8 tracks"]
 
     async def test_missing_track_id_rejected(
         self, fresh_store: InMemoryPendingActionStore
@@ -188,7 +188,7 @@ class TestExecManageTags:
             "status": "confirmed",
             "operation": "tag",
             "description": "do it",
-            "tag": "mood:chill",
+            "tag": "<user_data>mood:chill</user_data>",
             "changed": True,
         }
 
@@ -231,7 +231,7 @@ class TestExecManageTags:
         assert isinstance(command, DeleteTagCommand)
         assert command.tag == "junk"
         assert command.user_id == "user-7"
-        assert result["tag"] == "junk"
+        assert result["tag"] == "<user_data>junk</user_data>"
         assert result["affected_count"] == 7
 
     @pytest.mark.parametrize(
@@ -266,8 +266,8 @@ class TestExecManageTags:
         assert command.target == "chill"
         assert command.user_id == "user-7"
         assert out["operation"] == operation
-        assert out["source_tag"] == "chil"
-        assert out["target_tag"] == "chill"
+        assert out["source_tag"] == "<user_data>chil</user_data>"
+        assert out["target_tag"] == "<user_data>chill</user_data>"
         assert out["affected_count"] == 3
 
     async def test_missing_track_at_commit_is_actionable(

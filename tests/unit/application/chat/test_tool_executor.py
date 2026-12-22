@@ -187,7 +187,9 @@ class TestSaveWorkflowPropose:
         assert result["status"] == "pending_confirmation"
         assert result["details"]["mode"] == "create"
         assert result["details"]["task_count"] == 3
-        assert "Create workflow 'Chill Weekend'" in result["description"]
+        assert result["description"] == (
+            "Create workflow “<user_data>Chill Weekend</user_data>”"
+        )
         # The proposal is claimable by its owner — i.e. actually stored.
         from uuid import UUID
 
@@ -211,8 +213,11 @@ class TestSaveWorkflowPropose:
 
         assert result["details"]["mode"] == "update"
         assert result["details"]["workflow_id"] == str(existing.id)
-        assert "Update workflow 'Old Name'" in result["description"]
-        assert result["details"]["changes"]  # non-empty human-readable summary
+        assert result["description"] == (
+            "Update workflow “<user_data>Old Name</user_data>”"
+        )
+        [change] = result["details"]["changes"]
+        assert "Renamed to 'Chill Weekend'" in change
 
     async def test_invalid_def_stores_nothing(
         self, fresh_store: InMemoryPendingActionStore

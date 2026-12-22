@@ -19,8 +19,10 @@ from functools import cache
 import json
 from uuid import UUID
 
-from src.application.chat.dispatchers._common import propose_action
+from src.application.chat.dispatchers._common import plural, propose_action
+from src.application.chat.dispatchers._targets import quoted
 from src.application.chat.protocols import ToolContext
+from src.application.chat.user_data import wrap
 from src.application.chat.workflow_schema import workflow_def_to_dict
 from src.application.runner import execute_use_case
 from src.application.use_cases.workflow_crud import (
@@ -350,27 +352,29 @@ async def handle_save_workflow(
 
     raw_id = tool_input.get("workflow_id")
     if raw_id is None:
-        description = (
-            f"Create workflow '{workflow_def.name}' "
-            f"with {task_count} task{'s' if task_count != 1 else ''}"
-        )
+        description = f"Create workflow {quoted(workflow_def.name)}"
+        label = "Save workflow"
         details: JsonDict = {
             "mode": "create",
             "name": workflow_def.name,
             "task_count": task_count,
+            "changes": [f"It has {task_count} step{plural(task_count)}"],
             "definition": normalized,
         }
     else:
         workflow_id = _parse_workflow_id(raw_id)
         existing = await _get_owned_workflow(ctx, workflow_id)
         changes = generate_change_summary(existing.definition, workflow_def)
-        description = f"Update workflow '{existing.definition.name}': {changes}"
+        description = f"Update workflow {quoted(existing.definition.name)}"
+        label = "Save changes"
         details = {
             "mode": "update",
             "workflow_id": str(workflow_id),
             "name": workflow_def.name,
             "task_count": task_count,
-            "changes": changes,
+            "changes": [wrap(changes)],
             "definition": normalized,
         }
-    return await propose_action(ctx, "save_workflow", tool_input, description, details)
+    return await propose_action(
+        ctx, "save_workflow", tool_input, description, details, label=label
+    )

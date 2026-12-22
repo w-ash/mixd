@@ -1,11 +1,17 @@
 """Chat use case — the agentic tool-use loop yielding stream events."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Mapping, Sequence, Set as AbstractSet
+from collections.abc import (
+    AsyncGenerator,
+    Iterator,
+    Mapping,
+    Sequence,
+    Set as AbstractSet,
+)
 import json
 from typing import cast
 
-from attrs import define
+from attrs import define, evolve
 
 from src.application.chat.events import (
     ServerToolResultEvent,
@@ -17,14 +23,19 @@ from src.application.chat.events import (
 from src.application.chat.protocols import (
     LLMClientProtocol,
     LLMRequest,
+    LLMStreamEvent,
     ToolContext,
     ToolExecutorFn,
     ToolUseBlock,
 )
-from src.application.chat.user_data import strip_user_data
+from src.application.chat.user_data import (
+    UserDataStreamFilter,
+    strip_tags,
+    strip_user_data,
+)
 from src.config import get_logger
 from src.config.settings import EffortLevel
-from src.domain.entities.shared import JsonValue
+from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import (
     ChatRefusedError,
     MaxRoundsExceededError,
@@ -63,6 +74,29 @@ class ChatCommand:
     max_tokens: int
     effort: EffortLevel
     user_id: str
+
+
+def _displayed(
+    event: LLMStreamEvent, prose: UserDataStreamFilter
+) -> Iterator[ChatEvent]:
+    """Convert one model event to what the user sees, without the data tags.
+
+    Any event other than text ends the prose before it, so held text goes first.
+    """
+    is_text = isinstance(event, TextDelta)
+    text = prose.feed(event.text) if is_text else prose.flush()
+    if text:
+        yield TextDelta(text=text)
+    if isinstance(event, ToolUseBlock):
+        yield ToolStartEvent(name=event.name, tool_use_id=event.id)
+    elif isinstance(event, ServerToolStartEvent):
+        yield evolve(event, input=cast("JsonDict", strip_user_data(event.input)))
+    elif isinstance(event, ServerToolResultEvent):
+        yield evolve(
+            event,
+            stdout=strip_tags(event.stdout),
+            stderr=strip_tags(event.stderr),
+        )
 
 
 class ChatUseCase:
@@ -217,15 +251,13 @@ class ChatUseCase:
                 messages=messages,
                 container=container_id,
             )
+            prose = UserDataStreamFilter()
             async with self._llm.stream(request) as stream:
                 async for event in stream:
-                    if isinstance(
-                        event,
-                        TextDelta | ServerToolStartEvent | ServerToolResultEvent,
-                    ):
-                        yield event
-                    else:
-                        yield ToolStartEvent(name=event.name, tool_use_id=event.id)
+                    for shown in _displayed(event, prose):
+                        yield shown
+                if rest := prose.flush():
+                    yield TextDelta(text=rest)
                 response = await stream.get_final_response()
 
             logger.info(

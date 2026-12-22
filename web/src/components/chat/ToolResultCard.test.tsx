@@ -1,18 +1,10 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type ToolCall, useChatStore } from "#/stores/chat-store";
 import { renderWithProviders } from "#/test/test-utils";
 
 import { ToolResultCard } from "./ToolResultCard";
-
-// WorkflowGraph runs React Flow + an async ELK layout that jsdom cannot render
-// (WorkflowGraph.test.tsx covers it). The stub shows the task count it receives.
-vi.mock("#/components/shared/WorkflowGraph", () => ({
-  WorkflowGraph: ({ tasks }: { tasks: unknown[] }) => (
-    <div data-testid="workflow-graph">{tasks.length} tasks</div>
-  ),
-}));
 
 // The operation-progress card opens an SSE stream on mount — stub the hook so
 // the dispatch test stays a pure render check.
@@ -66,6 +58,7 @@ const SAVE_CALL: ToolCall = {
     status: "pending_confirmation",
     action_id: "a1",
     description: "Create workflow 'Chill Weekend' with 1 task",
+    confirm_label: "Save workflow",
     details: {
       mode: "create",
       name: "Chill Weekend",
@@ -83,7 +76,7 @@ beforeEach(() => {
 });
 
 describe("ToolResultCard dispatch", () => {
-  it("routes generate_workflow_def to the preview card", async () => {
+  it("routes generate_workflow_def to the preview card", () => {
     renderWithProviders(
       <ToolResultCard
         toolCall={GENERATE_CALL}
@@ -93,8 +86,7 @@ describe("ToolResultCard dispatch", () => {
       />,
     );
 
-    // Lazy-loaded under Suspense — wait for the chunk to resolve.
-    expect(await screen.findByTestId("workflow-graph")).toBeInTheDocument();
+    expect(screen.getByText("Chill Weekend")).toBeInTheDocument();
     // The sibling save proposal supplies the Save affordance on the card.
     expect(
       screen.getByRole("button", { name: "Save workflow" }),
@@ -127,7 +119,9 @@ describe("ToolResultCard dispatch", () => {
     expect(
       screen.getByText("Create workflow 'Chill Weekend' with 1 task"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save workflow" }),
+    ).toBeInTheDocument();
     // The definition JSON wall is stripped from the generic details view.
     expect(screen.queryByText(/definition/)).not.toBeInTheDocument();
   });
@@ -155,6 +149,48 @@ describe("ToolResultCard dispatch", () => {
       "href",
       "/settings/imports?run=run-456",
     );
+  });
+
+  it("shows a list as a table, without the ids and gaps that are for the model", () => {
+    const track = (n: number) => ({
+      track_id: `019d0001-0000-7000-8000-00000000000${n}`,
+      title: `Track ${n}`,
+      isrc: `NOTST260000${n}`,
+      artists: ["Mira Solene", "Halden Fjord"],
+      album: null,
+      release_year: 1998,
+      last_played_at: "2026-08-17T14:30:00",
+    });
+    renderWithProviders(
+      <ToolResultCard
+        toolCall={{
+          id: "t1",
+          name: "query_library",
+          kind: "read",
+          result: {
+            tracks: [1, 2, 3, 4, 5, 6, 7].map(track),
+            total: 1240,
+            next_cursor: null,
+          },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("columnheader").map((th) => th.textContent),
+    ).toEqual(["title", "release year", "last played at"]);
+    expect(
+      screen.getByRole("row", {
+        name: "Track 1 Mira Solene, Halden Fjord 1998 Aug 17, 2026, 02:30 PM",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1,240")).toBeInTheDocument();
+    expect(screen.queryByText("next cursor")).not.toBeInTheDocument();
+
+    // A long list is cut short until the user asks for the rest.
+    expect(screen.queryByText("Track 6")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
+    expect(screen.getByText("Track 7")).toBeInTheDocument();
   });
 
   it("keeps the generic card for ordinary read results", () => {

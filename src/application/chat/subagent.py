@@ -147,8 +147,7 @@ async def run_subagent(
         text = "".join(final_parts).strip()
     if not text:
         text = "The analysis produced no findings."
-    # The summary re-enters the write-capable main model. It is built from tool
-    # results whose <user_data> injection markers the subagent was told to keep,
-    # so wrap the whole summary as data (wrap also neutralizes any embedded tag
-    # literals, so it can't break out of its own wrapper).
+    # The summary re-enters the write-capable main model. It quotes library text
+    # from tool results, and the loop removed the markers around each value, so
+    # mark the whole summary as data.
     return {"summary": wrap(text)}

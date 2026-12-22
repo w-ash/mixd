@@ -7,7 +7,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { artistMocks } from "./artists";
 import { fixtureId } from "./atoms";
-import { CHAT_QUESTIONS, chatMocks } from "./chat";
+import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
 import {
   linkStates,
@@ -124,15 +124,59 @@ const selectTwoTracks = async (page: Page) => {
   }
 };
 
-const holdConversation = async (page: Page) => {
+const sendQuestion = async (page: Page, question: string) => {
   const input = page.getByPlaceholder("Ask about your music…");
-  for (const question of CHAT_QUESTIONS) {
-    await input.fill(question);
-    await input.press("Enter");
-    await page.getByText(question).waitFor();
-    // The input unlocks when the answer is complete.
-    await page.getByRole("button", { name: "Send message" }).waitFor();
-  }
+  await input.fill(question);
+  await input.press("Enter");
+  await page.getByText(question).last().waitFor();
+};
+
+/** Do `act`, then stop the reply that it leaves open. */
+const thenStop =
+  (act: (page: Page) => Promise<unknown>) => async (page: Page) => {
+    await act(page);
+    await page.getByRole("button", { name: "Stop generating" }).click();
+  };
+
+/** Ask each question, then press the button, and wait for every answer. */
+const converse =
+  (questions: readonly string[], button?: string) => async (page: Page) => {
+    const answered = () =>
+      page.getByRole("button", { name: "Send message" }).waitFor();
+    for (const question of questions) {
+      await sendQuestion(page, question);
+      await answered();
+    }
+    if (button) {
+      await page.getByRole("button", { name: button }).click();
+      await answered();
+    }
+  };
+
+/** Decide on a proposal that the server then holds. */
+const decide = (button: string) => async (page: Page) => {
+  await converse([ASK.create])(page);
+  await page.getByRole("button", { name: button }).click();
+  await page.getByRole("button", { name: "Stop generating" }).waitFor();
+};
+
+/**
+ * Ask a question whose reply stops half way and stays open. Playwright can only
+ * answer a request whole, so the page itself holds this stream.
+ */
+const getHalfReply = async (page: Page) => {
+  await page.evaluate((body) => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (input !== "/api/v1/chat") return original(input, init);
+      const held = new ReadableStream({
+        start: (stream) => stream.enqueue(new TextEncoder().encode(body)),
+      });
+      return new Response(held);
+    };
+  }, HALF_REPLY.body);
+  await sendQuestion(page, ASK.lookup);
+  await page.getByText("Running code…").waitFor();
 };
 
 const exportCard = (page: Page) =>
@@ -359,5 +403,114 @@ export const SCENARIOS: Scenario[] = [
   },
 
   { name: "chat/empty", path: "/chat" },
-  { name: "chat/conversation", path: "/chat", act: holdConversation },
+  {
+    name: "chat/conversation",
+    path: "/chat",
+    act: converse([ASK.lookup, ASK.create]),
+  },
+  {
+    name: "chat/thinking",
+    path: "/chat",
+    mocks: chatStates.thinking,
+    act: (page) => sendQuestion(page, ASK.lookup),
+  },
+  {
+    name: "chat/streaming",
+    path: "/chat",
+    act: getHalfReply,
+  },
+  {
+    name: "chat/stopped",
+    path: "/chat",
+    act: thenStop(getHalfReply),
+  },
+  {
+    name: "chat/stopped-before-text",
+    path: "/chat",
+    mocks: chatStates.thinking,
+    act: thenStop((page) => sendQuestion(page, ASK.lookup)),
+  },
+  {
+    name: "chat/long",
+    path: "/chat",
+    act: converse(longTalk(23)),
+  },
+  {
+    name: "chat/error",
+    path: "/chat",
+    mocks: chatStates.error,
+    act: converse([ASK.lookup]),
+  },
+  {
+    name: "chat/full",
+    path: "/chat",
+    act: async (page) => {
+      await converse(longTalk(24))(page);
+      await page
+        .getByPlaceholder("Ask about your music…")
+        .fill("One more question");
+    },
+  },
+  { name: "chat/wide-table", path: "/chat", act: converse([ASK.wide]) },
+  { name: "chat/merge", path: "/chat", act: converse([ASK.merge]) },
+  { name: "chat/destructive", path: "/chat", act: converse([ASK.remove]) },
+  {
+    name: "chat/confirmed",
+    path: "/chat",
+    act: converse([ASK.create], "Create playlist"),
+  },
+  {
+    name: "chat/cancelled",
+    path: "/chat",
+    act: converse([ASK.create], "Cancel"),
+  },
+  {
+    name: "chat/confirming",
+    path: "/chat",
+    mocks: chatStates.confirmationHeld,
+    act: decide("Create playlist"),
+  },
+  {
+    name: "chat/cancelling",
+    path: "/chat",
+    mocks: chatStates.confirmationHeld,
+    act: decide("Cancel"),
+  },
+  {
+    name: "chat/confirm-stopped",
+    path: "/chat",
+    mocks: chatStates.confirmationHeld,
+    act: thenStop(decide("Create playlist")),
+  },
+  {
+    name: "chat/confirm-expired",
+    path: "/chat",
+    mocks: chatStates.confirmationExpired,
+    act: converse([ASK.create], "Create playlist"),
+  },
+  {
+    name: "chat/confirm-failed",
+    path: "/chat",
+    mocks: chatStates.confirmationFailed,
+    act: converse([ASK.create], "Create playlist"),
+  },
+  { name: "chat/draft", path: "/chat", act: converse([ASK.draft]) },
+  {
+    name: "chat/draft-graph",
+    path: "/chat",
+    act: async (page) => {
+      await converse([ASK.draft])(page);
+      await openDialog("View graph")(page);
+    },
+  },
+  {
+    name: "chat/draft-saved",
+    path: "/chat",
+    act: converse([ASK.draft], "Save workflow"),
+  },
+  {
+    name: "chat/import-running",
+    path: "/chat",
+    act: converse([ASK.sync], "Start import"),
+  },
 ];

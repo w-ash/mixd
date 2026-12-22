@@ -28,22 +28,17 @@ export function OperationProgressCard({
 
   return (
     <ChatCard
-      className="w-full"
-      header={
-        <div className="mb-2 flex items-baseline justify-between gap-2">
-          <p className="font-display text-xs font-medium text-text">
-            {result.description}
-          </p>
-          {result.run_id && (
-            <Link
-              to={`/settings/imports?run=${result.run_id}`}
-              className="inline-flex shrink-0 items-center gap-1 font-display text-xs text-primary underline-offset-2 hover:underline"
-            >
-              <ExternalLink className="size-3" />
-              Open run
-            </Link>
-          )}
-        </div>
+      title={result.description}
+      aside={
+        result.run_id && (
+          <Link
+            to={`/settings/imports?run=${result.run_id}`}
+            className="inline-flex shrink-0 items-center gap-1 font-display text-xs text-primary underline-offset-2 hover:underline"
+          >
+            <ExternalLink className="size-3" />
+            Open run
+          </Link>
+        )
       }
     >
       {progress ? (

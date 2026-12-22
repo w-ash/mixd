@@ -159,13 +159,18 @@ async def propose_action(
     tool_input: Mapping[str, JsonValue],
     description: str,
     details: JsonDict,
+    *,
+    label: str,
 ) -> JsonDict:
     """Store a pending action and return its ``pending_confirmation`` payload.
 
     Contract the frontend keys on: ``status``/``action_id``/``description``/
-    ``details``. ``details`` keeps raw values — the confirmed executor reads them
-    back to commit — plus, for write tools, a human-readable ``changes`` list and
-    an optional destructive ``warning`` the ConfirmationCard renders.
+    ``confirm_label``/``details``. ``label`` names the action on the button that
+    approves it ("Delete playlist"). ``details`` keeps raw values — the confirmed
+    executor reads them back to commit — plus, for write tools, a human-readable
+    ``changes`` list and an optional ``warning``, a sentence that the
+    ConfirmationCard renders. Names in ``description``, ``changes`` and
+    ``warning`` go through ``_targets.quoted``.
     """
     action = await pending_action_store.create(
         user_id=ctx.user_id,
@@ -178,6 +183,7 @@ async def propose_action(
         "status": "pending_confirmation",
         "action_id": str(action.action_id),
         "description": description,
+        "confirm_label": label,
         "details": details,
     }
 

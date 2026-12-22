@@ -51,14 +51,22 @@ function resetStore() {
 beforeEach(resetStore);
 
 describe("WorkflowPreviewCard", () => {
-  it("renders the definition as a graph with name and node count", () => {
+  it("names the draft and its steps, with the graph one click away", async () => {
     renderWithProviders(
       <WorkflowPreviewCard toolCallId="g1" result={RESULT} />,
     );
 
     expect(screen.getByText("Chill Weekend")).toBeInTheDocument();
     expect(screen.getByText("2 nodes")).toBeInTheDocument();
-    expect(screen.getByTestId("workflow-graph")).toHaveTextContent("2 tasks");
+    expect(
+      screen.getAllByRole("listitem").map((step) => step.textContent),
+    ).toEqual(["Source", "Destination"]);
+    expect(screen.queryByTestId("workflow-graph")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "View graph" }));
+    expect(await screen.findByTestId("workflow-graph")).toHaveTextContent(
+      "2 tasks",
+    );
   });
 
   it("Save confirms the sibling proposal and the label reflects create mode", () => {
@@ -141,7 +149,7 @@ describe("WorkflowPreviewCard", () => {
     );
 
     expect(screen.getByText(/replaced by a newer draft/i)).toBeInTheDocument();
-    expect(screen.queryByTestId("workflow-graph")).not.toBeInTheDocument();
+    expect(screen.queryByText("Chill Weekend")).not.toBeInTheDocument();
   });
 
   it("shows the saved state and workflows link once confirmed", () => {

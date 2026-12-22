@@ -22,19 +22,29 @@ home for that sanctioned application→infrastructure bridge — so this module'
 import graph stays inward-only.
 """
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
+from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
     commit,
     confirmed,
     opt_int,
     opt_str,
+    plural,
     project_playlist,
     propose_action,
     require_choice,
     require_str,
     require_uuid,
     require_uuid_list,
+    user_text,
+)
+from src.application.chat.dispatchers._targets import (
+    load_playlist,
+    load_tracks,
+    name_lines,
+    quoted,
+    track_label,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
@@ -133,9 +143,9 @@ async def _propose_create(
 ) -> JsonValue:
     name = require_str(tool_input, "name")
     description = opt_str(tool_input, "description")
-    changes = [f"A new empty playlist named {name!r} is created"]
+    changes = ["It starts empty"]
     if description is not None:
-        changes.append(f"Description set to {description!r}")
+        changes.append(f"Its description is {quoted(description)}")
     details: JsonDict = {
         "operation": "create",
         "name": name,
@@ -143,7 +153,12 @@ async def _propose_create(
         "changes": changes,
     }
     return await propose_action(
-        ctx, "manage_playlist", tool_input, f"Create playlist {name!r}", details
+        ctx,
+        "manage_playlist",
+        tool_input,
+        f"Create playlist {quoted(name)}",
+        details,
+        label="Create playlist",
     )
 
 
@@ -157,12 +172,13 @@ async def _propose_update(
         raise ToolExecutionError(
             "update requires at least one of 'name' or 'description' to change."
         )
+    playlist = await load_playlist(ctx, playlist_id)
     changes: list[str] = []
     if name is not None:
-        changes.append(f"Playlist {playlist_id} is renamed to {name!r}")
+        changes.append(f"The name becomes {quoted(name)}")
     if description is not None:
-        changes.append(f"Description set to {description!r}")
-    changes.append("Tracks are left unchanged")
+        changes.append(f"The description becomes {quoted(description)}")
+    changes.append("Its tracks stay as they are")
     details: JsonDict = {
         "operation": "update",
         "playlist_id": str(playlist_id),
@@ -174,8 +190,9 @@ async def _propose_update(
         ctx,
         "manage_playlist",
         tool_input,
-        f"Update playlist {playlist_id}",
+        f"Update playlist {quoted(playlist.name)}",
         details,
+        label="Update playlist",
     )
 
 
@@ -183,22 +200,24 @@ async def _propose_delete(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     playlist_id = require_uuid(tool_input, "playlist_id")
+    playlist = await load_playlist(ctx, playlist_id)
+    count = len(playlist.entries)
     details: JsonDict = {
         "operation": "delete",
         "playlist_id": str(playlist_id),
         "changes": [
-            f"Playlist {playlist_id} is permanently deleted",
-            "Its tracks are preserved (they may be used in other playlists)",
+            f"It holds {count} track{plural(count)}, which stay in your library"
         ],
         "severity": "destructive",
-        "warning": "permanently deletes the playlist",
+        "warning": "You can't undo this.",
     }
     return await propose_action(
         ctx,
         "manage_playlist",
         tool_input,
-        f"Delete playlist {playlist_id}",
+        f"Delete playlist {quoted(playlist.name)}",
         details,
+        label="Delete playlist",
     )
 
 
@@ -285,7 +304,7 @@ async def _exec_delete(action: PendingAction, user_id: str) -> JsonValue:
         action,
         "delete",
         deleted_playlist_id=str(result.deleted_playlist_id),
-        deleted_playlist_name=result.deleted_playlist_name,
+        deleted_playlist_name=user_text(result.deleted_playlist_name),
         tracks_count=result.tracks_count,
     )
 
@@ -372,22 +391,27 @@ async def _propose_add(
         position = opt_int(
             tool_input, "position", default=0, minimum=0, maximum=1_000_000
         )
-    where = "the end" if position is None else f"position {position}"
+    playlist = await load_playlist(ctx, playlist_id)
+    tracks = await load_tracks(ctx, track_ids)
+    where = "at the end" if position is None else f"at position {position + 1}"
+    count = len(track_ids)
     details: JsonDict = {
         "operation": "add",
         "playlist_id": str(playlist_id),
         "track_ids": [str(t) for t in track_ids],
         "position": position,
         "changes": [
-            f"{len(track_ids)} track(s) are added to playlist {playlist_id} at {where}"
+            *name_lines([track_label(track) for track in tracks]),
+            f"Added {where}",
         ],
     }
     return await propose_action(
         ctx,
         "manage_playlist_entries",
         tool_input,
-        f"Add {len(track_ids)} track(s) to playlist {playlist_id}",
+        f"Add {count} track{plural(count)} to {quoted(playlist.name)}",
         details,
+        label=f"Add track{plural(count)}",
     )
 
 
@@ -396,20 +420,25 @@ async def _propose_remove(
 ) -> JsonValue:
     playlist_id = require_uuid(tool_input, "playlist_id")
     entry_ids = require_uuid_list(tool_input, "entry_ids")
+    playlist = await load_playlist(ctx, playlist_id)
+    entries = {entry.id: entry for entry in playlist.entries}
+    _require_entries(entry_ids, entries)
+    count = len(entry_ids)
     details: JsonDict = {
         "operation": "remove",
         "playlist_id": str(playlist_id),
         "entry_ids": [str(e) for e in entry_ids],
-        "changes": [
-            f"{len(entry_ids)} entry(ies) are removed from playlist {playlist_id}"
-        ],
+        "changes": name_lines([
+            quoted(entries[entry_id].display_title) for entry_id in entry_ids
+        ]),
     }
     return await propose_action(
         ctx,
         "manage_playlist_entries",
         tool_input,
-        f"Remove {len(entry_ids)} entry(ies) from playlist {playlist_id}",
+        f"Remove {count} track{plural(count)} from {quoted(playlist.name)}",
         details,
+        label=f"Remove track{plural(count)}",
     )
 
 
@@ -418,23 +447,30 @@ async def _propose_reorder(
 ) -> JsonValue:
     playlist_id = require_uuid(tool_input, "playlist_id")
     entry_ids = require_uuid_list(tool_input, "entry_ids")
+    playlist = await load_playlist(ctx, playlist_id)
+    entries = {entry.id: entry for entry in playlist.entries}
+    _require_entries(entry_ids, entries)
+    if len(entry_ids) != len(entries):
+        raise ToolExecutionError(
+            f"reorder needs all {len(entries)} entry_ids of the playlist, each "
+            f"once; got {len(entry_ids)}."
+        )
+    first = quoted(entries[entry_ids[0]].display_title)
     details: JsonDict = {
         "operation": "reorder",
         "playlist_id": str(playlist_id),
         "entry_ids": [str(e) for e in entry_ids],
         "changes": [
-            (
-                f"Playlist {playlist_id} entries are reordered "
-                f"({len(entry_ids)} entries, full list)"
-            )
+            f"All {len(entry_ids)} tracks get a new order, starting with {first}"
         ],
     }
     return await propose_action(
         ctx,
         "manage_playlist_entries",
         tool_input,
-        f"Reorder playlist {playlist_id}",
+        f"Reorder {quoted(playlist.name)}",
         details,
+        label="Reorder playlist",
     )
 
 
@@ -442,23 +478,32 @@ async def _propose_repair(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     playlist_id = require_uuid(tool_input, "playlist_id")
+    playlist = await load_playlist(ctx, playlist_id)
+    count = len(playlist.unresolved_entries)
     details: JsonDict = {
         "operation": "repair",
         "playlist_id": str(playlist_id),
         "changes": [
-            (
-                f"Unresolved entries of playlist {playlist_id} are re-resolved "
-                "against known track mappings"
-            )
+            f"{count} unmatched track{plural(count)} are looked up in your library"
         ],
     }
     return await propose_action(
         ctx,
         "manage_playlist_entries",
         tool_input,
-        f"Repair unresolved entries of playlist {playlist_id}",
+        f"Repair {quoted(playlist.name)}",
         details,
+        label="Repair playlist",
     )
+
+
+def _require_entries(entry_ids: list[UUID], entries: Container[UUID]) -> None:
+    """Refuse ids that are not entries of the playlist, such as track ids."""
+    if missing := [str(e) for e in entry_ids if e not in entries]:
+        raise ToolExecutionError(
+            f"The playlist has no entries with these ids: {', '.join(missing)}. "
+            "entry_ids come from query_playlists detail; they are not track ids."
+        )
 
 
 async def handle_manage_playlist_entries(

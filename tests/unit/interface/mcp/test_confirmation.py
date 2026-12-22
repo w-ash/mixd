@@ -1,7 +1,8 @@
 """Two-phase confirmation wrapper for MCP write tools.
 
 Drives ``handle_write_call`` through a real write dispatcher's (DB-free) propose
-path and the real ``pending_action_store``, monkeypatching only the final commit
+path and the real ``pending_action_store``, monkeypatching the read that names
+the tracks and the final commit
 (``execute_confirmed_action`` — that's the DB-backed step, already covered by the
 chat suite). Locks the plan's guarantees: preview never mutates, confirm commits
 once, expired token re-previews, args drift is rejected.
@@ -11,12 +12,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from src.application.chat.dispatchers import tags_write
 from src.application.chat.protocols import ToolContext
 from src.application.tools.registry import _SPECS_BY_NAME
 from src.domain.entities.shared import JsonValue
+from src.domain.entities.track import Track
 from src.domain.exceptions import ToolExecutionError
 from src.interface.mcp import confirmation
-from tests.fixtures import InMemoryPendingActionStore
+from tests.fixtures import InMemoryPendingActionStore, make_track
 
 _CTX = ToolContext(user_id="default")
 _SPEC = _SPECS_BY_NAME["manage_tags"]
@@ -38,6 +41,11 @@ def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryPendingActionStore:
     monkeypatch.setattr(
         "src.application.chat.dispatchers._common.pending_action_store", fresh
     )
+
+    async def _tracks(_ctx: ToolContext, track_ids: list[UUID]) -> list[Track]:
+        return [make_track(id=track_id) for track_id in track_ids]
+
+    monkeypatch.setattr(tags_write, "load_tracks", _tracks)
     return fresh
 
 

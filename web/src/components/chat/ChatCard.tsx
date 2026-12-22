@@ -3,43 +3,42 @@ import type { ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
 /**
- * Shared accent-shell for chat result cards — the left-accent-bar treatment
- * (`rounded-lg border-l-2 border-primary bg-surface px-4 py-3`) that
- * ConfirmationCard, OperationProgressCard, and WorkflowPreviewCard all share.
+ * Shared shell for chat result cards: an accent bar on the left, and a title row
+ * above the content, with room for a count or a link in `aside`.
  *
- * `variant` maps the accent-bar color (primary vs destructive). `dimmed`
- * applies the resolved-state opacity. `header`, when given, is rendered above
- * the children as the card's title row (typically a
- * `font-display text-xs font-medium text-text` line, or a flex row pairing that
- * title with a trailing count/link).
+ * `variant` sets the color of the bar. `isSettled` turns it neutral, for a card
+ * that asks nothing more of the user.
  *
- * NOT used by CodeExecutionCard: that card is a deliberate non-accent
- * `border border-border` trace treatment (a sandbox transcript, not a
- * mixd-domain result), so it stays outside this shell by design.
+ * CodeExecutionCard does not use it: a sandbox transcript is a trace, not a
+ * result, so it has a plain border.
  */
 export function ChatCard({
   variant = "primary",
-  dimmed = false,
-  header,
-  className,
+  isSettled = false,
+  title,
+  aside,
   children,
 }: {
   variant?: "primary" | "destructive";
-  dimmed?: boolean;
-  header?: ReactNode;
-  className?: string;
+  isSettled?: boolean;
+  title: string;
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "rounded-lg border-l-2 bg-surface px-4 py-3",
+        "w-full rounded-lg border-l-2 bg-surface px-4 py-3",
         variant === "destructive" ? "border-destructive" : "border-primary",
-        dimmed && "opacity-75",
-        className,
+        isSettled && "border-border",
       )}
     >
-      {header}
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <p className="min-w-0 break-words font-display text-sm font-medium text-text">
+          {title}
+        </p>
+        {aside}
+      </div>
       {children}
     </div>
   );

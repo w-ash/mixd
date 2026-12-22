@@ -77,9 +77,8 @@ class TestMergeTracksPropose:
         assert details["loser_id"] == str(loser_id)
         # Destructive metadata the confirmation card renders.
         assert details["severity"] == "destructive"
-        assert "cease to exist" in details["warning"]
+        assert details["warning"] == "You can't undo a merge."
         assert details["changes"]  # non-empty human-readable before/after lines
-        assert str(loser_id) in result["description"]
 
         # The proposal is claimable by its owner — i.e. actually stored.
         action = await fresh_store.claim(UUID(result["action_id"]), "default")

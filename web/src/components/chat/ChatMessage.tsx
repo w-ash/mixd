@@ -3,10 +3,13 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
 
+import { IconButton } from "#/components/ui/icon-button";
 import { cn } from "#/lib/utils";
 import type { ChatMessage as ChatMessageType } from "#/stores/chat-store";
 
+import { ChatNotice } from "./ChatNotice";
 import { CodeExecutionCard } from "./CodeExecutionCard";
+import { ScrollRegion } from "./ScrollRegion";
 import { ToolCallIndicator } from "./ToolCallIndicator";
 import { ToolResultCard } from "./ToolResultCard";
 
@@ -68,7 +71,7 @@ const markdownComponents = {
   ),
   pre: ({ children, ...props }: React.HTMLAttributes<HTMLPreElement>) => (
     <pre
-      className="mb-2 overflow-x-auto rounded-lg bg-surface-sunken p-3 font-mono text-xs leading-normal last:mb-0"
+      className="mb-2 whitespace-pre-wrap break-words rounded-lg bg-surface-sunken p-3 font-mono text-xs leading-normal last:mb-0"
       {...props}
     >
       {children}
@@ -118,9 +121,11 @@ const markdownComponents = {
     children,
     ...props
   }: React.TableHTMLAttributes<HTMLTableElement>) => (
-    <table className="mb-2 w-full text-sm last:mb-0" {...props}>
-      {children}
-    </table>
+    <ScrollRegion label="Table">
+      <table className="mb-2 w-full text-sm last:mb-0" {...props}>
+        {children}
+      </table>
+    </ScrollRegion>
   ),
   tr: ({ children, ...props }: React.HTMLAttributes<HTMLTableRowElement>) => (
     <tr className="border-b border-border text-left" {...props}>
@@ -173,18 +178,13 @@ function CopyButton({ content }: { content: string }) {
   }, [content, markCopied]);
 
   return (
-    <button
-      type="button"
+    <IconButton
+      label={copied ? "Copied" : "Copy message"}
       onClick={handleCopy}
-      title={copied ? "Copied" : "Copy"}
-      aria-label={copied ? "Copied" : "Copy message"}
-      className={cn(
-        "flex size-7 items-center justify-center rounded-md text-text-muted transition-opacity hover:text-text",
-        "opacity-0 focus-visible:opacity-100 group-hover:opacity-100 max-md:size-11 max-md:opacity-100",
-      )}
+      className="text-text-muted lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </button>
+    </IconButton>
   );
 }
 
@@ -202,72 +202,89 @@ export const ChatMessage = memo(function ChatMessage({
   onSendMessage?: (text: string) => void;
 }) {
   const isUser = message.role === "user";
-  const content = message.content;
-  const showCopy =
-    !isUser && !message.isStreaming && !message.error && !!message.content;
+  const { content, error, codeExecutions = [], toolCalls = [] } = message;
+  const isActive = message.isStreaming ?? false;
+  const isThinking = isActive && !content;
+  // A write that has its answer shows as a card, which says more than a chip.
+  const chips = toolCalls.filter(
+    (tc) => tc.kind !== "write" || tc.result === undefined || tc.isError,
+  );
 
   return (
     <div
       className={cn(
-        "group flex flex-col gap-1",
+        "group flex flex-col gap-2",
         isUser ? "items-end" : "items-start",
       )}
     >
-      <div
-        className={cn(
-          "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm text-text",
-          isUser ? "bg-primary-muted" : "bg-surface-elevated",
-        )}
-      >
-        {message.isStreaming && !message.content && (
-          <output aria-label="Thinking">
-            <Loader2 className="size-4 animate-spin text-text-muted" />
-          </output>
-        )}
-        {content &&
-          (isUser ? (
-            <p className="whitespace-pre-wrap font-body">{content}</p>
-          ) : (
-            <Streamdown
-              isAnimating={message.isStreaming}
-              animated={false}
-              components={markdownComponents}
-            >
-              {content}
-            </Streamdown>
-          ))}
-        {message.error && (
-          <p className="font-body text-destructive">{message.error.message}</p>
-        )}
-      </div>
-      {message.codeExecutions && message.codeExecutions.length > 0 && (
-        <div className="flex w-full max-w-[85%] flex-col gap-2 px-1">
-          {message.codeExecutions.map((ce) => (
-            <CodeExecutionCard key={ce.id} execution={ce} />
-          ))}
-        </div>
-      )}
-      {message.toolCalls && message.toolCalls.length > 0 && (
-        <div className="flex max-w-[85%] flex-col gap-2 px-1">
-          <div className="flex flex-wrap gap-1.5">
-            {message.toolCalls.map((tc) => (
-              <ToolCallIndicator key={tc.id} toolCall={tc} />
-            ))}
+      {(content || error || isThinking) && (
+        <div
+          className={cn("flex w-full items-end gap-1", isUser && "justify-end")}
+        >
+          <div
+            className={cn(
+              "min-w-0 max-w-[85%] break-words rounded-2xl px-4 py-2.5 text-sm text-text",
+              isUser ? "bg-primary-muted" : "bg-surface-elevated",
+            )}
+          >
+            {isThinking && (
+              <output aria-label="Thinking">
+                <Loader2 className="size-4 animate-spin text-text-muted" />
+              </output>
+            )}
+            {content &&
+              (isUser ? (
+                <p className="whitespace-pre-wrap break-words font-body">
+                  {content}
+                </p>
+              ) : (
+                <Streamdown
+                  isAnimating={isActive}
+                  animated={false}
+                  components={markdownComponents}
+                >
+                  {content}
+                </Streamdown>
+              ))}
+            {error && (
+              <ChatNotice
+                role="alert"
+                isError
+                className={cn("text-text", content && "mt-2")}
+              >
+                {error.message}
+              </ChatNotice>
+            )}
           </div>
-          {message.toolCalls.map((tc) => (
-            <ToolResultCard
-              key={`result-${tc.id}`}
-              toolCall={tc}
-              messageId={message.id}
-              siblingToolCalls={message.toolCalls}
-              onConfirm={onConfirm}
-              onCancel={onCancel}
-              onSendMessage={onSendMessage}
-            />
+          {!isUser && !isActive && !error && content && (
+            <CopyButton content={content} />
+          )}
+        </div>
+      )}
+      {codeExecutions.map((ce) => (
+        <CodeExecutionCard key={ce.id} execution={ce} isActive={isActive} />
+      ))}
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {chips.map((tc) => (
+            <ToolCallIndicator key={tc.id} toolCall={tc} isActive={isActive} />
           ))}
         </div>
       )}
-      {showCopy && <CopyButton content={content} />}
+      {toolCalls.map((tc) => (
+        <ToolResultCard
+          key={tc.id}
+          toolCall={tc}
+          messageId={message.id}
+          siblingToolCalls={toolCalls}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+          onSendMessage={onSendMessage}
+        />
+      ))}
+      {message.isStopped && (
+        <p className="font-display text-xs text-text-muted">Stopped</p>
+      )}
     </div>
   );
 });

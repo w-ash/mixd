@@ -81,22 +81,22 @@ function PipelineStripImpl({
 
   return (
     <div className={cn("space-y-3", className)}>
-      {/* Steps wrap onto more rows; each draws the line to the next one. */}
-      <ol className="flex flex-wrap gap-y-3">
+      {/* Steps wrap onto more rows. Each draws the line from the one before it,
+          which the edge of the list hides for the first step of a row. */}
+      <ol className="-m-1 flex flex-wrap gap-y-3 overflow-clip p-1">
         {tasks.map((task, i) => {
           const { Icon, accentColor, label } = getNodeCategory(task.type);
           const status = nodeStatuses?.get(task.id)?.status;
-          const nextStatus = nodeStatuses?.get(tasks[i + 1]?.id)?.status;
           const hasStarted = status !== undefined && status !== "pending";
 
           return (
             <li key={task.id} className="relative w-20">
-              {i < tasks.length - 1 && (
+              {i > 0 && (
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "absolute top-3.5 right-2 left-9 h-px transition-colors duration-300",
-                    nextStatus === "completed" || nextStatus === "running"
+                    "absolute top-3.5 right-full mr-2 h-px w-9 transition-colors duration-300",
+                    status === "completed" || status === "running"
                       ? "bg-text-muted"
                       : "bg-border",
                   )}

@@ -46,7 +46,7 @@ export function PageLayout() {
       </main>
       {chatAvailable &&
         (isPanelOpen ? (
-          <div className="hidden w-96 shrink-0 border-l border-border bg-surface-sunken md:flex">
+          <div className="sticky top-0 z-40 flex h-screen w-96 shrink-0 border-l border-border bg-surface-sunken">
             <Suspense
               fallback={
                 <div className="flex flex-1 items-center justify-center">

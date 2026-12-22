@@ -90,7 +90,7 @@ class TestFavoriteArtistPropose:
         )
 
         assert result["details"]["is_favorited"] is False
-        assert "Unfavorite" in result["description"]
+        assert result["confirm_label"] == "Remove favorite"
 
     async def test_missing_artist_id_rejected(
         self, fresh_store: InMemoryPendingActionStore

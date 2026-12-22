@@ -22,6 +22,11 @@ from src.application.chat.dispatchers._common import (
     require_choice,
     require_uuid,
 )
+from src.application.chat.dispatchers._targets import (
+    load_track,
+    quoted,
+    track_label,
+)
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.set_track_preferences import (
@@ -120,32 +125,32 @@ async def handle_set_preferences(
         state: PreferenceState | None = (
             None if raw_state is None else _coerce_state(raw_state)
         )
+        track = await load_track(ctx, track_id)
         if state is None:
-            description = "Clear the preference on 1 track"
-            change = "Remove the preference from 1 track"
+            description = f"Clear the preference on {quoted(track.title)}"
+            label = "Clear preference"
         else:
-            description = f"Set preference '{state}' on 1 track"
-            change = f"Set preference to '{state}' on 1 track"
+            description = f"Set {quoted(track.title)} to {state}"
+            label = f"Set to {state}"
         details: JsonDict = {
             "operation": operation,
             "track_id": str(track_id),
             "state": state,
-            "changes": [change],
+            "changes": [f"The track is {track_label(track)}"],
         }
     else:  # sync_from_likes
-        description = "Sync preferences from imported likes"
+        description = "Set preferences from your likes"
+        label = "Set preferences"
         details = {
             "operation": operation,
             "changes": [
-                (
-                    "Create or upgrade preferences from Spotify likes and Last.fm "
-                    "loves (manual preferences preserved)"
-                )
+                "A Spotify like becomes yah, and a Last.fm love becomes star",
+                "Preferences you set yourself stay as they are",
             ],
         }
 
     return await propose_action(
-        ctx, "set_preferences", tool_input, description, details
+        ctx, "set_preferences", tool_input, description, details, label=label
     )
 
 

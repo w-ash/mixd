@@ -1,39 +1,50 @@
-import { Check, ChevronRight, Loader2, SquareTerminal } from "lucide-react";
+import { ChevronRight, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import { cn } from "#/lib/utils";
 import type { CodeExecution } from "#/stores/chat-store";
+
+import { StepIcon, stepState } from "./StepIcon";
 
 // Renders one sandbox execution: the assistant streams `code_start`/`code_result`
 // frames (v0.9.2) which the store collects into `message.codeExecutions`.
 
 const monoBlockClass =
-  "overflow-x-auto rounded-lg bg-surface-sunken p-3 font-mono text-xs leading-normal text-text";
+  "overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface-sunken p-3 font-mono text-xs leading-normal text-text";
 
-function statusLabel(execution: CodeExecution): string {
-  if (execution.returnCode === undefined) return "Running code…";
-  if (execution.returnCode !== 0)
-    return `Code failed (exit ${execution.returnCode})`;
-  return "Ran code";
-}
-
-export function CodeExecutionCard({ execution }: { execution: CodeExecution }) {
+export function CodeExecutionCard({
+  execution,
+  isActive,
+}: {
+  execution: CodeExecution;
+  /** The reply is still streaming, so a missing result can still arrive. */
+  isActive: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const isRunning = execution.returnCode === undefined;
-  const failed = !isRunning && execution.returnCode !== 0;
+  const { returnCode } = execution;
   const hasOutput = Boolean(execution.stdout || execution.stderr);
+  const state = stepState({
+    hasResult: returnCode !== undefined,
+    isError: returnCode !== 0,
+    isActive,
+  });
+  const text = {
+    running: "Running code…",
+    done: "Ran code",
+    failed: `Code failed (exit ${returnCode})`,
+    stopped: "Stopped running code",
+  }[state];
 
   return (
-    <div className="rounded-lg border border-border bg-surface px-4 py-3">
-      <div className="flex items-center gap-1.5 font-display text-xs text-text-muted">
-        <SquareTerminal className="size-3.5" />
-        {isRunning ? (
-          <Loader2 className="size-3 animate-spin" />
-        ) : (
-          <Check className="size-3" />
+    <div className="w-full rounded-lg border border-border bg-surface px-4 py-3">
+      <div
+        className={cn(
+          "flex items-center gap-1.5 font-display text-xs text-text-muted",
+          state === "failed" && "text-destructive",
         )}
-        <span className={cn(failed && "text-destructive")}>
-          {statusLabel(execution)}
-        </span>
+      >
+        <SquareTerminal className="size-3.5" />
+        <StepIcon state={state} />
+        {text}
       </div>
       <pre className={cn(monoBlockClass, "mt-2 max-h-48")}>
         {execution.command}
@@ -42,7 +53,8 @@ export function CodeExecutionCard({ execution }: { execution: CodeExecution }) {
         <button
           type="button"
           onClick={() => setExpanded((e) => !e)}
-          className="mt-2 flex items-center gap-1 rounded-md font-display text-xs text-text-muted transition-colors hover:text-text"
+          aria-expanded={expanded}
+          className="mobile-tap-area mt-2 flex items-center gap-1 rounded-md font-display text-xs text-text-muted transition-colors hover:text-text"
         >
           <ChevronRight
             className={cn(

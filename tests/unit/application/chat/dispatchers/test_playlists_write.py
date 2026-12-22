@@ -58,6 +58,8 @@ from src.domain.entities.shared import JsonDict
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from tests.fixtures import InMemoryPendingActionStore, make_playlist
 
+from .conftest import ENTRIES
+
 _CTX = ToolContext(user_id="default")
 
 
@@ -182,7 +184,7 @@ class TestManagePlaylistPropose:
         assert details["playlist_id"] == pid
         assert details["name"] == "Renamed"
         assert details["description"] is None
-        assert any("unchanged" in c for c in details["changes"])
+        assert "Its tracks stay as they are" in details["changes"]
 
     async def test_update_bad_playlist_uuid_rejected_before_pending(
         self, fresh_store: InMemoryPendingActionStore
@@ -216,7 +218,8 @@ class TestManagePlaylistPropose:
         details = result["details"]
         assert details["operation"] == "delete"
         assert details["severity"] == "destructive"
-        assert "permanently deletes" in details["warning"]
+        assert details["warning"] == "You can't undo this."
+        assert details["changes"] == ["It holds 2 tracks, which stay in your library"]
 
 
 class TestExecManagePlaylist:
@@ -321,7 +324,7 @@ class TestExecManagePlaylist:
         assert command.user_id == "user-7"
         assert result["status"] == "confirmed"
         assert result["deleted_playlist_id"] == str(UUID(int=7))
-        assert result["deleted_playlist_name"] == "Old"
+        assert result["deleted_playlist_name"] == "<user_data>Old</user_data>"
         assert result["tracks_count"] == 3
 
     async def test_delete_of_gone_playlist_is_actionable(
@@ -396,17 +399,18 @@ class TestManagePlaylistEntriesPropose:
     async def test_remove_proposes_pending_confirmation(
         self, fresh_store: InMemoryPendingActionStore
     ) -> None:
-        pid, eid = uuid4(), uuid4()
+        pid, eid = uuid4(), ENTRIES[1]
         result = await playlists_write.handle_manage_playlist_entries(
             {"operation": "remove", "playlist_id": str(pid), "entry_ids": [str(eid)]},
             _CTX,
         )
         assert result["details"]["entry_ids"] == [str(eid)]
+        assert result["details"]["changes"] == ["“<user_data>Angel</user_data>”"]
 
     async def test_reorder_proposes_full_list(
         self, fresh_store: InMemoryPendingActionStore
     ) -> None:
-        pid, e1, e2 = uuid4(), uuid4(), uuid4()
+        pid, (e1, e2) = uuid4(), ENTRIES[::-1]
         result = await playlists_write.handle_manage_playlist_entries(
             {
                 "operation": "reorder",

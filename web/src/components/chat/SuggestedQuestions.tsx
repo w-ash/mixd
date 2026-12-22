@@ -12,18 +12,18 @@ export function SuggestedQuestions({
   onSelect: (question: string) => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center animate-fade-up">
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 text-center animate-fade-up">
       <p className="max-w-xs font-body text-sm text-text-muted">
         Ask the assistant to shape a playlist from your listening history.
       </p>
-      <div className="flex flex-col items-stretch gap-2">
+      <div className="flex w-full max-w-sm flex-col gap-2">
         {DEFAULT_SUGGESTIONS.map((q) => (
           <Button
             key={q}
             type="button"
             variant="outline"
             size="sm"
-            className="h-auto whitespace-normal rounded-full px-4 py-2 text-left font-normal"
+            className="h-auto min-h-11 justify-start whitespace-normal rounded-lg px-4 py-3 text-left leading-snug font-normal"
             onClick={() => onSelect(q)}
           >
             {q}

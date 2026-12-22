@@ -10,16 +10,18 @@ in-process. DB-backed dispatch is stubbed (``execute_tool`` /
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import anyio
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 import pytest
 
+from src.application.chat.dispatchers import tags_write
 from src.domain.entities.shared import JsonValue
+from src.domain.entities.track import Track
 from src.interface.mcp import confirmation, server
-from tests.fixtures import InMemoryPendingActionStore
+from tests.fixtures import InMemoryPendingActionStore, make_track
 
 
 @asynccontextmanager
@@ -116,6 +118,11 @@ class TestCallTool:
         monkeypatch.setattr(
             "src.application.chat.dispatchers._common.pending_action_store", fresh
         )
+
+        async def _tracks(_ctx: object, track_ids: list[UUID]) -> list[Track]:
+            return [make_track(id=track_id) for track_id in track_ids]
+
+        monkeypatch.setattr(tags_write, "load_tracks", _tracks)
 
         async def _fake_commit(action: object, user_id: str) -> JsonValue:
             return {"status": "confirmed", "description": "done"}

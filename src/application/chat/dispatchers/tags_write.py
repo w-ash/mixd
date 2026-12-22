@@ -10,9 +10,8 @@ the web UI calls (identical RLS scoping and validation). The destructive
 operations (delete, merge) carry a ``severity`` + ``warning`` the confirmation
 card surfaces.
 
-Tag names are identifier-like inputs the user typed, so they are committed
-verbatim (never wrapped as ``<user_data>`` display text); they appear plainly in
-the ``changes`` summary.
+Tag names are committed verbatim from their own ``details`` fields. In the text
+of the card they are quoted as user data, like every other name.
 """
 
 from collections.abc import Mapping
@@ -27,6 +26,15 @@ from src.application.chat.dispatchers._common import (
     require_str,
     require_uuid,
     require_uuid_list,
+    user_text,
+)
+from src.application.chat.dispatchers._targets import (
+    count_tagged,
+    load_track,
+    load_tracks,
+    name_lines,
+    quoted,
+    track_label,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
@@ -122,72 +130,82 @@ async def handle_manage_tags(
     if operation == "tag":
         track_id = require_uuid(tool_input, "track_id")
         tag = require_str(tool_input, "tag")
-        description = f"Tag 1 track as '{tag}'"
+        track = await load_track(ctx, track_id)
+        description = f"Tag {quoted(track.title)} with {quoted(tag)}"
+        label = "Add tag"
         details: JsonDict = {
             "operation": operation,
             "track_id": str(track_id),
             "tag": tag,
-            "changes": [f"Add tag '{tag}' to 1 track"],
+            "changes": [f"The track is {track_label(track)}"],
         }
     elif operation == "untag":
         track_id = require_uuid(tool_input, "track_id")
         tag = require_str(tool_input, "tag")
-        description = f"Untag 1 track (remove '{tag}')"
+        track = await load_track(ctx, track_id)
+        description = f"Remove the tag {quoted(tag)} from {quoted(track.title)}"
+        label = "Remove tag"
         details = {
             "operation": operation,
             "track_id": str(track_id),
             "tag": tag,
-            "changes": [f"Remove tag '{tag}' from 1 track"],
+            "changes": [f"The track is {track_label(track)}"],
         }
     elif operation == "batch_tag":
         track_ids = require_uuid_list(tool_input, "track_ids")
         tag = require_str(tool_input, "tag")
+        tracks = await load_tracks(ctx, track_ids)
         count = len(track_ids)
-        description = f"Tag {count} track{plural(count)} as '{tag}'"
+        description = f"Tag {count} track{plural(count)} with {quoted(tag)}"
+        label = f"Tag track{plural(count)}"
         details = {
             "operation": operation,
             "track_ids": [str(tid) for tid in track_ids],
             "tag": tag,
-            "changes": [f"Add tag '{tag}' to {count} track{plural(count)}"],
+            "changes": name_lines([track_label(track) for track in tracks]),
         }
     elif operation == "rename":
         source_tag = require_str(tool_input, "source_tag")
         target_tag = require_str(tool_input, "target_tag")
-        description = f"Rename tag '{source_tag}' to '{target_tag}'"
+        affected = await count_tagged(ctx, source_tag)
+        description = f"Rename the tag {quoted(source_tag)} to {quoted(target_tag)}"
+        label = "Rename tag"
         details = {
             "operation": operation,
             "source_tag": source_tag,
             "target_tag": target_tag,
-            "changes": [
-                f"Rename tag '{source_tag}' to '{target_tag}' across all tracks"
-            ],
+            "changes": [f"It is on {affected}"],
         }
     elif operation == "merge":
         source_tag = require_str(tool_input, "source_tag")
         target_tag = require_str(tool_input, "target_tag")
-        description = f"Merge tag '{source_tag}' into '{target_tag}'"
+        affected = await count_tagged(ctx, source_tag)
+        description = f"Merge the tag {quoted(source_tag)} into {quoted(target_tag)}"
+        label = "Merge tags"
         details = {
             "operation": operation,
             "source_tag": source_tag,
             "target_tag": target_tag,
             "severity": "destructive",
-            "warning": "collapses the source tag into the target across all tracks",
-            "changes": [
-                f"Merge tag '{source_tag}' into '{target_tag}' across all tracks"
-            ],
+            "warning": f"The tag {quoted(source_tag)} is gone after this.",
+            "changes": [f"{affected} change to {quoted(target_tag)}"],
         }
     else:  # delete
         tag = require_str(tool_input, "tag")
-        description = f"Delete tag '{tag}'"
+        affected = await count_tagged(ctx, tag)
+        description = f"Delete the tag {quoted(tag)}"
+        label = "Delete tag"
         details = {
             "operation": operation,
             "tag": tag,
             "severity": "destructive",
-            "warning": "removes all associations of the tag",
-            "changes": [f"Delete tag '{tag}' from all tracks"],
+            "warning": "You can't undo this.",
+            "changes": [f"It comes off {affected}"],
         }
 
-    return await propose_action(ctx, "manage_tags", tool_input, description, details)
+    return await propose_action(
+        ctx, "manage_tags", tool_input, description, details, label=label
+    )
 
 
 async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
@@ -215,7 +233,9 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
             not_found=_COMMIT_NOT_FOUND,
             invalid_prefix=_COMMIT_INVALID_PREFIX,
         )
-        return confirmed(action, operation, tag=tagged.tag, changed=tagged.changed)
+        return confirmed(
+            action, operation, tag=user_text(tagged.tag), changed=tagged.changed
+        )
 
     if operation == "untag":
         untag_command = UntagTrackCommand(
@@ -231,7 +251,9 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
             not_found=_COMMIT_NOT_FOUND,
             invalid_prefix=_COMMIT_INVALID_PREFIX,
         )
-        return confirmed(action, operation, tag=untagged.tag, changed=untagged.changed)
+        return confirmed(
+            action, operation, tag=user_text(untagged.tag), changed=untagged.changed
+        )
 
     if operation == "batch_tag":
         batch_command = BatchTagTracksCommand(
@@ -250,7 +272,7 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
         return confirmed(
             action,
             operation,
-            tag=batched.tag,
+            tag=user_text(batched.tag),
             requested=batched.requested,
             tagged=batched.tagged,
         )
@@ -270,8 +292,8 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
         return confirmed(
             action,
             operation,
-            source_tag=str(details["source_tag"]),
-            target_tag=str(details["target_tag"]),
+            source_tag=user_text(str(details["source_tag"])),
+            target_tag=user_text(str(details["target_tag"])),
             affected_count=renamed.affected_count,
         )
 
@@ -290,8 +312,8 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
         return confirmed(
             action,
             operation,
-            source_tag=str(details["source_tag"]),
-            target_tag=str(details["target_tag"]),
+            source_tag=user_text(str(details["source_tag"])),
+            target_tag=user_text(str(details["target_tag"])),
             affected_count=merged.affected_count,
         )
 
@@ -306,7 +328,7 @@ async def exec_manage_tags(action: PendingAction, user_id: str) -> JsonValue:
         return confirmed(
             action,
             operation,
-            tag=str(details["tag"]),
+            tag=user_text(str(details["tag"])),
             affected_count=deleted.affected_count,
         )
 

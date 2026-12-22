@@ -1,27 +1,31 @@
-import {
-  Check,
-  ExternalLink,
-  Loader2,
-  ThumbsDown,
-  ThumbsUp,
-  X,
-} from "lucide-react";
-import { useState } from "react";
+import { ExternalLink, ThumbsDown, ThumbsUp, Workflow } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 
 import { usePostChatFeedbackApiV1ChatFeedbackPost } from "#/api/generated/chat/chat";
 import type { ChatFeedbackRequest } from "#/api/generated/model";
 import { ChatCard } from "#/components/chat/ChatCard";
-import { WorkflowGraph } from "#/components/shared/WorkflowGraph";
+import {
+  ConfirmationControls,
+  type ConfirmationWords,
+} from "#/components/chat/ConfirmationControls";
+import { PipelineStrip } from "#/components/shared/PipelineStrip";
 import { Button } from "#/components/ui/button";
+import {
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "#/components/ui/dialog";
+import { IconButton } from "#/components/ui/icon-button";
+import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { pluralize } from "#/lib/pluralize";
 import { cn } from "#/lib/utils";
 import {
   findLatestGenerateToolCallId,
   findLatestSaveProposal,
   findTriggeringPrompt,
-  selectIsStreaming,
+  isSettled,
   useChatStore,
 } from "#/stores/chat-store";
 
@@ -29,6 +33,14 @@ import type {
   GenerateWorkflowResult,
   SaveProposal,
 } from "./workflow-preview-types";
+
+// Lazy: React Flow and ELK must stay out of the chat panel's bundle, which any
+// page can load.
+const WorkflowGraph = lazy(() =>
+  import("#/components/shared/WorkflowGraph").then((m) => ({
+    default: m.WorkflowGraph,
+  })),
+);
 
 // --- Feedback row -------------------------------------------------------------
 
@@ -87,29 +99,23 @@ function FeedbackRow({
         <span className="font-body text-xs text-text-muted">
           Was this draft helpful?
         </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Good draft"
+        <div className="flex items-center gap-3 text-text-muted">
+          <IconButton
+            label="Good draft"
             disabled={feedback.isPending}
             onClick={() => submit("positive")}
-            className="rounded-md p-1.5 text-text-muted transition-colors hover:text-status-success disabled:opacity-50"
           >
             <ThumbsUp className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label="Poor draft"
+          </IconButton>
+          <IconButton
+            label="Poor draft"
             aria-expanded={noteOpen}
             disabled={feedback.isPending}
             onClick={() => setNoteOpen((open) => !open)}
-            className={cn(
-              "rounded-md p-1.5 text-text-muted transition-colors hover:text-destructive disabled:opacity-50",
-              noteOpen && "text-destructive",
-            )}
+            className={cn(noteOpen && "text-primary")}
           >
             <ThumbsDown className="size-3.5" />
-          </button>
+          </IconButton>
         </div>
       </div>
       {feedback.isError && (
@@ -143,17 +149,30 @@ function FeedbackRow({
   );
 }
 
+const CREATE_WORDS: ConfirmationWords = {
+  confirm: "Save workflow",
+  confirming: "Saving…",
+  confirmed: "Saved",
+  cancel: "Discard",
+  cancelling: "Discarding…",
+  cancelled: "Discarded",
+};
+
+const UPDATE_WORDS: ConfirmationWords = {
+  ...CREATE_WORDS,
+  confirm: "Save changes",
+};
+
 // --- Card ---------------------------------------------------------------------
 
 /**
- * Renders a generate_workflow_def result as the same read-only DAG the rest of
- * the app shows, with the save affordance attached. Save confirms the sibling
+ * Renders a generate_workflow_def result as its steps, with the full graph one
+ * click away and the save affordance attached. Save confirms the sibling
  * save_workflow proposal (the model proposes it in the same turn per the
- * primer's mutation rules); when no live proposal exists — model skipped it or
- * the pending action expired — Save degrades to a synthetic chat message,
- * which re-proposes. Superseded drafts (an older generate call once a newer
- * one exists) collapse to a one-line note so refinement never leaves stale
- * full-size graphs to scroll past.
+ * primer's mutation rules); when the model proposed none, Save degrades to a
+ * synthetic chat message, which proposes it. Superseded drafts (an older
+ * generate call once a newer one exists) collapse to a one-line note so
+ * refinement never leaves stale cards to scroll past.
  */
 export function WorkflowPreviewCard({
   toolCallId,
@@ -182,13 +201,10 @@ export function WorkflowPreviewCard({
   const fallbackProposal = useChatStore(
     useShallow((s) => findLatestSaveProposal(s.messages)),
   );
-  const isStreaming = useChatStore(selectIsStreaming);
 
   const proposal = saveProposal ?? fallbackProposal ?? undefined;
-  const state = useChatStore((s) =>
-    proposal
-      ? (s.confirmationStates[proposal.actionId] ?? "pending")
-      : undefined,
+  const state = useChatStore(
+    (s) => (proposal && s.confirmationStates[proposal.actionId]) ?? "pending",
   );
 
   const superseded =
@@ -202,10 +218,6 @@ export function WorkflowPreviewCard({
   }
 
   const def = result.workflow_def;
-  const resolved = state === "confirmed" || state === "cancelled";
-  const saveLabel =
-    proposal?.mode === "update" ? "Save changes" : "Save workflow";
-
   const handleSave = () => {
     if (proposal && onConfirm) {
       onConfirm(proposal.actionId);
@@ -223,27 +235,50 @@ export function WorkflowPreviewCard({
 
   return (
     <ChatCard
-      className="w-full"
-      header={
-        <div className="mb-1 flex items-baseline justify-between gap-2">
-          <p className="font-display text-xs font-medium text-text">
-            {def.name}
-          </p>
-          <span className="shrink-0 font-mono text-[10px] text-text-muted">
-            {pluralize(result.task_count, "node")}
-          </span>
-        </div>
+      isSettled={isSettled(state)}
+      title={def.name}
+      aside={
+        <span className="shrink-0 font-mono text-xs text-text-muted">
+          {pluralize(result.task_count, "node")}
+        </span>
       }
     >
       {def.description && (
-        <p className="mb-2 font-body text-xs text-text-muted">
+        <p className="mb-3 font-body text-sm text-text-muted">
           {def.description}
         </p>
       )}
 
-      <div className="h-64 w-full overflow-hidden rounded-md border border-border-muted">
-        <WorkflowGraph tasks={def.tasks} />
-      </div>
+      <PipelineStrip tasks={def.tasks} />
+      <ResponsiveDialog
+        className="sm:max-w-5xl"
+        trigger={
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mobile-tap-area mt-1 -ml-2.5 text-xs text-text-muted"
+          >
+            <Workflow className="size-3.5" />
+            View graph
+          </Button>
+        }
+      >
+        <DialogHeader>
+          <DialogTitle>{def.name}</DialogTitle>
+          <DialogDescription>
+            The steps of this draft and how they connect.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="h-[60svh] overflow-hidden rounded-md border border-border-muted bg-surface-sunken">
+          <Suspense
+            fallback={
+              <p className="p-4 text-sm text-text-muted">Loading graph…</p>
+            }
+          >
+            <WorkflowGraph tasks={def.tasks} canExpand={false} />
+          </Suspense>
+        </div>
+      </ResponsiveDialog>
 
       {result.warnings.length > 0 && (
         <ul className="mt-2 space-y-0.5">
@@ -259,53 +294,18 @@ export function WorkflowPreviewCard({
         </ul>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
-        {resolved ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 font-display text-xs font-medium",
-              state === "confirmed" ? "text-status-success" : "text-text-muted",
-            )}
-          >
-            {state === "confirmed" ? (
-              <>
-                <Check className="size-3.5" />
-                Saved
-              </>
-            ) : (
-              <>
-                <X className="size-3.5" />
-                Discarded
-              </>
-            )}
-          </span>
-        ) : (
-          <>
-            <Button
-              variant="default"
-              size="sm"
-              disabled={isStreaming || state === "loading"}
-              onClick={handleSave}
-            >
-              {state === "loading" && (
-                <Loader2 className="size-3.5 animate-spin" />
-              )}
-              {saveLabel}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isStreaming || state === "loading"}
-              onClick={handleDiscard}
-            >
-              Discard
-            </Button>
-          </>
-        )}
+      <div className="flex items-end justify-between gap-2">
+        <ConfirmationControls
+          state={state}
+          toolName="save_workflow"
+          words={proposal?.mode === "update" ? UPDATE_WORDS : CREATE_WORDS}
+          onConfirm={handleSave}
+          onCancel={handleDiscard}
+        />
         {state === "confirmed" && (
           <Link
             to="/workflows"
-            className="ml-auto inline-flex items-center gap-1 font-display text-xs text-primary underline-offset-2 hover:underline"
+            className="inline-flex h-8 items-center gap-1 font-display text-xs text-primary underline-offset-2 hover:underline"
           >
             <ExternalLink className="size-3" />
             Open in workflows

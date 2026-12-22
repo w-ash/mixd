@@ -133,7 +133,7 @@ class TestManageTrackMatchesPropose:
         details = result["details"]
         assert details["operation"] == "unlink"
         assert details["severity"] == "destructive"
-        assert details["warning"] == "severs the connector mapping"
+        assert details["warning"] == "The two tracks stop sharing plays and likes."
 
     async def test_resolve_review_carries_action(
         self, fresh_store: InMemoryPendingActionStore

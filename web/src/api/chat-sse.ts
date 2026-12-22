@@ -45,6 +45,11 @@ function localISODate(): string {
 }
 
 export interface ChatSSECallbacks {
+  /**
+   * The server accepted the request. It acts on a confirmation before it sends
+   * the first byte, so that decision has now taken effect.
+   */
+  onOpen: () => void;
   onToken: (text: string) => void;
   onToolStart: (name: string, id: string, kind: ToolKind) => void;
   onToolResult: (
@@ -126,16 +131,20 @@ async function errorEnvelope(
   response: Response,
   status: number,
 ): Promise<{ code: string; message: string }> {
+  const fallback = {
+    code: status < 500 ? "REQUEST_REJECTED" : "REQUEST_FAILED",
+    message: `HTTP ${status}`,
+  };
   try {
     const body = (await response.json()) as {
       error?: { code?: string; message?: string };
     };
     return {
-      code: body.error?.code ?? "REQUEST_FAILED",
-      message: body.error?.message ?? `HTTP ${status}`,
+      code: body.error?.code ?? fallback.code,
+      message: body.error?.message ?? fallback.message,
     };
   } catch {
-    return { code: "REQUEST_FAILED", message: `HTTP ${status}` };
+    return fallback;
   }
 }
 
@@ -175,6 +184,8 @@ export async function sendChatMessage(
       // The user's Stop button is the way out of a turn that runs too long.
       connectionTimeoutMs: 0,
     });
+
+    callbacks.onOpen();
 
     let completed = false;
     for await (const frame of events) {

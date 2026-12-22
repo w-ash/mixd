@@ -1,6 +1,6 @@
 import { fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { useGetAssistantStatusApiV1AssistantStatusGet } from "#/api/generated/assistant/assistant";
 import { useChatStore } from "#/stores/chat-store";
 import { server } from "#/test/setup";
@@ -26,6 +26,11 @@ function StatusSettledProbe() {
   const { isSuccess } = useGetAssistantStatusApiV1AssistantStatusGet();
   return isSuccess ? <span>status settled</span> : null;
 }
+
+// The panel is lazy. Compiled here, its first load can't outlast a query.
+beforeAll(async () => {
+  await import("#/components/chat/ChatPanel");
+});
 
 describe("PageLayout", () => {
   beforeEach(() => {

@@ -19,6 +19,7 @@ from src.application.chat.dispatchers._common import (
     propose_action,
     require_uuid,
 )
+from src.application.chat.dispatchers._targets import load_artist_name, quoted
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.favorite_artist import (
@@ -61,14 +62,18 @@ async def handle_favorite_artist(
     """Propose an artist favorite change — nothing persists until confirmed."""
     artist_id = require_uuid(tool_input, "artist_id")
     is_favorited = opt_bool(tool_input, "is_favorited", default=True)
-    verb = "Favorite" if is_favorited else "Unfavorite"
+    name = quoted(await load_artist_name(ctx, artist_id))
     details: JsonDict = {
         "artist_id": str(artist_id),
         "is_favorited": is_favorited,
-        "changes": [f"{verb} artist {artist_id}"],
+        "changes": ["Favorites stay in Mixd; no service changes"],
     }
+    if is_favorited:
+        description, label = f"Add {name} to your favorites", "Add favorite"
+    else:
+        description, label = f"Remove {name} from your favorites", "Remove favorite"
     return await propose_action(
-        ctx, "favorite_artist", tool_input, f"{verb} 1 artist", details
+        ctx, "favorite_artist", tool_input, description, details, label=label
     )
 
 

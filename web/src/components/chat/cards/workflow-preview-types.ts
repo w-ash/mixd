@@ -1,12 +1,8 @@
 import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model";
 import type { ToolCall } from "#/stores/chat-store";
 
-// Kept free of component imports: ToolResultCard lazy-loads the preview card
-// so React Flow + ELK stay out of the chat panel's initial bundle (and out of
-// every test that renders chat without a workflow preview) — the dispatcher
-// needs only these types and the guard to decide whether to load it. The
-// save_workflow-specific knowledge (proposal detection, definition-stripping)
-// lives here too, so the dispatcher only routes.
+// The save_workflow knowledge (proposal detection, definition-stripping) that
+// ToolResultCard's dispatcher and the preview card share.
 
 export interface ValidationFinding {
   task_id: string;
@@ -60,6 +56,7 @@ interface PendingConfirmationResult {
   status: "pending_confirmation";
   action_id: string;
   description: string;
+  confirm_label: string;
   details: Record<string, unknown>;
 }
 

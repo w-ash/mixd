@@ -13,8 +13,8 @@ Delete is *moderate* (not destructive): it removes only the sync link — the
 playlist and cached connector data stay intact — so it carries a plain
 ``warning`` but no destructive ``severity``.
 
-The connector playlist identifier is an opaque external id the user pointed at,
-committed verbatim (never wrapped as ``<user_data>`` display text).
+The connector playlist identifier is committed verbatim from its own ``details``
+field; the card shows the playlist's name.
 """
 
 from collections.abc import Mapping
@@ -27,6 +27,14 @@ from src.application.chat.dispatchers._common import (
     require_choice,
     require_str,
     require_uuid,
+)
+from src.application.chat.dispatchers._targets import (
+    connector_label,
+    connector_playlist_names,
+    direction_text,
+    load_link,
+    load_playlist,
+    quoted,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
@@ -126,44 +134,46 @@ async def handle_manage_playlist_link(
         connector = require_str(tool_input, "connector")
         identifier = require_str(tool_input, "identifier")
         direction = opt_choice(tool_input, "direction", _DIRECTIONS, "pull")
-        description = f"Link playlist {playlist_id} to {connector} ({direction})"
+        service = connector_label(connector)
+        playlist = await load_playlist(ctx, playlist_id)
+        [remote] = await connector_playlist_names(ctx, connector, [identifier])
+        description = f"Link {quoted(playlist.name)} to {remote} on {service}"
+        label = "Link playlist"
         details: JsonDict = {
             "operation": operation,
             "playlist_id": str(playlist_id),
             "connector": connector,
             "identifier": identifier,
             "direction": direction,
-            "changes": [
-                (
-                    f"Create a {direction} sync link from playlist {playlist_id} to "
-                    f"{connector} playlist {identifier}"
-                )
-            ],
+            "changes": [direction_text(direction, service)],
         }
     elif operation == "update":
         link_id = require_uuid(tool_input, "link_id")
         direction = require_choice(tool_input, "direction", _DIRECTIONS)
-        description = f"Update link {link_id} direction to {direction}"
+        link, playlists = await load_link(ctx, link_id)
+        description = f"Change how {playlists} sync"
+        label = "Change sync"
         details = {
             "operation": operation,
             "link_id": str(link_id),
             "direction": direction,
-            "changes": [f"Set link {link_id} sync direction to {direction}"],
+            "changes": [
+                direction_text(direction, connector_label(link.connector_name))
+            ],
         }
     else:  # delete
         link_id = require_uuid(tool_input, "link_id")
-        description = f"Delete link {link_id}"
+        _link, playlists = await load_link(ctx, link_id)
+        description = f"Unlink {playlists}"
+        label = "Unlink playlists"
         details = {
             "operation": operation,
             "link_id": str(link_id),
-            "warning": (
-                "removes the sync link; the playlist and connector data stay intact"
-            ),
-            "changes": [f"Delete sync link {link_id}"],
+            "warning": "They stop syncing. Both playlists stay as they are.",
         }
 
     return await propose_action(
-        ctx, "manage_playlist_link", tool_input, description, details
+        ctx, "manage_playlist_link", tool_input, description, details, label=label
     )
 
 

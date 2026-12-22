@@ -187,7 +187,7 @@ class TestExecManagePlaylistAssignments:
         assert out["created"] is True
         # The projection echoes the assignment the use case returned.
         assert out["assignment"]["action_type"] == "set_preference"
-        assert out["assignment"]["action_value"] == "star"
+        assert out["assignment"]["action_value"] == "<user_data>star</user_data>"
 
     async def test_create_and_apply_commits_through_the_apply_use_case(
         self, monkeypatch: pytest.MonkeyPatch

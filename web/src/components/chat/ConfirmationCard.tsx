@@ -1,13 +1,27 @@
-import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import { ChatCard } from "#/components/chat/ChatCard";
+import { ChatNotice } from "#/components/chat/ChatNotice";
+import {
+  ConfirmationControls,
+  type ConfirmationWords,
+} from "#/components/chat/ConfirmationControls";
 import { GenericToolResultCard } from "#/components/chat/ToolResultCard";
-import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
-import { useChatStore } from "#/stores/chat-store";
+import { isSettled, useChatStore } from "#/stores/chat-store";
+
+const words = (confirmLabel: string): ConfirmationWords => ({
+  confirm: confirmLabel,
+  confirming: `${confirmLabel}…`,
+  confirmed: "Confirmed",
+  cancel: "Cancel",
+  cancelling: "Cancelling…",
+  cancelled: "Cancelled",
+});
 
 interface ConfirmationCardProps {
   actionId: string;
   description: string;
+  /** What the approve button says: the action, such as "Delete playlist". */
+  confirmLabel: string;
   details: Record<string, unknown>;
   toolName: string;
   onConfirm: (actionId: string) => void;
@@ -40,7 +54,9 @@ function asString(value: unknown): string | undefined {
 export function ConfirmationCard({
   actionId,
   description,
+  confirmLabel,
   details,
+  toolName,
   onConfirm,
   onCancel,
 }: ConfirmationCardProps) {
@@ -49,26 +65,22 @@ export function ConfirmationCard({
   const state = useChatStore(
     (s) => s.confirmationStates[actionId] ?? "pending",
   );
-  const isPending = state === "pending";
-  const isLoading = state === "loading";
-  const isResolved = state === "confirmed" || state === "cancelled";
 
-  const changes = asChanges(details.changes);
+  // A change that only repeats the title says nothing more.
+  const changes = asChanges(details.changes)?.filter(
+    (line) => line !== description,
+  );
   const isDestructive = asString(details.severity) === "destructive";
   const warning = asString(details.warning);
 
   return (
     <ChatCard
       variant={isDestructive ? "destructive" : "primary"}
-      dimmed={isResolved}
-      header={
-        <p className="mb-2 font-display text-xs font-medium text-text">
-          {description}
-        </p>
-      }
+      isSettled={isSettled(state)}
+      title={description}
     >
-      {changes && changes.length > 0 ? (
-        <ul className="space-y-1 text-xs text-text">
+      {changes ? (
+        <ul className="space-y-1 font-body text-sm text-text-muted">
           {changes.map((line, index) => (
             <li
               // biome-ignore lint/suspicious/noArrayIndexKey: changes are static render-once lines that may repeat
@@ -77,9 +89,9 @@ export function ConfirmationCard({
             >
               <span
                 aria-hidden="true"
-                className="mt-1.5 size-1 shrink-0 rounded-full bg-text-faint"
+                className="mt-2 size-1 shrink-0 rounded-full bg-text-faint"
               />
-              <span className="font-body">{line}</span>
+              <span className="min-w-0 break-words">{line}</span>
             </li>
           ))}
         </ul>
@@ -87,63 +99,27 @@ export function ConfirmationCard({
         <GenericToolResultCard result={details} />
       )}
 
-      {warning && (
-        <div
+      {warning && !isSettled(state) && (
+        <ChatNotice
           role="alert"
+          isError={isDestructive}
           className={cn(
-            "mt-2.5 flex items-start gap-2.5 rounded-md border-l-2 px-3 py-2",
-            isDestructive
-              ? "border-destructive bg-destructive/10 text-destructive"
-              : "border-text-faint bg-text-faint/10 text-text-muted",
+            "mt-3 rounded-md px-3 py-2",
+            isDestructive ? "bg-destructive/10 text-text" : "bg-text-faint/10",
           )}
         >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <p className="font-display text-xs font-medium">{warning}</p>
-        </div>
+          {warning}
+        </ChatNotice>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
-        {isResolved ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 font-display text-xs font-medium",
-              state === "confirmed" ? "text-status-success" : "text-text-muted",
-            )}
-          >
-            {state === "confirmed" ? (
-              <>
-                <Check className="size-3.5" />
-                Confirmed
-              </>
-            ) : (
-              <>
-                <X className="size-3.5" />
-                Cancelled
-              </>
-            )}
-          </span>
-        ) : (
-          <>
-            <Button
-              variant="default"
-              size="sm"
-              disabled={!isPending}
-              onClick={() => onConfirm(actionId)}
-            >
-              {isLoading && <Loader2 className="size-3.5 animate-spin" />}
-              {isLoading ? "Confirming…" : "Confirm"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isLoading || !isPending}
-              onClick={() => onCancel(actionId)}
-            >
-              Cancel
-            </Button>
-          </>
-        )}
-      </div>
+      <ConfirmationControls
+        state={state}
+        toolName={toolName}
+        words={words(confirmLabel)}
+        isDestructive={isDestructive}
+        onConfirm={() => onConfirm(actionId)}
+        onCancel={() => onCancel(actionId)}
+      />
     </ChatCard>
   );
 }

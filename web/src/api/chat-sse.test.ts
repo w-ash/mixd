@@ -36,6 +36,7 @@ function mockFetch(response: Response | Promise<Response>) {
 
 function makeCallbacks(): ChatSSECallbacks {
   return {
+    onOpen: vi.fn(),
     onToken: vi.fn(),
     onToolStart: vi.fn(),
     onToolResult: vi.fn(),
@@ -101,6 +102,7 @@ describe("sendChatMessage", () => {
       );
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       expect(fetchMock.mock.calls[0]?.[1].signal.aborted).toBe(false);
+      expect(callbacks.onOpen).not.toHaveBeenCalled();
 
       respond(sseResponse(frames({ type: "done" })));
       await sent;
@@ -108,6 +110,7 @@ describe("sendChatMessage", () => {
       vi.useRealTimers();
     }
 
+    expect(callbacks.onOpen).toHaveBeenCalledOnce();
     expect(callbacks.onError).not.toHaveBeenCalled();
     expect(callbacks.onDone).toHaveBeenCalled();
   });
@@ -200,6 +203,7 @@ describe("sendChatMessage", () => {
     await sendChatMessage(MESSAGES, callbacks, new AbortController().signal);
 
     expect(callbacks.onError).toHaveBeenCalledWith("RATE_LIMITED", "Slow");
+    expect(callbacks.onOpen).not.toHaveBeenCalled();
   });
 
   it("falls back to the status when the error body is not an envelope", async () => {
@@ -211,6 +215,19 @@ describe("sendChatMessage", () => {
     expect(callbacks.onError).toHaveBeenCalledWith(
       "REQUEST_FAILED",
       "HTTP 502",
+    );
+  });
+
+  it("tells a refused request from a failed one when there is no envelope", async () => {
+    // FastAPI's own 422 for a history that is too long.
+    mockFetch(new Response(JSON.stringify({ detail: [] }), { status: 422 }));
+    const callbacks = makeCallbacks();
+
+    await sendChatMessage(MESSAGES, callbacks, new AbortController().signal);
+
+    expect(callbacks.onError).toHaveBeenCalledWith(
+      "REQUEST_REJECTED",
+      "HTTP 422",
     );
   });
 

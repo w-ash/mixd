@@ -8,6 +8,7 @@ describe("CodeExecutionCard", () => {
   it("shows a running state before the result arrives", () => {
     renderWithProviders(
       <CodeExecutionCard
+        isActive
         execution={{ id: "srvtoolu_1", command: "print(total)" }}
       />,
     );
@@ -16,9 +17,20 @@ describe("CodeExecutionCard", () => {
     expect(screen.queryByText("Show output")).not.toBeInTheDocument();
   });
 
+  it("does not go on running after the reply ended without a result", () => {
+    renderWithProviders(
+      <CodeExecutionCard
+        isActive={false}
+        execution={{ id: "srvtoolu_1", command: "print(total)" }}
+      />,
+    );
+    expect(screen.getByText("Stopped running code")).toBeInTheDocument();
+  });
+
   it("shows success and reveals output on toggle", async () => {
     renderWithProviders(
       <CodeExecutionCard
+        isActive
         execution={{
           id: "srvtoolu_1",
           command: "print(total)",
@@ -39,6 +51,7 @@ describe("CodeExecutionCard", () => {
   it("shows a failure state with the exit code and stderr", async () => {
     renderWithProviders(
       <CodeExecutionCard
+        isActive
         execution={{
           id: "srvtoolu_1",
           command: "1/0",

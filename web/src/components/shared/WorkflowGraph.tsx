@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   useNodesInitialized,
   useReactFlow,
+  useReactFlowStoreApi,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
@@ -35,6 +36,7 @@ import {
   createInitialNodes,
   layoutWorkflow,
   measuredSizes,
+  openingViewport,
 } from "#/lib/workflow-layout";
 
 function createNodeComponent(config: NodeCategoryConfig) {
@@ -66,6 +68,11 @@ interface WorkflowGraphProps {
   nodeStatuses?: Map<string, NodeStatus>;
   /** Optional diff highlight map: node ID → diff status for coloring */
   highlightMap?: Map<string, DiffStatus>;
+  /**
+   * False where the graph already has a dialog of its own. It then opens at a
+   * size that can be read, although a long one runs off the side of a phone.
+   */
+  canExpand?: boolean;
 }
 
 export function WorkflowGraph(props: WorkflowGraphProps) {
@@ -80,11 +87,13 @@ function WorkflowGraphInner({
   tasks,
   nodeStatuses,
   highlightMap,
+  canExpand = true,
 }: WorkflowGraphProps) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [phase, setPhase] = useState<LayoutPhase>("measuring");
-  const { getNodes, fitView } = useReactFlow();
+  const { getNodes, fitView, setViewport } = useReactFlow();
+  const { viewportStore } = useReactFlowStoreApi();
   const nodesInitialized = useNodesInitialized();
 
   // Track current task set and phase via refs to avoid stale closures
@@ -144,13 +153,17 @@ function WorkflowGraphInner({
           setNodes(result.nodes);
           setEdges(result.edges);
           setPhase("done");
-          fitView({ ...FIT_VIEW, duration: 200 });
+          if (canExpand) fitView({ ...FIT_VIEW, duration: 200 });
+          else
+            setViewport(
+              openingViewport(result.nodes, viewportStore.getState()),
+            );
         })
         .catch(() => {
           setPhase("done");
         });
     },
-    [getNodes, fitView],
+    [getNodes, fitView, setViewport, viewportStore, canExpand],
   );
 
   // Trigger layout when measurement completes
@@ -223,12 +236,14 @@ function WorkflowGraphInner({
         proOptions={{ hideAttribution: true }}
       >
         <Controls orientation="horizontal" showInteractive={false}>
-          <ControlButton
-            onClick={toggleExpanded}
-            title={expanded ? "Exit fullscreen" : "Fullscreen"}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </ControlButton>
+          {canExpand && (
+            <ControlButton
+              onClick={toggleExpanded}
+              title={expanded ? "Exit fullscreen" : "Fullscreen"}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </ControlButton>
+          )}
         </Controls>
         {/* Inline, the whole graph is already in view. */}
         {expanded && <MiniMap zoomable pannable nodeColor={miniMapNodeColor} />}

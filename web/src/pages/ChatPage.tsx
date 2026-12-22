@@ -6,11 +6,11 @@ import { useChatAvailable } from "#/hooks/useChatAvailable";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import { useChatStore } from "#/stores/chat-store";
 
-// MobileShell chrome to subtract from the viewport so the message list
-// scrolls internally instead of the page: header is h-14 (56px) and main's
-// vertical padding is 24px top + 96px bottom = 176px = 11rem, plus the inset
-// under the nav on devices that have one.
-const CHAT_HEIGHT_CLASS = "h-[calc(100svh-11rem-env(safe-area-inset-bottom))]";
+// Fill the space between MobileShell's header (h-14) and bottom nav (56px, its
+// border, and the safe area), over main's own padding, so the
+// message list scrolls and the page does not.
+const FILL_SHELL_CLASS =
+  "-mx-4 -mt-6 -mb-[calc(6rem+env(safe-area-inset-bottom))] h-[calc(100svh-3.5rem-57px-env(safe-area-inset-bottom))]";
 
 /**
  * Full-screen chat route for mobile. Desktop has no dedicated route — the
@@ -43,7 +43,7 @@ export function ChatPage() {
   if (!isMobile || !available) return null;
 
   return (
-    <div className={CHAT_HEIGHT_CLASS}>
+    <div className={FILL_SHELL_CLASS}>
       <ChatPanel fullScreen />
     </div>
   );

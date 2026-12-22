@@ -163,7 +163,8 @@ class TestManageWorkflowPropose:
         details = result["details"]
         assert details["operation"] == "delete"
         assert details["severity"] == "destructive"
-        assert "version history" in details["warning"]
+        assert details["warning"] == "You can't undo this."
+        assert "version history" in details["changes"][0]
 
     async def test_revert_version_carries_version(
         self, fresh_store: InMemoryPendingActionStore
@@ -408,7 +409,7 @@ class TestManageSchedulePropose:
 
         assert result["details"]["operation"] == "toggle"
         assert result["details"]["enabled"] is False
-        assert "Disable" in result["description"]
+        assert result["confirm_label"] == "Pause schedule"
 
     async def test_delete_is_destructive(
         self, fresh_store: InMemoryPendingActionStore

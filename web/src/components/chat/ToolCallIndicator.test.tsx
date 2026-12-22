@@ -1,72 +1,57 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import type { ToolCall } from "#/stores/chat-store";
+
 import { ToolCallIndicator } from "./ToolCallIndicator";
 
+const LOOKUP: ToolCall = { id: "1", name: "query_plays", kind: "read" };
+const ANALYSIS: ToolCall = {
+  id: "2",
+  name: "delegate_analysis",
+  kind: "agentic",
+};
+const CHANGE: ToolCall = { id: "3", name: "manage_playlist", kind: "write" };
+
 describe("ToolCallIndicator", () => {
-  it("shows Proposing for in-flight writes", () => {
-    render(
-      <ToolCallIndicator
-        toolCall={{ id: "1", name: "create_playlist", kind: "write" }}
-      />,
-    );
-    expect(screen.getByText("Proposing playlist…")).toBeInTheDocument();
+  it.each([
+    [LOOKUP, "Looking up your plays…"],
+    [ANALYSIS, "Running deep analysis…"],
+    [CHANGE, "Preparing a change…"],
+    // A tool with no label of its own shows its humanized id.
+    [
+      { ...LOOKUP, name: "get_recent_scrobbles" },
+      "Looking up recent scrobbles…",
+    ],
+  ])("says what runs while the reply streams", (toolCall, text) => {
+    render(<ToolCallIndicator toolCall={toolCall} isActive />);
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("shows Looking up for in-flight reads", () => {
+  it.each([
+    [LOOKUP, "Checked your plays"],
+    [ANALYSIS, "Ran deep analysis"],
+  ])("says what was done once the result is in", (toolCall, text) => {
     render(
-      <ToolCallIndicator
-        toolCall={{ id: "1", name: "get_liked_tracks", kind: "read" }}
-      />,
+      <ToolCallIndicator toolCall={{ ...toolCall, result: {} }} isActive />,
     );
-    expect(screen.getByText("Looking up liked tracks…")).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("shows Running for in-flight agentic tools (never Proposing)", () => {
+  it("does not report a failed lookup as done", () => {
     render(
       <ToolCallIndicator
-        toolCall={{ id: "1", name: "delegate_analysis", kind: "agentic" }}
+        toolCall={{ ...LOOKUP, result: { error: "boom" }, isError: true }}
+        isActive
       />,
     );
-    expect(screen.getByText("Running deep analysis…")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't check your plays")).toBeInTheDocument();
   });
 
-  it("shows Ran once an agentic tool completes", () => {
-    render(
-      <ToolCallIndicator
-        toolCall={{
-          id: "1",
-          name: "delegate_analysis",
-          kind: "agentic",
-          result: { summary: "…" },
-        }}
-      />,
-    );
-    expect(screen.getByText("Ran deep analysis")).toBeInTheDocument();
-  });
-
-  it("humanizes an unknown tool name", () => {
-    render(
-      <ToolCallIndicator
-        toolCall={{ id: "1", name: "get_recent_scrobbles", kind: "read" }}
-      />,
-    );
+  it("does not go on running after the reply ended without a result", () => {
+    render(<ToolCallIndicator toolCall={LOOKUP} isActive={false} />);
     expect(
-      screen.getByText("Looking up recent scrobbles…"),
+      screen.getByText("Stopped looking up your plays"),
     ).toBeInTheDocument();
-  });
-
-  it("shows Checked once the result arrives", () => {
-    render(
-      <ToolCallIndicator
-        toolCall={{
-          id: "1",
-          name: "create_playlist",
-          kind: "write",
-          result: {},
-        }}
-      />,
-    );
-    expect(screen.getByText("Checked playlist")).toBeInTheDocument();
   });
 });

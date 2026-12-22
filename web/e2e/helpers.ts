@@ -80,8 +80,9 @@ export async function expectAccessible(page: Page) {
 }
 
 /**
- * Fail when the page, or any region in it, scrolls sideways. A table that is
- * wider than its scroll container hides its last columns, so it counts too.
+ * Fail when the page, or any part of it, scrolls sideways. A table that is wider
+ * than its scroll container hides its last columns, so it counts too. A named
+ * region that the keyboard can reach is meant to scroll, so it does not.
  */
 export async function expectNoSideScroll(page: Page) {
   const scrollers = await page.evaluate(() =>
@@ -90,7 +91,10 @@ export async function expectNoSideScroll(page: Page) {
         const scrolls =
           el === document.scrollingElement ||
           /auto|scroll/.test(getComputedStyle(el).overflowX);
-        return scrolls && el.scrollWidth > el.clientWidth + 1;
+        const isMeantTo = el.matches(
+          '[role="region"][aria-label][tabindex="0"]',
+        );
+        return scrolls && !isMeantTo && el.scrollWidth > el.clientWidth + 1;
       })
       .map((el) => {
         const name = [el.tagName.toLowerCase(), ...el.classList].join(".");
