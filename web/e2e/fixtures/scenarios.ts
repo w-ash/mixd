@@ -10,12 +10,18 @@ import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
 import {
+  LONG_NAME,
   linkStates,
   pageStates,
   playlistDetailMocks,
   syncDialogStates,
 } from "./playlist-detail";
-import { importWithArtwork, playlistMocks, taggedImport } from "./playlists";
+import {
+  importWithArtwork,
+  PLAYLISTS,
+  playlistMocks,
+  taggedImport,
+} from "./playlists";
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
@@ -178,6 +184,69 @@ const nameNewPlaylist = async (page: Page) => {
   await page.getByRole("option", { name: "New playlist dinner" }).waitFor();
 };
 
+const [FIRST_TITLE, , THIRD_TITLE] = LIBRARY.map(({ title }) => title);
+
+/** An icon button of one playlist track, for example `Reorder`. */
+export const trackButton = (page: Page, action: string, title: string) =>
+  page.getByRole("button", { name: `${action} ${title}`, exact: true });
+
+/** Drag a playlist track over another one, and hold it there. */
+export async function holdTrack(page: Page, title: string, over: string) {
+  const start = await trackButton(page, "Reorder", title).boundingBox();
+  const end = await trackButton(page, "Reorder", over).boundingBox();
+  if (!start || !end) throw new Error("The grips are not on the page");
+  const x = start.x + start.width / 2;
+  await page.mouse.move(x, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, end.y + end.height / 2, { steps: 8 });
+}
+
+const refusePosition = async (page: Page) => {
+  await pickRowAction("Move to position…")(page);
+  await page.getByRole("textbox", { name: "Position" }).fill("99");
+  await page.keyboard.press("Enter");
+  await page.getByRole("alert").waitFor();
+};
+
+/** A full-page capture resizes the window, which cancels a drag. */
+const trackList = (page: Page) => page.getByRole("region", { name: "Tracks" });
+
+/** Drag the first track over the third, and hold it there. */
+const holdFirstTrack = async (page: Page) => {
+  // On a phone the third track starts under the bottom bar.
+  await trackButton(page, "Reorder", THIRD_TITLE).evaluate((grip) =>
+    grip.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await holdTrack(page, FIRST_TITLE, THIRD_TITLE);
+};
+
+const holdSelection = async (page: Page) => {
+  await selectTwoTracks(page);
+  await holdFirstTrack(page);
+};
+
+const moveTrackDown = async (page: Page) => {
+  await trackButton(page, "Reorder", FIRST_TITLE).focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+const editText = (text: string) => async (page: Page) => {
+  await page.getByRole("button", { name: text, exact: true }).click();
+  await page.getByRole("textbox").waitFor();
+};
+
+const saveName = async (page: Page) => {
+  await editText(PLAYLISTS[0].name)(page);
+  await page.getByRole("textbox").fill("Late Night Drive, Extended");
+  await page.keyboard.press("Enter");
+};
+
+const refuseName = async (page: Page) => {
+  await saveName(page);
+  await page.getByRole("alert").waitFor();
+};
+
 const sendQuestion = async (page: Page, question: string) => {
   const input = page.getByPlaceholder("Ask about your music…");
   await input.fill(question);
@@ -270,6 +339,7 @@ const eachState = (
 const TRACK = `/library/${LIBRARY[0].id}`;
 const ARTIST = `/artists/${fixtureId("artist", 1)}`;
 const PLAYLIST = `/playlists/${fixtureId("playlist", 1)}`;
+const REORDER = "PATCH /playlists/{playlist_id}/tracks/reorder";
 const WORKFLOW = `/workflows/${WF_A}`;
 
 export const SCENARIOS: Scenario[] = [
@@ -457,10 +527,75 @@ export const SCENARIOS: Scenario[] = [
   ...eachState("playlist-detail/", pageStates, { path: PLAYLIST }),
   ...eachState("playlist-detail/links-", linkStates, { path: PLAYLIST }),
   {
-    name: "playlist-detail/dialog-edit",
+    name: "playlist-detail/row-menu",
     path: PLAYLIST,
-    act: openDialog("Edit"),
+    act: openRowMenu("More actions for"),
+  },
+  {
+    name: "playlist-detail/position",
+    path: PLAYLIST,
+    act: pickRowAction("Move to position…"),
+  },
+  {
+    name: "playlist-detail/position-refused",
+    path: PLAYLIST,
+    act: refusePosition,
     region: dialog,
+  },
+  { name: "playlist-detail/selected", path: PLAYLIST, act: selectTwoTracks },
+  {
+    name: "playlist-detail/dragging",
+    path: PLAYLIST,
+    act: holdFirstTrack,
+    region: trackList,
+  },
+  {
+    name: "playlist-detail/dragging-several",
+    path: PLAYLIST,
+    act: holdSelection,
+    region: trackList,
+  },
+  {
+    name: "playlist-detail/undo-showing",
+    path: PLAYLIST,
+    mocks: { [REORDER]: pending() },
+    act: moveTrackDown,
+  },
+  {
+    name: "playlist-detail/name-hover",
+    path: PLAYLIST,
+    act: (page) =>
+      page
+        .getByRole("button", { name: PLAYLISTS[0].name, exact: true })
+        .hover(),
+  },
+  {
+    name: "playlist-detail/name-editing",
+    path: PLAYLIST,
+    act: editText(PLAYLISTS[0].name),
+  },
+  {
+    name: "playlist-detail/name-saving",
+    path: PLAYLIST,
+    mocks: { "PATCH /playlists/{playlist_id}": pending() },
+    act: saveName,
+  },
+  {
+    name: "playlist-detail/long-name-editing",
+    path: PLAYLIST,
+    mocks: pageStates["long-name"],
+    act: editText(LONG_NAME),
+  },
+  {
+    name: "playlist-detail/description-editing",
+    path: PLAYLIST,
+    act: editText(PLAYLISTS[0].description ?? ""),
+  },
+  {
+    name: "playlist-detail/name-refused",
+    path: PLAYLIST,
+    mocks: { "PATCH /playlists/{playlist_id}": SERVER_ERROR },
+    act: refuseName,
   },
   {
     name: "playlist-detail/dialog-delete",

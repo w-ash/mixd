@@ -144,6 +144,9 @@ const syncDialog = (
 
 export const playlistDetailMocks = playlistDetail([makeLink(SYNCED)]);
 
+export const LONG_NAME =
+  "Songs to Play While Watching the City Lights Blur Past at 2 A.M. — Vol. III";
+
 // The keys below are state names in the page audit.
 
 export const pageStates = {
@@ -154,13 +157,13 @@ export const pageStates = {
       "Playlist not found",
     ),
   },
-  empty: playlistDetail([], []),
+  empty: playlistDetail([], [], { description: null }),
   "tracks-loading": {
     ...playlistDetail(),
     "GET /playlists/{playlist_id}/tracks": pending(),
   },
   "long-name": playlistDetail([makeLink(SYNCED)], SIX_ENTRIES, {
-    name: "Songs to Play While Watching the City Lights Blur Past at 2 A.M. — Vol. III",
+    name: LONG_NAME,
     description:
       "An overlong, deliberately verbose description to stress-test wrapping, truncation, and the header's vertical rhythm across viewports and themes.",
   }),

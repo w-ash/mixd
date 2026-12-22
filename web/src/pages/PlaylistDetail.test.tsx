@@ -6,6 +6,7 @@ import type {
   PlaylistDetailSchema,
   PlaylistEntrySchema,
 } from "#/api/generated/model";
+import { Toaster } from "#/components/ui/sonner";
 import { toasts } from "#/lib/toasts";
 import {
   makeConnectorMetadata,
@@ -236,6 +237,88 @@ describe("PlaylistDetail", () => {
     // No duration stat when there are no entries
     expect(screen.queryByText(/min/)).not.toBeInTheDocument();
     expect(screen.queryByText(/hr/)).not.toBeInTheDocument();
+  });
+});
+
+describe("PlaylistDetail — name and description", () => {
+  /** An API that keeps the playlist's text, and logs each change. */
+  function install(refuse?: () => Promise<Response>) {
+    const changes: unknown[] = [];
+    let playlist = makePlaylistDetail({
+      name: "Late Night Drive",
+      description: "Rock &amp; roll",
+    });
+    setupHandlers(playlist, []);
+    server.use(
+      http.get("*/api/v1/playlists/:playlistId", () =>
+        HttpResponse.json(playlist),
+      ),
+      http.patch("*/api/v1/playlists/:playlistId", async ({ request }) => {
+        const body = (await request.json()) as Partial<PlaylistDetailSchema>;
+        changes.push(body);
+        if (refuse) return refuse();
+        playlist = { ...playlist, ...body };
+        return HttpResponse.json(playlist);
+      }),
+    );
+    renderWithProviders(
+      <>
+        <Routes>
+          <Route path="playlists/:id" element={<PlaylistDetail />} />
+        </Routes>
+        <Toaster />
+      </>,
+      { routerProps: { initialEntries: [`/playlists/${playlist.id}`] } },
+    );
+    return changes;
+  }
+
+  const edit = async (from: string, keys: string) => {
+    await userEvent.click(await screen.findByRole("button", { name: from }));
+    await userEvent.clear(screen.getByRole("textbox"));
+    await userEvent.keyboard(`${keys}{Enter}`);
+  };
+
+  it("shows a new name everywhere before the server answers", async () => {
+    const answer = Promise.withResolvers<Response>();
+    install(() => answer.promise);
+
+    await edit("Late Night Drive", "Dawn");
+
+    await waitFor(() => expect(document.title).toBe("Dawn — Mixd"));
+
+    answer.resolve(
+      HttpResponse.json(
+        { error: { code: "BAD_REQUEST", message: "Not now" } },
+        { status: 400 },
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not now");
+    expect(document.title).toBe("Late Night Drive — Mixd");
+  });
+
+  it("clears an emptied description, and Undo writes the old one back", async () => {
+    const changes = install();
+
+    await edit("Rock & roll", "");
+
+    await screen.findByRole("button", { name: "Add a description" });
+    expect(changes).toEqual([{ description: "" }]);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await screen.findByRole("button", { name: "Rock & roll" });
+    expect(changes[1]).toEqual({ description: "Rock &amp; roll" });
+  });
+
+  it("refuses a blank name", async () => {
+    const changes = install();
+
+    await edit("Late Night Drive", "  ");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A playlist needs a name.",
+    );
+    expect(changes).toEqual([]);
   });
 });
 

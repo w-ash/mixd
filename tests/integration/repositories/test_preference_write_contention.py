@@ -31,6 +31,7 @@ from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
 from tests.fixtures import make_track_preference, seed_db_track
+from tests.fixtures.contention import wait_until_blocked_by
 
 pytestmark = pytest.mark.slow
 
@@ -65,19 +66,6 @@ async def _set(session: AsyncSession, state: str, *track_ids: UUID) -> None:
     )
 
 
-async def _wait_until_blocked_by(
-    blocker_pid: int, writer: asyncio.Task[None], observer: AsyncSession
-) -> None:
-    """Return when another session waits for a lock that ``blocker_pid`` holds."""
-    waiting = sa.text(
-        "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
-    )
-    async with asyncio.timeout(10):
-        while not await observer.scalar(waiting, {"pid": blocker_pid}):
-            assert not writer.done(), "the second writer never waited"
-            await asyncio.sleep(0.01)
-
-
 async def _overlap(
     factory: async_sessionmaker[AsyncSession],
     second_writer: Callable[[AsyncSession, UUID, UUID], Awaitable[None]],
@@ -100,7 +88,7 @@ async def _overlap(
         pid = await first.scalar(sa.text("SELECT pg_backend_pid()"))
         async with asyncio.TaskGroup() as tg:
             writer = tg.create_task(_second())
-            await _wait_until_blocked_by(pid, writer, observer)
+            await wait_until_blocked_by(pid, writer, observer)
             await _set(first, "nah", high)
             await first.commit()
 

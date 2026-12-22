@@ -348,40 +348,24 @@ class UpdateCanonicalPlaylistUseCase:
         command: UpdateCanonicalPlaylistCommand,
         uow: UnitOfWorkProtocol,
     ) -> Playlist:
-        """Updates playlist name and/or description if provided in command.
+        """Write the name and the description that the command gives.
 
-        Args:
-            current_playlist: Playlist to update
-            command: Contains optional new name and description
-            uow: Database transaction manager
-
-        Returns:
-            Playlist with updated metadata, or unchanged playlist if no updates
+        Writes nothing else: the entries were loaded without a lock, and saving
+        them would undo an edit made since.
         """
-        updates: dict[str, str] = {}
+        logger.info("Updating playlist metadata", playlist_id=current_playlist.id)
+        await uow.get_playlist_repository().update_details(
+            current_playlist.id,
+            user_id=command.user_id,
+            name=command.playlist_name,
+            description=command.playlist_description,
+        )
+        updated = current_playlist
         if command.playlist_name is not None:
-            updates["name"] = command.playlist_name
+            updated = evolve(updated, name=command.playlist_name)
         if command.playlist_description is not None:
-            updates["description"] = command.playlist_description
-
-        if updates:
-            logger.info(
-                "Updating playlist metadata",
-                playlist_id=current_playlist.id,
-                updates=updates,
-            )
-            # Preserve connector mappings and entries when updating metadata
-            updated_playlist = evolve(
-                current_playlist,
-                name=updates.get("name", current_playlist.name),
-                description=updates.get("description", current_playlist.description),
-            )
-
-            # Persist metadata changes using update_playlist for existing playlists
-            playlist_repo = uow.get_playlist_repository()
-            return await playlist_repo.save_playlist(updated_playlist)
-
-        return current_playlist
+            updated = evolve(updated, description=command.playlist_description)
+        return updated
 
     async def _apply_append(
         self,

@@ -17,7 +17,12 @@ export function DeletePlaylistDialog({ playlistId }: { playlistId: string }) {
 
   return (
     <>
-      <Button variant="destructive" size="sm" onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-text-muted hover:text-destructive"
+        onClick={() => setOpen(true)}
+      >
         Delete
       </Button>
       <ConfirmationDialog

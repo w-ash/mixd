@@ -2,31 +2,26 @@ import { Music } from "lucide-react";
 import { useMemo } from "react";
 import { useParams } from "react-router";
 import { isNotFound } from "#/api/client";
-import {
-  useGetPlaylistApiV1PlaylistsPlaylistIdGet,
-  useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet,
-} from "#/api/generated/playlists/playlists";
+import { useGetPlaylistApiV1PlaylistsPlaylistIdGet } from "#/api/generated/playlists/playlists";
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { AddTracksDialog } from "#/components/playlist/AddTracksDialog";
 import { DeletePlaylistDialog } from "#/components/playlist/DeletePlaylistDialog";
-import { EditPlaylistDialog } from "#/components/playlist/EditPlaylistDialog";
 import { LinkedServicesSection } from "#/components/playlist/LinkedServicesSection";
+import { PlaylistText } from "#/components/playlist/PlaylistText";
 import { PlaylistTrackEditor } from "#/components/playlist/PlaylistTrackEditor";
 import { RepairUnresolvedBar } from "#/components/playlist/RepairUnresolvedBar";
 import { BackLink } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { DetailFallback } from "#/components/shared/DetailFallback";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { QueryStates } from "#/components/shared/QueryStates";
 import {
   DetailHeaderSkeleton,
   ListRowsSkeleton,
 } from "#/components/shared/skeletons";
-import {
-  decodeHtmlEntities,
-  formatDate,
-  formatTotalDuration,
-} from "#/lib/format";
+import { usePlaylistEntries } from "#/hooks/usePlaylistEntries";
+import { formatDate, formatTotalDuration } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
 
 /** Column widths of the track table, reused by both skeletons. */
@@ -50,27 +45,23 @@ function PlaylistSkeleton() {
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
 export function PlaylistDetail() {
-  const { id } = useParams<{ id: string }>();
-  const playlistId = id ?? "";
+  const { id = "" } = useParams<{ id: string }>();
+  // The edits that a page holds belong to its one playlist.
+  return <PlaylistPage key={id} playlistId={id} />;
+}
 
+function PlaylistPage({ playlistId }: { playlistId: string }) {
   const { data: playlistData, error } =
     useGetPlaylistApiV1PlaylistsPlaylistIdGet(playlistId, {
       query: { staleTime: STALE.MEDIUM },
     });
 
-  const { data: tracksData, isLoading: tracksLoading } =
-    useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet(
-      playlistId,
-      undefined,
-      {
-        query: { staleTime: STALE.MEDIUM },
-      },
-    );
-
-  const entries = useMemo(
-    () => (tracksData?.status === 200 ? tracksData.data.data : []),
-    [tracksData],
-  );
+  const {
+    entries,
+    query: tracksQuery,
+    move,
+    remove,
+  } = usePlaylistEntries(playlistId);
 
   // One pass for both derived values: the repair-bar count, and the track ids
   // already in the playlist that drive the "Added" badge in the Add-Tracks
@@ -104,22 +95,13 @@ export function PlaylistDetail() {
       <title>{`${playlist.name} — Mixd`}</title>
       {back}
       <PageHeader
-        title={playlist.name}
-        description={
-          playlist.description
-            ? decodeHtmlEntities(playlist.description)
-            : undefined
-        }
+        title={<PlaylistText playlist={playlist} field="name" />}
+        description={<PlaylistText playlist={playlist} field="description" />}
         action={
           <>
             <AddTracksDialog
               playlistId={playlist.id}
               existingTrackIds={existingTrackIds}
-            />
-            <EditPlaylistDialog
-              playlistId={playlist.id}
-              currentName={playlist.name}
-              currentDescription={playlist.description}
             />
             <DeletePlaylistDialog playlistId={playlist.id} />
           </>
@@ -127,7 +109,12 @@ export function PlaylistDetail() {
       />
 
       <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
-        <span>{pluralize(playlist.track_count, "track")}</span>
+        <span>
+          {pluralize(
+            tracksQuery.isSuccess ? entries.length : playlist.track_count,
+            "track",
+          )}
+        </span>
         {entries.length > 0 && (
           <>
             <span aria-hidden="true">&middot;</span>
@@ -165,19 +152,27 @@ export function PlaylistDetail() {
       {/* Unresolved tracks — first-class, with bulk repair */}
       <RepairUnresolvedBar playlistId={playlistId} count={unresolvedCount} />
 
-      {tracksLoading && <ListRowsSkeleton rows={5} bars={TRACK_ROW_BARS} />}
-
-      {!tracksLoading && entries.length === 0 && (
-        <EmptyState
-          icon={<Music className="size-10" />}
-          heading="This playlist is empty"
-          description="Add tracks with the Add Tracks button, link a connector playlist, or build it with a workflow."
+      <QueryStates
+        loading={tracksQuery.isLoading}
+        isError={tracksQuery.isLoadingError}
+        error={tracksQuery.error}
+        errorHeading="Failed to load the tracks"
+        skeleton={<ListRowsSkeleton rows={5} bars={TRACK_ROW_BARS} />}
+        isEmpty={entries.length === 0}
+        empty={
+          <EmptyState
+            icon={<Music className="size-10" />}
+            heading="This playlist is empty"
+            description="Add tracks with the Add Tracks button, link a connector playlist, or build it with a workflow."
+          />
+        }
+      >
+        <PlaylistTrackEditor
+          entries={entries}
+          onMove={move}
+          onRemove={remove}
         />
-      )}
-
-      {!tracksLoading && entries.length > 0 && (
-        <PlaylistTrackEditor playlistId={playlistId} entries={entries} />
-      )}
+      </QueryStates>
     </div>
   );
 }

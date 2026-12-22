@@ -184,12 +184,12 @@ class TestUpdateCanonicalPlaylistUseCase:
         )
         use_case = UpdateCanonicalPlaylistUseCase(metric_config=_MOCK_METRIC_CONFIG)
 
-        await use_case.execute(command, mock_uow)
+        result = await use_case.execute(command, mock_uow)
 
-        # save_playlist should have been called with updated name
-        playlist_repo = mock_uow.get_playlist_repository()
-        saved = playlist_repo.save_playlist.call_args_list[0][0][0]
-        assert saved.name == "New Name"
+        mock_uow.get_playlist_repository().update_details.assert_awaited_once_with(
+            current.id, user_id="test-user", name="New Name", description=None
+        )
+        assert result.playlist.name == "New Name"
 
     async def test_invalid_playlist_id_raises(self, mock_uow):
         """Test that invalid playlist ID raises NotFoundError when not found."""
@@ -289,9 +289,10 @@ class TestUpdateCanonicalPlaylistUseCase:
 
         result = await use_case.execute(command, mock_uow)
 
-        saved = mock_uow.get_playlist_repository().save_playlist.call_args_list[0][0][0]
-        assert saved.name == "New Name"
+        assert result.playlist.name == "New Name"
         assert result.operations_performed == 0
+        # Saving the entries would undo an edit made since they were loaded.
+        mock_uow.get_playlist_repository().save_playlist.assert_not_called()
 
     async def test_clear_description_with_empty_string(self, mock_uow):
         """Test that passing empty string clears the description (not ignored)."""
@@ -309,10 +310,12 @@ class TestUpdateCanonicalPlaylistUseCase:
         )
         use_case = UpdateCanonicalPlaylistUseCase(metric_config=_MOCK_METRIC_CONFIG)
 
-        await use_case.execute(command, mock_uow)
+        result = await use_case.execute(command, mock_uow)
 
-        saved = mock_uow.get_playlist_repository().save_playlist.call_args_list[0][0][0]
-        assert saved.description == ""
+        mock_uow.get_playlist_repository().update_details.assert_awaited_once_with(
+            current.id, user_id="test-user", name=None, description=""
+        )
+        assert result.playlist.description == ""
 
     async def test_none_description_preserves_existing(self, mock_uow):
         """Test that None description leaves existing description unchanged."""
@@ -331,11 +334,12 @@ class TestUpdateCanonicalPlaylistUseCase:
         )
         use_case = UpdateCanonicalPlaylistUseCase(metric_config=_MOCK_METRIC_CONFIG)
 
-        await use_case.execute(command, mock_uow)
+        result = await use_case.execute(command, mock_uow)
 
-        saved = mock_uow.get_playlist_repository().save_playlist.call_args_list[0][0][0]
-        assert saved.name == "New Name"
-        assert saved.description == "Keep this"
+        mock_uow.get_playlist_repository().update_details.assert_awaited_once_with(
+            current.id, user_id="test-user", name="New Name", description=None
+        )
+        assert result.playlist.description == "Keep this"
 
 
 class TestUpdateCanonicalPlaylistUnresolved:

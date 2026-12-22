@@ -732,12 +732,14 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
         playlist_id: UUID,
         *,
         user_id: str,
+        for_update: bool = False,
     ) -> Playlist:
         """Retrieve playlist with all tracks and external service mappings.
 
         Args:
             playlist_id: Internal database ID.
             user_id: Owner's user ID for ownership verification.
+            for_update: Lock the playlist until the transaction ends.
 
         Returns:
             Complete playlist entity with tracks and mappings.
@@ -745,8 +747,14 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
         Raises:
             NotFoundError: If playlist not found or belongs to another user.
         """
-        stmt = self.select_by_id(playlist_id).where(DBPlaylist.user_id == user_id)
-        stmt = self.with_playlist_relationships(stmt)
+        owned = self.select_by_id(playlist_id).where(DBPlaylist.user_id == user_id)
+        if for_update:
+            # A statement of its own: the ones that load the playlist then start
+            # after the wait, and see what the other edit committed.
+            _ = await self.session.execute(
+                owned.with_only_columns(DBPlaylist.id).with_for_update()
+            )
+        stmt = self.with_playlist_relationships(owned)
 
         # Execute query using the base repository method
         db_model = await self.execute_select_one(stmt)
@@ -979,6 +987,32 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
 
         # Return a fresh copy with all relationships eager-loaded
         return await self.get_playlist_by_id(playlist_id, user_id=playlist.user_id)
+
+    @db_operation("update_details")
+    async def update_details(
+        self,
+        playlist_id: UUID,
+        *,
+        user_id: str,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> None:
+        """Write the name or the description only. None leaves a field as it is.
+
+        Raises:
+            ValueError: If ``name`` is empty.
+        """
+        if name is not None and not name:
+            raise ValueError("Playlist must have a name")
+        details = {"name": name, "description": description}
+        _ = await self.session.execute(
+            update(DBPlaylist)
+            .where(DBPlaylist.id == playlist_id, DBPlaylist.user_id == user_id)
+            .values(
+                updated_at=datetime.now(UTC),
+                **{field: text for field, text in details.items() if text is not None},
+            )
+        )
 
     @db_operation("playlist delete")
     async def delete_playlist(self, playlist_id: UUID, *, user_id: str) -> bool:

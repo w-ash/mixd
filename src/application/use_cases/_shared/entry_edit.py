@@ -8,7 +8,6 @@ ownership-gated load, persistence, and commit.
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
-from src.application.use_cases._shared.playlist_resolver import require_playlist
 from src.domain.entities.playlist import Playlist, PlaylistEntry
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -27,7 +26,9 @@ async def persist_entry_change(
     The transform receives the loaded playlist and returns the complete new
     entries list — plain for pure edits (remove/reorder), awaitable when it
     needs repository reads inside the transaction (add). It may raise (stale
-    ids → ``NotFoundError``), in which case nothing is saved. Persistence is
+    ids → ``NotFoundError``), in which case nothing is saved. The playlist is
+    locked from the load to the commit: the save writes the complete list, so an
+    edit made in between would be lost. Persistence is
     the standard load → mutate entries → ``save_playlist`` path: the
     repository's consumption matcher preserves every surviving entry's
     id/added_at.
@@ -37,11 +38,12 @@ async def persist_entry_change(
             or the transform rejects stale ids.
     """
     async with uow:
-        playlist = await require_playlist(str(playlist_id), uow, user_id=user_id)
+        repo = uow.get_playlist_repository()
+        playlist = await repo.get_playlist_by_id(
+            playlist_id, user_id=user_id, for_update=True
+        )
         raw = transform(playlist)
         entries = await raw if isinstance(raw, Awaitable) else raw
-        saved = await uow.get_playlist_repository().save_playlist(
-            playlist.with_entries(entries)
-        )
+        saved = await repo.save_playlist(playlist.with_entries(entries))
         await uow.commit()
         return saved

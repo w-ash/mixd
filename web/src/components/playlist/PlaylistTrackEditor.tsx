@@ -1,522 +1,318 @@
 import {
+  type Announcements,
+  type ClientRect,
   closestCenter,
   DndContext,
   type DragEndEvent,
+  type DragOverEvent,
+  getClientRect,
   KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useQueryClient } from "@tanstack/react-query";
-import { GripVertical, X } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { Link } from "react-router";
-import type { PlaylistEntrySchema } from "#/api/generated/model";
 import {
-  getGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryKey,
-  useRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDelete,
-  useReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatch,
-} from "#/api/generated/playlists/playlists";
+  type KeyboardEvent,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import type { PlaylistEntrySchema } from "#/api/generated/model";
 import { BulkSelectionBar } from "#/components/shared/BulkSelectionBar";
-import { UnresolvedTag } from "#/components/shared/UnresolvedTag";
+import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
-import { useIsMobile } from "#/hooks/useIsMobile";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
-import { formatArtists, formatDate, formatDuration } from "#/lib/format";
-import { pluralize } from "#/lib/pluralize";
-import { toasts } from "#/lib/toasts";
+import {
+  type MoveTarget,
+  moveEntries,
+  nameOf,
+  placeOf,
+  positionOf,
+} from "#/lib/playlist-order";
 
-// How long the "Removed — Undo" snackbar stays before the delete commits.
-const UNDO_MS = 7000;
-// Single-pending model: one removal snackbar id, reused across removals.
-const REMOVAL_TOAST_ID = "playlist-track-removal";
+import { MoveToPositionDialog } from "./MoveToPositionDialog";
+import {
+  LandingContext,
+  PlaylistTrackCard,
+  PlaylistTrackRow,
+  SelectionSizeContext,
+  type TrackRowActions,
+} from "./PlaylistTrackRow";
 
-// The tracks query caches the customFetch envelope, so the entries array lives
-// two levels deep at `old.data.data`. These helpers read/replace it without
-// reaching for `any`.
-function readEntries(old: unknown): PlaylistEntrySchema[] | null {
-  if (old && typeof old === "object" && "data" in old) {
-    const env = old as { data?: { data?: PlaylistEntrySchema[] } };
-    return env.data?.data ?? null;
-  }
-  return null;
+// Constants, because the sensors must keep their identity: it reaches every row.
+/** A short pull starts the drag, so a click on the grip only focuses it. */
+const POINTER_OPTIONS = { activationConstraint: { distance: 5 } };
+const KEYBOARD_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+
+const SCREEN_READER_INSTRUCTIONS = {
+  draggable:
+    "To move this track one place, press Alt with the up or down arrow. " +
+    "To carry it further, press Space, use the arrow keys, and press Space again. " +
+    "Press Escape to cancel.",
+};
+
+interface PlaylistTrackEditorProps {
+  entries: PlaylistEntrySchema[];
+  /** Returns whether the order changed. */
+  onMove: (ids: string[], target: MoveTarget) => boolean;
+  onRemove: (ids: string[]) => void;
 }
-
-function withEntries(old: unknown, next: PlaylistEntrySchema[]): unknown {
-  if (old && typeof old === "object" && "data" in old) {
-    const env = old as { data: Record<string, unknown> };
-    return { ...env, data: { ...env.data, data: next } };
-  }
-  return old;
-}
-
-interface RowControls {
-  entry: PlaylistEntrySchema;
-  selected: boolean;
-  onToggleSelect: (id: string) => void;
-  onRemove: (id: string) => void;
-}
-
-/** A draggable, selectable table row (desktop). */
-const SortableTrackRow = memo(function SortableTrackRow({
-  entry,
-  index,
-  selected,
-  onToggleSelect,
-  onRemove,
-}: RowControls & { index: number }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: entry.id });
-  return (
-    <TableRow
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      data-dragging={isDragging}
-      className="data-[dragging=true]:relative data-[dragging=true]:z-10 data-[dragging=true]:bg-surface data-[dragging=true]:shadow-lg"
-    >
-      <TableCell className="w-20">
-        <div className="flex items-center gap-1">
-          <Checkbox
-            checked={selected}
-            onCheckedChange={() => onToggleSelect(entry.id)}
-            aria-label={`Select ${entry.track.title}`}
-          />
-          <button
-            type="button"
-            className="cursor-grab touch-none rounded p-1 text-text-faint hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-            aria-label={`Reorder ${entry.track.title}`}
-            {...attributes}
-            {...listeners}
-          >
-            <GripVertical className="size-4" />
-          </button>
-        </div>
-      </TableCell>
-      <TableCell className="text-right tabular-nums text-text-muted">
-        {index + 1}
-      </TableCell>
-      <TableCell>
-        {entry.is_resolved === false ? (
-          <div className="flex flex-col gap-0.5">
-            <span className="font-medium text-text">{entry.track.title}</span>
-            <UnresolvedTag />
-          </div>
-        ) : (
-          <Link
-            to={`/library/${entry.track.id}`}
-            className="font-medium text-text transition-colors hover:text-primary"
-          >
-            {entry.track.title}
-          </Link>
-        )}
-      </TableCell>
-      <TableCell className="text-text-muted">
-        {formatArtists(entry.track.artists)}
-      </TableCell>
-      <TableCell className="text-text-muted">
-        {entry.track.album ?? "—"}
-      </TableCell>
-      <TableCell className="text-right tabular-nums text-text-muted">
-        {formatDuration(entry.track.duration_ms)}
-      </TableCell>
-      <TableCell className="text-right text-sm text-text-muted">
-        {formatDate(entry.added_at)}
-      </TableCell>
-      <TableCell className="w-10 text-right">
-        <button
-          type="button"
-          onClick={() => onRemove(entry.id)}
-          aria-label={`Remove ${entry.track.title}`}
-          className="rounded p-1 text-text-faint transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-4" />
-        </button>
-      </TableCell>
-    </TableRow>
-  );
-});
-
-/** A draggable, selectable card (mobile). */
-const SortableTrackCard = memo(function SortableTrackCard({
-  entry,
-  selected,
-  onToggleSelect,
-  onRemove,
-}: RowControls) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: entry.id });
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      data-dragging={isDragging}
-      className="flex items-start gap-2 rounded-md border border-border-muted bg-surface px-4 py-3 data-[dragging=true]:z-10 data-[dragging=true]:shadow-lg"
-    >
-      <Checkbox
-        checked={selected}
-        onCheckedChange={() => onToggleSelect(entry.id)}
-        aria-label={`Select ${entry.track.title}`}
-        className="mt-1"
-      />
-      <button
-        type="button"
-        className="mt-0.5 cursor-grab touch-none rounded p-1 text-text-faint hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-        aria-label={`Reorder ${entry.track.title}`}
-        {...attributes}
-        {...listeners}
-      >
-        <GripVertical className="size-4" />
-      </button>
-      <div className="min-w-0 flex-1">
-        {entry.is_resolved === false ? (
-          <div className="flex flex-col gap-0.5">
-            <span className="font-medium text-text">{entry.track.title}</span>
-            <UnresolvedTag />
-          </div>
-        ) : (
-          <Link
-            to={`/library/${entry.track.id}`}
-            className="font-medium text-text"
-          >
-            {entry.track.title}
-          </Link>
-        )}
-        <p className="truncate text-sm text-text-muted">
-          {formatArtists(entry.track.artists)}
-        </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-          {entry.track.album && (
-            <span className="truncate">{entry.track.album}</span>
-          )}
-          <span className="shrink-0 tabular-nums">
-            {formatDuration(entry.track.duration_ms)}
-          </span>
-          {entry.added_at && (
-            <span className="shrink-0">Added {formatDate(entry.added_at)}</span>
-          )}
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={() => onRemove(entry.id)}
-        aria-label={`Remove ${entry.track.title}`}
-        className="rounded p-1 text-text-faint transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <X className="size-4" />
-      </button>
-    </div>
-  );
-});
 
 /**
- * The editable track list: drag-and-drop / keyboard reorder, single + batch
- * remove with a deferred-commit "Undo" snackbar, and multi-select.
- *
- * All edits are optimistic against the tracks query cache (the page reads the
- * same cache, so it re-renders in lockstep). Reorder rolls back on API failure;
- * remove holds its DELETE for the undo window so an undone removal preserves the
- * entry's identity (id / added_at / position) — nothing reaches the server.
+ * The track list of a playlist: select tracks, and move them by drag, keyboard,
+ * or menu. A move that starts on a selected row takes the whole selection.
  */
-export function PlaylistTrackEditor({
-  playlistId,
+export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
   entries,
-}: {
-  playlistId: string;
-  entries: PlaylistEntrySchema[];
-}) {
-  const isMobile = useIsMobile();
-  const queryClient = useQueryClient();
-  const ids = useMemo(() => entries.map((e) => e.id), [entries]);
+  onMove,
+  onRemove,
+}: PlaylistTrackEditorProps) {
+  const ids = useMemo(() => entries.map((entry) => entry.id), [entries]);
   const selection = useSelectionSet(ids);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  /** Where the dragged block would land, if it is over another place. */
+  const [landing, setLanding] = useState<number | null>(null);
+  const [positioningId, setPositioningId] = useState<string | null>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const movedId = useRef<string | null>(null);
 
-  const tracksKey =
-    getGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryKey(playlistId);
+  const rowOf = (id: string) =>
+    listRef.current?.querySelector<HTMLElement>(`[data-entry-id="${id}"]`);
 
-  const pendingRef = useRef<{
-    entryIds: string[];
-    snapshot: PlaylistEntrySchema[];
-  } | null>(null);
+  const blockOf = (id: string) =>
+    selection.isSelected(id) ? [...selection.selected] : [id];
 
-  const reorderMutation =
-    useReorderPlaylistTracksApiV1PlaylistsPlaylistIdTracksReorderPatch({
-      mutation: {
-        onMutate: async ({ data }) => {
-          await queryClient.cancelQueries({ queryKey: tracksKey });
-          const previous = queryClient.getQueryData(tracksKey);
-          const current = readEntries(previous) ?? [];
-          const byId = new Map(current.map((e) => [e.id, e]));
-          const next = data.entry_ids
-            .map((id) => byId.get(id))
-            .filter((e): e is PlaylistEntrySchema => e !== undefined);
-          queryClient.setQueryData(tracksKey, (old) => withEntries(old, next));
-          return { previous };
-        },
-        onError: (_err, _vars, context) => {
-          const ctx = context as { previous?: unknown } | undefined;
-          if (ctx?.previous !== undefined) {
-            queryClient.setQueryData(tracksKey, ctx.previous);
-          }
-          toasts.message("Couldn't save the new order — order restored.");
-        },
-        meta: { suppressErrorToast: true },
+  function moveRow(id: string, target: MoveTarget) {
+    if (onMove(blockOf(id), target)) movedId.current = id;
+  }
+
+  // The rows are memoized, so what they call must not change between renders.
+  const latest = useRef({ moveRow, onRemove });
+  latest.current = { moveRow, onRemove };
+  const { toggle, clear } = selection;
+  const actions = useMemo<TrackRowActions>(
+    () => ({
+      toggle,
+      move: (id, to) => latest.current.moveRow(id, to),
+      askPosition: setPositioningId,
+      remove: (id) => {
+        clear();
+        latest.current.onRemove([id]);
       },
-    });
-
-  const removeMutation =
-    useRemovePlaylistTracksApiV1PlaylistsPlaylistIdTracksDelete({
-      mutation: {
-        meta: { suppressErrorToast: true },
-      },
-    });
-
-  const sensors = useSensors(
-    // Small activation distance so a click on the handle still registers as a
-    // click (e.g. focus) rather than starting a drag immediately.
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
     }),
+    [toggle, clear],
   );
 
-  // Returns the in-flight DELETE so callers (drag-reorder) can await it before
-  // sending a dependent request. Rollback lives in our own try/catch rather than
-  // a mutate()-level onError so it still runs if the commit fires after unmount;
-  // invalidation comes from the global MutationCache handler, off the route's
-  // own write tag.
-  async function commitPendingRemoval() {
-    const pending = pendingRef.current;
-    if (!pending) return;
-    pendingRef.current = null;
-    try {
-      await removeMutation.mutateAsync({
-        playlistId,
-        data: { entry_ids: pending.entryIds },
-      });
-    } catch {
-      queryClient.setQueryData(tracksKey, (old) =>
-        withEntries(old, pending.snapshot),
-      );
-      toasts.message("Couldn't remove — tracks restored.");
-    }
+  // The render that shows the move is the next one.
+  useLayoutEffect(() => {
+    if (!movedId.current) return;
+    rowOf(movedId.current)?.scrollIntoView({ block: "nearest" });
+    movedId.current = null;
+  });
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, POINTER_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_OPTIONS),
+  );
+
+  /** Where a drop would put the dragged block, or null where it was. */
+  const dropTarget = ({
+    active,
+    over,
+  }: Pick<DragOverEvent, "active" | "over">) =>
+    over && over.id !== active.id
+      ? { from: String(active.id), onto: String(over.id) }
+      : null;
+
+  function handleDragOver(event: DragOverEvent) {
+    const target = dropTarget(event);
+    const block = blockOf(String(event.active.id));
+    setLanding(target && positionOf(moveEntries(ids, block, target), block));
   }
 
-  function flushPendingRemoval() {
-    if (pendingRef.current) {
-      toasts.dismiss(REMOVAL_TOAST_ID);
-      return commitPendingRemoval();
-    }
-  }
-
-  function undoRemoval() {
-    const pending = pendingRef.current;
-    if (!pending) return;
-    queryClient.setQueryData(tracksKey, (old) =>
-      withEntries(old, pending.snapshot),
-    );
-    pendingRef.current = null;
-  }
-
-  function removeEntries(entryIds: string[]) {
-    // Single-pending model: commit any in-flight removal before starting a new one.
-    flushPendingRemoval();
-    const previous = queryClient.getQueryData(tracksKey);
-    const snapshot = readEntries(previous) ?? entries;
-    const removed = new Set(entryIds);
-    const remaining = snapshot.filter((e) => !removed.has(e.id));
-    queryClient.setQueryData(tracksKey, (old) => withEntries(old, remaining));
-    selection.clear();
-    pendingRef.current = { entryIds, snapshot };
-    // Commit when the snackbar's countdown elapses. Driving the commit off the
-    // toast lifecycle (not a parallel setTimeout) keeps the "Undo" affordance and
-    // the irreversible DELETE on the SAME pause-aware deadline — sonner pauses
-    // `duration` on hover/blur, so a raw timer could commit while Undo is still
-    // visible. Undo and preempt go through dismiss (onDismiss), never onAutoClose.
-    toasts.success(
-      entryIds.length === 1
-        ? "Removed track"
-        : `Removed ${pluralize(entryIds.length, "track")}`,
-      {
-        id: REMOVAL_TOAST_ID,
-        duration: UNDO_MS,
-        action: { label: "Undo", onClick: undoRemoval },
-        onAutoClose: () => {
-          void commitPendingRemoval();
+  /**
+   * dnd-kit measures the dragged row again when something enters or leaves the
+   * page above it, such as a tooltip. Halfway through a scroll, it then loses the
+   * distance scrolled. The row keeps the box that it had when the drag began.
+   */
+  const draggedBox = useRef<ClientRect | null>(null);
+  const measuring = useMemo(
+    () => ({
+      draggable: {
+        measure: (row: HTMLElement) => {
+          draggedBox.current ??= getClientRect(row, { ignoreTransform: true });
+          return draggedBox.current;
         },
       },
-    );
-  }
-
-  async function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    // Commit any pending removal first AND WAIT for it, so the backend's entry
-    // set matches the full ordered list we're about to send (reorder is
-    // exact-set; a still-in-flight DELETE would make the playlist longer than
-    // our payload → 404). Reading the cache after the await reflects whichever
-    // way the removal resolved (committed → rows gone; failed → rolled back).
-    await flushPendingRemoval();
-    const current = readEntries(queryClient.getQueryData(tracksKey)) ?? entries;
-    const oldIndex = current.findIndex((e) => e.id === active.id);
-    const newIndex = current.findIndex((e) => e.id === over.id);
-    if (oldIndex < 0 || newIndex < 0) return;
-    const next = arrayMove(current, oldIndex, newIndex);
-    reorderMutation.mutate({
-      playlistId,
-      data: { entry_ids: next.map((e) => e.id) },
-    });
-  }
-
-  // Commit a still-pending removal if the user navigates away. The ref keeps
-  // the cleanup pointed at the latest flush without re-running it on every
-  // render — an unkeyed effect cleanup fires before *every* re-render, which
-  // would commit the delete immediately and defeat the undo window.
-  const flushRef = useRef(flushPendingRemoval);
-  flushRef.current = flushPendingRemoval;
-  useEffect(
-    () => () => {
-      void flushRef.current();
-    },
+    }),
     [],
   );
 
-  // Stable row callbacks: the rows are memoized, so a new function identity per
-  // render would defeat that. `removeEntries` closes over the current cache and
-  // entries, hence the ref rather than a dependency list.
-  const removeRef = useRef(removeEntries);
-  removeRef.current = removeEntries;
-  const handleRemove = useCallback((id: string) => {
-    removeRef.current([id]);
-  }, []);
+  function endDrag() {
+    draggedBox.current = null;
+    setDraggedId(null);
+    setLanding(null);
+  }
 
-  function titleOf(id: string | number): string {
-    return entries.find((e) => e.id === String(id))?.track.title ?? "track";
+  function handleDragEnd(event: DragEndEvent) {
+    endDrag();
+    const target = dropTarget(event);
+    if (target) onMove(blockOf(target.from), target);
   }
-  function posOf(id: string | number): number {
-    return entries.findIndex((e) => e.id === String(id)) + 1;
+
+  function handleKeyDown(event: KeyboardEvent) {
+    const isStep = event.key === "ArrowUp" || event.key === "ArrowDown";
+    if (!isStep || !event.altKey || draggedId) return;
+    const row = (event.target as Element).closest<HTMLElement>(
+      "[data-entry-id]",
+    );
+    if (!row?.dataset.entryId) return;
+    event.preventDefault();
+    moveRow(row.dataset.entryId, event.key === "ArrowUp" ? "up" : "down");
   }
-  const announcements = {
-    onDragStart: ({ active }: { active: { id: string | number } }) =>
-      `Picked up ${titleOf(active.id)}. It is in position ${posOf(active.id)} of ${entries.length}.`,
-    onDragOver: ({
-      over,
-      active,
-    }: {
-      active: { id: string | number };
-      over: { id: string | number } | null;
-    }) =>
-      over
-        ? `${titleOf(active.id)} moved to position ${posOf(over.id)} of ${entries.length}.`
-        : "",
-    onDragEnd: ({
-      over,
-      active,
-    }: {
-      active: { id: string | number };
-      over: { id: string | number } | null;
-    }) =>
-      over
-        ? `${titleOf(active.id)} dropped at position ${posOf(over.id)} of ${entries.length}.`
-        : "Reorder cancelled.",
-    onDragCancel: ({ active }: { active: { id: string | number } }) =>
-      `Reorder cancelled. ${titleOf(active.id)} returned to its position.`,
+
+  const place = (event: Pick<DragOverEvent, "active" | "over">) => {
+    const block = blockOf(String(event.active.id));
+    const target = dropTarget(event);
+    return placeOf(
+      entries,
+      block,
+      target ? moveEntries(ids, block, target) : ids,
+    );
   };
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${place({ active, over: null })}.`,
+    onDragOver: (event) => (event.over ? `${place(event)}.` : undefined),
+    // A move announces its own result.
+    onDragEnd: (event) =>
+      dropTarget(event) ? undefined : `Not moved. ${place(event)}.`,
+    onDragCancel: ({ active }) =>
+      `Move cancelled. ${place({ active, over: null })}.`,
+  };
+
+  const isBlockDragged = draggedId !== null && selection.isSelected(draggedId);
+  const rowProps = (entry: PlaylistEntrySchema) => {
+    const selected = selection.isSelected(entry.id);
+    return {
+      entry,
+      selected,
+      isCarried: isBlockDragged && selected && entry.id !== draggedId,
+      actions,
+    };
+  };
+
+  const positioned = positioningId === null ? [] : blockOf(positioningId);
 
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      measuring={measuring}
+      onDragStart={({ active }) => setDraggedId(String(active.id))}
       onDragEnd={handleDragEnd}
-      accessibility={{ announcements }}
+      onDragCancel={endDrag}
+      onDragOver={handleDragOver}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
+      }}
     >
+      <section ref={listRef} aria-label="Tracks" onKeyDown={handleKeyDown}>
+        <SelectionSizeContext value={selection.size}>
+          <LandingContext value={landing}>
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <ResponsiveTable
+                cards={
+                  <div className="flex flex-col gap-2">
+                    {entries.map((entry) => (
+                      <PlaylistTrackCard key={entry.id} {...rowProps(entry)} />
+                    ))}
+                  </div>
+                }
+                table={
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-8">
+                          <Checkbox
+                            checked={selection.headerChecked}
+                            onCheckedChange={selection.toggleAll}
+                            aria-label="Select all tracks"
+                          />
+                        </TableHead>
+                        <TableHead className="w-8" />
+                        <TableHead className="text-right">#</TableHead>
+                        <TableHead fit="flex" className="w-3/5">
+                          Title
+                        </TableHead>
+                        <TableHead fit="flex" className="w-2/5">
+                          Artists
+                        </TableHead>
+                        <TableHead fit="hide-second">Album</TableHead>
+                        <TableHead className="text-right">Duration</TableHead>
+                        <TableHead fit="hide-second" className="text-right">
+                          Added
+                        </TableHead>
+                        <TableHead>
+                          <span className="sr-only">Actions</span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {entries.map((entry) => (
+                        <PlaylistTrackRow key={entry.id} {...rowProps(entry)} />
+                      ))}
+                    </TableBody>
+                  </Table>
+                }
+              />
+            </SortableContext>
+          </LandingContext>
+        </SelectionSizeContext>
+      </section>
+
+      {/* The drag listens on the page. The rows under it show no hover or tooltip. */}
+      {draggedId && <div className="fixed inset-0 z-40 cursor-grabbing" />}
+
+      {positioningId && (
+        <MoveToPositionDialog
+          what={nameOf(entries, positioned)}
+          current={positionOf(ids, positioned)}
+          last={ids.length - positioned.length + 1}
+          onMove={(position) => moveRow(positioningId, { position })}
+          onClose={() => setPositioningId(null)}
+        />
+      )}
+
+      {/* Last, because it docks to the bottom of the page. */}
       <BulkSelectionBar count={selection.size} onClear={selection.clear}>
         <Button
           size="sm"
-          variant="destructive"
-          onClick={() => removeEntries(Array.from(selection.selected))}
+          variant="outline"
+          onClick={() => {
+            selection.clear();
+            onRemove([...selection.selected]);
+          }}
         >
           Remove selected
         </Button>
       </BulkSelectionBar>
-
-      {isMobile ? (
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          <div className="flex flex-col gap-2">
-            {entries.map((entry) => (
-              <SortableTrackCard
-                key={entry.id}
-                entry={entry}
-                selected={selection.isSelected(entry.id)}
-                onToggleSelect={selection.toggle}
-                onRemove={handleRemove}
-              />
-            ))}
-          </div>
-        </SortableContext>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-20">
-                <Checkbox
-                  checked={selection.headerChecked}
-                  onCheckedChange={selection.toggleAll}
-                  aria-label="Select all tracks"
-                />
-              </TableHead>
-              <TableHead className="w-12 text-right">#</TableHead>
-              <TableHead>Title</TableHead>
-              <TableHead>Artists</TableHead>
-              <TableHead>Album</TableHead>
-              <TableHead className="w-20 text-right">Duration</TableHead>
-              <TableHead className="w-32 text-right">Added</TableHead>
-              <TableHead className="w-10" />
-            </TableRow>
-          </TableHeader>
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            <TableBody>
-              {entries.map((entry, index) => (
-                <SortableTrackRow
-                  key={entry.id}
-                  entry={entry}
-                  index={index}
-                  selected={selection.isSelected(entry.id)}
-                  onToggleSelect={selection.toggle}
-                  onRemove={handleRemove}
-                />
-              ))}
-            </TableBody>
-          </SortableContext>
-        </Table>
-      )}
     </DndContext>
   );
-}
+});

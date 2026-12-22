@@ -34,9 +34,14 @@ class PlaylistRepositoryProtocol(Protocol):
     """Repository interface for playlist persistence operations."""
 
     def get_playlist_by_id(
-        self, playlist_id: UUID, *, user_id: str
+        self, playlist_id: UUID, *, user_id: str, for_update: bool = False
     ) -> Awaitable[Playlist]:
-        """Get playlist by ID. Returns NotFoundError if wrong user (IDOR prevention)."""
+        """Get playlist by ID. Returns NotFoundError if wrong user (IDOR prevention).
+
+        ``for_update`` waits for other edits of the playlist to end, and holds
+        off new ones until the transaction ends. Use it before a save that is
+        made from what was loaded.
+        """
         ...
 
     def is_owned_by(self, playlist_id: UUID, *, user_id: str) -> Awaitable[bool]:
@@ -51,6 +56,21 @@ class PlaylistRepositoryProtocol(Protocol):
 
     def save_playlist(self, playlist: Playlist) -> Awaitable[Playlist]:
         """Save playlist."""
+        ...
+
+    def update_details(
+        self,
+        playlist_id: UUID,
+        *,
+        user_id: str,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> Awaitable[None]:
+        """Write the name or the description only. None leaves a field as it is.
+
+        Raises:
+            ValueError: If ``name`` is empty.
+        """
         ...
 
     def get_playlist_by_connector(
