@@ -2,7 +2,7 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { cn } from "#/lib/utils";
 
 /**
- * Shared shimmer primitives replacing the per-page `*Skeleton` components.
+ * Shared shimmer primitives.
  *
  * Bar/block dimensions are passed as Tailwind classes so each page keeps its
  * exact silhouette; every element renders the ui `<Skeleton>` (shimmer +

@@ -195,7 +195,7 @@ function OperationCard({
 /**
  * "Last checked" plus polling health, for channels that are polled.
  *
- * Distinct from "Last sync" above it: that is when the user last *listened*,
+ * Distinct from "Last sync" below it: that is when the user last *listened*,
  * this is when mixd last *checked*. On an idle account the former ages forever
  * while the latter stays current, and only the second answers "is this working?"
  *
@@ -593,7 +593,7 @@ function SpotifyHistoryImport() {
       title="Spotify Data Export"
       description="Upload the streaming history JSON files from your Spotify privacy data download — the whole export at once."
       // No checkpoint: a file upload has no resume position. The
-      // ("spotify","plays") checkpoint now tracks the API poll cursor and is
+      // ("spotify","plays") checkpoint tracks the API poll cursor and is
       // shown on the Recent Plays card instead.
       checkpoint={undefined}
       // ONE id for the whole export: deriving it from the running file meant

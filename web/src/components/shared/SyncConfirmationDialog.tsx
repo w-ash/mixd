@@ -145,7 +145,7 @@ export function SyncConfirmationDialog({
   const {
     data: previewData,
     isLoading: previewLoading,
-    isError: previewError,
+    isLoadingError: previewError,
   } = usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet(
     playlistId,
     linkId,

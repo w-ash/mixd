@@ -20,8 +20,6 @@ import { bucketRange, groupPlaysByDay } from "#/lib/play-feed";
 const PAGE_SIZE = 100;
 
 interface PlaysHistoryViewProps {
-  /** Fix the feed to one track (Track Detail); omitted, the URL drives it. */
-  trackId?: string;
   /** Test harness passthrough for the virtualized list. */
   initialItemCount?: number;
   /** Test harness passthrough: jsdom gives ResponsiveContainer zero width. */
@@ -34,7 +32,6 @@ interface PlaysHistoryViewProps {
  * narrows the range, the chip clears it.
  */
 export function PlaysHistoryView({
-  trackId,
   initialItemCount,
   chartWidth,
 }: PlaysHistoryViewProps) {
@@ -42,16 +39,16 @@ export function PlaysHistoryView({
   const from = searchParams.get("from");
   const to = searchParams.get("to");
   const service = searchParams.get("service");
-  const effectiveTrackId = trackId ?? searchParams.get("track_id");
+  const trackId = searchParams.get("track_id");
 
   const filterParams = useMemo(
     () => ({
       since: from ?? undefined,
       until: to ?? undefined,
       service: service ?? undefined,
-      track_id: effectiveTrackId ?? undefined,
+      track_id: trackId ?? undefined,
     }),
-    [from, to, service, effectiveTrackId],
+    [from, to, service, trackId],
   );
 
   const histogram = useGetPlaysHistogramApiV1PlaysHistogramGet(

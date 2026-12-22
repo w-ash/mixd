@@ -13,21 +13,17 @@
 
 import { useCallback, useMemo } from "react";
 
-// The generated model barrel does not yet re-export the artist schemas, so
-// these come straight from their generated modules.
-import { ArtistSortBy } from "#/api/generated/model/artistSortBy";
-import type { ListArtistsApiV1ArtistsGetParams } from "#/api/generated/model/listArtistsApiV1ArtistsGetParams";
+import {
+  ArtistSortBy,
+  type ListArtistsApiV1ArtistsGetParams,
+} from "#/api/generated/model";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
-import {
-  SEARCH_PARAM,
-  SORT_PARAM,
-  useListFilters,
-} from "#/hooks/useListFilters";
+import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
 
 /**
  * Sortable dimensions. `favorited_at` is descending-only on the backend and
- * has no column header; it is reachable from the URL alone.
+ * has no column header; only the sort menu offers it.
  */
 export type ArtistSortField = "name" | "track_count" | "favorited_at";
 
@@ -50,7 +46,7 @@ export interface ArtistFilters {
   sort: ArtistSort;
 }
 
-export type SetArtistFilter = <K extends keyof ArtistFilters>(
+export type SetArtistFilter = <K extends "search" | "favorites">(
   key: K,
   value: ArtistFilters[K] | null,
 ) => void;
@@ -61,12 +57,7 @@ export type ArtistQueryParams = Pick<
   "search" | "favorites_only" | "sort"
 >;
 
-/** Search param backing each filter. */
-const PARAM = {
-  search: SEARCH_PARAM,
-  favorites: "favorites",
-  sort: SORT_PARAM,
-} as const satisfies Record<keyof ArtistFilters, string>;
+const FAVORITES_PARAM = "favorites";
 
 /** Params the Dashboard and the toggle both write, and the URL may carry. */
 const TRUTHY = new Set(["1", "true"]);
@@ -86,7 +77,7 @@ function toApiSort(sort: ArtistSort): ArtistSortBy {
 export interface UseArtistFiltersResult {
   filters: ArtistFilters;
   setFilter: SetArtistFilter;
-  /** The sort with its labels and handler, for the table headers. */
+  /** The sort with its labels and handler, for the headers and the sort menu. */
   tableSort: TableSort<ArtistSortField>;
   /** The search text in the URL, for the search box. */
   searchInput: string;
@@ -106,7 +97,7 @@ export function useArtistFilters(): UseArtistFiltersResult {
   const filters = useMemo<ArtistFilters>(
     () => ({
       search,
-      favorites: TRUTHY.has(searchParams.get(PARAM.favorites) ?? ""),
+      favorites: TRUTHY.has(searchParams.get(FAVORITES_PARAM) ?? ""),
       sort,
     }),
     [searchParams, search, sort],
@@ -114,15 +105,8 @@ export function useArtistFilters(): UseArtistFiltersResult {
 
   const setFilter = useCallback<SetArtistFilter>(
     (key, value) => {
-      if (key === "favorites") {
-        setParam(PARAM.favorites, value ? "1" : null);
-        return;
-      }
-      if (key === "sort") {
-        setParam(PARAM.sort, value ? toApiSort(value as ArtistSort) : null);
-        return;
-      }
-      setParam(PARAM.search, value as string | null);
+      if (key === "favorites") setParam(FAVORITES_PARAM, value ? "1" : null);
+      else setParam(SEARCH_PARAM, value as string | null);
     },
     [setParam],
   );

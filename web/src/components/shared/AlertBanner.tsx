@@ -17,22 +17,17 @@ interface AlertBannerProps {
   detail?: ReactNode;
   /** Clip detail to one line with an ellipsis (default true). */
   truncateDetail?: boolean;
-  className?: string;
 }
 
 export function AlertBanner({
   title,
   detail,
   truncateDetail = true,
-  className,
 }: AlertBannerProps) {
   return (
     <div
       role="alert"
-      className={cn(
-        "flex items-start gap-2.5 rounded-md border-l-2 border-status-warning bg-status-warning/10 px-4 py-3",
-        className,
-      )}
+      className="flex items-start gap-2.5 rounded-md border-l-2 border-status-warning bg-status-warning/10 px-4 py-3"
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
       <div className="min-w-0">

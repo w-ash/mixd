@@ -167,8 +167,7 @@ describe("WorkflowDetail", () => {
   });
 
   it("renders run history with status and track count", async () => {
-    // The last run's status/tracks now live only in the history table (the
-    // status panel no longer duplicates them).
+    // Only the history table shows the last run's status and tracks.
     const runs = {
       data: [
         {

@@ -1,4 +1,3 @@
-import { ExternalLink } from "lucide-react";
 import { Link, useParams } from "react-router";
 
 import { isNotFound } from "#/api/client";
@@ -12,6 +11,7 @@ import { DetailField, DetailSection } from "#/components/shared/detail";
 import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
 import {
   MatchMethodBadge,
+  OpenMappingLink,
   PrimaryBadge,
   SMALL_BADGE,
 } from "#/components/shared/MappingBadges";
@@ -150,15 +150,7 @@ export function ArtistDetail() {
                   muted={!m.is_primary}
                   actions={
                     m.external_url ? (
-                      <a
-                        href={m.external_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-7 items-center px-2 text-xs text-text-faint transition-colors hover:text-text"
-                      >
-                        <ExternalLink className="mr-1 size-3" />
-                        Open
-                      </a>
+                      <OpenMappingLink url={m.external_url} />
                     ) : undefined
                   }
                 >

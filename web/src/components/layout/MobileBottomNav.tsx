@@ -2,7 +2,6 @@ import {
   GitBranch,
   LayoutDashboard,
   Library,
-  type LucideIcon,
   MessageCircle,
   MoreHorizontal,
 } from "lucide-react";
@@ -10,24 +9,18 @@ import { useState } from "react";
 import { NavLink } from "react-router";
 
 import { MobileMoreSheet } from "#/components/layout/MobileMoreSheet";
+import type { AppLink } from "#/components/layout/nav-links";
 import { useChatAvailable } from "#/hooks/useChatAvailable";
 import { cn } from "#/lib/utils";
 
-interface PrimaryRoute {
-  to: string;
-  label: string;
-  Icon: LucideIcon;
-  end?: boolean;
-}
-
-const BASE_ROUTES: readonly PrimaryRoute[] = [
+const BASE_ROUTES: readonly AppLink[] = [
   { to: "/", label: "Home", Icon: LayoutDashboard, end: true },
   { to: "/library", label: "Library", Icon: Library },
   { to: "/workflows", label: "Workflows", Icon: GitBranch },
 ];
 
 // The assistant "Ask" tab appears only when the current user has a key.
-const CHAT_ROUTE: PrimaryRoute = {
+const CHAT_ROUTE: AppLink = {
   to: "/chat",
   label: "Ask",
   Icon: MessageCircle,

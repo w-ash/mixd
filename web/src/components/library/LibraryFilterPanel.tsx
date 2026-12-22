@@ -265,6 +265,7 @@ export function LibraryFilterPanel({
           <h2 className="font-display text-base font-semibold text-text">
             Filters
           </h2>
+          {/* Not an `IconButton`: its tooltip would open behind this native dialog. */}
           <Button
             variant="ghost"
             size="icon"

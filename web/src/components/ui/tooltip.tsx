@@ -62,4 +62,26 @@ function TooltipContent({
   );
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };
+/**
+ * More words about one labelled control. They describe it to a screen reader
+ * even where no tooltip can open: on a disabled button, or under touch. An
+ * icon-only button is an `IconButton`.
+ */
+function Hint({
+  text,
+  children,
+}: {
+  text: string;
+  children: React.ReactElement;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild aria-description={text}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };

@@ -461,7 +461,9 @@ describe("PlaylistDetail — linked services row", () => {
     renderWithLink({ sync_direction: "pull" });
 
     // Always-visible (muted) toggle — not hover-gated.
-    expect(await screen.findByTitle(/Click to switch to push/)).toBeVisible();
+    const toggle = await screen.findByRole("button", { name: /→ Mixd$/ });
+    expect(toggle).toBeVisible();
+    expect(toggle).toHaveAccessibleDescription("Click to switch to push");
   });
 
   it("renders 'Never synced' as muted text, not an icon+color status", async () => {

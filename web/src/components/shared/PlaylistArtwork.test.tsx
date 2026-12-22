@@ -17,13 +17,11 @@ describe("PlaylistArtwork", () => {
   });
 
   it("renders an icon hidden from assistive tech when the url is missing", () => {
-    const { container } = renderWithProviders(
-      <PlaylistArtwork src={null} className="rounded-full" />,
-    );
+    const { container } = renderWithProviders(<PlaylistArtwork src={null} />);
 
     expect(container.querySelector("img")).toBeNull();
     const placeholder = container.querySelector("[aria-hidden='true']");
-    expect(placeholder).toHaveClass("bg-surface-elevated", "rounded-full");
+    expect(placeholder).toHaveClass("bg-surface-elevated");
     expect(placeholder?.querySelector("svg")).toBeInTheDocument();
   });
 });

@@ -28,8 +28,7 @@ interface QueryStatesProps {
 
 /**
  * Canonical four-state ladder for data views: loading → error → empty →
- * success, in that order, exactly one rendered. Replaces the per-page
- * `{isLoading && …} {isError && …} {!isLoading && !isError && …}` chains.
+ * success, in that order, exactly one rendered.
  */
 export function QueryStates({
   loading,

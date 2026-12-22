@@ -9,7 +9,7 @@ interface ImportStatusPillProps {
 }
 
 /**
- * Per-row badge on the Spotify browser dialog. "Not imported" uses the
+ * Per-row badge in the connector playlist picker. "Not imported" uses the
  * muted outline variant so the user's eye lands on rows they haven't
  * pulled in yet; "Imported" uses the warm primary variant to read as
  * the positive, completed state.

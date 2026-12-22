@@ -18,7 +18,6 @@ describe("PlaysBarChart", () => {
         bucket="day"
         onBarClick={onBarClick}
         width={400}
-        height={160}
       />,
     );
 

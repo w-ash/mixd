@@ -7,7 +7,6 @@ import {
   SelectValue,
 } from "#/components/ui/select";
 import { type SortDirection, toSortParam } from "#/hooks/sort-param";
-import { cn } from "#/lib/utils";
 
 export interface SortOption<F extends string> {
   field: F;
@@ -21,15 +20,17 @@ interface SortSelectProps<F extends string> {
   label: string;
   sort: Pick<TableSort<F>, "field" | "dir" | "onSort">;
   options: readonly SortOption<F>[];
-  className?: string;
 }
 
-/** Sort menu for a card list, which has no column headers to click. */
+/**
+ * Sort menu for a card list, which has no column headers to click. It hides at
+ * the width where `ResponsiveTable` shows the table, so it needs an `@container`
+ * around it, as wide as the list.
+ */
 export function SortSelect<F extends string>({
   label,
   sort,
   options,
-  className,
 }: SortSelectProps<F>) {
   return (
     <Select
@@ -41,7 +42,7 @@ export function SortSelect<F extends string>({
     >
       <SelectTrigger
         aria-label={label}
-        className={cn("mobile-tap-area after:min-w-full", className)}
+        className="mobile-tap-area w-38 after:min-w-full @min-[672px]:hidden"
       >
         <SelectValue />
       </SelectTrigger>

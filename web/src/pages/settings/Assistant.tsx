@@ -2,7 +2,7 @@ import { CheckCircle2, ExternalLink, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "#/components/layout/PageHeader";
-import { QueryErrorState } from "#/components/shared/QueryErrorState";
+import { QueryStates } from "#/components/shared/QueryStates";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -154,23 +154,22 @@ export function Assistant() {
         Powered by Anthropic's Claude — bring your own API key.
       </div>
 
-      {isLoading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-3 w-32" />
-          <Skeleton className="h-40 w-full rounded-xl" />
-        </div>
-      ) : isError ? (
-        // A failed status query must not fall through to the connect form —
-        // that would misleadingly imply no key is connected.
-        <QueryErrorState
-          error={error}
-          heading="Couldn't load assistant status"
-        />
-      ) : available && source ? (
-        <Connected source={source} />
-      ) : (
-        <NotConnected />
-      )}
+      {/* A failed status query must not fall through to the connect form, which
+          would say that no key is connected. */}
+      <QueryStates
+        loading={isLoading}
+        isError={isError}
+        error={error}
+        errorHeading="Couldn't load assistant status"
+        skeleton={
+          <div className="space-y-3">
+            <Skeleton className="h-3 w-32" />
+            <Skeleton className="h-40 w-full rounded-xl" />
+          </div>
+        }
+      >
+        {available && source ? <Connected source={source} /> : <NotConnected />}
+      </QueryStates>
     </div>
   );
 }

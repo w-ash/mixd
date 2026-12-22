@@ -15,9 +15,8 @@ interface PlaysBarChartProps {
   bucket: PlayHistogramResponseBucket;
   /** Bar click — receives the bin's start timestamp. Makes the chart a date navigator. */
   onBarClick?: (binStart: string) => void;
-  /** Fixed pixel size for tests — jsdom gives ResponsiveContainer zero width. */
+  /** Fixed pixel width for tests — jsdom gives ResponsiveContainer zero width. */
   width?: number;
-  height?: number;
 }
 
 function formatBinLabel(
@@ -67,7 +66,6 @@ export function PlaysBarChart({
   bucket,
   onBarClick,
   width,
-  height = 160,
 }: PlaysBarChartProps) {
   if (bins.length === 0) return null;
 
@@ -75,7 +73,7 @@ export function PlaysBarChart({
     <BarChart
       data={bins}
       width={width}
-      height={width ? height : undefined}
+      height={width ? 160 : undefined}
       margin={{ top: 4, right: 0, bottom: 0, left: 0 }}
       barCategoryGap="15%"
     >

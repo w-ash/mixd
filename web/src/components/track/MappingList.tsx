@@ -1,10 +1,11 @@
-import { ExternalLink, Link2Off, Repeat, Star } from "lucide-react";
+import { Link2Off, Repeat, Star } from "lucide-react";
 import { useState } from "react";
 import type { ConnectorMappingSchema } from "#/api/generated/model";
 import { useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch } from "#/api/generated/tracks/tracks";
 import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
 import {
   MatchMethodBadge,
+  OpenMappingLink,
   PrimaryBadge,
   SMALL_BADGE,
 } from "#/components/shared/MappingBadges";
@@ -18,7 +19,7 @@ import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { toasts } from "#/lib/toasts";
 
-/** Connector mapping list with hover-reveal actions */
+/** A track's connector mappings, each with its actions. */
 export function MappingList({
   trackId,
   mappings,
@@ -90,17 +91,7 @@ export function MappingList({
                       Primary
                     </Button>
                   )}
-                  {m.external_url && (
-                    <a
-                      href={m.external_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-7 items-center px-2 text-xs text-text-faint transition-colors hover:text-text"
-                    >
-                      <ExternalLink className="mr-1 size-3" />
-                      Open
-                    </a>
-                  )}
+                  {m.external_url && <OpenMappingLink url={m.external_url} />}
                 </>
               }
             >

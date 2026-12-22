@@ -6,7 +6,6 @@ import { cn } from "#/lib/utils";
 interface SheetProps {
   open: boolean;
   onClose: () => void;
-  variant?: "sheet" | "fullscreen";
   ariaLabel?: string;
   children: ReactNode;
 }
@@ -19,12 +18,10 @@ interface SheetProps {
 export function Sheet({
   open,
   onClose,
-  variant = "sheet",
   ariaLabel,
   children,
 }: SheetProps) {
   const dialogRef = useDialogSync(open);
-  const isFullscreen = variant === "fullscreen";
 
   return (
     <dialog
@@ -34,15 +31,11 @@ export function Sheet({
       className={cn(
         "z-50 m-0 w-full max-w-full bg-surface-elevated p-0 text-text shadow-xl",
         "backdrop:bg-black/40",
-        isFullscreen
-          ? "fixed inset-0 h-full max-h-full"
-          : "fixed inset-auto bottom-0 left-0 right-0 rounded-t-2xl border-t border-border",
+        "fixed inset-auto bottom-0 left-0 right-0 rounded-t-2xl border-t border-border",
       )}
     >
-      <div className={isFullscreen ? "h-full" : "px-4 pb-safe pt-3"}>
-        {!isFullscreen && (
-          <div className="mb-3 mx-auto h-1 w-10 rounded-full bg-text-faint/30" />
-        )}
+      <div className="px-4 pb-safe pt-3">
+        <div className="mb-3 mx-auto h-1 w-10 rounded-full bg-text-faint/30" />
         {children}
       </div>
     </dialog>

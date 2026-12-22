@@ -80,7 +80,6 @@ export interface UseWorkflowSSEReturn {
    */
   adopt: (operationId: string) => void;
   reset: () => void;
-  disconnect: () => void;
 }
 
 export function useWorkflowSSE(
@@ -249,6 +248,5 @@ export function useWorkflowSSE(
     start: core.start,
     adopt: core.adopt,
     reset: core.reset,
-    disconnect: core.disconnect,
   };
 }

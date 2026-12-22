@@ -6,7 +6,7 @@ import type {
 } from "#/api/generated/model";
 import { useMergeTrackApiV1TracksTrackIdMergePost } from "#/api/generated/tracks/tracks";
 import { CommandSearchList } from "#/components/shared/CommandSearchList";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import {
@@ -46,11 +46,7 @@ function TrackCard({
       <p className="font-medium text-text">{title}</p>
       <p className="text-sm text-text-muted">{artists}</p>
       {album && <p className="text-xs text-text-faint">{album}</p>}
-      <div className="mt-2 flex gap-1">
-        {connectors.map((name) => (
-          <ConnectorIcon key={name} name={name} />
-        ))}
-      </div>
+      <ConnectorIcons names={connectors} className="mt-2" />
     </div>
   );
 }

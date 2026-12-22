@@ -5,7 +5,7 @@ import type {
 } from "#/api/generated/model";
 import { useRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatch } from "#/api/generated/tracks/tracks";
 import { CommandSearchList } from "#/components/shared/CommandSearchList";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { MappingInfoCard } from "#/components/shared/MappingInfoCard";
 import { Button } from "#/components/ui/button";
 import {
@@ -95,11 +95,10 @@ export function RelinkMappingDialog({
             {selectedTarget.album && (
               <p className="text-xs text-text-faint">{selectedTarget.album}</p>
             )}
-            <div className="mt-2 flex gap-1">
-              {selectedTarget.connector_names.map((name) => (
-                <ConnectorIcon key={name} name={name} />
-              ))}
-            </div>
+            <ConnectorIcons
+              names={selectedTarget.connector_names}
+              className="mt-2"
+            />
           </div>
 
           <div className="flex gap-2">

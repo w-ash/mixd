@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { formatArtists } from "#/lib/format";
 
 interface TrackResultRowProps {
@@ -15,8 +15,7 @@ interface TrackResultRowProps {
 /**
  * The title + artists/album + connector-icon row shared by every track
  * picker. Kept as a Fragment so it composes directly inside a flex
- * `Command.Item` — leading/trailing/connectors become sibling flex children,
- * matching the original inline markup exactly.
+ * `Command.Item`, with leading, trailing, and connectors as its flex children.
  */
 export function TrackResultRow({
   track,
@@ -34,11 +33,7 @@ export function TrackResultRow({
         </div>
       </div>
       {trailing}
-      <div className="flex shrink-0 gap-1">
-        {track.connector_names.map((name) => (
-          <ConnectorIcon key={name} name={name} />
-        ))}
-      </div>
+      <ConnectorIcons names={track.connector_names} className="shrink-0" />
     </>
   );
 }

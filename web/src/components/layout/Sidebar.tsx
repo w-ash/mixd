@@ -1,44 +1,25 @@
-import type { LucideIcon } from "lucide-react";
 import {
   ChevronRight,
-  CircleUser,
   GitBranch,
-  History,
   LayoutDashboard,
   Library,
   ListMusic,
   Music,
   Play,
-  Plug,
-  RefreshCw,
   Settings,
-  Sparkles,
-  Tag,
   Users,
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 
-import { authEnabled } from "#/api/auth";
 import { useHealthCheckApiV1HealthGet } from "#/api/generated/health/health";
+import { type AppLink, SETTINGS_LINKS } from "#/components/layout/nav-links";
 import { ThemeToggle } from "#/components/layout/ThemeToggle";
 import { ActiveOperationsBadge } from "#/components/shared/ActiveOperationsBadge";
 import { MixdLogo } from "#/components/shared/MixdLogo";
 import { cn } from "#/lib/utils";
 
-interface NavChild {
-  to: string;
-  label: string;
-  Icon: LucideIcon;
-  /** Exact-match active state — for a child that is a prefix of its siblings. */
-  end?: boolean;
-}
-
-interface NavItem {
-  to: string;
-  label: string;
-  Icon: LucideIcon;
-  end?: boolean;
-  children?: NavChild[];
+interface NavItem extends AppLink {
+  children?: AppLink[];
   /**
    * Path prefixes that keep the group expanded and highlighted. Defaults to
    * the group's own `to`, which is only enough while every child lives under
@@ -73,16 +54,7 @@ const navItems: NavItem[] = [
     to: "/settings",
     label: "Settings",
     Icon: Settings,
-    children: [
-      { to: "/settings/integrations", label: "Integrations", Icon: Plug },
-      { to: "/settings/assistant", label: "Assistant", Icon: Sparkles },
-      { to: "/settings/sync", label: "Sync", Icon: RefreshCw },
-      { to: "/settings/tags", label: "Tags", Icon: Tag },
-      { to: "/settings/imports", label: "Import History", Icon: History },
-      ...(authEnabled
-        ? [{ to: "/settings/account", label: "Account", Icon: CircleUser }]
-        : []),
-    ],
+    children: SETTINGS_LINKS,
   },
 ];
 

@@ -2,9 +2,8 @@
  * Shared vocabulary for the play-count and play-recency filters.
  *
  * The Library filter panel (dropdown options) and the active-filter chips
- * (dismissible labels) both describe the same presets. They used to hardcode
- * the labels and day counts independently, which meant editing one without
- * the other silently desynced the chip from the dropdown that set it.
+ * (dismissible labels) both describe the same presets, so a chip always reads
+ * as the option that set it.
  */
 
 /** A recency choice. Both bounds are always present so callers never narrow. */

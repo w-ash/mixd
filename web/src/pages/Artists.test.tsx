@@ -322,6 +322,26 @@ describe("Artists", () => {
     ).toBeInTheDocument();
   });
 
+  it("sorts from the menu that a card list has in place of headers", async () => {
+    overrideArtists(ARTISTS);
+    const requests = captureRequests();
+    renderWithProviders(<Artists />);
+    await screen.findByText("Brian Eno");
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Sort artists" }),
+    );
+    await userEvent.click(
+      screen.getByRole("option", { name: "Latest favorite" }),
+    );
+
+    await waitFor(() =>
+      expect(requests.at(-1)?.searchParams.get("sort")).toBe(
+        "favorited_at_desc",
+      ),
+    );
+  });
+
   it("renders an error state when the list fails", async () => {
     server.use(
       http.get("*/api/v1/artists", () =>

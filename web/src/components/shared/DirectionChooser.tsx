@@ -11,8 +11,6 @@ interface DirectionChooserProps {
   value: SyncDirection;
   onChange: (direction: SyncDirection) => void;
   connectorLabel: string;
-  disabled?: boolean;
-  className?: string;
   /** Accessible group label (default "Sync direction"). */
   legend?: string;
 }
@@ -29,15 +27,13 @@ export function DirectionChooser({
   value,
   onChange,
   connectorLabel,
-  disabled,
-  className,
   legend = "Sync direction",
 }: DirectionChooserProps) {
   // Unique radio-group name so multiple choosers on one page don't collide.
   const groupName = useId();
 
   return (
-    <fieldset className={cn("space-y-2", className)} disabled={disabled}>
+    <fieldset className="space-y-2">
       <legend className="font-display text-sm font-medium text-text">
         {legend}
       </legend>
@@ -47,10 +43,7 @@ export function DirectionChooser({
           <label
             key={dir}
             className={cn(
-              "flex items-start gap-3 rounded-md border p-3 transition-colors",
-              disabled
-                ? "cursor-not-allowed opacity-60"
-                : "cursor-pointer hover:bg-accent/30",
+              "flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors hover:bg-accent/30",
               selected ? "border-primary bg-primary/5" : "border-border",
             )}
           >
@@ -60,7 +53,6 @@ export function DirectionChooser({
               value={dir}
               checked={selected}
               onChange={() => onChange(dir)}
-              disabled={disabled}
               className="mt-1"
             />
             <span>

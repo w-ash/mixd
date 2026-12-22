@@ -59,18 +59,6 @@ describe("ConfirmationDialog", () => {
     expect(screen.getByText("Preview content here")).toBeInTheDocument();
   });
 
-  it("renders custom cancel label", async () => {
-    renderDialog({ cancelLabel: "Never mind" });
-
-    await waitFor(() => {
-      expect(screen.getByText("Confirm Action")).toBeInTheDocument();
-    });
-
-    expect(
-      screen.getByRole("button", { name: "Never mind" }),
-    ).toBeInTheDocument();
-  });
-
   it("calls onConfirm when confirm button is clicked", async () => {
     const onConfirm = vi.fn();
     renderDialog({ onConfirm });

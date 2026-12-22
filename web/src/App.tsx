@@ -1,6 +1,6 @@
 import { NeonAuthUIProvider } from "@neondatabase/auth/react/ui";
 import { LucideProvider } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { type ComponentType, lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -36,6 +36,13 @@ function PageSkeleton() {
     </div>
   );
 }
+
+/** A route's element: the page, or its skeleton while the code loads. */
+const page = (Page: ComponentType) => (
+  <Suspense fallback={<PageSkeleton />}>
+    <Page />
+  </Suspense>
+);
 
 const Dashboard = lazy(() =>
   import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })),
@@ -165,14 +172,7 @@ export function App() {
                         path="login"
                         element={<Navigate to="/auth/sign-in" replace />}
                       />
-                      <Route
-                        path="auth/:pathname"
-                        element={
-                          <Suspense fallback={<PageSkeleton />}>
-                            <Login />
-                          </Suspense>
-                        }
-                      />
+                      <Route path="auth/:pathname" element={page(Login)} />
                     </>
                   )}
                   {/* OAuth consent (v0.9.5): auth-guarded but chrome-free —
@@ -181,15 +181,9 @@ export function App() {
                     path="oauth/consent"
                     element={
                       authEnabled ? (
-                        <AuthGuard>
-                          <Suspense fallback={<PageSkeleton />}>
-                            <OAuthConsentPage />
-                          </Suspense>
-                        </AuthGuard>
+                        <AuthGuard>{page(OAuthConsentPage)}</AuthGuard>
                       ) : (
-                        <Suspense fallback={<PageSkeleton />}>
-                          <OAuthConsentPage />
-                        </Suspense>
+                        page(OAuthConsentPage)
                       )
                     }
                   />
@@ -204,176 +198,60 @@ export function App() {
                       )
                     }
                   >
-                    <Route
-                      index
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Dashboard />
-                        </Suspense>
-                      }
-                    />
+                    <Route index element={page(Dashboard)} />
                     <Route
                       path="imports"
                       element={<Navigate to="/settings/sync" replace />}
                     />
-                    <Route
-                      path="playlists"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Playlists />
-                        </Suspense>
-                      }
-                    />
+                    <Route path="playlists" element={page(Playlists)} />
                     <Route
                       path="playlists/:id"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <PlaylistDetail />
-                        </Suspense>
-                      }
+                      element={page(PlaylistDetail)}
                     />
-                    <Route
-                      path="workflows"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Workflows />
-                        </Suspense>
-                      }
-                    />
+                    <Route path="workflows" element={page(Workflows)} />
                     <Route
                       path="workflows/new"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <WorkflowEditor />
-                        </Suspense>
-                      }
+                      element={page(WorkflowEditor)}
                     />
                     <Route
                       path="workflows/:id/edit"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <WorkflowEditor />
-                        </Suspense>
-                      }
+                      element={page(WorkflowEditor)}
                     />
                     <Route
                       path="workflows/:id"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <WorkflowDetail />
-                        </Suspense>
-                      }
+                      element={page(WorkflowDetail)}
                     />
                     <Route
                       path="workflows/:id/runs/:runId"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <WorkflowRunDetail />
-                        </Suspense>
-                      }
+                      element={page(WorkflowRunDetail)}
                     />
-                    <Route
-                      path="library"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Library />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="library/plays"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Plays />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="library/:id"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <TrackDetail />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="artists"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Artists />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="artists/:id"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <ArtistDetail />
-                        </Suspense>
-                      }
-                    />
+                    <Route path="library" element={page(Library)} />
+                    <Route path="library/plays" element={page(Plays)} />
+                    <Route path="library/:id" element={page(TrackDetail)} />
+                    <Route path="artists" element={page(Artists)} />
+                    <Route path="artists/:id" element={page(ArtistDetail)} />
                     <Route
                       path="settings"
                       element={<Navigate to="integrations" replace />}
                     />
                     <Route
                       path="settings/integrations"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Integrations />
-                        </Suspense>
-                      }
+                      element={page(Integrations)}
                     />
-                    <Route
-                      path="settings/sync"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Sync />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="settings/tags"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Tags />
-                        </Suspense>
-                      }
-                    />
+                    <Route path="settings/sync" element={page(Sync)} />
+                    <Route path="settings/tags" element={page(Tags)} />
                     <Route
                       path="settings/imports"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <ImportHistoryPage />
-                        </Suspense>
-                      }
+                      element={page(ImportHistoryPage)}
                     />
                     <Route
                       path="settings/assistant"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <Assistant />
-                        </Suspense>
-                      }
+                      element={page(Assistant)}
                     />
                     {authEnabled && (
-                      <Route
-                        path="settings/account"
-                        element={
-                          <Suspense fallback={<PageSkeleton />}>
-                            <Account />
-                          </Suspense>
-                        }
-                      />
+                      <Route path="settings/account" element={page(Account)} />
                     )}
-                    <Route
-                      path="chat"
-                      element={
-                        <Suspense fallback={<PageSkeleton />}>
-                          <ChatPage />
-                        </Suspense>
-                      }
-                    />
+                    <Route path="chat" element={page(ChatPage)} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Route>
                 </Routes>

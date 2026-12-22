@@ -16,7 +16,6 @@ interface ResponsiveDialogProps {
   children: ReactNode;
   /** Width of the desktop modal. The sheet always takes the full width. */
   className?: string;
-  showCloseButton?: boolean;
 }
 
 /**
@@ -56,7 +55,6 @@ export function ResponsiveDialog({
   trigger,
   children,
   className,
-  showCloseButton,
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile();
   // Radix gives the focus back only to a `trigger`, and most callers have none.
@@ -73,7 +71,6 @@ export function ResponsiveDialog({
           FIT_SCREEN_CLASS,
           isMobile ? MOBILE_SHEET_CLASS : className,
         )}
-        showCloseButton={showCloseButton}
         onCloseAutoFocus={(event) => {
           if (!openerRef.current?.isConnected) return;
           event.preventDefault();

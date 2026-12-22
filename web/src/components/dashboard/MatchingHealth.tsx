@@ -9,6 +9,7 @@ import {
   confidenceVariant,
   variantColorClass,
 } from "#/components/shared/StatusIndicator";
+import { TableCard } from "#/components/shared/TableCard";
 import { Skeleton } from "#/components/ui/skeleton";
 import {
   Table,
@@ -19,7 +20,7 @@ import {
   TableRow,
 } from "#/components/ui/table";
 import { formatCount } from "#/lib/format";
-import { cn } from "#/lib/utils";
+import { cn, numericCellClass } from "#/lib/utils";
 
 const CATEGORY_ORDER = [
   "Primary Import",
@@ -110,35 +111,33 @@ export function MatchingHealth({
                     {methods.map((method) => {
                       const variant = confidenceVariant(method.avg_confidence);
                       return (
-                        <article
-                          key={`${method.match_method}-${method.connector_name}-card`}
-                          className="flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-2"
+                        <TableCard
+                          key={`${method.match_method}-${method.connector_name}`}
+                          className="py-2"
+                          leading={
+                            <ConnectorIcon
+                              name={method.connector_name}
+                              labelHidden
+                            />
+                          }
                         >
-                          <ConnectorIcon
-                            name={method.connector_name}
-                            labelHidden
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className="truncate font-mono text-xs text-text"
-                              title={method.description}
-                            >
-                              {method.match_method}
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-[11px] text-text-muted">
-                              <span>
-                                Total {formatCount(method.total_count)}
-                              </span>
-                              <span>
-                                {health.recent_days}d{" "}
-                                {formatCount(method.recent_count)}
-                              </span>
-                              <span className={cn(variantColorClass[variant])}>
-                                Conf {method.avg_confidence.toFixed(1)}
-                              </span>
-                            </div>
+                          <p
+                            className="truncate font-mono text-xs text-text"
+                            title={method.description}
+                          >
+                            {method.match_method}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-[11px] text-text-muted">
+                            <span>Total {formatCount(method.total_count)}</span>
+                            <span>
+                              {health.recent_days}d{" "}
+                              {formatCount(method.recent_count)}
+                            </span>
+                            <span className={cn(variantColorClass[variant])}>
+                              Conf {method.avg_confidence.toFixed(1)}
+                            </span>
                           </div>
-                        </article>
+                        </TableCard>
                       );
                     })}
                   </div>
@@ -178,10 +177,10 @@ export function MatchingHealth({
                                 labelHidden
                               />
                             </TableCell>
-                            <TableCell className="text-right font-mono text-xs text-text-muted">
+                            <TableCell className={numericCellClass}>
                               {formatCount(method.total_count)}
                             </TableCell>
-                            <TableCell className="text-right font-mono text-xs text-text-muted">
+                            <TableCell className={numericCellClass}>
                               {formatCount(method.recent_count)}
                             </TableCell>
                             <TableCell className="text-right">

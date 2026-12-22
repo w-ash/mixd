@@ -33,6 +33,7 @@ import { Button } from "#/components/ui/button";
 import { DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import { IconButton } from "#/components/ui/icon-button";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { Hint } from "#/components/ui/tooltip";
 import { VersionHistory } from "#/components/workflow/VersionHistory";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
 import { useWorkflowImport } from "#/hooks/useWorkflowImport";
@@ -46,26 +47,27 @@ import { useEditorStore } from "#/stores/editor-store";
 interface ToolbarButtonProps extends ComponentProps<typeof Button> {
   Icon: LucideIcon;
   label: string;
+  /** Says more than the label. */
+  tooltip?: string;
 }
 
 /** A labelled action. Where the toolbar is narrow, only its icon shows. */
-function ToolbarButton({
-  Icon,
-  label,
-  title = label,
-  ...props
-}: ToolbarButtonProps) {
+function ToolbarButton({ Icon, label, tooltip, ...props }: ToolbarButtonProps) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="gap-1.5"
-      title={title}
-      {...props}
-    >
-      <Icon className={cn("size-3.5", Icon === Loader2 && "animate-spin")} />
-      <span className="text-xs @max-4xl/toolbar:sr-only">{label}</span>
-    </Button>
+    <Hint text={tooltip ?? label}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="gap-1.5"
+        // A tooltip that only repeats the name is no description.
+        aria-description={tooltip}
+        aria-describedby={undefined}
+        {...props}
+      >
+        <Icon className={cn("size-3.5", Icon === Loader2 && "animate-spin")} />
+        <span className="text-xs @max-4xl/toolbar:sr-only">{label}</span>
+      </Button>
+    </Hint>
   );
 }
 
@@ -234,7 +236,7 @@ export function EditorToolbar() {
           Icon={Download}
           label="Export"
           aria-label="Export workflow"
-          title="Export workflow as JSON"
+          tooltip="Export workflow as JSON"
           onClick={handleExport}
           disabled={!hasNodes}
         />
@@ -244,7 +246,7 @@ export function EditorToolbar() {
           Icon={Upload}
           label="Import"
           aria-label="Import workflow"
-          title="Import a workflow from a JSON file"
+          tooltip="Import a workflow from a JSON file"
           onClick={importer.open}
         />
         <input ref={importer.inputRef} {...importer.inputProps} />
@@ -256,7 +258,7 @@ export function EditorToolbar() {
           <ToolbarButton
             Icon={isExecuting ? Loader2 : Play}
             label={isExecuting ? "Running..." : "Run"}
-            title={
+            tooltip={
               isDirty ? "Save your changes to run the workflow" : undefined
             }
             onClick={runWorkflow}
@@ -272,7 +274,7 @@ export function EditorToolbar() {
               <ToolbarButton
                 Icon={Clock}
                 label="History"
-                title="Version history"
+                tooltip="Version history"
               />
             }
           >

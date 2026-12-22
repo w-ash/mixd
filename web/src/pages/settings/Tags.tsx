@@ -23,6 +23,7 @@ import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
+import { SearchInput } from "#/components/shared/SearchInput";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TableCard } from "#/components/shared/TableCard";
 import { Button } from "#/components/ui/button";
@@ -274,14 +275,12 @@ export function Tags() {
         onOpenChange={setBulkApplyOpen}
       />
 
-      <div className="mb-6">
-        <Input
-          type="search"
+      <div className="mb-6 max-w-sm">
+        <SearchInput
           placeholder="Filter tags…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           aria-label="Filter tags"
-          className="max-w-sm"
         />
       </div>
 

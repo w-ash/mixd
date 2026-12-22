@@ -15,7 +15,6 @@ interface PlayFeedProps {
   onEndReached?: () => void;
   /** Test harness: pre-render N rows (jsdom cannot measure). */
   initialItemCount?: number;
-  className?: string;
 }
 
 function PlayRow({
@@ -77,7 +76,6 @@ export function PlayFeed({
   groups,
   onEndReached,
   initialItemCount,
-  className,
 }: PlayFeedProps) {
   const { rows, todayLabelSet, dayKeyByRowIndex, groupCounts } = useMemo(() => {
     const rows = groups.flatMap((g) => g.rows);
@@ -111,7 +109,7 @@ export function PlayFeed({
   );
 
   return (
-    <div className={className ?? "h-[65vh]"} data-testid="play-feed">
+    <div className="h-[65vh]" data-testid="play-feed">
       <GroupedVirtuoso
         groupCounts={groupCounts}
         initialItemCount={initialItemCount}

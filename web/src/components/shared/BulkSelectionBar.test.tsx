@@ -23,16 +23,6 @@ describe("BulkSelectionBar", () => {
     expect(onClear).toHaveBeenCalledOnce();
   });
 
-  it("pluralizes an optional noun", () => {
-    const { rerender } = render(
-      <BulkSelectionBar count={1} noun="track" onClear={vi.fn()} />,
-    );
-    expect(screen.getByRole("region")).toHaveTextContent("1 track selected");
-
-    rerender(<BulkSelectionBar count={2} noun="track" onClear={vi.fn()} />);
-    expect(screen.getByRole("region")).toHaveTextContent("2 tracks selected");
-  });
-
   it("renders nothing when nothing is selected", () => {
     const { container } = render(
       <BulkSelectionBar count={0} onClear={vi.fn()} />,

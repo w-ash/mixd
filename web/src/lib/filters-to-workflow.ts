@@ -57,8 +57,6 @@ export interface SerializerMeta {
   name: string;
   /** Optional description — defaults to a computed summary. */
   description?: string;
-  /** Destination playlist name template. Defaults to `{name} {date}`. */
-  playlistName?: string;
 }
 
 const DEFAULT_LIMIT = 100;
@@ -137,12 +135,11 @@ export function filtersToWorkflowDef(
   });
 
   // === Destination ===
-  const playlistName = meta.playlistName ?? `${meta.name} {date}`;
   tasks.push({
     id: "create_playlist",
     type: "destination.create_playlist",
     config: {
-      name: playlistName,
+      name: `${meta.name} {date}`,
       description:
         meta.description ?? summarizeFilters(state, "({track_count} tracks)"),
       connector: DEFAULT_CONNECTOR,

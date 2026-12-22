@@ -2,18 +2,14 @@ import { X } from "lucide-react";
 import { Children, type ReactNode } from "react";
 
 import { Button } from "#/components/ui/button";
-import { pluralize } from "#/lib/pluralize";
 import { cn } from "#/lib/utils";
 
 interface BulkSelectionBarProps {
   /** Number of selected rows. The bar renders nothing at 0. */
   count: number;
   onClear: () => void;
-  /** Names the selected rows ("3 tracks selected"). Omit for a bare "3 selected". */
-  noun?: string;
   /** Bulk actions for the current selection, rendered between count and Clear. */
   children?: ReactNode;
-  className?: string;
 }
 
 /**
@@ -26,9 +22,7 @@ interface BulkSelectionBarProps {
 export function BulkSelectionBar({
   count,
   onClear,
-  noun,
   children,
-  className,
 }: BulkSelectionBarProps) {
   if (count === 0) return null;
 
@@ -39,12 +33,9 @@ export function BulkSelectionBar({
         "sticky bottom-4 z-20 mt-4 flex w-fit flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/40 bg-surface-elevated px-3 py-2 text-sm shadow-lg max-sm:w-auto",
         // Clears the phone and tablet navigation.
         "max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]",
-        className,
       )}
     >
-      <span className="font-display text-text">
-        {noun ? pluralize(count, noun) : count} selected
-      </span>
+      <span className="font-display text-text">{count} selected</span>
       <div
         className={cn(
           "flex gap-2 pointer-coarse:*:h-11",

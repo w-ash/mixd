@@ -17,7 +17,6 @@ interface ConfirmationDialogProps {
   description?: string;
   children?: ReactNode;
   confirmLabel: string;
-  cancelLabel?: string;
   destructive?: boolean;
   isPending?: boolean;
   disabled?: boolean;
@@ -37,7 +36,6 @@ export function ConfirmationDialog({
   description,
   children,
   confirmLabel,
-  cancelLabel = "Cancel",
   destructive = false,
   isPending = false,
   disabled = false,
@@ -54,7 +52,7 @@ export function ConfirmationDialog({
 
       <DialogFooter>
         <Button variant="outline" onClick={() => onOpenChange(false)} autoFocus>
-          {cancelLabel}
+          Cancel
         </Button>
         <Button
           variant={destructive ? "destructive" : "default"}

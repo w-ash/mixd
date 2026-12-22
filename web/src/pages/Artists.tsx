@@ -3,13 +3,11 @@ import { useCallback } from "react";
 import { Link } from "react-router";
 
 import { useListArtistsApiV1ArtistsGet } from "#/api/generated/artists/artists";
-// The generated model barrel does not yet re-export the artist schemas, so
-// this comes straight from its generated module.
-import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
+import type { ArtistSummarySchema } from "#/api/generated/model";
 import { keepPreviousRows } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { useBackLinkState } from "#/components/shared/BackLink";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
 import { ListSearchInput } from "#/components/shared/ListSearchInput";
@@ -19,6 +17,7 @@ import { QueryStates } from "#/components/shared/QueryStates";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { ResultCount } from "#/components/shared/ResultCount";
 import { SortableHead } from "#/components/shared/SortableHead";
+import { type SortOption, SortSelect } from "#/components/shared/SortSelect";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TableCard } from "#/components/shared/TableCard";
 import { TablePagination } from "#/components/shared/TablePagination";
@@ -38,7 +37,10 @@ import {
   TableRow,
 } from "#/components/ui/table";
 import { useArtistFavorite } from "#/hooks/useArtistFavorite";
-import { useArtistFilters } from "#/hooks/useArtistFilters";
+import {
+  type ArtistSortField,
+  useArtistFilters,
+} from "#/hooks/useArtistFilters";
 import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
@@ -80,11 +82,11 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
         {artist.kind && <span className="capitalize">{artist.kind}</span>}
       </div>
       {artist.connectors && artist.connectors.length > 0 && (
-        <div className="mt-2 flex gap-1">
-          {artist.connectors.map((name) => (
-            <ConnectorIcon key={name} name={name} labelHidden />
-          ))}
-        </div>
+        <ConnectorIcons
+          names={artist.connectors}
+          labelHidden
+          className="mt-2"
+        />
       )}
     </TableCard>
   );
@@ -94,6 +96,14 @@ const SCOPES = [
   { value: "all", label: "All" },
   { value: "favorites", label: "Favorites" },
 ] as const;
+
+const SORT_OPTIONS: readonly SortOption<ArtistSortField>[] = [
+  { field: "name", dir: "asc", label: "Name A–Z" },
+  { field: "name", dir: "desc", label: "Name Z–A" },
+  { field: "track_count", dir: "desc", label: "Most tracks" },
+  { field: "track_count", dir: "asc", label: "Fewest tracks" },
+  { field: "favorited_at", dir: "desc", label: "Latest favorite" },
+];
 
 /* ── Page ────────────────────────────────────────────────── */
 
@@ -147,22 +157,29 @@ export function Artists() {
       />
       <ResultCount total={total} noun="artist" />
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <ListSearchInput
-          value={searchInput}
-          onChange={(next) => setFilter("search", next)}
-          placeholder="Search artists..."
-          ariaLabel="Search artists"
-        />
+      <div className="@container mb-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <ListSearchInput
+            value={searchInput}
+            onChange={(next) => setFilter("search", next)}
+            placeholder="Search artists..."
+            ariaLabel="Search artists"
+          />
 
-        <SegmentedControl
-          label="Artist scope"
-          options={SCOPES}
-          value={filters.favorites ? "favorites" : "all"}
-          onValueChange={(scope) =>
-            setFilter("favorites", scope === "favorites")
-          }
-        />
+          <SegmentedControl
+            label="Artist scope"
+            options={SCOPES}
+            value={filters.favorites ? "favorites" : "all"}
+            onValueChange={(scope) =>
+              setFilter("favorites", scope === "favorites")
+            }
+          />
+          <SortSelect
+            label="Sort artists"
+            sort={tableSort}
+            options={SORT_OPTIONS}
+          />
+        </div>
       </div>
 
       <QueryStates
@@ -283,11 +300,11 @@ export function Artists() {
                       </TableCell>
                       {/* Sources */}
                       <TableCell className="w-24">
-                        <span className="flex justify-center gap-1">
-                          {(artist.connectors ?? []).map((name) => (
-                            <ConnectorIcon key={name} name={name} labelHidden />
-                          ))}
-                        </span>
+                        <ConnectorIcons
+                          names={artist.connectors ?? []}
+                          labelHidden
+                          className="justify-center"
+                        />
                       </TableCell>
                     </TableRow>
                   ))}

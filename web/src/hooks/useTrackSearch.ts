@@ -15,14 +15,11 @@ interface UseTrackSearchResult {
 }
 
 /**
- * Search hook using React 19's `useDeferredValue` for built-in debouncing.
- *
- * The input updates immediately (responsive typing) while the API query
- * uses `deferredSearch`, which React defers during concurrent renders.
- * This avoids firing a request on every keystroke without a manual timer.
+ * Search text for a picker. The input shows each keystroke at once, and
+ * `deferredSearch`, which the query uses, follows when React has the time.
  */
-export function useTrackSearch(initialValue = ""): UseTrackSearchResult {
-  const [search, setSearch] = useState(initialValue);
+export function useTrackSearch(): UseTrackSearchResult {
+  const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const isSearching = search !== deferredSearch;
 

@@ -19,6 +19,7 @@ import { SyncConfirmationDialog } from "#/components/shared/SyncConfirmationDial
 import { UnmatchedBadge } from "#/components/shared/UnmatchedBadge";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import { Hint } from "#/components/ui/tooltip";
 import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { formatRelativeTime } from "#/lib/format";
@@ -123,22 +124,23 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
                       )}
                       Sync
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs text-text-muted hover:text-destructive"
-                      title="Removes the sync link. Your external playlist is unchanged."
-                      disabled={deleteLinkMutation.isPending}
-                      onClick={() =>
-                        deleteLinkMutation.mutate({
-                          playlistId,
-                          linkId: link.id,
-                        })
-                      }
-                    >
-                      <Unlink className="mr-1 size-3" />
-                      Remove link
-                    </Button>
+                    <Hint text="Removes the sync link. Your external playlist is unchanged.">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-text-muted hover:text-destructive"
+                        disabled={deleteLinkMutation.isPending}
+                        onClick={() =>
+                          deleteLinkMutation.mutate({
+                            playlistId,
+                            linkId: link.id,
+                          })
+                        }
+                      >
+                        <Unlink className="mr-1 size-3" />
+                        Remove link
+                      </Button>
+                    </Hint>
                   </>
                 }
               >
@@ -148,27 +150,30 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
                     {link.connector_playlist_name ??
                       link.connector_playlist_identifier}
                   </span>
-                  <button
-                    type="button"
-                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                    title={`Click to switch to ${link.sync_direction === "push" ? "pull" : "push"}`}
-                    disabled={updateLinkMutation.isPending}
-                    onClick={() =>
-                      updateLinkMutation.mutate({
-                        playlistId,
-                        linkId: link.id,
-                        data: {
-                          sync_direction:
-                            link.sync_direction === "push" ? "pull" : "push",
-                        },
-                      })
-                    }
+                  <Hint
+                    text={`Click to switch to ${link.sync_direction === "push" ? "pull" : "push"}`}
                   >
-                    <ArrowLeftRight className="size-3 shrink-0" />
-                    <span className="whitespace-nowrap text-[11px]">
-                      {directionLabel}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                      disabled={updateLinkMutation.isPending}
+                      onClick={() =>
+                        updateLinkMutation.mutate({
+                          playlistId,
+                          linkId: link.id,
+                          data: {
+                            sync_direction:
+                              link.sync_direction === "push" ? "pull" : "push",
+                          },
+                        })
+                      }
+                    >
+                      <ArrowLeftRight className="size-3 shrink-0" />
+                      <span className="whitespace-nowrap text-[11px]">
+                        {directionLabel}
+                      </span>
+                    </button>
+                  </Hint>
                   {link.sync_status === "never_synced" ? (
                     // "Never synced" is an absence, not a status — muted text,
                     // no icon. Icon+color+text is reserved for synced/syncing/error.

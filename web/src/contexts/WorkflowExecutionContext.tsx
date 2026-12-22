@@ -22,11 +22,13 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
+import type { WorkflowRunSummarySchema } from "#/api/generated/model";
 import { type SubProgressUpdate, useWorkflowSSE } from "#/hooks/useWorkflowSSE";
 import type { NodeStatus, SSEState } from "#/lib/sse-types";
 import { afterRunStateChanged } from "#/lib/workflow-queries";
@@ -165,6 +167,27 @@ export function useWorkflowExecutionContext(): WorkflowExecutionState {
     );
   }
   return ctx;
+}
+
+/**
+ * Follow a run that is already in flight, so that a page opened during it shows
+ * its live state. Leaves the one connection alone when it has this run already,
+ * or when it is busy with another workflow.
+ */
+export function useAdoptRun(
+  workflowId: string,
+  run: WorkflowRunSummarySchema | null,
+) {
+  const {
+    adoptRun,
+    operationId,
+    workflowId: drivingWorkflowId,
+  } = useWorkflowExecutionContext();
+  useEffect(() => {
+    if (!run?.operation_id || operationId === run.operation_id) return;
+    if (operationId !== null && drivingWorkflowId !== workflowId) return;
+    adoptRun(workflowId, run.operation_id, run.id);
+  }, [run, operationId, drivingWorkflowId, workflowId, adoptRun]);
 }
 
 export function useSSELivenessContext(): SSELivenessState {

@@ -253,7 +253,6 @@ export function ImportPlaylistsConfirmDialog({
                   record={record}
                   fallbackName={p.name}
                   isActive={!isTerminal}
-                  className="border-b border-text-faint/10 last:border-b-0"
                 />
               );
             })}

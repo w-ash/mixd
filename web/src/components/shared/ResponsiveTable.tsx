@@ -18,7 +18,6 @@ interface ResponsiveTableProps {
    * + primary action.
    */
   cards: ReactNode;
-  className?: string;
 }
 
 /**
@@ -32,17 +31,9 @@ interface ResponsiveTableProps {
  * document width, so a desktop viewer mounts the table without the cards
  * running their effects first.
  */
-export function ResponsiveTable({
-  table,
-  cards,
-  className,
-}: ResponsiveTableProps) {
+export function ResponsiveTable({ table, cards }: ResponsiveTableProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const isWide = useContainerQuery(wrapperRef, TABLE_MIN_WIDTH_PX);
 
-  return (
-    <div ref={wrapperRef} className={className}>
-      {isWide ? table : cards}
-    </div>
-  );
+  return <div ref={wrapperRef}>{isWide ? table : cards}</div>;
 }

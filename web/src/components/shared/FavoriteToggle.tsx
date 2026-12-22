@@ -6,7 +6,6 @@ import { cn } from "#/lib/utils";
 export interface FavoriteToggleProps {
   isFavorited: boolean;
   onToggle: () => void;
-  disabled?: boolean;
   /** `sm` for list rows, `md` for detail headers. */
   size?: "sm" | "md";
   /** Name of the favorited entity — completes the accessible label. */
@@ -24,7 +23,6 @@ export interface FavoriteToggleProps {
 export function FavoriteToggle({
   isFavorited,
   onToggle,
-  disabled = false,
   size = "md",
   label,
 }: FavoriteToggleProps) {
@@ -35,7 +33,6 @@ export function FavoriteToggle({
       label={label ? `${action} ${label}` : action}
       size={size === "sm" ? "icon-sm" : "icon"}
       aria-pressed={isFavorited}
-      disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
         onToggle();

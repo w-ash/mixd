@@ -11,16 +11,8 @@ interface UseFilterStateOptions {
 /**
  * Shared handlers for URL-driven filter state.
  *
- * Library.tsx historically open-coded this pattern in four places
- * (setFilter, setTagFilters, handleSearchChange, onClearAll). Each call
- * site needed to: write to searchParams, drop the `page` param, and run
- * the same "reset page-local state" hook afterward. This hook centralizes
- * the URL write + page reset + onMutate callback so every call site
- * stays consistent.
- *
- * State that lives outside the URL (such as a selection) is
- * cleared by the caller's `onMutate` — keeps this hook pure with respect
- * to things it doesn't own.
+ * Every write goes to the URL, drops the `page` param, and runs `onMutate`,
+ * where the caller clears state that lives outside the URL, such as a selection.
  */
 export function useFilterState({ onMutate }: UseFilterStateOptions = {}) {
   const { searchParams, updateParams } = useUrlParams();

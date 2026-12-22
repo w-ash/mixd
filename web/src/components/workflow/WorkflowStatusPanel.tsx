@@ -1,8 +1,7 @@
 /**
  * State-aware status region at the top of the workflow detail page.
  *
- * Replaces the old loose pipeline strip + last-run card. Three states, never
- * duplicating the run-history table below it:
+ * Three states, never duplicating the run-history table below it:
  *   - ACTIVE  — a run is in flight (started here or reconnected after reload):
  *               live pipeline progress, connection liveness, and a link to the
  *               full live run. Leads with elapsed-since-start.

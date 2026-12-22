@@ -6,7 +6,7 @@ import type { LibraryTrackSchema } from "#/api/generated/model";
 import type { TrackDialogActions } from "#/components/library/useTrackDialogs";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { useBackLinkState } from "#/components/shared/BackLink";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
 import {
   PreferenceBadge,
@@ -228,11 +228,11 @@ function TrackCard({
         </div>
       )}
       {track.connector_names.length > 0 && (
-        <div className="mt-2 flex gap-1">
-          {track.connector_names.map((name) => (
-            <ConnectorIcon key={name} name={name} labelHidden />
-          ))}
-        </div>
+        <ConnectorIcons
+          names={track.connector_names}
+          labelHidden
+          className="mt-2"
+        />
       )}
     </TableCard>
   );
@@ -430,11 +430,11 @@ export function TrackTable({
                 </TableCell>
                 {/* Sources */}
                 <TableCell fit="hide-second">
-                  <span className="flex justify-center gap-1">
-                    {track.connector_names.map((name) => (
-                      <ConnectorIcon key={name} name={name} labelHidden />
-                    ))}
-                  </span>
+                  <ConnectorIcons
+                    names={track.connector_names}
+                    labelHidden
+                    className="justify-center"
+                  />
                 </TableCell>
                 <TableCell className="w-8 text-center">
                   <RowMenu track={track} actions={actions} />

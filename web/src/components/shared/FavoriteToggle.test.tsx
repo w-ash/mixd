@@ -51,24 +51,4 @@ describe("FavoriteToggle", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(onRowClick).not.toHaveBeenCalled();
   });
-
-  it("does not fire while disabled", async () => {
-    const user = userEvent.setup();
-    const onToggle = vi.fn();
-
-    renderWithProviders(
-      <FavoriteToggle
-        isFavorited={false}
-        onToggle={onToggle}
-        disabled
-        label="Bowie"
-      />,
-    );
-
-    const button = screen.getByRole("button", { name: "Favorite Bowie" });
-    expect(button).toBeDisabled();
-    await user.click(button);
-
-    expect(onToggle).not.toHaveBeenCalled();
-  });
 });

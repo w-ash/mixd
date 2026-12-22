@@ -7,13 +7,11 @@ import type {
 } from "#/hooks/useLibraryFilters";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { recencyLabel } from "#/lib/play-filters";
-import { cn } from "#/lib/utils";
 
 interface ActiveFilterChipsProps {
   filters: LibraryFilters;
   setFilter: SetLibraryFilter;
   onClearAll: () => void;
-  className?: string;
 }
 
 /**
@@ -27,7 +25,6 @@ export function ActiveFilterChips({
   filters,
   setFilter,
   onClearAll,
-  className,
 }: ActiveFilterChipsProps) {
   const chips: React.ReactNode[] = [];
 
@@ -130,10 +127,7 @@ export function ActiveFilterChips({
 
   return (
     <section
-      className={cn(
-        "mb-4 flex flex-wrap items-center gap-2 text-xs",
-        className,
-      )}
+      className="mb-4 flex flex-wrap items-center gap-2 text-xs"
       aria-label="Active filters"
     >
       {chips}

@@ -1,19 +1,7 @@
-import {
-  CircleUser,
-  History,
-  ListMusic,
-  type LucideIcon,
-  Play,
-  Plug,
-  RefreshCw,
-  Settings as SettingsIcon,
-  Sparkles,
-  Tag,
-  Users,
-} from "lucide-react";
+import { ListMusic, Play, Settings as SettingsIcon, Users } from "lucide-react";
 import { NavLink } from "react-router";
 
-import { authEnabled } from "#/api/auth";
+import { type AppLink, SETTINGS_LINKS } from "#/components/layout/nav-links";
 import { ThemeToggle } from "#/components/layout/ThemeToggle";
 import { Sheet } from "#/components/ui/sheet";
 import { cn } from "#/lib/utils";
@@ -23,24 +11,11 @@ const linkClass =
 const activeClass = "bg-surface text-primary";
 const inactiveClass = "text-text hover:bg-surface";
 
-interface SheetLink {
-  to: string;
-  label: string;
-  Icon: LucideIcon;
-}
-
-const SHEET_LINKS: readonly SheetLink[] = [
+const SHEET_LINKS: readonly AppLink[] = [
   { to: "/library/plays", label: "Plays", Icon: Play },
   { to: "/artists", label: "Artists", Icon: Users },
   { to: "/playlists", label: "Playlists", Icon: ListMusic },
-  { to: "/settings/integrations", label: "Integrations", Icon: Plug },
-  { to: "/settings/assistant", label: "Assistant", Icon: Sparkles },
-  { to: "/settings/sync", label: "Sync", Icon: RefreshCw },
-  { to: "/settings/tags", label: "Tags", Icon: Tag },
-  { to: "/settings/imports", label: "Import History", Icon: History },
-  ...(authEnabled
-    ? [{ to: "/settings/account", label: "Account", Icon: CircleUser }]
-    : []),
+  ...SETTINGS_LINKS,
 ];
 
 interface MobileMoreSheetProps {

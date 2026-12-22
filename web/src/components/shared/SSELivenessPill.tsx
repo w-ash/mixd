@@ -49,11 +49,7 @@ function tierFor(elapsedMs: number): Tier {
   return "neutral";
 }
 
-interface SSELivenessPillProps {
-  className?: string;
-}
-
-export function SSELivenessPill({ className }: SSELivenessPillProps) {
+export function SSELivenessPill() {
   const { sseState, lastEventAt } = useSSELivenessContext();
   // The timestamp this component counts from, or null when it renders nothing.
   // Deciding first means the silent states schedule no interval at all.
@@ -73,10 +69,7 @@ export function SSELivenessPill({ className }: SSELivenessPillProps) {
       <div
         role="alert"
         aria-live="polite"
-        className={cn(
-          "rounded-md border border-status-warning/40 bg-status-warning/5 px-3 py-2 font-display text-xs text-status-warning",
-          className,
-        )}
+        className="rounded-md border border-status-warning/40 bg-status-warning/5 px-3 py-2 font-display text-xs text-status-warning"
       >
         No update for {formatElapsed(elapsed)}. Checking…
       </div>
@@ -98,7 +91,6 @@ export function SSELivenessPill({ className }: SSELivenessPillProps) {
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-display text-[10px] uppercase tracking-wide",
         styles.pill,
-        className,
       )}
     >
       <span

@@ -26,7 +26,10 @@ import {
   NodeExecutionRow,
 } from "#/components/workflow/run-detail/NodeExecutionRow";
 import { OutputTracksTable } from "#/components/workflow/run-detail/OutputTracksTable";
-import { useWorkflowExecutionContext } from "#/contexts/WorkflowExecutionContext";
+import {
+  useAdoptRun,
+  useWorkflowExecutionContext,
+} from "#/contexts/WorkflowExecutionContext";
 import { useActiveRun } from "#/hooks/useActiveRuns";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import { useWorkflowExecution } from "#/hooks/useWorkflowExecution";
@@ -75,16 +78,12 @@ export function WorkflowRunDetail() {
 
   // Server truth for "is a run in flight on this workflow".
   const { data: activeRun = null } = useActiveRun(workflowId);
-  const {
-    adoptRun,
-    operationId,
-    workflowId: drivingWorkflowId,
-    nodeStatuses: liveNodeStatuses,
-  } = useWorkflowExecutionContext();
+  const { workflowId: drivingWorkflowId, nodeStatuses: liveNodeStatuses } =
+    useWorkflowExecutionContext();
 
   // This page is scoped to one run, so it only goes live when the in-flight run
   // IS this run — opening an old run while a newer one streams must not hijack
-  // the connection. Mirrors the reconnect guard on the workflow detail page.
+  // the connection.
   const isThisRunLive = activeRun !== null && activeRun.id === runIdStr;
 
   // Whether the SSE node statuses in context actually describe THIS run. The
@@ -108,21 +107,7 @@ export function WorkflowRunDetail() {
     wasLive.current = isThisRunLive;
   }, [isThisRunLive, queryClient]);
 
-  useEffect(() => {
-    if (!isThisRunLive || !activeRun) return;
-    const opId = activeRun.operation_id;
-    if (!opId) return;
-    if (operationId === opId) return;
-    if (operationId !== null && drivingWorkflowId !== workflowId) return;
-    adoptRun(workflowId, opId, activeRun.id);
-  }, [
-    isThisRunLive,
-    activeRun,
-    operationId,
-    drivingWorkflowId,
-    workflowId,
-    adoptRun,
-  ]);
+  useAdoptRun(workflowId, isThisRunLive ? activeRun : null);
 
   const run = data?.status === 200 ? data.data : undefined;
   const nodes = useMemo(() => run?.nodes ?? [], [run]);

@@ -27,6 +27,7 @@ import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TablePagination } from "#/components/shared/TablePagination";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
+import { Hint } from "#/components/ui/tooltip";
 import { useLibraryFilters } from "#/hooks/useLibraryFilters";
 import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
@@ -167,21 +168,24 @@ export function Library() {
           <FilterPanelChevron expanded={filterPanelOpen} />
         </Button>
 
-        <Button
-          type="button"
-          variant="outline"
-          disabled={mappableCount === 0}
-          onClick={() => setSaveWorkflowOpen(true)}
-          title={
+        <Hint
+          text={
             mappableCount === 0
               ? "Apply a preference, liked, source, or tag filter first"
               : "Save the current filters as a reusable workflow"
           }
-          className="gap-2"
         >
-          <Bookmark className="size-3.5" />
-          Save as Workflow
-        </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={mappableCount === 0}
+            onClick={() => setSaveWorkflowOpen(true)}
+            className="gap-2"
+          >
+            <Bookmark className="size-3.5" />
+            Save as Workflow
+          </Button>
+        </Hint>
       </div>
 
       <LibraryFilterPanel

@@ -291,12 +291,10 @@ export function Playlists() {
             placeholder="Search playlists..."
             ariaLabel="Search playlists"
           />
-          {/* `ResponsiveTable` shows a table, with sortable headers, from 672px. */}
           <SortSelect
             label="Sort playlists"
             sort={tableSort}
             options={SORT_OPTIONS}
-            className="w-38 @min-[672px]:hidden"
           />
         </div>
       </div>

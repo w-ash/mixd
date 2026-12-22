@@ -6,7 +6,7 @@ import {
 } from "#/api/generated/plays/plays";
 import { STALE } from "#/api/query-client";
 import { PlaysBarChart } from "#/components/plays/PlaysBarChart";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
+import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import {
   browserTimezone,
   formatDateTime,
@@ -69,11 +69,11 @@ export function TrackPlaysSection({
               >
                 {formatRelativeTime(event.played_at)}
               </span>
-              <span className="flex shrink-0 gap-1">
-                {event.source_services.map((service) => (
-                  <ConnectorIcon key={service} name={service} labelHidden />
-                ))}
-              </span>
+              <ConnectorIcons
+                names={event.source_services}
+                labelHidden
+                className="shrink-0"
+              />
             </li>
           ))}
         </ul>

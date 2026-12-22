@@ -82,8 +82,7 @@ describe("Library", () => {
 
   it("renders empty state when no tracks exist", async () => {
     overrideTracks([]);
-    // Empty-state copy is now derived from the backend's connector list
-    // (replacing the old hardcoded "Spotify or Last.fm" string).
+    // The copy names the services that the backend lists.
     server.use(
       http.get("*/api/v1/connectors", () =>
         HttpResponse.json(

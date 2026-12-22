@@ -38,10 +38,9 @@ function stubMeasuredWidth(width: number) {
   } as DOMRect);
 }
 
-function renderTable(className?: string) {
+function renderTable() {
   return render(
     <ResponsiveTable
-      className={className}
       table={<div data-testid="table-slot">table</div>}
       cards={<div data-testid="cards-slot">cards</div>}
     />,
@@ -74,12 +73,5 @@ describe("ResponsiveTable", () => {
 
     expect(screen.getByTestId("table-slot")).toBeInTheDocument();
     expect(screen.queryByTestId("cards-slot")).not.toBeInTheDocument();
-  });
-
-  it("forwards className to the container", () => {
-    stubMeasuredWidth(0);
-    const { container } = renderTable("custom-class");
-
-    expect(container.firstChild).toHaveClass("custom-class");
   });
 });

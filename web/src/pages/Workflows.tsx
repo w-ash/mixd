@@ -66,8 +66,7 @@ export function Workflows() {
   const runningWorkflowIds = useActiveRunWorkflowIds();
   const localRunWorkflowId = ctx.isExecuting ? ctx.workflowId : null;
 
-  // Templates live in the gallery now, not the list — this is purely the
-  // user's own, editable workflows.
+  // The user's own, editable workflows. Templates are in the gallery.
   const { data, isLoading, isFetching, isLoadingError, error } =
     useListWorkflowsApiV1WorkflowsGet(
       { limit, offset },
