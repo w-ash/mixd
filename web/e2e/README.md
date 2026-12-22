@@ -1,15 +1,69 @@
 # mixd web E2E tests
 
-Playwright end-to-end suite. See `web/.claude/rules/web-e2e-patterns.md` for
+Playwright end-to-end suite. See `.claude/rules/web-e2e-patterns.md` for
 file-layout, mocking, and assertion conventions.
 
-## Two configs
+## Configs
 
 - **`web/playwright.config.ts`** (default) — runs without auth (no
   `VITE_NEON_AUTH_URL`). Excludes `auth-*.spec.ts` via `testIgnore`. Used by
   `pnpm test:e2e` and the `web-e2e` CI job.
 - **`web/playwright-auth.config.ts`** — runs with auth enabled, mocked via
   `page.route()`. Used by `pnpm test:e2e:auth`.
+- **`web/playwright-audit.config.ts`** — runs `*.audit.spec.ts` only, on top of
+  the default config. Used by `pnpm test:e2e:audit`. Never runs in CI.
+
+The default and audit configs start Vite at `E2E_BASE_URL`, or reuse the server
+already there. The default is `http://localhost:5173`. Give each worktree its own
+port, or its tests run against another worktree's code.
+
+## Mocked data
+
+`fixtures/scenarios.ts` exports `populatedApp`, the whole API for a user with a full
+library. A spec spreads its own endpoints over it:
+
+```ts
+await openPage(page, {
+  path: "/library",
+  theme: "dark",
+  mocks: {
+    ...populatedApp,
+    "PUT /tracks/{track_id}/preference": ({ params, body }) => {
+      saved.push([params.track_id, body]); // assert on this later
+      return json(body);
+    },
+  },
+});
+```
+
+- An endpoint is spelled as in `openapi.json`, without `/api/v1`. The Vitest file
+  `src/test/e2e-fixtures.test.ts` fails on one that the API doesn't have.
+- An answer is `json`, `errorRes`, `pending`, `sse`, `paged`, or a function of the
+  request (`fixtures/route-mock.ts`). An unmocked call gets a 404.
+- `playlistDetail([], makeEntries(5000))` makes a playlist of any size.
+
+`helpers.ts` holds `openPage` and the design checks: `expectAccessible`,
+`expectNoSideScroll`, and `expectNothingMoved`.
+
+## Page audit
+
+`pages.audit.spec.ts` captures every entry of `SCENARIOS` at 390, 820, 1280, and
+1440 px, light and dark, into the gitignored `e2e/__audit__/<page>/`. It then runs
+the accessibility and side-scroll checks, so a failed test still has its image.
+
+```bash
+# One state, one width, one theme, on this worktree's own port
+E2E_BASE_URL=http://localhost:5181 \
+  pnpm --prefix web test:e2e:audit --grep "library/full 1280 dark"
+```
+
+To add a state, append to `SCENARIOS`. `mocks` lists only what differs from
+`populatedApp`, `act` drives the page first, and `region` captures one element in
+place of the page:
+
+```ts
+{ name: "library/filters-open", path: "/library", act: openFilters },
+```
 
 ## Visual regression
 
@@ -94,16 +148,15 @@ PNGs that don't match CI font rendering will fail review.
 ### Adding a route to the visual suite
 
 Append to the `ROUTES` array in `visual.spec.ts`. Each entry generates
-`{slug}-{theme}.png` for every theme. `mockApi` answers every `/api/v1/`
-request (unmocked ones get a 404, and `/settings` sets the theme); if the
-route needs real API data (track lists, playlist data, etc.), add a fulfil
-for its endpoint there.
+`{slug}-{theme}.png` for every theme, from `populatedApp`. If the route reads an
+endpoint that has no fixture yet, add one there.
 
 ## Running
 
 ```bash
 pnpm --prefix web test:e2e           # default config (includes visual.spec.ts)
 pnpm --prefix web test:e2e:auth      # auth flows only
+pnpm --prefix web test:e2e:audit     # page audit → e2e/__audit__/
 pnpm --prefix web exec playwright test --update-snapshots  # regenerate (CI only — see above)
 pnpm --prefix web exec playwright test --ui  # interactive runner
 ```

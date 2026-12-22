@@ -1,0 +1,232 @@
+/** Connected services, and what the Settings pages show about them. */
+import type {
+  CheckpointStatusSchema,
+  ConnectorMetadataSchema,
+  ImportQueueEntrySchema,
+  ImportQueueResponse,
+  OperationRunDetailSchema,
+  OperationRunListResponse,
+  OperationRunSummarySchema,
+  PlayPollingResponse,
+  SyncTargetListResponse,
+  SyncTargetSchemaId,
+} from "../../src/api/generated/model";
+import { makeConnectorMetadata } from "../../src/test/factories";
+import { daysAgo, fixtureId, hoursAgo } from "./atoms";
+import { type ApiMocks, json } from "./route-mock";
+
+const CONNECTORS: ConnectorMetadataSchema[] = [
+  makeConnectorMetadata({
+    name: "spotify",
+    connected: true,
+    account_name: "listener",
+    last_synced_at: hoursAgo(3),
+  }),
+  makeConnectorMetadata({
+    name: "lastfm",
+    connected: true,
+    account_name: "listener_fm",
+    last_synced_at: hoursAgo(9),
+  }),
+  makeConnectorMetadata({
+    name: "apple_music",
+    connected: true,
+    auth_error: "reauth_required",
+  }),
+  makeConnectorMetadata({ name: "tidal" }),
+  makeConnectorMetadata({ name: "discogs" }),
+  makeConnectorMetadata({ name: "musicbrainz", connected: true }),
+];
+
+const SYNC_TARGETS: SyncTargetListResponse = {
+  data: (
+    [
+      ["lastfm:plays", "Last.fm plays"],
+      ["apple:plays", "Apple Music plays"],
+      ["spotify:likes", "Spotify likes"],
+      ["lastfm:likes", "Last.fm likes"],
+      ["spotify:plays", "Spotify plays"],
+    ] satisfies [SyncTargetSchemaId, string][]
+  ).map(([id, label]) => {
+    const service = id.split(":")[0];
+    return {
+      id,
+      label,
+      service: service === "apple" ? "apple_music" : service,
+      self_managed: id === "spotify:plays",
+      available: true,
+      blocked_reason: null,
+    };
+  }),
+};
+
+const CHECKPOINTS: CheckpointStatusSchema[] = [
+  {
+    service: "spotify",
+    entity_type: "plays",
+    last_sync_timestamp: hoursAgo(3),
+    has_previous_sync: true,
+    last_polled_at: hoursAgo(0.2),
+    effective_interval_seconds: 1_800,
+    poll_health: "healthy",
+  },
+  {
+    service: "lastfm",
+    entity_type: "plays",
+    last_sync_timestamp: hoursAgo(9),
+    has_previous_sync: true,
+  },
+  {
+    service: "spotify",
+    entity_type: "likes",
+    last_sync_timestamp: daysAgo(2),
+    has_previous_sync: true,
+    local_count: 4_190,
+    remote_total: 4_212,
+  },
+];
+
+// ─── Spotify export queue ────────────────────────────────────────────────────
+
+/** One export file. */
+const queueEntry = (
+  position: number,
+  overrides: Partial<ImportQueueEntrySchema> = {},
+): ImportQueueEntrySchema => ({
+  filename: `Streaming_History_Audio_${2014 + position}_${position}.json`,
+  position,
+  status: "queued",
+  operation_id: null,
+  run_id: null,
+  size_bytes: 4_000_000,
+  started_at: null,
+  settled_at: null,
+  counts: null,
+  ...overrides,
+});
+
+const settled = (
+  position: number,
+  plays: number,
+  overrides: Partial<ImportQueueEntrySchema> = {},
+): ImportQueueEntrySchema =>
+  queueEntry(position, {
+    status: "complete",
+    operation_id: `op-${position}`,
+    run_id: `run-${position}`,
+    started_at: hoursAgo(0.5 - position * 0.05),
+    settled_at: hoursAgo(0.45 - position * 0.05),
+    counts: { track_plays: plays },
+    ...overrides,
+  });
+
+const failedEntry = settled(2, 0, {
+  status: "error",
+  counts: { error_message: "malformed JSON at line 8814" },
+});
+
+const queue = (entries: ImportQueueEntrySchema[] | null): ApiMocks => ({
+  "GET /imports/spotify/history/queue": json({
+    queue: entries && {
+      queue_id: "queue-1",
+      operation_id: "drain-op",
+      started_at: hoursAgo(0.5),
+      entries,
+    },
+  } satisfies ImportQueueResponse),
+});
+
+/** The keys are state names in the page audit. */
+export const queueStates = {
+  fresh: queue([queueEntry(0), queueEntry(1), queueEntry(2)]),
+  "mid-drain": queue([
+    settled(0, 14_208),
+    settled(1, 11_940),
+    failedEntry,
+    settled(3, 0, { status: "running", settled_at: null, counts: null }),
+    queueEntry(4),
+    queueEntry(5),
+  ]),
+  "drained-with-failure": queue([
+    settled(0, 14_208),
+    settled(1, 11_940),
+    failedEntry,
+    settled(3, 9_120),
+    settled(4, 7_400),
+    settled(5, 7_400),
+  ]),
+} satisfies Record<string, ApiMocks>;
+
+// ─── Import history ──────────────────────────────────────────────────────────
+
+const run = (
+  n: number,
+  overrides: Partial<OperationRunSummarySchema>,
+): OperationRunSummarySchema => ({
+  id: fixtureId("operation", n),
+  operation_id: `op-history-${n}`,
+  operation_type: "import_lastfm_history",
+  started_at: hoursAgo(n * 19),
+  ended_at: hoursAgo(n * 19 - 0.1),
+  status: "complete",
+  counts: { track_plays: 212, connector_plays: 230 },
+  retryable: false,
+  initiated_by: "user",
+  issue_count: 0,
+  touched: [],
+  ...overrides,
+});
+
+const OPERATION_RUNS: OperationRunSummarySchema[] = [
+  run(1, { trigger_detail: "web", operation_type: "import_spotify_recent" }),
+  run(2, {
+    status: "partial",
+    operation_type: "import_spotify_likes",
+    counts: { imported: 118, already_liked: 4_072 },
+    issue_count: 2,
+    retryable: true,
+  }),
+  run(3, {
+    status: "error",
+    operation_type: "import_connector_playlists",
+    counts: {},
+    issue_count: 1,
+  }),
+  run(4, { initiated_by: "assistant" }),
+  run(5, { status: "cancelled", operation_type: "artist_enrichment" }),
+  run(6, { operation_type: "import_spotify_history" }),
+];
+
+const PARTIAL_RUN: OperationRunDetailSchema = {
+  ...OPERATION_RUNS[1],
+  issues: [
+    { track: "Untitled Demo 4 — Wren Okafor", reason: "no_match" },
+    { track: "Copper Wire — Static Orchard", reason: "rate_limited" },
+  ],
+};
+
+export const PARTIAL_RUN_ID = PARTIAL_RUN.id;
+
+export const serviceMocks: ApiMocks = {
+  ...queue(null),
+  "GET /health": json({ status: "ok", version: "0.0.0" }),
+  "GET /assistant/status": json({ connected: true, source: "user" }),
+  "GET /connectors": json(CONNECTORS),
+  "GET /connectors/{service}/play-polling": json({
+    enabled: true,
+    interval_minutes: 30,
+    next_run_at: hoursAgo(-0.3),
+  } satisfies PlayPollingResponse),
+  "GET /imports/checkpoints": json(CHECKPOINTS),
+  "GET /sync/targets": json(SYNC_TARGETS),
+  // The app-wide badge asks for `status=running`: no run is, so it stays hidden.
+  "GET /operation-runs": ({ query }) => {
+    const status = query.get("status");
+    return json({
+      data: OPERATION_RUNS.filter((r) => !status || r.status === status),
+      limit: 20,
+      next_cursor: null,
+    } satisfies OperationRunListResponse);
+  },
+  "GET /operation-runs/{run_id}": json(PARTIAL_RUN),
+};

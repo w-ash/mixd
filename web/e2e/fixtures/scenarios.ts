@@ -1,0 +1,254 @@
+/**
+ * Every state that the page audit captures.
+ *
+ * To add one, append an entry: the name is `page/state`, and `mocks` change only
+ * what differs from {@link populatedApp}. Run it with `--grep "page/state"`.
+ */
+import type { Locator, Page } from "@playwright/test";
+import { artistMocks } from "./artists";
+import { fixtureId } from "./atoms";
+import { CHAT_QUESTIONS, chatMocks } from "./chat";
+import { dashboardMocks, emptyDashboard } from "./dashboard";
+import {
+  linkStates,
+  pageStates,
+  playlistDetailMocks,
+  syncDialogStates,
+} from "./playlist-detail";
+import { playlistMocks } from "./playlists";
+import { emptyPlays, playMocks } from "./plays";
+import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
+import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
+import { LIBRARY, makeTrackDetail, trackMocks } from "./tracks";
+import { RUN_ID, WF_A, workflowMocks } from "./workflows";
+
+/** The whole API for a user with a full library. Every page renders from it. */
+export const populatedApp: ApiMocks = {
+  ...serviceMocks,
+  ...dashboardMocks,
+  ...trackMocks,
+  ...playMocks,
+  ...artistMocks,
+  ...playlistMocks,
+  ...playlistDetailMocks,
+  ...workflowMocks,
+  ...chatMocks,
+};
+
+interface Scenario {
+  /** `page/state`. It names the test and the image. */
+  name: string;
+  path: string;
+  /** Endpoints that differ from {@link populatedApp}. */
+  mocks?: ApiMocks;
+  /** Runs on the settled page, before the capture. */
+  act?: (page: Page) => Promise<unknown>;
+  /** Capture only this element. The default is the full page. */
+  region?: (page: Page) => Locator;
+  /** Widths to capture, when the state exists only at some of them. */
+  widths?: readonly number[];
+}
+
+/** Below 1024 px the app shows its mobile shell. */
+const MOBILE_SHELL = [390, 820];
+
+// ─── Interactions ────────────────────────────────────────────────────────────
+
+const dialog = (page: Page) => page.getByRole("dialog");
+
+const openDialog = (button: string | RegExp) => async (page: Page) => {
+  await page.getByRole("button", { name: button }).first().click();
+  await dialog(page).waitFor();
+};
+
+const openFilters = async (page: Page) => {
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByLabel("Filter by play count").waitFor();
+};
+
+const selectTwoTracks = async (page: Page) => {
+  for (const track of LIBRARY.slice(0, 2)) {
+    await page
+      .getByRole("checkbox", { name: `Select ${track.title}`, exact: true })
+      .filter({ visible: true })
+      .click();
+  }
+};
+
+const holdConversation = async (page: Page) => {
+  const input = page.getByPlaceholder("Ask about your music…");
+  for (const question of CHAT_QUESTIONS) {
+    await input.fill(question);
+    await input.press("Enter");
+    await page.getByText(question).waitFor();
+    // The input unlocks when the answer is complete.
+    await page.getByRole("button", { name: "Send message" }).waitFor();
+  }
+};
+
+const exportCard = (page: Page) =>
+  page
+    .getByText("Spotify Data Export")
+    .locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+
+// ─── Scenarios ───────────────────────────────────────────────────────────────
+
+const SERVER_ERROR = errorRes(400, "BAD_REQUEST", "The request failed");
+
+/** The standard states of a page whose content comes from one endpoint. */
+const readStates = (
+  page: string,
+  path: string,
+  endpoint: keyof ApiMocks,
+  empty?: ApiMocks,
+): Scenario[] => [
+  { name: `${page}/full`, path },
+  { name: `${page}/loading`, path, mocks: { [endpoint]: pending() } },
+  { name: `${page}/error`, path, mocks: { [endpoint]: SERVER_ERROR } },
+  ...(empty ? [{ name: `${page}/empty`, path, mocks: empty }] : []),
+];
+
+/** One scenario for each entry of a state map; `prefix` ends in `page/`. */
+const eachState = (
+  prefix: string,
+  states: Record<string, ApiMocks>,
+  rest: Omit<Scenario, "name" | "mocks">,
+): Scenario[] =>
+  Object.entries(states).map(([state, mocks]) => ({
+    name: `${prefix}${state}`,
+    mocks,
+    ...rest,
+  }));
+
+const TRACK = `/library/${LIBRARY[0].id}`;
+const ARTIST = `/artists/${fixtureId("artist", 1)}`;
+const PLAYLIST = `/playlists/${fixtureId("playlist", 1)}`;
+const WORKFLOW = `/workflows/${WF_A}`;
+
+export const SCENARIOS: Scenario[] = [
+  ...readStates("dashboard", "/", "GET /stats/dashboard", emptyDashboard),
+
+  ...readStates("library", "/library", "GET /tracks", {
+    "GET /tracks": paged([]),
+  }),
+  { name: "library/filters-open", path: "/library", act: openFilters },
+  { name: "library/two-selected", path: "/library", act: selectTwoTracks },
+
+  ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
+  {
+    name: "track-detail/few-plays",
+    path: TRACK,
+    mocks: {
+      "GET /tracks/{track_id}": json(
+        makeTrackDetail({ play_summary: { total_plays: 3 } }),
+      ),
+    },
+  },
+
+  ...readStates("plays", "/library/plays", "GET /plays", emptyPlays),
+  {
+    name: "plays/date-range",
+    path: "/library/plays?from=2026-08-01T00%3A00%3A00Z&to=2026-08-08T00%3A00%3A00Z",
+  },
+  {
+    name: "plays/more-sheet",
+    path: "/library/plays",
+    widths: MOBILE_SHELL,
+    act: openDialog(/more/i),
+  },
+
+  ...readStates("artists", "/artists", "GET /artists", {
+    "GET /artists": paged([]),
+  }),
+  ...readStates("artist-detail", ARTIST, "GET /artists/{artist_id}"),
+
+  ...readStates("playlists", "/playlists", "GET /playlists", {
+    "GET /playlists": paged([]),
+  }),
+  {
+    name: "playlists/import-picker",
+    path: "/playlists",
+    act: openDialog(/^Import from/),
+    region: dialog,
+  },
+  {
+    name: "playlists/create",
+    path: "/playlists",
+    act: openDialog("New Playlist"),
+    region: dialog,
+  },
+
+  ...readStates("playlist-detail", PLAYLIST, "GET /playlists/{playlist_id}"),
+  ...eachState("playlist-detail/", pageStates, { path: PLAYLIST }),
+  ...eachState("playlist-detail/links-", linkStates, { path: PLAYLIST }),
+  {
+    name: "playlist-detail/dialog-edit",
+    path: PLAYLIST,
+    act: openDialog("Edit"),
+    region: dialog,
+  },
+  {
+    name: "playlist-detail/dialog-delete",
+    path: PLAYLIST,
+    act: openDialog("Delete"),
+    region: dialog,
+  },
+  {
+    name: "playlist-detail/dialog-link",
+    path: PLAYLIST,
+    act: openDialog("Link Playlist"),
+    region: dialog,
+  },
+  ...eachState("playlist-detail/sync-", syncDialogStates, {
+    path: PLAYLIST,
+    act: openDialog(/^sync/i),
+    region: dialog,
+  }),
+
+  ...readStates("workflows", "/workflows", "GET /workflows", {
+    "GET /workflows": paged([]),
+  }),
+  {
+    name: "workflows/templates",
+    path: "/workflows",
+    act: openDialog("From template"),
+    region: dialog,
+  },
+  ...readStates("workflow-detail", WORKFLOW, "GET /workflows/{workflow_id}"),
+  { name: "workflow-editor/full", path: `${WORKFLOW}/edit` },
+  ...readStates(
+    "workflow-run",
+    `${WORKFLOW}/runs/${RUN_ID}`,
+    "GET /workflows/{workflow_id}/runs/{run_id}",
+  ),
+
+  ...readStates(
+    "settings-integrations",
+    "/settings/integrations",
+    "GET /connectors",
+  ),
+  { name: "settings-assistant/full", path: "/settings/assistant" },
+  { name: "settings-sync/full", path: "/settings/sync" },
+  ...eachState("settings-sync/queue-", queueStates, {
+    path: "/settings/sync",
+    region: exportCard,
+  }),
+  ...readStates("settings-tags", "/settings/tags", "GET /tags", {
+    "GET /tags": json([]),
+  }),
+  ...readStates(
+    "settings-imports",
+    "/settings/imports",
+    "GET /operation-runs",
+    {
+      "GET /operation-runs": json({ data: [], limit: 20, next_cursor: null }),
+    },
+  ),
+  {
+    name: "settings-imports/run-open",
+    path: `/settings/imports?run=${PARTIAL_RUN_ID}`,
+  },
+
+  { name: "chat/empty", path: "/chat" },
+  { name: "chat/conversation", path: "/chat", act: holdConversation },
+];

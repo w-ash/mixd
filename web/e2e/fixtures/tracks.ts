@@ -1,0 +1,333 @@
+/**
+ * The library: 25 invented tracks that cover every way a row can look, plus the
+ * Track Detail and tag payloads derived from them.
+ */
+import type {
+  LibraryTrackSchema,
+  TagSummarySchema,
+  TrackDetailSchema,
+  TrackFacetsSchema,
+  TrackSummarySchema,
+} from "../../src/api/generated/model";
+import { PREFERENCE_STATES } from "../../src/lib/filters-to-workflow";
+import { daysAgo, fixtureId, hoursAgo } from "./atoms";
+import { PLAYLISTS } from "./playlists";
+import { type ApiMocks, json, paged } from "./route-mock";
+
+type RowState = Partial<
+  Pick<
+    LibraryTrackSchema,
+    | "connector_names"
+    | "is_liked"
+    | "preference"
+    | "tags"
+    | "total_plays"
+    | "last_played"
+  >
+>;
+
+let rowCount = 0;
+function row(
+  title: string,
+  artists: string | string[],
+  album: string | null,
+  seconds: number | null,
+  state: RowState = {},
+): LibraryTrackSchema {
+  rowCount += 1;
+  return {
+    id: fixtureId("track", rowCount),
+    title,
+    artists: [artists].flat().map((name) => ({ name })),
+    album,
+    duration_ms: seconds === null ? null : seconds * 1000,
+    isrc: null,
+    connector_names: ["spotify"],
+    is_liked: false,
+    preference: null,
+    tags: [],
+    total_plays: 0,
+    last_played: null,
+    ...state,
+  };
+}
+
+const SPOTIFY_LASTFM = ["spotify", "lastfm"];
+
+export const LIBRARY: LibraryTrackSchema[] = [
+  row("Glass Harbour", "Mira Solene", "Tidal Rooms", 214, {
+    connector_names: ["spotify", "lastfm", "apple_music", "musicbrainz"],
+    is_liked: true,
+    preference: "star",
+    tags: ["mood:hypnotic", "energy:low", "context:late night", "autumn"],
+    total_plays: 143,
+    last_played: hoursAgo(3),
+  }),
+  row(
+    "Everything We Carried Across the Frozen River (Live at the Old Grain Exchange, Extended Orchestral Version)",
+    [
+      "The Northern Correspondence Ensemble",
+      "Ada Quillfeather",
+      "Tomasz Brzezinski-Lindqvist",
+    ],
+    "Letters Home: The Complete Winter Sessions, Volumes One Through Four",
+    1127,
+    {
+      connector_names: SPOTIFY_LASTFM,
+      is_liked: true,
+      preference: "yah",
+      tags: ["mood:melancholy", "instrumental"],
+      total_plays: 1204,
+      last_played: hoursAgo(5),
+    },
+  ),
+  row("Kelp", "Halden Fjord", "Low Water", 372, {
+    connector_names: ["lastfm"],
+    preference: "yah",
+    total_plays: 47,
+    last_played: daysAgo(2),
+  }),
+  row("Night Bus to Anywhere", "Paper Lanterns", "Night Bus", 198, {
+    connector_names: SPOTIFY_LASTFM,
+    is_liked: true,
+    preference: "star",
+    tags: ["energy:high"],
+    total_plays: 88,
+    last_played: daysAgo(1),
+  }),
+  row("Rust & Honey", ["Odessa Vane", "Cal Merrow"], "Rust & Honey", 243, {
+    preference: "hmm",
+    total_plays: 3,
+    last_played: daysAgo(41),
+  }),
+  row("Untitled Demo 4", "Wren Okafor", null, null),
+  row("Sodium Lights", "Velour Arcade", "Afterimage", 226, {
+    connector_names: SPOTIFY_LASTFM,
+    is_liked: true,
+    tags: ["energy:high", "context:driving"],
+    total_plays: 61,
+    last_played: daysAgo(4),
+  }),
+  row("The Long Exhale", "Mira Solene", "Tidal Rooms", 407, {
+    preference: "star",
+    tags: ["mood:hypnotic", "energy:low"],
+    total_plays: 72,
+    last_played: daysAgo(6),
+  }),
+  row("Copper Wire", "Static Orchard", "Copper Wire", 181, {
+    connector_names: ["apple_music"],
+    preference: "nah",
+    total_plays: 1,
+    last_played: daysAgo(800),
+  }),
+  row("Every Window in the City", "Paper Lanterns", "Night Bus", 254, {
+    connector_names: SPOTIFY_LASTFM,
+    total_plays: 29,
+    last_played: daysAgo(12),
+  }),
+  row("Saltmarsh", "Halden Fjord", "Low Water", 519, {
+    connector_names: ["lastfm"],
+    tags: ["mood:hypnotic"],
+    total_plays: 18,
+    last_played: daysAgo(35),
+  }),
+  row("Hold Music", "Dial Tone Romance", "Please Stay on the Line", 163, {
+    preference: "hmm",
+    tags: ["context:dinner"],
+    total_plays: 7,
+    last_played: daysAgo(63),
+  }),
+  row("Vermilion", "Juno Castellane", "Vermilion", 201, {
+    connector_names: ["spotify", "tidal"],
+    is_liked: true,
+    preference: "yah",
+    total_plays: 54,
+    last_played: daysAgo(9),
+  }),
+  row("Gravel", "Cal Merrow", "Two-Lane", 277, {
+    total_plays: 12,
+    last_played: daysAgo(120),
+  }),
+  row("Mothlight", ["Mira Solene", "Halden Fjord"], "Mothlight", 331, {
+    connector_names: SPOTIFY_LASTFM,
+    is_liked: true,
+    preference: "star",
+    tags: ["mood:hypnotic", "context:late night"],
+    total_plays: 96,
+    last_played: hoursAgo(28),
+  }),
+  row("Parade Weather", "The Tin Swallows", "Parade Weather", 189, {
+    preference: "nah",
+    total_plays: 2,
+    last_played: daysAgo(410),
+  }),
+  row("Second Sleep", "Odessa Vane", null, 296, {
+    tags: ["energy:low"],
+    total_plays: 21,
+    last_played: daysAgo(17),
+  }),
+  row("Kilometre Zero", "Velour Arcade", "Afterimage", 238, {
+    connector_names: SPOTIFY_LASTFM,
+    preference: "yah",
+    tags: ["energy:high", "context:driving"],
+    total_plays: 44,
+    last_played: daysAgo(7),
+  }),
+  row("Orchard Hymn", "Static Orchard", "Copper Wire", 312),
+  row("Slow Dial", "Dial Tone Romance", "Please Stay on the Line", 205, {
+    total_plays: 5,
+    last_played: daysAgo(95),
+  }),
+  row("Ivory Coastline", "Juno Castellane", "Vermilion", 222, {
+    connector_names: ["spotify", "tidal"],
+    is_liked: true,
+    total_plays: 33,
+    last_played: daysAgo(14),
+  }),
+  row("Pine", "Wren Okafor", "Evergreens", 147, {
+    preference: "hmm",
+    total_plays: 4,
+    last_played: daysAgo(200),
+  }),
+  row("Lanterns, Falling", "Paper Lanterns", "Night Bus", 266, {
+    connector_names: SPOTIFY_LASTFM,
+    tags: ["mood:melancholy"],
+    total_plays: 38,
+    last_played: daysAgo(22),
+  }),
+  row("Room Tone", "Halden Fjord", "Low Water", 604, {
+    connector_names: ["lastfm"],
+    total_plays: 9,
+    last_played: daysAgo(150),
+  }),
+  row("Tomorrow's Paper", "The Tin Swallows", "Parade Weather", 175),
+];
+
+const count = (matches: (track: LibraryTrackSchema) => boolean): number =>
+  LIBRARY.filter(matches).length;
+
+const FACETS: TrackFacetsSchema = {
+  preference: Object.fromEntries(
+    PREFERENCE_STATES.map((state) => [
+      state,
+      count((t) => t.preference === state),
+    ]),
+  ),
+  liked: {
+    true: count((t) => t.is_liked),
+    false: count((t) => !t.is_liked),
+  },
+  connector: Object.fromEntries(
+    ["spotify", "lastfm", "apple_music", "tidal"].map((name) => [
+      name,
+      count((t) => t.connector_names.includes(name)),
+    ]),
+  ),
+};
+
+// ─── Large lists ─────────────────────────────────────────────────────────────
+
+/** Track `index` of an endless catalogue: the library, then numbered reprises. */
+export function catalogTrack(index: number): TrackSummarySchema {
+  const { title, artists, album, duration_ms } =
+    LIBRARY[index % LIBRARY.length];
+  const cycle = Math.floor(index / LIBRARY.length);
+  return {
+    id: fixtureId("track", index + 1),
+    title: cycle === 0 ? title : `${title} (Reprise ${cycle})`,
+    artists,
+    album,
+    duration_ms,
+  };
+}
+
+// ─── Track detail ────────────────────────────────────────────────────────────
+
+/** Track Detail for the first library row, matched on two services by unlike methods. */
+export function makeTrackDetail(
+  overrides: Partial<TrackDetailSchema> = {},
+): TrackDetailSchema {
+  const [track] = LIBRARY;
+  const artists = track.artists.map((artist) => artist.name);
+  return {
+    id: track.id,
+    title: track.title,
+    artists: track.artists,
+    album: track.album,
+    duration_ms: track.duration_ms,
+    release_date: "2021-10-08",
+    isrc: "QZFXT2100417",
+    connector_mappings: [
+      {
+        mapping_id: fixtureId("mapping", 1),
+        connector_name: "spotify",
+        connector_track_id: "5FxGlassHarbour0000001",
+        match_method: "direct",
+        confidence: 100,
+        origin: "automatic",
+        is_primary: true,
+        connector_track_title: track.title,
+        connector_track_artists: artists,
+      },
+      {
+        mapping_id: fixtureId("mapping", 2),
+        connector_name: "spotify",
+        connector_track_id: "5FxGlassHarbour0000002",
+        match_method: "search_fallback",
+        confidence: 78,
+        origin: "automatic",
+        is_primary: false,
+        connector_track_title: `${track.title} - 2024 Remaster`,
+        connector_track_artists: artists,
+      },
+      {
+        mapping_id: fixtureId("mapping", 3),
+        connector_name: "lastfm",
+        connector_track_id: "mira solene::glass harbour",
+        match_method: "artist_title",
+        confidence: 91,
+        origin: "manual_override",
+        is_primary: true,
+        connector_track_title: "Glass Harbor",
+        connector_track_artists: artists,
+      },
+    ],
+    like_status: {
+      spotify: { is_liked: true, liked_at: daysAgo(400) },
+      lastfm: { is_liked: false, liked_at: null },
+    },
+    play_summary: {
+      total_plays: track.total_plays ?? 0,
+      first_played: daysAgo(1200),
+      last_played: track.last_played,
+    },
+    playlists: [PLAYLISTS[0], PLAYLISTS[3]].map(
+      ({ id, name, description }) => ({ id, name, description }),
+    ),
+    preference: track.preference,
+    tags: track.tags,
+    ...overrides,
+  };
+}
+
+// ─── Tags ────────────────────────────────────────────────────────────────────
+
+const TAGS: TagSummarySchema[] = [
+  ...new Set(LIBRARY.flatMap((track) => track.tags ?? [])),
+].map((tag, i) => ({
+  tag,
+  namespace: tag.includes(":") ? tag.split(":")[0] : null,
+  value: tag.split(":").at(-1) ?? tag,
+  track_count: count((track) => track.tags?.includes(tag) ?? false),
+  last_used_at: daysAgo(i * 9 + 1),
+}));
+
+export const trackMocks: ApiMocks = {
+  "GET /tracks": paged(LIBRARY, {
+    extra: (query) => ({
+      facets: query.get("include_facets") === "true" ? FACETS : null,
+    }),
+  }),
+  "GET /tracks/{track_id}": json(makeTrackDetail()),
+  "GET /tags": json(TAGS),
+};

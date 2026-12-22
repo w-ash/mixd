@@ -1,29 +1,15 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
+
+import base from "./playwright.config";
 
 /**
- * Local visual-audit config. Runs only `*.audit.spec.ts` — the fixture-driven
- * Playlist Detail capture harness, which writes plain screenshots to
- * `web/e2e/__audit__/` for inspection. NOT a CI gate (the default config's
- * `testIgnore` excludes `.audit`); there are no `toHaveScreenshot` baselines.
+ * Local page audit: `*.audit.spec.ts` only, which the default config excludes.
+ * It writes screenshots to `web/e2e/__audit__/` for review and never runs in CI.
  *
  * Run with: pnpm --prefix web test:e2e:audit
- *
- * Each spec sets its own viewport + colorScheme per state, so the single
- * chromium project below only supplies a baseURL and a default surface.
  */
-export default defineConfig({
-  testDir: "./e2e",
+export default defineConfig(base, {
   testMatch: /\.audit\.spec\.ts$/,
-  fullyParallel: true,
+  testIgnore: [],
   reporter: "list",
-  use: {
-    baseURL: "http://localhost:5173",
-    trace: "on-first-retry",
-  },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "pnpm dev",
-    url: "http://localhost:5173",
-    reuseExistingServer: true,
-  },
 });

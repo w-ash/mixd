@@ -2,9 +2,9 @@
  * End-to-end coverage for workflow save + run feedback.
  *
  * **No backend, no Spotify.** Playwright runs against a bare Vite dev server;
- * every `/api/v1/` request below is fulfilled from `fixtures/workflow-feedback`,
- * including `POST /run` and its SSE stream. Nothing in this file can reach the
- * application layer, a connector, or a real music service.
+ * every `/api/v1/` request below is answered by {@link workflowApi}, including
+ * `POST /run` and its SSE stream. Nothing in this file can reach the application
+ * layer, a connector, or a real music service.
  *
  * The four flows mirror the user complaints this work addresses:
  *   1. a save is visible immediately, without waiting out the staleTime window
@@ -12,21 +12,27 @@
  *   3. a run this tab never started (scheduler, another device) still shows
  *   4. a run's own page follows the run live instead of freezing on load
  */
-import { expect, type Page, type Route, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
+  type ApiMocks,
+  installApi,
+  json,
+  paged,
+  sse,
+} from "./fixtures/route-mock";
+import {
   activeRun,
-  Deferred,
   OPERATION_ID,
-  paginated,
   RUN_ID,
+  runDetail,
   runToCompletion,
-  sseBody,
   WF_A,
   WF_B,
   workflowDetail,
+  workflowMocks,
   workflowSummary,
-} from "./fixtures/workflow-feedback";
+} from "./fixtures/workflows";
 
 /** Mutable per-test server state — what the mocked API "believes" right now. */
 interface ServerState {
@@ -34,121 +40,56 @@ interface ServerState {
   list: ReturnType<typeof workflowSummary>[];
   activeRuns: ReturnType<typeof activeRun>[];
   /** Parks the workflow-detail GET so a cache read can be proven. */
-  holdDetailGet: Deferred | null;
+  holdDetailGet: PromiseWithResolvers<void> | null;
   /** Parks the SSE response so a run can be observed mid-flight. */
-  holdStream: Deferred | null;
+  holdStream: PromiseWithResolvers<void> | null;
   /** Events delivered once the stream is released. */
   streamEvents: ReturnType<typeof runToCompletion>;
-  runStarted: boolean;
-}
-
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({
-    status,
-    contentType: "application/json",
-    body: JSON.stringify(body),
-  });
 }
 
 /**
- * Install the workflow API surface.
- *
- * Two details are load-bearing and inherited from the playlist audit harness:
- * match on the precise `/api/v1/` prefix (a bare `/api/` hijacks Vite's own
- * `/src/api/` module graph and React never mounts), and default unmocked API
- * calls to 404 rather than 503 (`query-client` retries `>= 500`, and that churn
- * keeps the page from ever settling).
+ * The workflow API, reading {@link ServerState} on every call. An endpoint that
+ * parks lets a test observe the page while the request is still out.
  */
-async function installWorkflowRoutes(page: Page, state: ServerState) {
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    const path = url.pathname;
-    const method = route.request().method();
-
-    if (!path.startsWith("/api/v1/")) return route.continue();
-
-    // App-global polls → benign empties, so no badge or toast bleeds in.
-    if (path.startsWith("/api/v1/operation-runs")) {
-      return json(route, paginated([]));
-    }
-    if (path.startsWith("/api/v1/schedules")) {
-      return json(route, paginated([]));
-    }
-    if (path.startsWith("/api/v1/connectors")) {
-      return json(route, []);
-    }
-
-    // SSE progress stream — parked until the test releases it.
-    if (path === `/api/v1/operations/${OPERATION_ID}/progress`) {
-      if (state.holdStream) await state.holdStream.promise;
-      return route.fulfill({
-        status: 200,
-        headers: {
-          "content-type": "text/event-stream",
-          "cache-control": "no-cache",
-        },
-        body: sseBody(state.streamEvents),
-      });
-    }
-    if (path.startsWith("/api/v1/operations/")) {
-      return json(route, { status: "RUNNING", operation_id: OPERATION_ID });
-    }
-
-    if (path === "/api/v1/workflows/active-runs") {
-      return json(route, paginated(state.activeRuns));
-    }
-    if (path === "/api/v1/workflows/nodes") return json(route, []);
-    if (path === "/api/v1/workflows/templates") return json(route, []);
-
-    // Start a run: 202 with the operation handle, and the server now considers
-    // the workflow in flight.
-    if (method === "POST" && path.endsWith("/run")) {
-      state.runStarted = true;
-      state.activeRuns = [activeRun()];
-      return json(route, { operation_id: OPERATION_ID, run_id: RUN_ID }, 202);
-    }
-
-    if (path.endsWith("/versions")) return json(route, []);
-
-    if (path === `/api/v1/workflows/${WF_A}/runs/${RUN_ID}`) {
-      return json(route, {
-        ...activeRun({ status: state.runStarted ? "running" : "completed" }),
-        definition_snapshot: state.detail.definition,
-        output_tracks: [],
-        metric_columns: [],
-        nodes: [],
-      });
-    }
-    if (path.endsWith("/runs")) return json(route, paginated([]));
-
-    // Save: respond with the updated workflow, then remember it.
-    if (method === "PATCH" && path === `/api/v1/workflows/${WF_A}`) {
-      const body = route.request().postDataJSON() as {
-        definition?: { name?: string };
-      };
+function workflowApi(state: ServerState): ApiMocks {
+  return {
+    ...workflowMocks,
+    "GET /workflows": (request) => paged(state.list)(request),
+    "GET /workflows/active-runs": (request) => paged(state.activeRuns)(request),
+    "GET /workflows/{workflow_id}": async () => {
+      // If the page still shows fresh data while this is outstanding, that data
+      // came from the cache write, not a refetch.
+      await state.holdDetailGet?.promise;
+      return json(state.detail);
+    },
+    "PATCH /workflows/{workflow_id}": ({ body }) => {
+      const { definition } = body as { definition?: { name?: string } };
       state.detail = workflowDetail({
-        name: body.definition?.name ?? state.detail.name,
+        name: definition?.name ?? state.detail.name,
         definition_version: 2,
-        task_count: 4,
       });
-      return json(route, state.detail);
-    }
-
-    if (path === `/api/v1/workflows/${WF_A}`) {
-      // Parked on request: if the page still shows fresh data while this is
-      // outstanding, that data came from the cache write, not a refetch.
-      if (state.holdDetailGet) await state.holdDetailGet.promise;
-      return json(route, state.detail);
-    }
-
-    if (path === "/api/v1/workflows") return json(route, paginated(state.list));
-
-    return json(
-      route,
-      { error: { code: "NOT_FOUND", message: "Unmocked" } },
-      404,
-    );
-  });
+      return json(state.detail);
+    },
+    // 202 with the operation handle; the server now has the workflow in flight.
+    "POST /workflows/{workflow_id}/run": () => {
+      state.activeRuns = [activeRun()];
+      return json({ operation_id: OPERATION_ID, run_id: RUN_ID }, 202);
+    },
+    "GET /workflows/{workflow_id}/runs/{run_id}": () =>
+      json(
+        runDetail({
+          status: state.activeRuns.length > 0 ? "running" : "completed",
+        }),
+      ),
+    "GET /operations/{operation_id}/progress": async () => {
+      await state.holdStream?.promise;
+      return sse(state.streamEvents);
+    },
+    "GET /operations/{operation_id}/snapshot": json({
+      status: "RUNNING",
+      operation_id: OPERATION_ID,
+    }),
+  };
 }
 
 function baseState(overrides: Partial<ServerState> = {}): ServerState {
@@ -159,7 +100,6 @@ function baseState(overrides: Partial<ServerState> = {}): ServerState {
     holdDetailGet: null,
     holdStream: null,
     streamEvents: runToCompletion(["task_1", "task_2", "task_3"]),
-    runStarted: false,
     ...overrides,
   };
 }
@@ -169,7 +109,7 @@ test.describe("Workflow save feedback", () => {
     page,
   }) => {
     const state = baseState();
-    await installWorkflowRoutes(page, state);
+    await installApi(page, workflowApi(state));
 
     await test.step("edit the workflow name in the editor", async () => {
       await page.goto(`/workflows/${WF_A}/edit`);
@@ -192,7 +132,7 @@ test.describe("Workflow save feedback", () => {
       // The navigation MUST be client-side (the toolbar's Back button, which
       // goes to the detail page for a saved workflow) — a page.goto would
       // reload the SPA and discard the very cache under test.
-      state.holdDetailGet = new Deferred();
+      state.holdDetailGet = Promise.withResolvers<void>();
       await page.getByLabel("Back").click();
 
       await expect(page).toHaveURL(new RegExp(`/workflows/${WF_A}$`));
@@ -203,7 +143,7 @@ test.describe("Workflow save feedback", () => {
       // can only have come from the cache the save wrote.
       await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
 
-      state.holdDetailGet.release();
+      state.holdDetailGet.resolve();
     });
   });
 });
@@ -213,8 +153,8 @@ test.describe("Workflow run feedback", () => {
     page,
   }) => {
     const state = baseState();
-    state.holdStream = new Deferred();
-    await installWorkflowRoutes(page, state);
+    state.holdStream = Promise.withResolvers<void>();
+    await installApi(page, workflowApi(state));
 
     await page.goto("/workflows");
     // ResponsiveTable keeps the card slot mounted but hidden at this viewport,
@@ -234,7 +174,6 @@ test.describe("Workflow run feedback", () => {
       // The server now reflects a finished run before the stream terminates,
       // so the terminal invalidation has something new to read.
       state.activeRuns = [];
-      state.runStarted = false;
       state.list = [
         workflowSummary({
           successful_run_count: 1,
@@ -247,7 +186,7 @@ test.describe("Workflow run feedback", () => {
           },
         }),
       ];
-      state.holdStream?.release();
+      state.holdStream?.resolve();
 
       await expect(table.getByText("Completed")).toBeVisible();
       await expect(table.getByTitle("1 successful run")).toHaveText("1");
@@ -274,7 +213,7 @@ test.describe("Workflow run feedback", () => {
       ],
       activeRuns: [activeRun({ workflow_id: WF_B })],
     });
-    await installWorkflowRoutes(page, state);
+    await installApi(page, workflowApi(state));
 
     await page.goto("/workflows");
     const table = page.getByRole("table");
@@ -291,14 +230,13 @@ test.describe("Workflow run feedback", () => {
     page,
   }) => {
     const state = baseState({ activeRuns: [activeRun()] });
-    state.runStarted = true;
-    state.holdStream = new Deferred();
-    await installWorkflowRoutes(page, state);
+    state.holdStream = Promise.withResolvers<void>();
+    await installApi(page, workflowApi(state));
 
     await page.goto(`/workflows/${WF_A}/runs/${RUN_ID}`);
 
     await expect(page.getByText("Running").first()).toBeVisible();
 
-    state.holdStream?.release();
+    state.holdStream?.resolve();
   });
 });

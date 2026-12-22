@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+/** Set `E2E_BASE_URL` to give each worktree its own dev server. */
+const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:5173";
+
 export default defineConfig({
   testDir: "./e2e",
   // auth-* runs under playwright-auth.config.ts. navigation/playlist-browse are
@@ -8,8 +11,7 @@ export default defineConfig({
   // no backend to serve (ECONNREFUSED). Tracked in docs/backlog/unscheduled.md
   // ("E2E suite hardening"). visual.spec.ts (chromium) stays — it is the working
   // static visual-regression gate.
-  // `*.audit.spec.ts` are local visual-inspection harnesses (they write
-  // screenshots, make no assertions); they never run in CI.
+  // `*.audit.spec.ts` run under playwright-audit.config.ts, never in CI.
   testIgnore: /(auth-.+|navigation|playlist-browse|.*\.audit)\.spec\.ts/,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -19,7 +21,8 @@ export default defineConfig({
   snapshotPathTemplate:
     "{testDir}/__screenshots__/{testFileName}/{projectName}/{arg}{ext}",
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL,
+    timezoneId: "UTC",
     trace: "on-first-retry",
   },
   expect: {
@@ -43,8 +46,8 @@ export default defineConfig({
     // tracked in docs/backlog/unscheduled.md ("E2E suite hardening").
   ],
   webServer: {
-    command: "pnpm dev",
-    url: "http://localhost:5173",
+    command: `pnpm dev --port ${new URL(baseURL).port} --strictPort`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
   },
 });
