@@ -24,9 +24,10 @@ from src.application.chat.dispatchers._common import (
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
-from src.application.use_cases.set_track_preference import (
-    SetTrackPreferenceCommand,
-    SetTrackPreferenceUseCase,
+from src.application.use_cases.set_track_preferences import (
+    PreferenceChange,
+    SetTrackPreferencesCommand,
+    SetTrackPreferencesUseCase,
 )
 from src.application.use_cases.sync_preferences_from_likes import (
     SyncPreferencesFromLikesCommand,
@@ -163,25 +164,28 @@ async def exec_set_preferences(action: PendingAction, user_id: str) -> JsonValue
         state: PreferenceState | None = (
             None if raw_state is None else _coerce_state(raw_state)
         )
-        command = SetTrackPreferenceCommand(
+        change = PreferenceChange(
+            track_id=require_uuid(details, "track_id"), state=state
+        )
+        command = SetTrackPreferencesCommand(
             user_id=user_id,
-            track_id=require_uuid(details, "track_id"),
-            state=state,
+            changes=[change],
             source=_AGENT_SOURCE,
             preferred_at=datetime.now(UTC),
         )
         result = await commit(
-            lambda uow: SetTrackPreferenceUseCase().execute(command, uow),
+            lambda uow: SetTrackPreferencesUseCase().execute(command, uow),
             user_id,
             not_found=_COMMIT_NOT_FOUND,
             invalid_prefix=_COMMIT_INVALID_PREFIX,
         )
+        [outcome] = result.outcomes
         return confirmed(
             action,
             operation,
-            track_id=str(result.track_id),
-            state=result.state,
-            changed=result.changed,
+            track_id=str(outcome.track_id),
+            state=outcome.state,
+            changed=outcome.changed,
         )
 
     if operation == "sync_from_likes":
@@ -216,7 +220,7 @@ SPECS: list[dict[str, object]] = [
         "input_schema": SET_PREFERENCES_INPUT_SCHEMA,
         "dispatch": handle_set_preferences,
         "use_cases": (
-            "SetTrackPreferenceUseCase",
+            "SetTrackPreferencesUseCase",
             "SyncPreferencesFromLikesUseCase",
         ),
         "kind": "write",

@@ -1,4 +1,4 @@
-"""Use case for listing all stored playlists following DDD principles.
+"""Use case for listing, searching, and sorting stored playlists.
 
 Application layer that coordinates domain operations through dependency injection
 and UnitOfWork pattern, without direct infrastructure dependencies.
@@ -7,14 +7,20 @@ and UnitOfWork pattern, without direct infrastructure dependencies.
 from attrs import define
 
 from src.domain.entities import Playlist
+from src.domain.repositories.playlist import DEFAULT_PLAYLIST_SORT, PlaylistSortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
 @define(frozen=True, slots=True)
 class ListPlaylistsCommand:
-    """Command for listing playlists, scoped to the authenticated user."""
+    """Command for listing playlists, scoped to the authenticated user.
+
+    ``query`` keeps the playlists whose name contains it, in any case.
+    """
 
     user_id: str
+    query: str | None = None
+    sort_by: PlaylistSortBy = DEFAULT_PLAYLIST_SORT
 
 
 @define(frozen=True, slots=True)
@@ -32,7 +38,7 @@ class ListPlaylistsResult:
 
 @define(slots=True)
 class ListPlaylistsUseCase:
-    """Use case for retrieving all stored playlists."""
+    """Use case for retrieving the stored playlists that match."""
 
     async def execute(
         self, command: ListPlaylistsCommand, uow: UnitOfWorkProtocol
@@ -40,7 +46,7 @@ class ListPlaylistsUseCase:
         """Execute the playlist listing operation.
 
         Args:
-            command: Parameterless command for API uniformity.
+            command: The owner, and the optional search and sort.
             uow: Unit of work for repository access.
 
         Returns:
@@ -48,7 +54,11 @@ class ListPlaylistsUseCase:
         """
         async with uow:
             playlist_repo = uow.get_playlist_repository()
-            playlists = await playlist_repo.list_all_playlists(user_id=command.user_id)
+            playlists = await playlist_repo.list_all_playlists(
+                user_id=command.user_id,
+                query=command.query,
+                sort_by=command.sort_by,
+            )
 
             return ListPlaylistsResult(
                 playlists=playlists,

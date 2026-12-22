@@ -14,6 +14,10 @@ import type {
 } from '../model/addTagResponse.ts';
 
 import type {
+  BatchPreferenceResponse
+} from '../model/batchPreferenceResponse.ts';
+
+import type {
   BatchTagResponse
 } from '../model/batchTagResponse.ts';
 
@@ -21,13 +25,13 @@ import type {
   PaginatedLibraryTracksResponse
 } from '../model/paginatedLibraryTracksResponse.ts';
 
+import type {
+  PreferenceOutcomeSchema
+} from '../model/preferenceOutcomeSchema.ts';
+
 import {
   PreferenceState
 } from '../model/preferenceState.ts';
-
-import type {
-  SetPreferenceRequest
-} from '../model/setPreferenceRequest.ts';
 
 import type {
   TrackDetailSchema
@@ -64,7 +68,9 @@ export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
         [faker.string.alphanumeric(5)]: {is_liked: faker.datatype.boolean(), liked_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,])}
       }, play_summary: {total_plays: faker.number.int(), first_played: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), last_played: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,])}, playlists: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.uuid(), name: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])})), preference: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), tags: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), ...overrideResponse})
 
-export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock = (overrideResponse: Partial<Extract<SetPreferenceRequest, object>> = {}): SetPreferenceRequest => ({state: faker.helpers.arrayElement(Object.values(PreferenceState)), ...overrideResponse})
+export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock = (overrideResponse: Partial<Extract<PreferenceOutcomeSchema, object>> = {}): PreferenceOutcomeSchema => ({track_id: faker.string.uuid(), state: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), changed: faker.datatype.boolean(), ...overrideResponse})
+
+export const getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock = (overrideResponse: Partial<Extract<BatchPreferenceResponse, object>> = {}): BatchPreferenceResponse => ({changed: faker.number.int(), tracks: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({track_id: faker.string.uuid(), state: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), changed: faker.datatype.boolean()})), ...overrideResponse})
 
 export const getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock = (overrideResponse: Partial<Extract<AddTagResponse, object>> = {}): AddTagResponse => ({track_id: faker.string.uuid(), tag: faker.string.alpha({length: {min: 10, max: 20}}), changed: faker.datatype.boolean(), ...overrideResponse})
 

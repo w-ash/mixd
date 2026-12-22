@@ -24,6 +24,14 @@ import type {
 } from '../model/addTagResponse.ts';
 
 import type {
+  BatchPreferenceRequest
+} from '../model/batchPreferenceRequest.ts';
+
+import type {
+  BatchPreferenceResponse
+} from '../model/batchPreferenceResponse.ts';
+
+import type {
   BatchTagRequest
 } from '../model/batchTagRequest.ts';
 
@@ -38,6 +46,10 @@ import type {
 import type {
   PaginatedLibraryTracksResponse
 } from '../model/paginatedLibraryTracksResponse.ts';
+
+import type {
+  PreferenceOutcomeSchema
+} from '../model/preferenceOutcomeSchema.ts';
 
 import type {
   RelinkMappingRequest
@@ -57,6 +69,7 @@ import type {
 
 import {
   getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock,
+  getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock,
   getBatchTagTracksApiV1TracksTagsBatchPostResponseMock,
   getGetTrackDetailApiV1TracksTrackIdGetResponseMock,
   getListTracksApiV1TracksGetResponseMock,
@@ -67,7 +80,7 @@ import {
   getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock
 } from './tracks.faker.ts';
 
-export { getListTracksApiV1TracksGetResponseMock, getGetTrackDetailApiV1TracksTrackIdGetResponseMock, getMergeTrackApiV1TracksTrackIdMergePostResponseMock, getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponseMock, getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock, getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock, getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock, getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock, getBatchTagTracksApiV1TracksTagsBatchPostResponseMock } from './tracks.faker.ts';
+export { getListTracksApiV1TracksGetResponseMock, getGetTrackDetailApiV1TracksTrackIdGetResponseMock, getMergeTrackApiV1TracksTrackIdMergePostResponseMock, getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponseMock, getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock, getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock, getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock, getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock, getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock, getBatchTagTracksApiV1TracksTagsBatchPostResponseMock } from './tracks.faker.ts';
 
 
 export const getListTracksApiV1TracksGetMockHandler = (overrideResponse?: PaginatedLibraryTracksResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedLibraryTracksResponse> | PaginatedLibraryTracksResponse), options?: RequestHandlerOptions) => {
@@ -142,7 +155,7 @@ export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
   }, options)
 }
 
-export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler = (overrideResponse?: SetPreferenceRequest | ((info: Parameters<HttpResponseResolver<{ trackId: string }, SetPreferenceRequest>>[0]) => Promise<SetPreferenceRequest> | SetPreferenceRequest), options?: RequestHandlerOptions) => {
+export const getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler = (overrideResponse?: PreferenceOutcomeSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string }, SetPreferenceRequest>>[0]) => Promise<PreferenceOutcomeSchema> | PreferenceOutcomeSchema), options?: RequestHandlerOptions) => {
   return http.put<{ trackId: string }, SetPreferenceRequest>('*/api/v1/tracks/:trackId/preference', async (info: Parameters<HttpResponseResolver<{ trackId: string }, SetPreferenceRequest>>[0]) => {
 
 
@@ -160,6 +173,18 @@ export const getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandl
 
     return new HttpResponse(null,
       { status: 204
+      })
+  }, options)
+}
+
+export const getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMockHandler = (overrideResponse?: BatchPreferenceResponse | ((info: Parameters<HttpResponseResolver<PathParams, BatchPreferenceRequest>>[0]) => Promise<BatchPreferenceResponse> | BatchPreferenceResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, BatchPreferenceRequest>('*/api/v1/tracks/preferences/batch', async (info: Parameters<HttpResponseResolver<PathParams, BatchPreferenceRequest>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock(),
+      { status: 200
       })
   }, options)
 }
@@ -206,6 +231,7 @@ export const getTracksMock = () => [
   getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMockHandler(),
   getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler(),
   getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandler(),
+  getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMockHandler(),
   getAddTrackTagApiV1TracksTrackIdTagsPostMockHandler(),
   getDeleteTrackTagApiV1TracksTrackIdTagsTagDeleteMockHandler(),
   getBatchTagTracksApiV1TracksTagsBatchPostMockHandler()

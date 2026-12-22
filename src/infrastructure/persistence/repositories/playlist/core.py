@@ -5,11 +5,22 @@ MusicBrainz), maintaining track ordering and synchronizing external IDs.
 """
 
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Final
 from uuid import UUID
 
 import attrs
-from sqlalchemy import Select, delete, insert, select, tuple_, update
+from sqlalchemy import (
+    Select,
+    UnaryExpression,
+    delete,
+    func,
+    insert,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,6 +32,7 @@ from src.domain.entities import (
     PlaylistEntry,
     Track,
 )
+from src.domain.repositories.playlist import DEFAULT_PLAYLIST_SORT, PlaylistSortBy
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBConnectorTrack,
@@ -37,6 +49,29 @@ from src.infrastructure.persistence.repositories.track.core import (
 
 # Create module logger
 logger = get_logger(__name__)
+
+# What ``_build_lightweight_playlist`` reads. A connector playlist also holds its
+# full cached track list, which a listing must not fetch.
+_CONNECTOR_IDS_LOADER: Final = (
+    selectinload(DBPlaylist.mappings)
+    .selectinload(DBPlaylistMapping.connector_playlist)
+    .load_only(DBConnectorPlaylist.connector_playlist_identifier, raiseload=True)
+)
+
+# Names sort without regard to case, whatever collation the database has.
+_LIST_ORDER: Final[
+    Mapping[
+        PlaylistSortBy,
+        UnaryExpression[str] | UnaryExpression[int] | UnaryExpression[datetime],
+    ]
+] = {
+    "name_asc": func.lower(DBPlaylist.name).asc(),
+    "name_desc": func.lower(DBPlaylist.name).desc(),
+    "track_count_asc": DBPlaylist.track_count.asc(),
+    "track_count_desc": DBPlaylist.track_count.desc(),
+    "updated_at_asc": DBPlaylist.updated_at.asc(),
+    "updated_at_desc": DBPlaylist.updated_at.desc(),
+}
 
 
 class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
@@ -977,8 +1012,14 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
         return playlist_deleted
 
     @db_operation("playlist list all")
-    async def list_all_playlists(self, *, user_id: str) -> list[Playlist]:
-        """Get all playlists with basic metadata for efficient listing.
+    async def list_all_playlists(
+        self,
+        *,
+        user_id: str,
+        query: str | None = None,
+        sort_by: PlaylistSortBy = DEFAULT_PLAYLIST_SORT,
+    ) -> list[Playlist]:
+        """List the user's playlists that match, with basic metadata.
 
         Lightweight query that skips track loading entirely. Eagerly loads
         only mappings → connector_playlist (3 total queries) and builds
@@ -986,6 +1027,8 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
 
         Args:
             user_id: Owner's user ID for scoping.
+            query: Keep the playlists whose name contains this, in any case.
+            sort_by: Order of the list. Playlists that tie are ordered by id.
 
         Returns:
             List of user's stored playlists with basic metadata
@@ -997,13 +1040,11 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
             self
             .select()
             .where(DBPlaylist.user_id == user_id)
-            .options(
-                selectinload(DBPlaylist.mappings).selectinload(
-                    DBPlaylistMapping.connector_playlist
-                ),
-            )
-            .order_by(DBPlaylist.updated_at.desc())
+            .options(_CONNECTOR_IDS_LOADER)
+            .order_by(_LIST_ORDER[sort_by], DBPlaylist.id)
         )
+        if query:
+            stmt = stmt.where(DBPlaylist.name.icontains(query, autoescape=True))
 
         result = await self.session.execute(stmt)
         db_playlists = result.scalars().all()
@@ -1032,11 +1073,7 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
             .where(DBPlaylistTrack.track_id == track_id)
             .where(DBPlaylist.user_id == user_id)
             .distinct()
-            .options(
-                selectinload(DBPlaylist.mappings).selectinload(
-                    DBPlaylistMapping.connector_playlist
-                ),
-            )
+            .options(_CONNECTOR_IDS_LOADER)
         )
 
         result = await self.session.execute(stmt)

@@ -5,10 +5,24 @@ Single-item callers pass a one-element list.
 """
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import (
+    DateTime,
+    String,
+    bindparam,
+    delete,
+    func,
+    literal,
+    select,
+)
+from sqlalchemy.dialects.postgresql import (
+    ARRAY,
+    UUID as PGUUID,
+    insert as pg_insert,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -52,37 +66,65 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
 
     @db_operation("get_preferences")
     async def get_preferences(
-        self, track_ids: Sequence[UUID], *, user_id: str
+        self, track_ids: Sequence[UUID], *, user_id: str, for_update: bool = False
     ) -> dict[UUID, TrackPreference]:
-        """Get preferences for a set of tracks. Returns {track_id: preference}."""
+        """Get preferences for a set of tracks. Returns {track_id: preference}.
+
+        ``for_update`` locks them in track order until the transaction ends.
+        """
         if not track_ids:
             return {}
-        prefs = await self.find_by([
+        stmt = self.select().where(
             self.model_class.track_id.in_(track_ids),
             self.model_class.user_id == user_id,
-        ])
+        )
+        if for_update:
+            stmt = stmt.order_by(self.model_class.track_id).with_for_update()
+        prefs = await self.mapper.map_collection(await self._execute_query(stmt))
         return {p.track_id: p for p in prefs}
 
     @db_operation("set_preferences")
     async def set_preferences(
         self, preferences: Sequence[TrackPreference], *, user_id: str
-    ) -> list[TrackPreference]:
-        """Upsert preferences. UNIQUE on (user_id, track_id)."""
+    ) -> None:
+        """Upsert preferences in one statement. UNIQUE on (user_id, track_id)."""
         if not preferences:
-            return []
-        entities: list[dict[str, object]] = [
-            {
-                "user_id": user_id,
-                "track_id": p.track_id,
-                "state": p.state,
-                "source": p.source,
-                "preferred_at": p.preferred_at,
-            }
-            for p in preferences
-        ]
-        return await self.bulk_upsert(
-            entities=entities,
-            lookup_keys=["user_id", "track_id"],
+            return
+        # Rows lock in this order. A fixed order stops two batches that overlap
+        # from deadlocking.
+        preferences = sorted(preferences, key=lambda p: p.track_id)
+        # One array per column, not one parameter per value: PostgreSQL allows
+        # 65535 parameters in a statement, and a full batch needs more.
+        incoming = (
+            func
+            .unnest(
+                bindparam("ids", [p.id for p in preferences], ARRAY(PGUUID())),
+                bindparam(
+                    "track_ids", [p.track_id for p in preferences], ARRAY(PGUUID())
+                ),
+                bindparam("states", [p.state for p in preferences], ARRAY(String)),
+                bindparam("sources", [p.source for p in preferences], ARRAY(String)),
+                bindparam(
+                    "preferred_ats",
+                    [p.preferred_at for p in preferences],
+                    ARRAY(DateTime(timezone=True)),
+                ),
+            )
+            .table_valued("id", "track_id", "state", "source", "preferred_at")
+            .render_derived(name="incoming")
+        )
+        now = datetime.now(UTC)
+        stmt = pg_insert(self.model_class).from_select(
+            [*incoming.c.keys(), "user_id", "created_at", "updated_at"],
+            select(incoming, literal(user_id), literal(now), literal(now)),
+            include_defaults=False,
+        )
+        refreshed = ("state", "source", "preferred_at", "updated_at")
+        await self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[self.model_class.user_id, self.model_class.track_id],
+                set_={name: stmt.excluded[name] for name in refreshed},
+            )
         )
 
     @db_operation("remove_preferences")

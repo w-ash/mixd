@@ -5,8 +5,13 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.12.1.4
  */
+import type { PlaylistSortBy } from './playlistSortBy.ts';
 
 export type ListPlaylistsApiV1PlaylistsGetParams = {
+  /** Substring match on name */
+  q?: string | null;
+  /** Sort field and direction */
+  sort?: PlaylistSortBy;
   /**
    * @minimum 1
    * @maximum 200

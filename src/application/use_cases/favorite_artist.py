@@ -1,8 +1,8 @@
 """Use case for favoriting and unfavoriting an artist.
 
-One use case for both directions, like ``SetTrackPreferenceUseCase``: the
-Command carries the target state, so the API's POST and DELETE, the CLI's two
-commands and the chat write tool all reach the same code path.
+One use case for both directions: the Command carries the target state, so the
+API's POST and DELETE, the CLI's two commands and the chat write tool all reach
+the same code path.
 
 Favorites are presence rows, so a repeat call is a no-op rather than an error —
 ``changed`` reports whether a row actually moved, which is what lets the caller

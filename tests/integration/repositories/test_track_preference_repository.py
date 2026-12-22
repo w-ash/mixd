@@ -6,9 +6,11 @@ fixture with testcontainers PostgreSQL.
 """
 
 from datetime import UTC, datetime
+from unittest.mock import ANY
 from uuid import uuid7
 
-from sqlalchemy import select
+from attrs import evolve
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.preference import PreferenceEvent
@@ -31,11 +33,10 @@ class TestSetPreferences:
             state="star",
             preferred_at=datetime.now(UTC),
         )
-        result = await repo.set_preferences([pref], user_id="default")
+        await repo.set_preferences([pref], user_id="default")
 
-        assert len(result) == 1
-        assert result[0].state == "star"
-        assert result[0].source == "manual"
+        fetched = await repo.get_preferences([track.id], user_id="default")
+        assert fetched == {track.id: evolve(pref, updated_at=ANY)}
 
     async def test_batch_create(self, db_session: AsyncSession) -> None:
         tracks = [await seed_db_track(db_session) for _ in range(3)]
@@ -50,16 +51,18 @@ class TestSetPreferences:
             )
             for t, state in zip(tracks, ["star", "yah", "nah"], strict=True)
         ]
-        result = await repo.set_preferences(prefs, user_id="default")
+        await repo.set_preferences(prefs, user_id="default")
 
-        assert len(result) == 3
         fetched = await repo.get_preferences([t.id for t in tracks], user_id="default")
         assert {p.state for p in fetched.values()} == {"star", "yah", "nah"}
 
-    async def test_empty_batch_returns_empty(self, db_session: AsyncSession) -> None:
-        repo = TrackPreferenceRepository(db_session)
-        result = await repo.set_preferences([], user_id="default")
-        assert result == []
+    async def test_empty_batch_sends_nothing(
+        self, db_session: AsyncSession, captured_sql: list[str]
+    ) -> None:
+        await TrackPreferenceRepository(db_session).set_preferences(
+            [], user_id="default"
+        )
+        assert captured_sql == []
 
     async def test_upsert_updates_state(self, db_session: AsyncSession) -> None:
         track = await seed_db_track(db_session)
@@ -82,6 +85,36 @@ class TestSetPreferences:
 
         fetched = await repo.get_preferences([track.id], user_id="default")
         assert fetched[track.id].state == "star"
+
+    async def test_full_batch_is_one_statement(
+        self, db_session: AsyncSession, captured_sql: list[str]
+    ) -> None:
+        """15,000 rows need more than PostgreSQL's 65535 parameters if each value
+        is a parameter."""
+        track_ids = (
+            await db_session.scalars(
+                text(
+                    """
+                    INSERT INTO tracks
+                        (id, user_id, title, artists, version, created_at, updated_at)
+                    SELECT gen_random_uuid(), 'default', 'Track ' || n,
+                        '{"names": ["Artist"]}', 1, now(), now()
+                    FROM generate_series(1, 15000) AS n
+                    RETURNING id
+                    """
+                )
+            )
+        ).all()
+        repo = TrackPreferenceRepository(db_session)
+        captured_sql.clear()
+
+        await repo.set_preferences(
+            [make_track_preference(track_id=tid) for tid in track_ids],
+            user_id="default",
+        )
+
+        assert len(captured_sql) == 1
+        assert await repo.count_by_state(user_id="default") == {"yah": 15_000}
 
 
 class TestMultiUser:

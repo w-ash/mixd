@@ -45,6 +45,25 @@ class TestListPlaylists:
         assert body["offset"] == 1
         assert len(body["data"]) == 2
 
+    async def test_searches_and_sorts_before_it_pages(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        for name in ("Jazz B", "Rock", "jazz a", "Jazz C"):
+            await client.post("/api/v1/playlists", json={"name": name})
+
+        response = await client.get(
+            "/api/v1/playlists?q=JAZZ&sort=name_asc&limit=2&offset=1"
+        )
+
+        body = response.json()
+        assert body["total"] == 3
+        assert [p["name"] for p in body["data"]] == ["Jazz B", "Jazz C"]
+
+    async def test_unknown_sort_is_a_422(self, client: httpx2.AsyncClient) -> None:
+        response = await client.get("/api/v1/playlists?sort=owner_asc")
+
+        assert response.status_code == 422
+
 
 class TestCreatePlaylist:
     """POST /api/v1/playlists creates a new playlist."""

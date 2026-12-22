@@ -32,9 +32,9 @@ from src.application.use_cases.set_primary_mapping import (
     SetPrimaryMappingCommand,
     SetPrimaryMappingUseCase,
 )
-from src.application.use_cases.set_track_preference import (
-    SetTrackPreferenceCommand,
-    SetTrackPreferenceUseCase,
+from src.application.use_cases.set_track_preferences import (
+    PreferenceChange,
+    run_set_track_preferences,
 )
 from src.application.use_cases.tag_track import TagTrackCommand, TagTrackUseCase
 from src.application.use_cases.unlink_connector_track import (
@@ -51,10 +51,13 @@ from src.interface.api.deps import get_current_user_id, trigger_play_refresh
 from src.interface.api.schemas.tracks import (
     AddTagRequest,
     AddTagResponse,
+    BatchPreferenceRequest,
+    BatchPreferenceResponse,
     BatchTagRequest,
     BatchTagResponse,
     MergeTrackRequest,
     PaginatedLibraryTracksResponse,
+    PreferenceOutcomeSchema,
     RelinkMappingRequest,
     SetPreferenceRequest,
     TagString,
@@ -297,20 +300,12 @@ async def set_track_preference(
     track_id: UUID,
     body: SetPreferenceRequest,
     user_id: str = Depends(get_current_user_id),
-) -> SetPreferenceRequest:
+) -> PreferenceOutcomeSchema:
     """Set a preference on a track. Source is always 'manual'."""
-    command = SetTrackPreferenceCommand(
-        user_id=user_id,
-        track_id=track_id,
-        state=body.state,
-        source="manual",
-        preferred_at=datetime.now(UTC),
+    result = await run_set_track_preferences(
+        user_id, [PreferenceChange(track_id=track_id, state=body.state)]
     )
-    await execute_use_case(
-        lambda uow: SetTrackPreferenceUseCase().execute(command, uow),
-        user_id=user_id,
-    )
-    return body
+    return PreferenceOutcomeSchema.model_validate(result.outcomes[0])
 
 
 @router.delete("/{track_id}/preference", status_code=204)
@@ -319,18 +314,29 @@ async def delete_track_preference(
     user_id: str = Depends(get_current_user_id),
 ) -> Response:
     """Remove a preference from a track. Idempotent — 204 even if none existed."""
-    command = SetTrackPreferenceCommand(
-        user_id=user_id,
-        track_id=track_id,
-        state=None,
-        source="manual",
-        preferred_at=datetime.now(UTC),
-    )
-    await execute_use_case(
-        lambda uow: SetTrackPreferenceUseCase().execute(command, uow),
-        user_id=user_id,
+    await run_set_track_preferences(
+        user_id, [PreferenceChange(track_id=track_id, state=None)]
     )
     return Response(status_code=204)
+
+
+@router.post("/preferences/batch")
+async def batch_set_track_preferences(
+    body: BatchPreferenceRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> BatchPreferenceResponse:
+    """Set or clear preferences on many tracks atomically.
+
+    An unknown track rejects the whole batch with a 404.
+    """
+    result = await run_set_track_preferences(
+        user_id,
+        [PreferenceChange(track_id=c.track_id, state=c.state) for c in body.changes],
+    )
+    return BatchPreferenceResponse(
+        changed=result.changed_count,
+        tracks=[PreferenceOutcomeSchema.model_validate(o) for o in result.outcomes],
+    )
 
 
 @router.post("/{track_id}/tags", status_code=201)

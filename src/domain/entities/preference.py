@@ -6,6 +6,7 @@ carries the source timestamp from when the opinion was formed, and every
 change is logged in an append-only event record.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID, uuid7
@@ -74,6 +75,7 @@ def resolve_preference_change(
     Rules:
       - New preference (no existing) → apply.
       - Same state + same source → no-op (idempotent).
+      - Manual choice → apply, also to a weaker state (the user's newer opinion).
       - New source strictly higher priority → apply (source priority).
       - Same source, higher preference state → apply (same-source upgrade).
       - Otherwise → no-op.
@@ -82,8 +84,55 @@ def resolve_preference_change(
         return True
     if existing.state == new_state and existing.source == new_source:
         return False
+    if new_source == "manual":
+        return True
     if should_override(existing.source, new_source):
         return True
     if existing.source == new_source:
         return PREFERENCE_ORDER[new_state] > PREFERENCE_ORDER[existing.state]
     return False
+
+
+def plan_preference_changes(
+    desired: Mapping[UUID, tuple[PreferenceState | None, datetime]],
+    existing: Mapping[UUID, TrackPreference],
+    *,
+    user_id: str,
+    source: MetadataSource,
+) -> tuple[list[TrackPreference], list[PreferenceEvent]]:
+    """Give the preferences to store and one event per actual change.
+
+    ``desired`` maps each track to its new state and when that opinion was
+    formed. A ``None`` state clears the preference: the change has an event
+    whose ``new_state`` is ``None``, and no preference to store.
+    """
+    to_set: list[TrackPreference] = []
+    events: list[PreferenceEvent] = []
+    for track_id, (state, preferred_at) in desired.items():
+        current = existing.get(track_id)
+        if state is None:
+            if current is None:
+                continue
+        elif resolve_preference_change(current, state, source):
+            to_set.append(
+                TrackPreference(
+                    user_id=user_id,
+                    track_id=track_id,
+                    state=state,
+                    source=source,
+                    preferred_at=preferred_at,
+                )
+            )
+        else:
+            continue
+        events.append(
+            PreferenceEvent(
+                user_id=user_id,
+                track_id=track_id,
+                old_state=current.state if current else None,
+                new_state=state,
+                source=source,
+                preferred_at=preferred_at,
+            )
+        )
+    return to_set, events

@@ -304,11 +304,15 @@ GET    /plays/histogram
 
 ```
 GET    /playlists
+       ?q=<substring of the name, any case>
+       ?sort=name_asc|name_desc|track_count_asc|track_count_desc|updated_at_desc|updated_at_asc
+             (default: updated_at_desc)
        ?limit=&offset=
        → { data: PlaylistSummary[], total, limit, offset }
 ```
 - **Use case**: `ListPlaylistsUseCase`
-- **Status**: ✅ Implemented (v0.3.0)
+- **Status**: ✅ Implemented (v0.3.0; `q` and `sort` v0.12.1.5)
+- **Note**: search and sort run before paging, and `total` counts the matches.
 
 ```
 POST   /playlists

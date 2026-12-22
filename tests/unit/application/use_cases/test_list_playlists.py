@@ -41,7 +41,7 @@ class TestListPlaylistsUseCase:
         assert result.total_count == 3
         assert result.has_playlists is True
         mock_uow.get_playlist_repository().list_all_playlists.assert_awaited_once_with(
-            user_id="test-user"
+            user_id="test-user", query=None, sort_by="updated_at_desc"
         )
 
     async def test_empty_result(self, mock_uow):

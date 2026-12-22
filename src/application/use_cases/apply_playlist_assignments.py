@@ -24,10 +24,8 @@ from src.domain.entities.playlist_assignment import (
 )
 from src.domain.entities.preference import (
     PREFERENCE_ORDER,
-    PreferenceEvent,
     PreferenceState,
-    TrackPreference,
-    resolve_preference_change,
+    plan_preference_changes,
 )
 from src.domain.entities.progress import (
     NullProgressEmitter,
@@ -227,33 +225,12 @@ class ApplyPlaylistAssignmentsUseCase:
             existing_prefs = await pref_repo.get_preferences(
                 list(desired_preferences), user_id=command.user_id
             )
-            prefs_to_write: list[TrackPreference] = []
-            pref_events: list[PreferenceEvent] = []
-            for track_id, (state, preferred_at) in desired_preferences.items():
-                existing = existing_prefs.get(track_id)
-                if not resolve_preference_change(
-                    existing, state, "playlist_assignment"
-                ):
-                    continue
-                prefs_to_write.append(
-                    TrackPreference(
-                        user_id=command.user_id,
-                        track_id=track_id,
-                        state=state,
-                        source="playlist_assignment",
-                        preferred_at=preferred_at,
-                    )
-                )
-                pref_events.append(
-                    PreferenceEvent(
-                        user_id=command.user_id,
-                        track_id=track_id,
-                        old_state=existing.state if existing else None,
-                        new_state=state,
-                        source="playlist_assignment",
-                        preferred_at=preferred_at,
-                    )
-                )
+            prefs_to_write, pref_events = plan_preference_changes(
+                desired_preferences,
+                existing_prefs,
+                user_id=command.user_id,
+                source="playlist_assignment",
+            )
             if prefs_to_write:
                 await pref_repo.set_preferences(prefs_to_write, user_id=command.user_id)
                 await pref_repo.add_events(pref_events, user_id=command.user_id)

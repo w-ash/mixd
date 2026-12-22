@@ -4,6 +4,7 @@ Each handler is 5-10 lines: parse request -> build Command -> execute_use_case()
 All business logic lives in the use cases — this is pure HTTP translation.
 """
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -73,6 +74,7 @@ from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import TrackList
 from src.domain.exceptions import NotFoundError
+from src.domain.repositories.playlist import PlaylistSortBy
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.common import PaginatedResponse
 from src.interface.api.schemas.imports import OperationStartedResponse
@@ -110,14 +112,17 @@ router = APIRouter(prefix="/playlists", tags=["playlists"])
 @router.get("")
 async def list_playlists(
     user_id: str = Depends(get_current_user_id),
+    q: str | None = Query(default=None, description="Substring match on name"),
+    sort: Annotated[
+        PlaylistSortBy, Query(description="Sort field and direction")
+    ] = "updated_at_desc",
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedResponse[PlaylistSummarySchema]:
-    """List all playlists with pagination."""
+    """List playlists with optional search, sorting, and pagination."""
+    command = ListPlaylistsCommand(user_id=user_id, query=q, sort_by=sort)
     result = await execute_use_case(
-        lambda uow: ListPlaylistsUseCase().execute(
-            ListPlaylistsCommand(user_id=user_id), uow
-        ),
+        lambda uow: ListPlaylistsUseCase().execute(command, uow),
         user_id=user_id,
     )
 

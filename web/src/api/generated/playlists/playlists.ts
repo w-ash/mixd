@@ -178,7 +178,7 @@ export const getListPlaylistsApiV1PlaylistsGetUrl = (params?: ListPlaylistsApiV1
 }
 
 /**
- * List all playlists with pagination.
+ * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
  */
 export const listPlaylistsApiV1PlaylistsGet = async (params?: ListPlaylistsApiV1PlaylistsGetParams, options?: Parameters<typeof customFetch>[1]): Promise<listPlaylistsApiV1PlaylistsGetResponse> => {
@@ -226,7 +226,7 @@ export type ListPlaylistsApiV1PlaylistsGetQueryError = HTTPValidationError
 
 
 /**
- * List all playlists with pagination.
+ * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
  */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
@@ -240,7 +240,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List all playlists with pagination.
+ * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
  */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
@@ -254,7 +254,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List all playlists with pagination.
+ * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
  */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
@@ -262,7 +262,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List all playlists with pagination.
+ * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
  */
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(

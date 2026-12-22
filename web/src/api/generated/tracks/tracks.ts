@@ -33,6 +33,14 @@ import type {
 } from '../model/addTagResponse.ts';
 
 import type {
+  BatchPreferenceRequest
+} from '../model/batchPreferenceRequest.ts';
+
+import type {
+  BatchPreferenceResponse
+} from '../model/batchPreferenceResponse.ts';
+
+import type {
   BatchTagRequest
 } from '../model/batchTagRequest.ts';
 
@@ -55,6 +63,10 @@ import type {
 import type {
   PaginatedLibraryTracksResponse
 } from '../model/paginatedLibraryTracksResponse.ts';
+
+import type {
+  PreferenceOutcomeSchema
+} from '../model/preferenceOutcomeSchema.ts';
 
 import type {
   RelinkMappingRequest
@@ -819,7 +831,7 @@ export const useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
       return useMutation(useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMutationOptions(options), queryClient);
     }
     export type setTrackPreferenceApiV1TracksTrackIdPreferencePutResponse200 = {
-  data: SetPreferenceRequest
+  data: PreferenceOutcomeSchema
   status: 200
 }
 
@@ -1006,6 +1018,104 @@ export const useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDelete = <TErro
         TContext
       > => {
       return useMutation(useDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMutationOptions(options), queryClient);
+    }
+    export type batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse200 = {
+  data: BatchPreferenceResponse
+  status: 200
+}
+
+export type batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseSuccess = (batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse200) & {
+  headers: Headers;
+};
+export type batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseError = (batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse422) & {
+  headers: Headers;
+};
+
+export type batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse = (batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseSuccess | batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseError)
+
+export const getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostUrl = () => {
+
+
+
+
+  return `/api/v1/tracks/preferences/batch`
+}
+
+/**
+ * Set or clear preferences on many tracks atomically.
+ *
+ * An unknown track rejects the whole batch with a 404.
+ * @summary Batch Set Track Preferences
+ */
+export const batchSetTrackPreferencesApiV1TracksPreferencesBatchPost = async (batchPreferenceRequest: BatchPreferenceRequest, options?: Parameters<typeof customFetch>[1]): Promise<batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse> => {
+
+  return customFetch<batchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponse>(getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(batchPreferenceRequest)
+  }
+);}
+
+
+
+
+
+export const getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationKey = () => ['batchSetTrackPreferencesApiV1TracksPreferencesBatchPost'] as const;
+
+export const useBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>, TError,BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>, TError,BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables, TContext> => {
+
+const mutationKey = getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>, BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  batchSetTrackPreferencesApiV1TracksPreferencesBatchPost(data,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/tracks/preferences/batch` });
+
+
+  return  customOptions}
+
+    export type BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationResult = NonNullable<Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>>
+    export type BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationBody = BatchPreferenceRequest
+    export type BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationError = HTTPValidationError
+    export type BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables = {data: BatchPreferenceRequest}
+
+    /**
+ * Set or clear preferences on many tracks atomically.
+ *
+ * An unknown track rejects the whole batch with a 404.
+ * @summary Batch Set Track Preferences
+ */
+export const useBatchSetTrackPreferencesApiV1TracksPreferencesBatchPost = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>, TError,BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof batchSetTrackPreferencesApiV1TracksPreferencesBatchPost>>,
+        TError,
+        BatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationVariables,
+        TContext
+      > => {
+      return useMutation(useBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMutationOptions(options), queryClient);
     }
     export type addTrackTagApiV1TracksTrackIdTagsPostResponse201 = {
   data: AddTagResponse

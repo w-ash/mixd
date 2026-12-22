@@ -88,15 +88,48 @@ class AddTagRequest(BaseModel):
     tag: TagString
 
 
-# Cap the batch endpoint at 15,000 track_ids — matches the backlog guardrail
+# Cap a batch request at 15,000 tracks — matches the backlog guardrail
 # and prevents a single request from locking the write path for minutes.
-BATCH_TAG_MAX_TRACKS = 15_000
+BATCH_MAX_TRACKS = 15_000
+
+
+class PreferenceChangeSchema(BaseModel):
+    """One track's new preference. A null ``state`` clears it."""
+
+    track_id: UUID
+    state: PreferenceState | None
+
+
+class BatchPreferenceRequest(BaseModel):
+    """Request body for POST /tracks/preferences/batch.
+
+    When a track occurs more than once, its last change is the one that counts.
+    """
+
+    changes: list[PreferenceChangeSchema] = Field(max_length=BATCH_MAX_TRACKS)
+
+
+class PreferenceOutcomeSchema(BaseModel):
+    """The stored preference of one track after a write."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    track_id: UUID
+    state: PreferenceState | None
+    changed: bool
+
+
+class BatchPreferenceResponse(BaseModel):
+    """Response from POST /tracks/preferences/batch: one entry per distinct track."""
+
+    changed: int
+    tracks: list[PreferenceOutcomeSchema]
 
 
 class BatchTagRequest(BaseModel):
     """Request body for POST /tracks/tags/batch."""
 
-    track_ids: list[UUID] = Field(max_length=BATCH_TAG_MAX_TRACKS)
+    track_ids: list[UUID] = Field(max_length=BATCH_MAX_TRACKS)
     tag: TagString
 
 

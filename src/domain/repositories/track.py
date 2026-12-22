@@ -215,6 +215,16 @@ class TrackRepositoryProtocol(Protocol):
         """
         ...
 
+    def find_owned_ids(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[set[UUID]]:
+        """Give the subset of ``track_ids`` that exist and belong to the user.
+
+        Use it to authorise a batch without loading the tracks. Another user's
+        track is absent, the same as one that does not exist.
+        """
+        ...
+
     def move_references_to_track(self, from_id: UUID, to_id: UUID) -> Awaitable[None]:
         """Move all foreign key references from one track to another.
 

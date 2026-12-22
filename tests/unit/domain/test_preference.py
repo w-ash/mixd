@@ -94,6 +94,16 @@ class TestResolvePreferenceChange:
         existing = self._pref("yah", "service_import")
         assert resolve_preference_change(existing, "nah", "manual") is True
 
+    def test_manual_choice_replaces_a_stronger_manual_choice(self) -> None:
+        existing = self._pref("star", "manual")
+        assert resolve_preference_change(existing, "yah", "manual") is True
+
+    def test_playlist_assignment_cannot_lower_its_own_preference(self) -> None:
+        existing = self._pref("star", "playlist_assignment")
+        assert (
+            resolve_preference_change(existing, "yah", "playlist_assignment") is False
+        )
+
     def test_same_source_upgrade_allowed(self) -> None:
         existing = self._pref("yah", "service_import")
         assert resolve_preference_change(existing, "star", "service_import") is True

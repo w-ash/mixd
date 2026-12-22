@@ -1,14 +1,16 @@
 """Integration tests for PlaylistRepository with real database operations following modern patterns."""
 
-from uuid import uuid4, uuid7
+from datetime import UTC, datetime
+from uuid import UUID, uuid4, uuid7
 
 import pytest
 
 from src.domain.entities import ArtistCredit, Playlist, Track
 from src.domain.entities.artist import Artist
 from src.domain.exceptions import NotFoundError
+from src.infrastructure.persistence.database.models import DBPlaylist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, make_track
+from tests.fixtures import TEST_USER_ID, make_playlist, make_track
 
 
 class TestPlaylistRepositoryIntegration:
@@ -396,6 +398,80 @@ class TestPlaylistRepositoryIntegration:
         # Both mappings still point at the same shared external playlist.
         assert saved_a.connector_playlist_identifiers == {"spotify": spotify_id}
         assert saved_b.connector_playlist_identifiers == {"spotify": spotify_id}
+
+
+class TestListAllPlaylists:
+    """Search and sort of the playlist listing."""
+
+    async def _list(self, db_session, *rows: tuple[str, int, int], **kwargs):
+        """Store ``(name, track_count, day updated)`` rows, then list the names."""
+        db_session.add_all([
+            DBPlaylist(
+                id=UUID(int=index),
+                user_id=TEST_USER_ID,
+                name=name,
+                track_count=track_count,
+                updated_at=datetime(2026, 1, day, tzinfo=UTC),
+            )
+            for index, (name, track_count, day) in enumerate(rows, start=1)
+        ])
+        await db_session.flush()
+        repo = get_unit_of_work(db_session).get_playlist_repository()
+        found = await repo.list_all_playlists(user_id=TEST_USER_ID, **kwargs)
+        return [p.name for p in found]
+
+    @pytest.mark.parametrize(
+        ("sort", "expected"),
+        [
+            ({}, ["Cedar", "Ash", "birch"]),
+            ({"sort_by": "name_asc"}, ["Ash", "birch", "Cedar"]),
+            ({"sort_by": "name_desc"}, ["Cedar", "birch", "Ash"]),
+            ({"sort_by": "track_count_asc"}, ["Ash", "Cedar", "birch"]),
+            ({"sort_by": "track_count_desc"}, ["birch", "Cedar", "Ash"]),
+            ({"sort_by": "updated_at_asc"}, ["birch", "Ash", "Cedar"]),
+            ({"sort_by": "updated_at_desc"}, ["Cedar", "Ash", "birch"]),
+        ],
+        ids=lambda value: (
+            value.get("sort_by", "default") if isinstance(value, dict) else ""
+        ),
+    )
+    async def test_sorts(self, db_session, sort, expected):
+        rows = [("Ash", 1, 2), ("Cedar", 5, 3), ("birch", 9, 1)]
+
+        assert await self._list(db_session, *rows, **sort) == expected
+
+    async def test_ties_are_ordered_by_id(self, db_session):
+        rows = [("C", 4, 1), ("A", 4, 1), ("B", 4, 1)]
+
+        listed = await self._list(db_session, *rows, sort_by="track_count_desc")
+
+        assert listed == ["C", "A", "B"]
+
+    async def test_reads_the_connector_id_but_not_its_track_list(
+        self, db_session, captured_sql
+    ):
+        uow = get_unit_of_work(db_session)
+        repo = uow.get_playlist_repository()
+        track = await uow.get_track_repository().save_track(make_track())
+        await repo.save_playlist(
+            make_playlist(
+                tracks=[track], connector_playlist_identifiers={"spotify": "sp1"}
+            )
+        )
+        db_session.expunge_all()
+        captured_sql.clear()
+
+        [listed] = await repo.list_all_playlists(user_id=TEST_USER_ID)
+
+        assert listed.connector_playlist_identifiers == {"spotify": "sp1"}
+        [read] = [s for s in captured_sql if "FROM connector_playlists" in s]
+        assert "connector_playlist_identifier" in read
+        assert "items" not in read
+
+    async def test_query_wildcards_are_literal(self, db_session):
+        rows = [("100% Soul", 0, 1), ("100 Soul", 0, 1)]
+
+        assert await self._list(db_session, *rows, query="0% s") == ["100% Soul"]
 
 
 class TestIsOwnedBy:

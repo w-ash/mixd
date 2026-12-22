@@ -14,10 +14,12 @@ import pytest
 from src.application.chat.dispatchers import _common, preferences_write
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
-from src.application.use_cases.set_track_preference import (
-    SetTrackPreferenceCommand,
-    SetTrackPreferenceResult,
-    SetTrackPreferenceUseCase,
+from src.application.use_cases.set_track_preferences import (
+    PreferenceChange,
+    PreferenceOutcome,
+    SetTrackPreferencesCommand,
+    SetTrackPreferencesResult,
+    SetTrackPreferencesUseCase,
 )
 from src.application.use_cases.sync_preferences_from_likes import (
     SyncPreferencesFromLikesResult,
@@ -54,7 +56,7 @@ def _capture(monkeypatch: pytest.MonkeyPatch, result: object) -> dict[str, objec
         seen["user_id"] = user_id
         return await factory(object())
 
-    monkeypatch.setattr(SetTrackPreferenceUseCase, "execute", _execute)
+    monkeypatch.setattr(SetTrackPreferencesUseCase, "execute", _execute)
     monkeypatch.setattr(_common, "execute_use_case", _run)
     return seen
 
@@ -137,7 +139,11 @@ class TestExecSetPreferences:
         track_id = uuid4()
         seen = _capture(
             monkeypatch,
-            SetTrackPreferenceResult(track_id=track_id, state=state, changed=True),
+            SetTrackPreferencesResult(
+                outcomes=[
+                    PreferenceOutcome(track_id=track_id, state=state, changed=True)
+                ]
+            ),
         )
         action = await _pending(
             fresh_store,
@@ -147,9 +153,8 @@ class TestExecSetPreferences:
         result = await preferences_write.exec_set_preferences(action, "user-7")
 
         command = seen["command"]
-        assert isinstance(command, SetTrackPreferenceCommand)
-        assert command.track_id == track_id
-        assert command.state == state
+        assert isinstance(command, SetTrackPreferencesCommand)
+        assert command.changes == [PreferenceChange(track_id=track_id, state=state)]
         # An assistant-made preference is recorded as a manual (user) choice.
         assert command.source == "manual"
         assert command.user_id == "user-7"

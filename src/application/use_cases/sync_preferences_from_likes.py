@@ -2,7 +2,7 @@
 
 After likes are imported from Spotify/Last.fm, this use case creates
 preferences automatically. Spotify like → yah, Last.fm love → star.
-Respects source priority via the shared ``resolve_preference_change()`` so
+Respects source priority via the shared ``plan_preference_changes()`` so
 manual or playlist_mapping preferences are never overwritten.
 
 Writes are batched: one ``set_preferences`` and one ``add_events`` call
@@ -17,10 +17,8 @@ from attrs import define
 from src.config import get_logger
 from src.domain.entities.preference import (
     PREFERENCE_ORDER,
-    PreferenceEvent,
     PreferenceState,
-    TrackPreference,
-    resolve_preference_change,
+    plan_preference_changes,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -79,49 +77,19 @@ class SyncPreferencesFromLikesUseCase:
                 list(desired), user_id=command.user_id
             )
 
-            preferences_to_write: list[TrackPreference] = []
-            events_to_write: list[PreferenceEvent] = []
-            created = 0
-            upgraded = 0
-            skipped = 0
+            to_set, events = plan_preference_changes(
+                desired,
+                existing_prefs,
+                user_id=command.user_id,
+                source="service_import",
+            )
+            if to_set:
+                await pref_repo.set_preferences(to_set, user_id=command.user_id)
+                await pref_repo.add_events(events, user_id=command.user_id)
 
-            for track_id, (state, preferred_at) in desired.items():
-                existing = existing_prefs.get(track_id)
-
-                if not resolve_preference_change(existing, state, "service_import"):
-                    skipped += 1
-                    continue
-
-                preferences_to_write.append(
-                    TrackPreference(
-                        user_id=command.user_id,
-                        track_id=track_id,
-                        state=state,
-                        source="service_import",
-                        preferred_at=preferred_at,
-                    )
-                )
-                events_to_write.append(
-                    PreferenceEvent(
-                        user_id=command.user_id,
-                        track_id=track_id,
-                        old_state=existing.state if existing else None,
-                        new_state=state,
-                        source="service_import",
-                        preferred_at=preferred_at,
-                    )
-                )
-
-                if existing is None:
-                    created += 1
-                else:
-                    upgraded += 1
-
-            if preferences_to_write:
-                await pref_repo.set_preferences(
-                    preferences_to_write, user_id=command.user_id
-                )
-                await pref_repo.add_events(events_to_write, user_id=command.user_id)
+            created = sum(e.old_state is None for e in events)
+            upgraded = len(events) - created
+            skipped = len(desired) - len(events)
 
             await uow.commit()
 

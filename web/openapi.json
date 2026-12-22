@@ -594,9 +594,38 @@
           "playlists"
         ],
         "summary": "List Playlists",
-        "description": "List all playlists with pagination.",
+        "description": "List playlists with optional search, sorting, and pagination.",
         "operationId": "list_playlists_api_v1_playlists_get",
         "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Substring match on name",
+              "title": "Q"
+            },
+            "description": "Substring match on name"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PlaylistSortBy",
+              "description": "Sort field and direction",
+              "default": "updated_at_desc"
+            },
+            "description": "Sort field and direction"
+          },
           {
             "name": "limit",
             "in": "query",
@@ -2238,7 +2267,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SetPreferenceRequest"
+                  "$ref": "#/components/schemas/PreferenceOutcomeSchema"
                 }
               }
             }
@@ -2277,6 +2306,48 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/preferences/batch": {
+      "post": {
+        "tags": [
+          "tracks"
+        ],
+        "summary": "Batch Set Track Preferences",
+        "description": "Set or clear preferences on many tracks atomically.\n\nAn unknown track rejects the whole batch with a 404.",
+        "operationId": "batch_set_track_preferences_api_v1_tracks_preferences_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchPreferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPreferenceResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -6156,6 +6227,46 @@
         "title": "AssistantStatusResponse",
         "description": "Per-user capability signal that gates the whole chat surface."
       },
+      "BatchPreferenceRequest": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PreferenceChangeSchema"
+            },
+            "type": "array",
+            "maxItems": 15000,
+            "title": "Changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "title": "BatchPreferenceRequest",
+        "description": "Request body for POST /tracks/preferences/batch.\n\nWhen a track occurs more than once, its last change is the one that counts."
+      },
+      "BatchPreferenceResponse": {
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "title": "Changed"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/PreferenceOutcomeSchema"
+            },
+            "type": "array",
+            "title": "Tracks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed",
+          "tracks"
+        ],
+        "title": "BatchPreferenceResponse",
+        "description": "Response from POST /tracks/preferences/batch: one entry per distinct track."
+      },
       "BatchTagRequest": {
         "properties": {
           "track_ids": {
@@ -9738,6 +9849,17 @@
         "title": "PlaylistLinkSchema",
         "description": "Full link detail for playlist detail views."
       },
+      "PlaylistSortBy": {
+        "type": "string",
+        "enum": [
+          "name_asc",
+          "name_desc",
+          "track_count_asc",
+          "track_count_desc",
+          "updated_at_desc",
+          "updated_at_asc"
+        ]
+      },
       "PlaylistSummarySchema": {
         "properties": {
           "id": {
@@ -9793,6 +9915,63 @@
         ],
         "title": "PlaylistSummarySchema",
         "description": "Compact playlist representation for list views.\n\nBreaking change from v0.4.3: connector_links changed from list[str]\nto list[ConnectorLinkBriefSchema] with sync direction and status."
+      },
+      "PreferenceChangeSchema": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "track_id",
+          "state"
+        ],
+        "title": "PreferenceChangeSchema",
+        "description": "One track's new preference. A null ``state`` clears it."
+      },
+      "PreferenceOutcomeSchema": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "track_id",
+          "state",
+          "changed"
+        ],
+        "title": "PreferenceOutcomeSchema",
+        "description": "The stored preference of one track after a write."
       },
       "PreferenceState": {
         "type": "string",

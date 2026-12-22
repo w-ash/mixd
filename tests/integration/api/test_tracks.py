@@ -12,7 +12,10 @@ from tests.fixtures import TEST_USER_ID
 
 
 async def _create_track(
-    client: httpx2.AsyncClient, title: str, artist: str = "Artist"
+    client: httpx2.AsyncClient,
+    title: str,
+    artist: str = "Artist",
+    user_id: str = TEST_USER_ID,
 ) -> UUID:
     """Create a track via playlist creation (tracks need to exist in DB).
 
@@ -29,7 +32,7 @@ async def _create_track(
         id=None,
         title=title,
         artists=[ArtistCredit(credited_name=artist)],
-        user_id=TEST_USER_ID,
+        user_id=user_id,
     )
     return await execute_use_case(lambda uow: _save_track(uow, track))
 
@@ -292,3 +295,128 @@ class TestListTracksPlayFilters:
 
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+async def _preference(client: httpx2.AsyncClient, track_id: UUID) -> str | None:
+    """The stored preference, as the track detail reports it."""
+    detail = await client.get(f"/api/v1/tracks/{track_id}")
+    return detail.json()["preference"]
+
+
+class TestTrackPreference:
+    """PUT and DELETE /api/v1/tracks/{id}/preference."""
+
+    async def test_put_lowers_a_star_and_reports_the_stored_state(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        track_id = await _create_track(client, "Creep")
+        await client.put(
+            f"/api/v1/tracks/{track_id}/preference", json={"state": "star"}
+        )
+
+        response = await client.put(
+            f"/api/v1/tracks/{track_id}/preference", json={"state": "yah"}
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "track_id": str(track_id),
+            "state": "yah",
+            "changed": True,
+        }
+        assert await _preference(client, track_id) == "yah"
+
+    async def test_delete_clears_and_repeats_safely(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        track_id = await _create_track(client, "Creep")
+        await client.put(
+            f"/api/v1/tracks/{track_id}/preference", json={"state": "star"}
+        )
+
+        first = await client.delete(f"/api/v1/tracks/{track_id}/preference")
+        second = await client.delete(f"/api/v1/tracks/{track_id}/preference")
+
+        assert (first.status_code, second.status_code) == (204, 204)
+        assert await _preference(client, track_id) is None
+
+
+class TestBatchPreferences:
+    """POST /api/v1/tracks/preferences/batch."""
+
+    async def test_mixed_batch_is_stored_and_reported(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        lowered = await _create_track(client, "Lowered")
+        cleared = await _create_track(client, "Cleared")
+        same = await _create_track(client, "Same")
+        for track_id in (lowered, cleared, same):
+            await client.put(
+                f"/api/v1/tracks/{track_id}/preference", json={"state": "star"}
+            )
+
+        response = await client.post(
+            "/api/v1/tracks/preferences/batch",
+            json={
+                "changes": [
+                    {"track_id": str(lowered), "state": "nah"},
+                    {"track_id": str(cleared), "state": None},
+                    {"track_id": str(same), "state": "star"},
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "changed": 2,
+            "tracks": [
+                {"track_id": str(lowered), "state": "nah", "changed": True},
+                {"track_id": str(cleared), "state": None, "changed": True},
+                {"track_id": str(same), "state": "star", "changed": False},
+            ],
+        }
+        assert await _preference(client, lowered) == "nah"
+        assert await _preference(client, cleared) is None
+        assert await _preference(client, same) == "star"
+
+    async def test_another_users_track_is_a_404_and_changes_nothing(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        mine = await _create_track(client, "Mine")
+        theirs = await _create_track(client, "Theirs", user_id="alice")
+
+        response = await client.post(
+            "/api/v1/tracks/preferences/batch",
+            json={
+                "changes": [
+                    {"track_id": str(mine), "state": "star"},
+                    {"track_id": str(theirs), "state": "star"},
+                ]
+            },
+        )
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+        assert await _preference(client, mine) is None
+
+    async def test_a_change_without_a_state_is_a_422(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        """An omitted state must not be read as a request to clear."""
+        response = await client.post(
+            "/api/v1/tracks/preferences/batch",
+            json={"changes": [{"track_id": str(uuid7())}]},
+        )
+
+        assert response.status_code == 422
+
+    async def test_more_than_15000_changes_is_a_422(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        change = {"track_id": str(uuid7()), "state": "yah"}
+
+        response = await client.post(
+            "/api/v1/tracks/preferences/batch", json={"changes": [change] * 15_001}
+        )
+
+        assert response.status_code == 422

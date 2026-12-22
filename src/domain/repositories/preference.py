@@ -23,15 +23,19 @@ class PreferenceRepositoryProtocol(Protocol):
     """
 
     def get_preferences(
-        self, track_ids: Sequence[UUID], *, user_id: str
+        self, track_ids: Sequence[UUID], *, user_id: str, for_update: bool = False
     ) -> Awaitable[dict[UUID, TrackPreference]]:
-        """Get preferences for a set of tracks. Returns {track_id: preference}."""
+        """Get preferences for a set of tracks. Returns {track_id: preference}.
+
+        ``for_update`` locks them in track order until the transaction ends. Use
+        it before a transaction that both sets and removes preferences.
+        """
         ...
 
     def set_preferences(
         self, preferences: Sequence[TrackPreference], *, user_id: str
-    ) -> Awaitable[list[TrackPreference]]:
-        """Upsert preferences. UNIQUE on (user_id, track_id)."""
+    ) -> Awaitable[None]:
+        """Upsert preferences. A track occurs at most once in the batch."""
         ...
 
     def remove_preferences(

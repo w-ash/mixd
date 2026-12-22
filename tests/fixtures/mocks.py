@@ -492,9 +492,7 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`PreferenceRepositoryProtocol`."""
     repo = protocol_mock(PreferenceRepositoryProtocol)
     repo.get_preferences.return_value = overrides.pop("get_preferences", {})
-    repo.set_preferences.side_effect = overrides.pop(
-        "set_preferences", lambda prefs, **kw: list(prefs)
-    )
+    repo.set_preferences.return_value = overrides.pop("set_preferences", None)
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
     repo.add_events.side_effect = overrides.pop(
         "add_events", lambda events, **kw: list(events)

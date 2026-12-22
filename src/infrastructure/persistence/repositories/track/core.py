@@ -175,8 +175,9 @@ def _sql_case[K: str](values: Mapping[K, int], column: str) -> str:
 
 
 # SQL rank expressions derived from the domain's SOURCE_PRIORITY / PREFERENCE_ORDER.
-# Used in the preference-merge CTE to keep conflict resolution consistent with
-# the Python ``resolve_preference_change`` logic.
+# Used in the preference-merge CTE. A merge compares two stored preferences and
+# none is a new choice, so it ranks by source, then state, and does not apply the
+# rule of ``resolve_preference_change`` that a manual change always wins.
 _LOSER_SOURCE_RANK = _sql_case(SOURCE_PRIORITY, "pc.loser_source")
 _WINNER_SOURCE_RANK = _sql_case(SOURCE_PRIORITY, "pc.winner_source")
 _LOSER_STATE_RANK = _sql_case(PREFERENCE_ORDER, "pc.loser_state")
@@ -487,6 +488,20 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             track_ids, load_relationships=self._loaders(with_credits=with_credits)
         )
         return {track.id: track for track in tracks}
+
+    @db_operation("find_owned_ids")
+    async def find_owned_ids(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> set[UUID]:
+        """Give the subset of ``track_ids`` that exist and belong to the user."""
+        if not track_ids:
+            return set()
+        result = await self.session.scalars(
+            select(DBTrack.id).where(
+                DBTrack.id.in_(track_ids), DBTrack.user_id == user_id
+            )
+        )
+        return set(result)
 
     @db_operation("acquire_ingest_lock")
     async def acquire_ingest_lock(self, user_id: str) -> None:

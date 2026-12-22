@@ -4,7 +4,7 @@ Split from the former monolithic ``interfaces.py``.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence
-from typing import Protocol
+from typing import Final, Literal, Protocol
 from uuid import UUID
 
 from src.domain.entities import (
@@ -17,6 +17,17 @@ from src.domain.entities.playlist_assignment import (
     PlaylistAssignmentMember,
 )
 from src.domain.entities.playlist_link import SyncDirection, SyncStatus
+
+type PlaylistSortBy = Literal[
+    "name_asc",
+    "name_desc",
+    "track_count_asc",
+    "track_count_desc",
+    "updated_at_desc",
+    "updated_at_asc",
+]
+
+DEFAULT_PLAYLIST_SORT: Final[PlaylistSortBy] = "updated_at_desc"
 
 
 class PlaylistRepositoryProtocol(Protocol):
@@ -71,8 +82,17 @@ class PlaylistRepositoryProtocol(Protocol):
         """
         ...
 
-    def list_all_playlists(self, *, user_id: str) -> Awaitable[list[Playlist]]:
-        """Get all playlists with basic metadata for listing.
+    def list_all_playlists(
+        self,
+        *,
+        user_id: str,
+        query: str | None = None,
+        sort_by: PlaylistSortBy = DEFAULT_PLAYLIST_SORT,
+    ) -> Awaitable[list[Playlist]]:
+        """List the user's playlists that match, with basic metadata.
+
+        ``query`` keeps the playlists whose name contains it, in any case.
+        Playlists that tie under ``sort_by`` are ordered by id.
 
         Returns playlists with minimal relationship loading for efficient
         listing operations. Suitable for CLI display and management interfaces.

@@ -34,7 +34,10 @@ def set_preference(
     ],
 ) -> None:
     """Set a preference on a track."""
-    from src.application.use_cases.set_track_preference import run_set_track_preference
+    from src.application.use_cases.set_track_preferences import (
+        PreferenceChange,
+        run_set_track_preferences,
+    )
 
     validated_state = validate_preference_state(state)
     user_id = get_cli_user_id()
@@ -42,20 +45,19 @@ def set_preference(
 
     with brand_status("Setting preference..."):
         result = run_async(
-            run_set_track_preference(
-                user_id=user_id,
-                track_id=track.id,
-                state=validated_state,
+            run_set_track_preferences(
+                user_id, [PreferenceChange(track_id=track.id, state=validated_state)]
             )
         )
 
-    if result.changed:
+    [outcome] = result.outcomes
+    if outcome.changed:
         console.print(
             f"[green]Set preference to [bold]{validated_state}[/bold][/green]"
         )
     else:
         console.print(
-            f"[dim]Preference already {result.state or 'unset'} — no change[/dim]"
+            f"[dim]Preference already {outcome.state or 'unset'} — no change[/dim]"
         )
 
 
@@ -66,21 +68,22 @@ def clear_preference(
     ],
 ) -> None:
     """Remove a preference from a track."""
-    from src.application.use_cases.set_track_preference import run_set_track_preference
+    from src.application.use_cases.set_track_preferences import (
+        PreferenceChange,
+        run_set_track_preferences,
+    )
 
     user_id = get_cli_user_id()
     track = resolve_track_ref(track_ref, user_id=user_id)
 
     with brand_status("Clearing preference..."):
         result = run_async(
-            run_set_track_preference(
-                user_id=user_id,
-                track_id=track.id,
-                state=None,
+            run_set_track_preferences(
+                user_id, [PreferenceChange(track_id=track.id, state=None)]
             )
         )
 
-    if result.changed:
+    if result.changed_count:
         console.print("[green]Preference cleared[/green]")
     else:
         console.print("[dim]No preference to clear[/dim]")

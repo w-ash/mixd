@@ -13,7 +13,11 @@ from uuid import uuid7
 
 from typer.testing import CliRunner
 
-from src.application.use_cases.set_track_preference import SetTrackPreferenceResult
+from src.application.use_cases.set_track_preferences import (
+    PreferenceChange,
+    PreferenceOutcome,
+    SetTrackPreferencesResult,
+)
 from src.interface.cli.app import app
 from tests.fixtures import make_track, make_track_preference, plain
 
@@ -22,22 +26,20 @@ runner = CliRunner()
 
 def _patched_preference_env(
     *,
-    set_result: SetTrackPreferenceResult | None = None,
+    outcome: PreferenceOutcome | None = None,
     resolved_track=None,
 ):
     """Patch the shared CLI helpers so commands run without a DB."""
     track = resolved_track or make_track()
-    set_result = set_result or SetTrackPreferenceResult(
-        track_id=track.id, state="yah", changed=True
-    )
+    outcome = outcome or PreferenceOutcome(track_id=track.id, state="yah", changed=True)
     stack = [
         patch(
             "src.interface.cli.preference_commands.resolve_track_ref",
             return_value=track,
         ),
         patch(
-            "src.application.use_cases.set_track_preference.run_set_track_preference",
-            return_value=set_result,
+            "src.application.use_cases.set_track_preferences.run_set_track_preferences",
+            return_value=SetTrackPreferencesResult(outcomes=[outcome]),
         ),
     ]
     return stack, track
@@ -64,17 +66,13 @@ class TestSetPreference:
 
         assert result.exit_code == 0
         assert "Set preference to" in result.output
-        run_set.assert_called_once()
-        kwargs = run_set.call_args.kwargs
-        assert kwargs["track_id"] == track.id
-        assert kwargs["state"] == "yah"
+        _user_id, changes = run_set.call_args.args
+        assert changes == [PreferenceChange(track_id=track.id, state="yah")]
 
     def test_unchanged_preference_reports_no_change(self) -> None:
         track = make_track()
         stack, _ = _patched_preference_env(
-            set_result=SetTrackPreferenceResult(
-                track_id=track.id, state="yah", changed=False
-            ),
+            outcome=PreferenceOutcome(track_id=track.id, state="yah", changed=False),
             resolved_track=track,
         )
         with stack[0], stack[1]:
@@ -90,9 +88,7 @@ class TestClearPreference:
     def test_clears_via_use_case(self) -> None:
         track = make_track()
         stack, _ = _patched_preference_env(
-            set_result=SetTrackPreferenceResult(
-                track_id=track.id, state=None, changed=True
-            ),
+            outcome=PreferenceOutcome(track_id=track.id, state=None, changed=True),
             resolved_track=track,
         )
         with stack[0], stack[1] as run_set:
@@ -100,8 +96,8 @@ class TestClearPreference:
 
         assert result.exit_code == 0
         assert "cleared" in result.output
-        kwargs = run_set.call_args.kwargs
-        assert kwargs["state"] is None
+        _user_id, changes = run_set.call_args.args
+        assert changes == [PreferenceChange(track_id=track.id, state=None)]
 
 
 class TestListPreferences:

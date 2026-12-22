@@ -93,7 +93,7 @@ internal plumbing). This table is generated from
 | RevertWorkflowVersionUseCase | manage_workflow | covered | — |
 | RunWorkflowUseCase | run_workflow | covered | — |
 | SetPrimaryMappingUseCase | manage_track_matches | covered | — |
-| SetTrackPreferenceUseCase | set_preferences | covered | — |
+| SetTrackPreferencesUseCase | set_preferences | covered | — |
 | SyncPlaylistLinkUseCase | sync_playlist_link | covered | — |
 | SyncPreferencesFromLikesUseCase | set_preferences | covered | — |
 | TagTrackUseCase | manage_tags | covered | — |
