@@ -143,18 +143,6 @@ def looks_dead() -> ColumnElement[bool]:
     )
 
 
-def actively_suppressing() -> ColumnElement[bool]:
-    """A negative row that is *currently* withholding something.
-
-    One definition because two readers depend on it and disagreeing would make
-    both wrong in opposite directions: the cache-size metric would overstate
-    the cache by counting rows that suppress nothing, and the orphan detector
-    would accept a long-expired row as the excuse for a mapping-less connector
-    track — hiding a genuine leak for as long as the row exists.
-    """
-    return active_rejected_pair() | pending_no_match()
-
-
 # The doubling happens in SQL over the row's own previous interval — the
 # ListenBrainz ``check_again`` shape — so the counter and the clock advance in
 # the same atomic statement and two concurrent importers cannot lose a miss

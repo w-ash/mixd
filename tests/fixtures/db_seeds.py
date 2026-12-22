@@ -17,9 +17,7 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBConnectorTrack,
     DBTrack,
-    metadata,
 )
-from src.infrastructure.persistence.database.system_engine import get_system_session
 from tests.fixtures.factories import make_track
 from tests.fixtures.tenants import TEST_USER_ID
 
@@ -99,7 +97,7 @@ async def commit_mapped_track(
     """Commit a canonical track that is already mapped to a service's id.
 
     For code that opens its own sessions, which never see rows pending inside a
-    test savepoint. Needs ``app_database``; pair it with ``delete_user_rows``.
+    test savepoint. Pair it with the ``empty_database`` fixture.
     ``duration_ms`` must match the service's: the play resolver skips a play
     whose duration it cannot verify.
     """
@@ -120,13 +118,3 @@ async def commit_mapped_track(
             await uow.commit()
 
     await execute_use_case(_save, user_id=user_id)
-
-
-async def delete_user_rows(user_id: str) -> None:
-    """Remove every committed row that a test's user produced."""
-    async with get_system_session() as session:
-        for table in reversed(metadata.sorted_tables):
-            if "user_id" in table.columns:
-                _ = await session.execute(
-                    table.delete().where(table.c.user_id == user_id)
-                )

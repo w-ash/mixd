@@ -25,16 +25,15 @@ class TestAllChecksPass:
         assert result.total_issues == 0
 
     @pytest.mark.asyncio
-    async def test_six_checks_returned(self, uow):
+    async def test_every_check_is_returned(self, uow):
         result = await CheckDataIntegrityUseCase().execute(
             CheckDataIntegrityCommand(user_id="test-user"), uow
         )
-        assert len(result.checks) == 6
+        assert len(result.checks) == 5
         names = {c.name for c in result.checks}
         assert names == {
             "multiple_primary_mappings",
             "missing_primary_mappings",
-            "orphaned_connector_tracks",
             "duplicate_tracks",
             "stale_pending_reviews",
             "pending_reviews",
@@ -86,22 +85,6 @@ class TestFailStatus:
 
 class TestWarnStatus:
     """Non-critical anomalies trigger warn status."""
-
-    @pytest.mark.asyncio
-    async def test_orphaned_tracks_causes_warn(self):
-        uow = make_mock_uow()
-        connector_repo = uow.get_connector_repository()
-        connector_repo.count_orphaned_connector_tracks.return_value = 10
-
-        result = await CheckDataIntegrityUseCase().execute(
-            CheckDataIntegrityCommand(user_id="test-user"), uow
-        )
-        orphan_check = next(
-            c for c in result.checks if c.name == "orphaned_connector_tracks"
-        )
-        assert orphan_check.status == "warn"
-        assert orphan_check.count == 10
-        assert result.overall_status == "warn"
 
     @pytest.mark.asyncio
     async def test_duplicates_causes_warn(self):
@@ -169,7 +152,7 @@ class TestFailOverridesWarn:
         connector_repo.find_multiple_primary_violations.return_value = [
             {"track_id": 1, "connector_name": "spotify", "primary_count": 2}
         ]
-        connector_repo.count_orphaned_connector_tracks.return_value = 5
+        uow.get_match_review_repository().count_stale_pending.return_value = 5
 
         result = await CheckDataIntegrityUseCase().execute(
             CheckDataIntegrityCommand(user_id="test-user"), uow

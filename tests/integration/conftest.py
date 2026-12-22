@@ -18,13 +18,18 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+import psycopg
 import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from src.domain.entities import ArtistCredit, Track, TrackList
 from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
-from src.infrastructure.persistence.database.models import DBPlaylist, DBTrack
+from src.infrastructure.persistence.database.models import (
+    DBPlaylist,
+    DBTrack,
+    metadata,
+)
 from tests.fixtures import TEST_USER_ID
 
 
@@ -561,3 +566,22 @@ def migration_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
         monkeypatch.setenv("DATABASE_URL", url)
         monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
         yield url
+
+
+def _build_truncate_all() -> str:
+    """Name every table from the metadata, so a new one is never missed."""
+    return f"TRUNCATE TABLE {', '.join(metadata.tables)} CASCADE"
+
+
+@pytest.fixture
+def empty_database(app_database: None, owner_url: str) -> Iterator[None]:
+    """The app's database, with every table truncated before AND after the test.
+
+    For a test that commits through the real stack, where savepoint rollback
+    doesn't apply. Truncating afterwards prevents data from leaking into other
+    tests that share the same xdist worker. Only the owner can truncate.
+    """
+    with psycopg.connect(owner_url.replace("+psycopg", ""), autocommit=True) as owner:
+        owner.execute(_build_truncate_all())
+        yield
+        owner.execute(_build_truncate_all())

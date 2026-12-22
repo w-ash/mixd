@@ -34,7 +34,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.database.system_engine import get_system_session
-from tests.fixtures.db_seeds import commit_mapped_track, delete_user_rows
+from tests.fixtures.db_seeds import commit_mapped_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 pytestmark = pytest.mark.slow
@@ -74,69 +74,60 @@ async def _ledger_rows(user_id: str) -> list[DBConnectorPlay]:
 
 class TestApplePlaysSyncTarget:
     async def test_two_polls_land_ledger_rows_and_a_visible_checkpoint(
-        self, app_database
+        self, empty_database
     ):
         user_id = TEST_USER_ID
         await commit_mapped_track(user_id, "apple", _SONG_ID, duration_ms=625_000)
-        try:
-            recently_played = AsyncMock(
-                side_effect=[
-                    _page(),  # first poll: empty window, seeds the fingerprint
-                    _page(_song()),  # second poll: one new play at the head
-                ]
-            )
-            aclose_spy = AsyncMock()
-            with (
-                patch.object(
-                    AppleMusicAPIClient, "get_recently_played", recently_played
-                ),
-                patch.object(AppleMusicAPIClient, "aclose", aclose_spy),
-            ):
-                before = datetime.now(UTC)
-                first = await run_sync_target(
-                    user_id, "apple:plays", initiated_by="test"
-                )
-                second = await run_sync_target(
-                    user_id, "apple:plays", initiated_by="test"
-                )
-                after = datetime.now(UTC)
+        recently_played = AsyncMock(
+            side_effect=[
+                _page(),  # first poll: empty window, seeds the fingerprint
+                _page(_song()),  # second poll: one new play at the head
+            ]
+        )
+        aclose_spy = AsyncMock()
+        with (
+            patch.object(AppleMusicAPIClient, "get_recently_played", recently_played),
+            patch.object(AppleMusicAPIClient, "aclose", aclose_spy),
+        ):
+            before = datetime.now(UTC)
+            first = await run_sync_target(user_id, "apple:plays", initiated_by="test")
+            second = await run_sync_target(user_id, "apple:plays", initiated_by="test")
+            after = datetime.now(UTC)
 
-            assert first.status == "completed"
-            assert second.status == "completed"
-            # No leaked httpx2 pools: each run closes its importer's client,
-            # and the second run (which reaches Phase 2) closes the
-            # resolver's client too.
-            assert aclose_spy.await_count == 3
+        assert first.status == "completed"
+        assert second.status == "completed"
+        # No leaked httpx2 pools: each run closes its importer's client,
+        # and the second run (which reaches Phase 2) closes the
+        # resolver's client too.
+        assert aclose_spy.await_count == 3
 
-            rows = await _ledger_rows(user_id)
-            assert len(rows) == 1
-            row = rows[0]
-            assert (row.connector_name, row.import_source) == ("apple", "apple_api")
-            assert row.connector_track_identifier == _SONG_ID
-            assert row.ms_played is None
-            # Midpoint honesty: the stamp sits inside the poll interval.
-            assert before <= row.played_at.replace(tzinfo=UTC) <= after
-            # Resolution ran through the pre-seeded mapping.
-            assert row.resolved_track_id is not None
+        rows = await _ledger_rows(user_id)
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row.connector_name, row.import_source) == ("apple", "apple_api")
+        assert row.connector_track_identifier == _SONG_ID
+        assert row.ms_played is None
+        # Midpoint honesty: the stamp sits inside the poll interval.
+        assert before <= row.played_at.replace(tzinfo=UTC) <= after
+        # Resolution ran through the pre-seeded mapping.
+        assert row.resolved_track_id is not None
 
-            # The projection turned the observation into one canonical play.
-            async with get_system_session() as session:
-                plays = list(
-                    (
-                        await session.execute(
-                            sa.select(DBTrackPlay).where(DBTrackPlay.user_id == user_id)
-                        )
+        # The projection turned the observation into one canonical play.
+        async with get_system_session() as session:
+            plays = list(
+                (
+                    await session.execute(
+                        sa.select(DBTrackPlay).where(DBTrackPlay.user_id == user_id)
                     )
-                    .scalars()
-                    .all()
                 )
-            assert len(plays) == 1
-            assert plays[0].service == "apple"
-
-            statuses = await get_all_checkpoint_statuses(user_id)
-            apple = next(
-                s for s in statuses if (s.service, s.entity_type) == ("apple", "plays")
+                .scalars()
+                .all()
             )
-            assert apple.has_previous_sync is True
-        finally:
-            await delete_user_rows(user_id)
+        assert len(plays) == 1
+        assert plays[0].service == "apple"
+
+        statuses = await get_all_checkpoint_statuses(user_id)
+        apple = next(
+            s for s in statuses if (s.service, s.entity_type) == ("apple", "plays")
+        )
+        assert apple.has_previous_sync is True

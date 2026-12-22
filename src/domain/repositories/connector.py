@@ -549,10 +549,6 @@ class ConnectorRepositoryProtocol(Protocol):
         """
         ...
 
-    def count_orphaned_connector_tracks(self) -> Awaitable[int]:
-        """Count connector tracks with no track_mappings pointing to them."""
-        ...
-
     def get_match_method_stats(
         self, *, user_id: str, recent_days: int = 30
     ) -> Awaitable[list[MatchMethodStatRow]]:

@@ -13,7 +13,6 @@ from src.config.constants import ReviewStatus
 from src.infrastructure.persistence.database.models import (
     DBConnectorTrack,
     DBMatchReview,
-    DBResolutionNegative,
     DBTrack,
     DBTrackMapping,
 )
@@ -174,122 +173,6 @@ class TestMissingPrimaryViolations:
 
         repo = TrackConnectorRepository(db_session)
         assert await repo.find_missing_primary_violations() == []
-
-
-class TestOrphanedConnectorTracks:
-    async def test_no_orphans_on_clean_db(self, db_session: AsyncSession):
-        repo = TrackConnectorRepository(db_session)
-        count = await repo.count_orphaned_connector_tracks()
-        assert count == 0
-
-    async def test_detects_orphan(self, db_session: AsyncSession):
-        # Connector track with no mapping pointing to it
-        await _seed_connector_track(db_session)
-
-        repo = TrackConnectorRepository(db_session)
-        count = await repo.count_orphaned_connector_tracks()
-        assert count == 1
-
-    async def test_ignores_mapped_connector_tracks(self, db_session: AsyncSession):
-        track_id = await _seed_track(db_session)
-        ct_id = await _seed_connector_track(db_session)
-        await _seed_mapping(db_session, track_id, ct_id)
-
-        repo = TrackConnectorRepository(db_session)
-        count = await repo.count_orphaned_connector_tracks()
-        assert count == 0
-
-    async def test_a_cannot_link_stub_is_not_an_orphan(self, db_session: AsyncSession):
-        """v0.10.2 materializes connector tracks purely to key a rejection.
-
-        Those rows have no mapping *by design* — the pair was refused. Counting
-        them would report the negative cache working correctly as an integrity
-        failure, and the number would climb with every rejection the user made.
-        """
-        track_id = await _seed_track(db_session)
-        ct_id = await _seed_connector_track(db_session)
-        db_session.add(
-            DBResolutionNegative(
-                user_id=TEST_USER_ID,
-                kind="rejected_pair",
-                connector_name="spotify",
-                connector_track_id=ct_id,
-                candidate_track_id=track_id,
-                matcher_version="v1",
-                content_digest="abc",
-            )
-        )
-        await db_session.flush()
-
-        repo = TrackConnectorRepository(db_session)
-        assert await repo.count_orphaned_connector_tracks() == 0
-
-    async def test_a_no_match_backoff_stub_is_not_an_orphan(
-        self, db_session: AsyncSession
-    ):
-        ct_id = await _seed_connector_track(db_session)
-        db_session.add(
-            DBResolutionNegative(
-                user_id=TEST_USER_ID,
-                kind="no_match",
-                connector_name="spotify",
-                connector_track_id=ct_id,
-                matcher_version="v1",
-                check_again=datetime.now(UTC) + timedelta(days=1),
-            )
-        )
-        await db_session.flush()
-
-        repo = TrackConnectorRepository(db_session)
-        assert await repo.count_orphaned_connector_tracks() == 0
-
-    async def test_an_expired_backoff_stops_excusing_the_orphan(
-        self, db_session: AsyncSession
-    ):
-        """A negative only excuses a missing mapping while it is in force.
-
-        Matching any negative row ever written blinded the metric for good:
-        once a connector track had been backed off once, a mapping that leaked
-        for real months later could never be counted.
-        """
-        ct_id = await _seed_connector_track(db_session)
-        db_session.add(
-            DBResolutionNegative(
-                user_id=TEST_USER_ID,
-                kind="no_match",
-                connector_name="spotify",
-                connector_track_id=ct_id,
-                matcher_version="v1",
-                check_again=datetime.now(UTC) - timedelta(days=1),
-            )
-        )
-        await db_session.flush()
-
-        repo = TrackConnectorRepository(db_session)
-        assert await repo.count_orphaned_connector_tracks() == 1
-
-    async def test_a_withdrawn_rejection_stops_excusing_the_orphan(
-        self, db_session: AsyncSession
-    ):
-        """Unrejecting a pair puts the connector track back in scope."""
-        track_id = await _seed_track(db_session)
-        ct_id = await _seed_connector_track(db_session)
-        db_session.add(
-            DBResolutionNegative(
-                user_id=TEST_USER_ID,
-                kind="rejected_pair",
-                connector_name="spotify",
-                connector_track_id=ct_id,
-                candidate_track_id=track_id,
-                matcher_version="v1",
-                content_digest="abc",
-                unrejected_at=datetime.now(UTC),
-            )
-        )
-        await db_session.flush()
-
-        repo = TrackConnectorRepository(db_session)
-        assert await repo.count_orphaned_connector_tracks() == 1
 
 
 class TestDuplicateTracksByFingerprint:

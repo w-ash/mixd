@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx2
-import psycopg
 import pytest
 
 from src.domain.entities.connector import ConnectorDescriptor
@@ -27,27 +26,6 @@ from tests.fixtures.tenants import TEST_USER_ID
 
 def _noop_launch(_name: str, _coro_factory: object, **_kwargs: object) -> None:
     """No-op stub — never invokes the factory, so no coroutines are created."""
-
-
-def _build_truncate_all() -> str:
-    """Name every table from the metadata, so a new one is never missed."""
-    from src.infrastructure.persistence.database.models import metadata
-
-    return f"TRUNCATE TABLE {', '.join(metadata.tables)} CASCADE"
-
-
-@pytest.fixture
-def empty_database(app_database: None, owner_url: str) -> Iterator[None]:
-    """The app's database, with every table truncated before AND after the test.
-
-    API tests commit directly via the real stack, so savepoint rollback doesn't
-    apply here. Truncating afterwards prevents data from leaking into repository
-    tests that share the same xdist worker. Only the owner can truncate.
-    """
-    with psycopg.connect(owner_url.replace("+psycopg", ""), autocommit=True) as owner:
-        owner.execute(_build_truncate_all())
-        yield
-        owner.execute(_build_truncate_all())
 
 
 def valid_workflow_definition() -> dict:

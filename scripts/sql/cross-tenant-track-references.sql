@@ -1,12 +1,17 @@
--- Rows that belong to one user and point at another user's track.
+-- Rows that belong to one user and point at another user's track or play.
 --
 -- Run as the table owner before the app moves to the mixd_app role. Expect 0 in
 -- every line.
 --
--- Under row-level security a merge moves only the rows its own user can see. The
--- foreign keys still act on all rows, so deleting the losing track would delete
--- another user's plays with it. Re-own such tracks first with
+-- Under row-level security a merge moves only the rows its own user can see, and
+-- the database refuses to delete a track that hidden rows still point at. Such a
+-- track can then never be merged. Re-own it first with
 -- scripts/reown_cross_tenant_tracks.py. Read-only.
+--
+-- On a role that the policies filter, row_security = off raises an error. Without
+-- it, that role would report 0 everywhere.
+SET row_security = off;
+
 SELECT r.source, count(*) FILTER (WHERE r.user_id <> t.user_id) AS cross_tenant
 FROM (
     SELECT 'track_plays' AS source, user_id, track_id FROM track_plays
@@ -28,4 +33,10 @@ FROM (
 ) r
 JOIN tracks t ON t.id = r.track_id
 GROUP BY r.source
-ORDER BY r.source;
+UNION ALL
+SELECT 'play_sources', count(*)
+FROM play_sources s
+JOIN track_plays p ON p.id = s.track_play_id
+JOIN connector_plays c ON c.id = s.connector_play_id
+WHERE s.user_id <> p.user_id OR s.user_id <> c.user_id
+ORDER BY source;

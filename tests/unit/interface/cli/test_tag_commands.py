@@ -18,6 +18,7 @@ from src.application.use_cases.list_tags import ListTagsResult
 from src.application.use_cases.tag_track import TagTrackResult
 from src.application.use_cases.untag_track import UntagTrackResult
 from src.domain.entities import Playlist, Track
+from src.domain.exceptions import NotFoundError
 from src.interface.cli.app import app
 from tests.fixtures import TEST_USER_ID, make_playlist_with_entries, make_track, plain
 
@@ -260,6 +261,26 @@ class TestBatchTag:
 
         assert result.exit_code == 0
         assert "no tracks" in result.output
+
+    def test_a_track_that_is_gone_prints_a_clean_error(self) -> None:
+        playlist = make_playlist_with_entries()
+        playlist = attrs.evolve(playlist, track_count=len(playlist.entries))
+        with (
+            patch(
+                "src.interface.cli.tag_commands.resolve_playlist_ref",
+                return_value=playlist,
+            ),
+            patch(
+                "src.application.use_cases.batch_tag_tracks.run_batch_tag_tracks",
+                side_effect=NotFoundError("Track 123 not found"),
+            ),
+        ):
+            result = runner.invoke(
+                app, ["tag", "batch", "mood:chill", "--playlist", str(playlist.id)]
+            )
+
+        assert result.exit_code == 1
+        assert "Track 123 not found" in result.output
 
     def test_uses_already_loaded_entries_without_refetch(self) -> None:
         # make_playlist_with_entries leaves track_count at its default (0);

@@ -159,7 +159,7 @@ DROP OWNED BY mixd_app;          -- it owns no table; this drops its grants
    ```sql
    GRANT mixd_readwrite TO mixd_app;
    ```
-4. As the owner, run `scripts/sql/cross-tenant-track-references.sql`. Every count must be 0. Under the policies, merging a track would delete another user's rows that point at it; before, it moved them. †
+4. As the owner, run `scripts/sql/cross-tenant-track-references.sql`. Every count must be 0. A track that another user's rows point at can no longer be merged once the policies apply. †
 5. As `mixd_app`, check that the policies apply. This must return `t`: †
    ```sql
    SELECT row_security_active('tracks');

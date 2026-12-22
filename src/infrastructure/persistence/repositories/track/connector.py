@@ -79,7 +79,6 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorArtist,
     DBConnectorTrack,
     DBConnectorTrackArtist,
-    DBResolutionNegative,
     DBTrack,
     DBTrackArtist,
     DBTrackMapping,
@@ -103,7 +102,6 @@ from src.infrastructure.persistence.repositories.artist.connector import (
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
-from src.infrastructure.persistence.repositories.resolution import actively_suppressing
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
@@ -1669,44 +1667,6 @@ class TrackConnectorRepository:
         return await self.mapping_repo.repair_missing_primaries(
             user_id=user_id, dry_run=dry_run
         )
-
-    @db_operation("count_orphaned_connector_tracks")
-    async def count_orphaned_connector_tracks(self) -> int:
-        """Count connector tracks with no live mapping and no negative-cache row.
-
-        The live predicate belongs in the JOIN, not the WHERE: on an outer join
-        a WHERE clause would discard the unmatched rows this query exists to
-        count.
-
-        The second anti-join is what keeps the number meaning "leaked row". A
-        connector track that exists *only* to key a cannot-link constraint or a
-        no-match backoff clock (v0.10.2 materializes one for exactly that) has
-        no mapping by design — counting it as an orphan would report the
-        negative cache working correctly as a data-integrity failure, and the
-        count grows with every rejection.
-
-        ``actively_suppressing`` is what bounds that excuse in time. Matching
-        any negative row ever written would blind the metric permanently: a
-        withdrawn rejection or a long-expired backoff clock explains nothing,
-        and a connector track whose mapping later leaked for real would stay
-        uncounted forever because of a row that stopped mattering months ago.
-        """
-        stmt = (
-            select(func.count(DBConnectorTrack.id))
-            .outerjoin(
-                DBTrackMapping,
-                (DBConnectorTrack.id == DBTrackMapping.connector_track_id)
-                & live_only(DBTrackMapping),
-            )
-            .outerjoin(
-                DBResolutionNegative,
-                (DBConnectorTrack.id == DBResolutionNegative.connector_track_id)
-                & actively_suppressing(),
-            )
-            .where(DBTrackMapping.id.is_(None), DBResolutionNegative.id.is_(None))
-        )
-        result = await self.session.execute(stmt)
-        return result.scalar_one()
 
     @db_operation("get_match_method_stats")
     async def get_match_method_stats(

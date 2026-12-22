@@ -34,7 +34,7 @@ from src.infrastructure.persistence.database.models import (
 from src.interface.api.services import import_queue
 from src.interface.api.services.background import _background_tasks
 from src.interface.api.services.import_queue import QueueEntry, start_queue
-from tests.fixtures.db_seeds import commit_mapped_track, delete_user_rows
+from tests.fixtures.db_seeds import commit_mapped_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 _SPOTIFY_ID = "2374M0fQpWi3dLnB54qaLX"
@@ -122,7 +122,7 @@ async def _state(db_session, user_id: str):
 
 class TestQueueReimportZeroDelta:
     @pytest.fixture(autouse=True)
-    def _queue_environment(self, app_database, monkeypatch):
+    def _queue_environment(self, empty_database, monkeypatch):
         """Zero the SSE grace window (each pass would otherwise idle 30s per
         file) and leave no queue registration or slot token behind."""
         monkeypatch.setattr(SSEConstants, "GRACE_PERIOD_SECONDS", 0)
@@ -136,29 +136,24 @@ class TestQueueReimportZeroDelta:
     async def test_requeueing_the_same_file_is_zero_delta(self, db_session, tmp_path):
         user_id = TEST_USER_ID
         await commit_mapped_track(user_id, "spotify", _SPOTIFY_ID, duration_ms=214_000)
-        try:
-            first_dir = tmp_path / "pass-1"
-            first_dir.mkdir()
-            await _drain_queue_pass(
-                user_id, first_dir, _write_export(first_dir, "000.json")
-            )
+        first_dir = tmp_path / "pass-1"
+        first_dir.mkdir()
+        await _drain_queue_pass(
+            user_id, first_dir, _write_export(first_dir, "000.json")
+        )
 
-            ledger_first, plays_first, sources_first = await _state(db_session, user_id)
-            assert ledger_first == 2
-            assert len(plays_first) == 2
+        ledger_first, plays_first, sources_first = await _state(db_session, user_id)
+        assert ledger_first == 2
+        assert len(plays_first) == 2
 
-            # The user re-queues the same export file, uncertain what landed.
-            second_dir = tmp_path / "pass-2"
-            second_dir.mkdir()
-            await _drain_queue_pass(
-                user_id, second_dir, _write_export(second_dir, "000.json")
-            )
+        # The user re-queues the same export file, uncertain what landed.
+        second_dir = tmp_path / "pass-2"
+        second_dir.mkdir()
+        await _drain_queue_pass(
+            user_id, second_dir, _write_export(second_dir, "000.json")
+        )
 
-            ledger_second, plays_second, sources_second = await _state(
-                db_session, user_id
-            )
-            assert ledger_second == ledger_first
-            assert plays_second == plays_first
-            assert sources_second == sources_first
-        finally:
-            await delete_user_rows(user_id)
+        ledger_second, plays_second, sources_second = await _state(db_session, user_id)
+        assert ledger_second == ledger_first
+        assert plays_second == plays_first
+        assert sources_second == sources_first

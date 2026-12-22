@@ -5,10 +5,12 @@ from typing import Annotated
 from rich.table import Table
 import typer
 
+from src.domain.exceptions import NotFoundError
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     BatchOperationResult,
     get_cli_user_id,
+    handle_cli_error,
     render_batch_summary,
     render_tracks_table,
     resolve_playlist_ref,
@@ -215,14 +217,17 @@ def batch_tag(
         entry.track.id for entry in full_playlist.entries if entry.track is not None
     ]
 
-    with brand_status(f"Tagging {len(track_ids)} tracks..."):
-        result = run_async(
-            run_batch_tag_tracks(
-                user_id=user_id,
-                track_ids=track_ids,
-                raw_tag=validated_tag,
+    try:
+        with brand_status(f"Tagging {len(track_ids)} tracks..."):
+            result = run_async(
+                run_batch_tag_tracks(
+                    user_id=user_id,
+                    track_ids=track_ids,
+                    raw_tag=validated_tag,
+                )
             )
-        )
+    except NotFoundError as e:
+        handle_cli_error(e, "Failed to tag the playlist")
 
     summary = BatchOperationResult(
         succeeded=result.tagged,

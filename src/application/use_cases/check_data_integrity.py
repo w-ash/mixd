@@ -1,7 +1,7 @@
 """Check data integrity across the music library.
 
-Runs a suite of consistency checks (primary mapping violations, orphaned
-connector tracks, duplicate tracks, stale reviews) and produces a structured
+Runs a suite of consistency checks (primary mapping violations, duplicate
+tracks, stale reviews) and produces a structured
 report. Read-only — never modifies data.
 """
 
@@ -57,17 +57,7 @@ class CheckDataIntegrityUseCase:
                 )
             )
 
-            # 3. Orphaned connector tracks
-            orphan_count = await connector_repo.count_orphaned_connector_tracks()
-            checks.append(
-                IntegrityCheckResult(
-                    name="orphaned_connector_tracks",
-                    status=_status_for(orphan_count, warn_threshold=1),
-                    count=orphan_count,
-                )
-            )
-
-            # 4. Duplicate tracks (same title/artist/album fingerprint)
+            # 3. Duplicate tracks (same title/artist/album fingerprint)
             duplicates = await track_repo.find_duplicate_tracks_by_fingerprint(
                 user_id=command.user_id
             )
@@ -80,7 +70,7 @@ class CheckDataIntegrityUseCase:
                 )
             )
 
-            # 5. Stale pending reviews (older than threshold)
+            # 4. Stale pending reviews (older than threshold)
             stale_count = await review_repo.count_stale_pending(
                 IntegrityConstants.STALE_REVIEW_DAYS, user_id=command.user_id
             )
@@ -92,7 +82,7 @@ class CheckDataIntegrityUseCase:
                 )
             )
 
-            # 6. Total pending reviews (informational — never fails)
+            # 5. Total pending reviews (informational — never fails)
             pending_count = await review_repo.count_pending(user_id=command.user_id)
             checks.append(
                 IntegrityCheckResult(

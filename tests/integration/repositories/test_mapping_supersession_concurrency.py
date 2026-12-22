@@ -25,7 +25,6 @@ import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -50,7 +49,7 @@ _USER = "concurrency-probe"
 @async_fixture
 async def concurrent_sessions(
     postgres_url: str,
-    _test_engine: AsyncEngine,
+    empty_database: None,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """A factory whose sessions really do run in separate transactions."""
     engine = create_async_engine(postgres_url)
@@ -58,15 +57,6 @@ async def concurrent_sessions(
         with user_context(_USER):
             yield create_session_factory(engine)
     finally:
-        # These sessions COMMIT, so nothing rolls their rows back for us.
-        async with _test_engine.begin() as conn:
-            _ = await conn.execute(
-                sa.text("DELETE FROM track_mappings WHERE user_id = :uid"),
-                {"uid": _USER},
-            )
-            _ = await conn.execute(
-                sa.text("DELETE FROM tracks WHERE user_id = :uid"), {"uid": _USER}
-            )
         await engine.dispose()
 
 
