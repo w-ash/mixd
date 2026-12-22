@@ -68,6 +68,8 @@ class TestRepairScripts:
     ) -> None:
         result = _run(script, "--user", "default")
 
+        assert "owner_db on 127.0.0.1 (local)" in result.output
+        assert "REFUSED" not in result.output
         assert isinstance(result.exception, OperationalError)
 
     def test_apply_names_the_owner_database_and_stops_on_no(
@@ -85,6 +87,8 @@ class TestRepairScripts:
     def test_apply_connects_after_yes(self, script: ModuleType) -> None:
         result = _run(script, "--user", "alice", "--apply", answer="y\n")
 
+        assert "Write to this database?" in result.output
+        assert "Aborted" not in result.output
         assert isinstance(result.exception, OperationalError)
 
     def test_a_dry_run_asks_nothing(self, script: ModuleType) -> None:
