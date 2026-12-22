@@ -95,12 +95,6 @@ async def load_apple_token() -> StoredToken | None:
     return await DatabaseTokenStorage().load_token("apple_music", TEST_USER)
 
 
-@pytest.fixture
-async def clean_apple_token(client: httpx2.AsyncClient) -> None:
-    """The oauth_tokens table is preserved across tests — start from nothing."""
-    await DatabaseTokenStorage().delete_token("apple_music", TEST_USER)
-
-
 class TestAuthUrlGate:
     """GET /api/v1/connectors/apple_music/auth-url — no longer served.
 
@@ -165,7 +159,7 @@ class TestTokenPersistence:
     """POST /api/v1/connectors/apple_music/token — MUT storage."""
 
     async def test_stores_mut_under_authenticated_user(
-        self, client: httpx2.AsyncClient, clean_apple_token: None
+        self, client: httpx2.AsyncClient
     ) -> None:
         with patch.object(
             AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
@@ -186,7 +180,7 @@ class TestTokenPersistence:
         )
 
     async def test_storefront_recorded_when_fetch_succeeds(
-        self, client: httpx2.AsyncClient, clean_apple_token: None
+        self, client: httpx2.AsyncClient
     ) -> None:
         with patch.object(
             AppleMusicAPIClient,
@@ -201,7 +195,7 @@ class TestTokenPersistence:
         assert stored["extra_data"]["storefront"] == "us"
 
     async def test_storefront_failure_does_not_fail_connect(
-        self, client: httpx2.AsyncClient, clean_apple_token: None
+        self, client: httpx2.AsyncClient
     ) -> None:
         with patch.object(
             AppleMusicAPIClient,
@@ -216,9 +210,7 @@ class TestTokenPersistence:
         assert stored["access_token"] == "fake-mut"
         assert "storefront" not in stored.get("extra_data", {})
 
-    async def test_empty_mut_rejected(
-        self, client: httpx2.AsyncClient, clean_apple_token: None
-    ) -> None:
+    async def test_empty_mut_rejected(self, client: httpx2.AsyncClient) -> None:
         resp = await client.post(TOKEN_URL, json={"music_user_token": ""})
 
         assert resp.status_code == 422
@@ -227,9 +219,7 @@ class TestTokenPersistence:
 class TestDisconnect:
     """DELETE /api/v1/connectors/apple_music/token — round-trip."""
 
-    async def test_apple_music_can_disconnect(
-        self, client: httpx2.AsyncClient, clean_apple_token: None
-    ) -> None:
+    async def test_apple_music_can_disconnect(self, client: httpx2.AsyncClient) -> None:
         with patch.object(
             AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
         ):

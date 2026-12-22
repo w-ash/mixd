@@ -521,8 +521,6 @@ class TestDisconnectPreservesSiblingData:
         lastfm_token = await storage.load_token("lastfm", TEST_USER_ID)
         assert lastfm_token is not None
         assert lastfm_token.get("session_key") == "lastfm-session"
-        # Cleanup: don't leak the seeded lastfm credential into other tests.
-        await storage.delete_token("lastfm", TEST_USER_ID)
 
         status_response = await client.get("/api/v1/connectors")
         spotify_status = next(
@@ -563,9 +561,8 @@ class TestConnectorToken:
     Exercised through Discogs, the one connector declaring ``validate_token``.
     That hook is stubbed on the cached registry entry (no live Discogs probe);
     storage + status probe run against the real stack. Each test acts as a
-    unique user because ``oauth_tokens`` is a preserved table — sharing
-    ``default`` would leak credentials across tests, and the probe-rate budget
-    is per user.
+    unique user because the fixture does not truncate, so a shared user would
+    carry credentials across tests, and the probe-rate budget is per user.
     """
 
     @pytest.fixture

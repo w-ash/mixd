@@ -4,32 +4,11 @@ The whole data path here changed when the route moved off a module-level
 repository singleton onto ``execute_use_case`` — including where the RLS user
 context comes from — so these exercise the real request → use case → repo → DB
 cycle rather than mocking the use case.
-
-``user_settings`` is in the API conftest's preserved-table set (so the default
-user context survives between tests), which means this module cleans up after
-itself instead of relying on the shared truncate.
 """
 
-from collections.abc import AsyncGenerator
-
 import httpx2
-import pytest
-from sqlalchemy import delete
-
-from src.infrastructure.persistence.database.models import DBUserSettings
-from src.infrastructure.persistence.database.system_engine import get_system_session
 
 _URL = "/api/v1/settings"
-
-
-@pytest.fixture(autouse=True)
-async def _clean_settings(client: httpx2.AsyncClient) -> AsyncGenerator[None]:
-    """Drop settings rows either side of the test — the shared truncate spares them."""
-    async with get_system_session() as session:
-        await session.execute(delete(DBUserSettings))
-    yield
-    async with get_system_session() as session:
-        await session.execute(delete(DBUserSettings))
 
 
 class TestGetSettings:

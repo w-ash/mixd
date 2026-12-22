@@ -29,25 +29,11 @@ def _noop_launch(_name: str, _coro_factory: object, **_kwargs: object) -> None:
     """No-op stub — never invokes the factory, so no coroutines are created."""
 
 
-# Auth/identity tables are preserved across tests so any cached OAuth state
-# survives. Every other table is
-# derived from SQLAlchemy metadata, so a new domain table is picked up
-# automatically — v0.7.7's ``operation_runs`` was originally missed from
-# a hand-maintained list and silently leaked rows across tests.
-_PRESERVED_TABLES: frozenset[str] = frozenset({
-    "oauth_tokens",
-    "oauth_states",
-    "user_settings",
-})
-
-
 def _build_truncate_all() -> str:
+    """Name every table from the metadata, so a new one is never missed."""
     from src.infrastructure.persistence.database.models import metadata
 
-    targets = [
-        t.name for t in metadata.tables.values() if t.name not in _PRESERVED_TABLES
-    ]
-    return f"TRUNCATE TABLE {', '.join(targets)} CASCADE"
+    return f"TRUNCATE TABLE {', '.join(metadata.tables)} CASCADE"
 
 
 @pytest.fixture

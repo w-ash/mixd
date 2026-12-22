@@ -52,12 +52,6 @@ def tidal_creds() -> Generator[None]:
         yield
 
 
-@pytest.fixture
-async def clean_tidal_token(client: httpx2.AsyncClient) -> None:
-    """oauth_tokens is preserved across tests — start from nothing."""
-    await DatabaseTokenStorage().delete_token("tidal", TEST_USER)
-
-
 async def mint_auth_params(client: httpx2.AsyncClient) -> dict[str, str]:
     """Create a real CSRF state row via the public auth-url endpoint.
 
@@ -109,7 +103,6 @@ class TestTidalCallback:
         self,
         client: httpx2.AsyncClient,
         tidal_creds: None,
-        clean_tidal_token: None,
     ) -> None:
         params = await mint_auth_params(client)
         exchange = AsyncMock(return_value=_exchanged_token())
@@ -139,7 +132,6 @@ class TestTidalCallback:
         self,
         client: httpx2.AsyncClient,
         tidal_creds: None,
-        clean_tidal_token: None,
     ) -> None:
         exchange = AsyncMock(return_value=_exchanged_token())
 
@@ -158,7 +150,6 @@ class TestTidalCallback:
         self,
         client: httpx2.AsyncClient,
         tidal_creds: None,
-        clean_tidal_token: None,
     ) -> None:
         """The state row's service predicate: a Spotify-minted state must not
         authenticate the Tidal callback."""
@@ -190,7 +181,6 @@ class TestTidalCallback:
         self,
         client: httpx2.AsyncClient,
         tidal_creds: None,
-        clean_tidal_token: None,
     ) -> None:
         state = await mint_state(client)
         exchange = AsyncMock(

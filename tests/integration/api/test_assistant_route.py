@@ -5,9 +5,9 @@ Anthropic validation call is stubbed on the route module's
 ``validate_anthropic_key`` binding so no network/key is needed.
 
 Each test gets a **unique acting user** via a ``get_current_user_id`` override.
-This matters because ``oauth_tokens`` is a preserved table (not truncated
-between tests) and holds exactly one row per ``(user, service)`` — sharing
-``DEFAULT_USER_ID`` would let a concurrent test's key leak in under xdist.
+This matters because ``oauth_tokens`` holds exactly one row per ``(user,
+service)`` and this module does not truncate, so a shared user would carry one
+test's key into the next.
 """
 
 from collections.abc import AsyncGenerator
