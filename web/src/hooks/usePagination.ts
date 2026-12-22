@@ -8,7 +8,10 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation } from "react-router";
+
+import type { TablePaginationProps } from "#/components/shared/TablePagination";
+import { useUrlParams } from "#/hooks/useUrlParams";
 
 const PAGE_PARAM = "page";
 
@@ -16,9 +19,15 @@ interface UsePaginationOptions {
   defaultLimit?: number;
 }
 
-interface UsePaginationResult {
-  /** 1-indexed current page, clamped to [1, totalPages] for UI display */
+/** What the page controls show, once the total is known. */
+interface PageControls {
+  /** 1-indexed current page, clamped to [1, totalPages] */
   page: number;
+  /** Total pages derived from total + limit, minimum 1 */
+  totalPages: number;
+}
+
+interface PageRequest {
   /** Items per page */
   limit: number;
   /**
@@ -27,10 +36,16 @@ interface UsePaginationResult {
    * load, before any total is known.
    */
   offset: number;
-  /** Total pages derived from total + limit, minimum 1 */
-  totalPages: number;
   /** Navigate to a page — updates ?page= in URL, removes param for page 1 */
   setPage: (page: number) => void;
+}
+
+interface UsePaginationResult extends PageRequest {
+  /**
+   * The `TablePagination` props for a total. The total arrives with the
+   * response, and the query that reports it needs this hook's `offset` to fire.
+   */
+  controlsFor: (total: number) => TablePaginationProps;
 }
 
 /** The slice of a list response this module reads. */
@@ -39,7 +54,7 @@ interface KeysetResponse {
   next_cursor?: string | null;
 }
 
-interface UseKeysetPaginationResult extends UsePaginationResult {
+interface UseKeysetPaginationResult extends PageRequest, PageControls {
   /** Cursor for the requested page, once a previous response has supplied one. */
   cursor: string | undefined;
   /**
@@ -48,63 +63,64 @@ interface UseKeysetPaginationResult extends UsePaginationResult {
    * Call it during render, right after the query.
    */
   rememberNextCursor: (response: KeysetResponse | undefined) => void;
-  /** Drop every cached cursor — they describe a result set that no longer exists. */
-  resetCursors: () => void;
 }
 
-/** The raw `?page=` value, coerced to a whole page at or above 1. */
-function usePageParam(): { rawPage: number; setPage: (page: number) => void } {
-  const [searchParams, setSearchParams] = useSearchParams();
-  // A page change must not drop what the link here carried (see `BackLink`).
-  const { state } = useLocation();
+/** The page that the URL names, coerced to a whole page at or above 1. */
+function usePageParam(limit: number): PageRequest & { rawPage: number } {
+  const { searchParams, updateParams } = useUrlParams();
 
   const raw = Number(searchParams.get(PAGE_PARAM) ?? "1");
   const rawPage = Number.isFinite(raw) && raw >= 1 ? raw : 1;
 
   const setPage = useCallback(
-    (nextPage: number) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (nextPage <= 1) {
-            next.delete(PAGE_PARAM);
-          } else {
-            next.set(PAGE_PARAM, String(nextPage));
-          }
-          return next;
+    (nextPage: number) =>
+      updateParams(
+        (params) => {
+          if (nextPage <= 1) params.delete(PAGE_PARAM);
+          else params.set(PAGE_PARAM, String(nextPage));
         },
-        { replace: false, state },
-      );
-    },
-    [setSearchParams, state],
+        { replace: false },
+      ),
+    [updateParams],
   );
 
-  return { rawPage, setPage };
+  return { rawPage, limit, offset: (rawPage - 1) * limit, setPage };
 }
 
-function derive(
+/** Names the list that the URL describes: everything in it except the page. */
+function useResultSet(): string {
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.delete(PAGE_PARAM);
+  return `${pathname}?${params}`;
+}
+
+function derivePages(
   rawPage: number,
   total: number,
   limit: number,
-): Pick<UsePaginationResult, "page" | "offset" | "totalPages"> {
+): PageControls {
   const totalPages = total > 0 ? Math.ceil(total / limit) : 1;
   return {
     // Display page is clamped so UI controls are always valid.
     page: Math.max(1, Math.min(rawPage, totalPages)),
-    offset: (rawPage - 1) * limit,
     totalPages,
   };
 }
 
-export function usePagination(
-  total: number,
-  { defaultLimit = 50 }: UsePaginationOptions = {},
-): UsePaginationResult {
-  const { rawPage, setPage } = usePageParam();
+export function usePagination({
+  defaultLimit = 50,
+}: UsePaginationOptions = {}): UsePaginationResult {
+  const { rawPage, ...request } = usePageParam(defaultLimit);
+  const { limit, setPage } = request;
   return {
-    ...derive(rawPage, total, defaultLimit),
-    limit: defaultLimit,
-    setPage,
+    ...request,
+    controlsFor: (total) => ({
+      ...derivePages(rawPage, total, limit),
+      total,
+      limit,
+      onPageChange: setPage,
+    }),
   };
 }
 
@@ -113,8 +129,8 @@ export function usePagination(
  *
  * Sequential navigation follows the cursor each response hands back rather than
  * a deepening offset scan; a page nobody has stepped through yet — a deep link,
- * a jump — falls back to the offset. The cursors describe one result set, so a
- * filter write must call {@link UseKeysetPaginationResult.resetCursors}.
+ * a jump — falls back to the offset. The cursors and the total describe one
+ * result set, so they go when anything in the URL except the page changes.
  *
  * `total` arrives through `rememberNextCursor` rather than as an argument: the
  * query that reports it needs this hook's `offset` and `cursor` to fire at all.
@@ -122,17 +138,32 @@ export function usePagination(
 export function useKeysetPagination({
   defaultLimit = 50,
 }: UsePaginationOptions = {}): UseKeysetPaginationResult {
-  const { rawPage, setPage } = usePageParam();
+  const { rawPage, ...request } = usePageParam(defaultLimit);
+  const resultSet = useResultSet();
+  const [total, setTotal] = useState(0);
   // Page number → cursor for the page AFTER it.
   const cursorsRef = useRef<Map<number, string>>(new Map());
-  const [total, setTotal] = useState(0);
+  const recordedRef = useRef<KeysetResponse>(undefined);
+
+  // Reset during render, so that no request pairs the new filters with an old
+  // cursor, however the filters changed: a write, a link, or Back.
+  const [knownSet, setKnownSet] = useState(resultSet);
+  if (knownSet !== resultSet) {
+    setKnownSet(resultSet);
+    setTotal(0);
+    cursorsRef.current.clear();
+  }
 
   const rememberNextCursor = useCallback(
     (response: KeysetResponse | undefined) => {
-      // A same-value write to the memo of cursors, so repeating it on a
-      // discarded or StrictMode-doubled render changes nothing.
-      const next = response?.next_cursor;
-      if (next) cursorsRef.current.set(rawPage, next);
+      // The same response again is a repeated render, or the rows that stay on
+      // screen until the next page or result set arrives. Its cursor is not one
+      // for this page.
+      if (response !== recordedRef.current) {
+        recordedRef.current = response;
+        const next = response?.next_cursor;
+        if (next) cursorsRef.current.set(rawPage, next);
+      }
       // The backend only sends `total` on the first page of a result set
       // (`include_total=not has_cursor`) — a cursor page reports `total: null`.
       // Keep the last known total rather than collapsing it to 0, or
@@ -147,19 +178,10 @@ export function useKeysetPagination({
     [rawPage, total],
   );
 
-  const resetCursors = useCallback(() => {
-    cursorsRef.current.clear();
-    // A new filter describes a new result set with its own total — the old
-    // one must not leak into it.
-    setTotal(0);
-  }, []);
-
   return {
-    ...derive(rawPage, total, defaultLimit),
-    limit: defaultLimit,
+    ...request,
+    ...derivePages(rawPage, total, defaultLimit),
     cursor: cursorsRef.current.get(rawPage - 1),
-    setPage,
     rememberNextCursor,
-    resetCursors,
   };
 }

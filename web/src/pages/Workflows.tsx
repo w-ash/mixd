@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import type { ScheduleResponse } from "#/api/generated/model";
 import { useListSchedulesApiV1SchedulesGet } from "#/api/generated/schedules/schedules";
 import { useListWorkflowsApiV1WorkflowsGet } from "#/api/generated/workflows/workflows";
-import { STALE } from "#/api/query-client";
+import { keepPreviousRows, STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { QueryStates } from "#/components/shared/QueryStates";
@@ -58,7 +58,7 @@ function NewWorkflowActions() {
 }
 
 export function Workflows() {
-  const { page, limit, offset, setPage } = usePagination(0);
+  const { limit, offset, controlsFor } = usePagination();
   const ctx = useWorkflowExecutionContext();
   // Two sources, deliberately distinct: the server knows about every in-flight
   // run (scheduler, another tab, another device); the context knows which one
@@ -71,13 +71,12 @@ export function Workflows() {
   const { data, isLoading, isLoadingError, error } =
     useListWorkflowsApiV1WorkflowsGet(
       { limit, offset },
-      { query: { staleTime: STALE.SLOW, placeholderData: (prev) => prev } },
+      { query: { staleTime: STALE.SLOW, placeholderData: keepPreviousRows } },
     );
 
   const response = data?.status === 200 ? data.data : undefined;
   const workflows = response?.data ?? [];
   const total = response?.total ?? 0;
-  const totalPages = total > 0 ? Math.ceil(total / limit) : 1;
 
   // One fetch powers both the "Next run" column and the failing-schedule marker
   // — no per-row N+1. Map each workflow to its whole schedule for O(1) lookup;
@@ -187,13 +186,7 @@ export function Workflows() {
           }
         />
 
-        <TablePagination
-          page={Math.min(page, totalPages)}
-          totalPages={totalPages}
-          total={total}
-          limit={limit}
-          onPageChange={setPage}
-        />
+        <TablePagination {...controlsFor(total)} />
       </QueryStates>
     </div>
   );

@@ -1,8 +1,10 @@
 import { Music } from "lucide-react";
 
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
+import { keepPreviousRows } from "#/api/query-client";
 import { TrackTable } from "#/components/library/TrackTable";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TablePagination } from "#/components/shared/TablePagination";
@@ -37,7 +39,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
         offset,
         ...(cursor ? { cursor } : {}),
       },
-      { query: { staleTime: 30_000, placeholderData: (prev) => prev } },
+      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
     );
 
   const response = data?.status === 200 ? data.data : undefined;
@@ -66,9 +68,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
         />
       }
     >
-      <div
-        className={isPlaceholderData ? "opacity-70 transition-all" : undefined}
-      >
+      <PendingResults pending={isPlaceholderData}>
         <TrackTable tracks={tracks} />
         <TablePagination
           page={page}
@@ -77,7 +77,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
           limit={limit}
           onPageChange={setPage}
         />
-      </div>
+      </PendingResults>
     </QueryStates>
   );
 }

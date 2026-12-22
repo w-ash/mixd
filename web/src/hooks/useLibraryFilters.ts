@@ -13,21 +13,20 @@
  * change handlers. Adding a filter is one entry in `PARAM`, one field on
  * `LibraryFilters`, one line in the parser and one in `toQueryParams`.
  *
- * Writes go through `useFilterState`, which drops `?page=` and navigates with
- * `replace` so a filter tweak is not a history entry of its own.
+ * Search and sort come from `useListFilters`. Every write drops `?page=` and
+ * navigates with `replace`, so a filter tweak is not a history entry of its own.
  */
 
 import { useCallback, useMemo } from "react";
 
-import type {
-  ListTracksApiV1TracksGetParams,
-  TrackSortBy,
-} from "#/api/generated/model";
+import type { ListTracksApiV1TracksGetParams } from "#/api/generated/model";
 import type { PreferenceState } from "#/components/shared/PreferenceToggle";
-import type { SortState } from "#/hooks/sort-param";
-import { parseSortParam, toSortParam } from "#/hooks/sort-param";
-import { useFilterState } from "#/hooks/useFilterState";
-import { MIN_SEARCH_LENGTH, useTrackSearch } from "#/hooks/useTrackSearch";
+import { type SortState, toSortParam } from "#/hooks/sort-param";
+import {
+  SEARCH_PARAM,
+  SORT_PARAM,
+  useListFilters,
+} from "#/hooks/useListFilters";
 import type { TagMatchMode } from "#/lib/filters-to-workflow";
 import { parsePreferenceParam } from "#/lib/filters-to-workflow";
 import { countPlayFilters } from "#/lib/play-filters";
@@ -102,7 +101,7 @@ export type LibraryQueryParams = Pick<
 
 /** Search param backing each filter. */
 const PARAM = {
-  search: "q",
+  search: SEARCH_PARAM,
   preference: "preference",
   liked: "liked",
   connector: "connector",
@@ -112,7 +111,7 @@ const PARAM = {
   neverPlayed: "never_played",
   playedWithin: "played_within",
   notPlayedWithin: "not_played_within",
-  sort: "sort",
+  sort: SORT_PARAM,
 } as const satisfies Record<keyof LibraryFilters, string>;
 
 /** Numeric param, or null when absent or not a finite number. */
@@ -120,10 +119,6 @@ function toNumber(raw: string | null): number | null {
   if (raw === null || raw === "") return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
-}
-
-function toApiSort(sort: LibrarySort): TrackSortBy {
-  return toSortParam(sort) as TrackSortBy;
 }
 
 type ScalarValue = ScalarFilters[keyof ScalarFilters];
@@ -136,7 +131,7 @@ function serialize(
   if (value === null || value === undefined) return null;
   switch (key) {
     case "sort":
-      return toApiSort(value as LibrarySort);
+      return toSortParam(value as LibrarySort);
     // "and" is the default match mode, so it carries no param.
     case "tagMode":
       return value === "or" ? "or" : null;
@@ -183,10 +178,8 @@ export interface UseLibraryFiltersResult {
   activeCount: number;
   /** Active filter groups the workflow serializer can express. */
   mappableCount: number;
-  /** Live search input value — leads `filters.search` while typing. */
+  /** The search text in the URL, for the search box. */
   searchInput: string;
-  /** True while the applied search lags behind the input. */
-  isSearching: boolean;
   toQueryParams: () => LibraryQueryParams;
   /** The URL as this hook projects it, for anything else reading the params. */
   searchParams: URLSearchParams;
@@ -197,18 +190,18 @@ export function useLibraryFilters({
 }: UseLibraryFiltersOptions = {}): UseLibraryFiltersResult {
   const {
     searchParams,
-    setFilter: setParam,
-    setFilters: setParams,
-    setMultiFilter,
-    clearAll,
-  } = useFilterState({ onMutate });
-
-  const {
-    search: searchInput,
-    setSearch,
-    deferredSearch,
-    isSearching,
-  } = useTrackSearch(searchParams.get(PARAM.search) ?? "");
+    search,
+    searchInput,
+    sort,
+    setParam,
+    setParams,
+    setMultiParam,
+    clearAll: clear,
+  } = useListFilters({
+    sortLabels: SORT_LABELS,
+    defaultSort: DEFAULT_SORT,
+    onMutate,
+  });
 
   // `getAll` builds a fresh array each call — memoize it so `filters` and every
   // consumer downstream keep a stable identity between navigations.
@@ -217,8 +210,7 @@ export function useLibraryFilters({
   const filters = useMemo<LibraryFilters>(() => {
     const liked = searchParams.get(PARAM.liked);
     return {
-      search:
-        deferredSearch.length >= MIN_SEARCH_LENGTH ? deferredSearch : null,
+      search,
       preference: parsePreferenceParam(searchParams.get(PARAM.preference)),
       liked: liked === "true" || liked === "false" ? liked : null,
       connector: searchParams.get(PARAM.connector),
@@ -228,26 +220,20 @@ export function useLibraryFilters({
       neverPlayed: searchParams.get(PARAM.neverPlayed) === "true",
       playedWithin: toNumber(searchParams.get(PARAM.playedWithin)),
       notPlayedWithin: toNumber(searchParams.get(PARAM.notPlayedWithin)),
-      sort: parseSortParam(
-        searchParams.get(PARAM.sort),
-        SORT_LABELS,
-        DEFAULT_SORT,
-      ),
+      sort,
     };
-  }, [searchParams, tags, deferredSearch]);
+  }, [searchParams, tags, search, sort]);
 
   const setFilter = useCallback<SetLibraryFilter>(
     (key, value) => {
       if (key === "tags") {
-        setMultiFilter(PARAM.tags, (value as string[] | null) ?? []);
+        setMultiParam(PARAM.tags, (value as string[] | null) ?? []);
         return;
       }
-      // The input is local state; the param is what the query reads.
-      if (key === "search") setSearch((value as string | null) ?? "");
       const field = key as keyof ScalarFilters;
       setParam(PARAM[field], serialize(field, value as ScalarValue));
     },
-    [setMultiFilter, setParam, setSearch],
+    [setMultiParam, setParam],
   );
 
   const setFilters = useCallback<SetLibraryFilters>(
@@ -255,18 +241,12 @@ export function useLibraryFilters({
       const updates: Record<string, string | null> = {};
       for (const [key, value] of Object.entries(patch)) {
         const field = key as keyof ScalarFilters;
-        if (field === "search") setSearch((value as string | null) ?? "");
         updates[PARAM[field]] = serialize(field, value);
       }
       setParams(updates);
     },
-    [setParams, setSearch],
+    [setParams],
   );
-
-  const clear = useCallback(() => {
-    setSearch("");
-    clearAll();
-  }, [clearAll, setSearch]);
 
   const mappableCount = countMappableFilters(filters);
   const activeCount =
@@ -290,7 +270,7 @@ export function useLibraryFilters({
       played_within: filters.playedWithin ?? undefined,
       not_played_within: filters.notPlayedWithin ?? undefined,
       never_played: filters.neverPlayed || undefined,
-      sort: toApiSort(filters.sort),
+      sort: toSortParam(filters.sort),
     }),
     [filters],
   );
@@ -303,7 +283,6 @@ export function useLibraryFilters({
     activeCount,
     mappableCount,
     searchInput,
-    isSearching,
     toQueryParams,
     searchParams,
   };

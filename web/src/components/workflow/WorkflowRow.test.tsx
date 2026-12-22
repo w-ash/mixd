@@ -1,8 +1,10 @@
+import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import type { WorkflowSummarySchema } from "#/api/generated/model";
+import { BackLink } from "#/components/shared/BackLink";
 import { Table, TableBody } from "#/components/ui/table";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { WorkflowRow } from "./WorkflowRow";
 
@@ -52,6 +54,36 @@ describe("WorkflowRow", () => {
       expect(screen.getByLabelText("Run workflow")).toBeInTheDocument();
     },
   );
+
+  it("gives the workflow's page the way back to the same list page", async () => {
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/workflows"
+          element={
+            <WorkflowRow
+              wf={wf}
+              runningWorkflowIds={NONE}
+              localRunWorkflowId={null}
+              variant="card"
+            />
+          }
+        />
+        <Route
+          path="/workflows/:id"
+          element={<BackLink to="/workflows">Workflows</BackLink>}
+        />
+      </Routes>,
+      { routerProps: { initialEntries: ["/workflows?page=2"] } },
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "Flow A" }));
+
+    expect(screen.getByRole("link", { name: "Workflows" })).toHaveAttribute(
+      "href",
+      "/workflows?page=2",
+    );
+  });
 
   it("links the Edit action to the workflow editor", () => {
     renderWithProviders(

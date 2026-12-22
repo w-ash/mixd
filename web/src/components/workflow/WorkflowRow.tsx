@@ -2,6 +2,7 @@ import { AlertTriangle, CalendarClock, Copy, Pencil, Play } from "lucide-react";
 import { memo } from "react";
 import { Link } from "react-router";
 import type { WorkflowSummarySchema } from "#/api/generated/model";
+import { useBackLinkState } from "#/components/shared/BackLink";
 import { RunStatusBadge } from "#/components/shared/RunStatusBadge";
 import { TableCard } from "#/components/shared/TableCard";
 import { TitleLink } from "#/components/shared/TitleLink";
@@ -139,6 +140,7 @@ export const WorkflowRow = memo(function WorkflowRow({
   /** True when the workflow's schedule has a non-zero failure streak. */
   scheduleFailing?: boolean;
 }) {
+  const backState = useBackLinkState();
   // A live run outranks the last finished one.
   const isRunning = runningWorkflowIds.has(wf.id);
   const status = isRunning ? "running" : wf.last_run?.status;
@@ -154,7 +156,7 @@ export const WorkflowRow = memo(function WorkflowRow({
   if (variant === "card") {
     return (
       <TableCard trailing={actions}>
-        <TitleLink to={`/workflows/${wf.id}`} viewTransition>
+        <TitleLink to={`/workflows/${wf.id}`} viewTransition state={backState}>
           {wf.name}
         </TitleLink>
         {wf.description && (
@@ -181,7 +183,7 @@ export const WorkflowRow = memo(function WorkflowRow({
   return (
     <TableRow>
       <TableCell fit="flex">
-        <TitleLink to={`/workflows/${wf.id}`} viewTransition>
+        <TitleLink to={`/workflows/${wf.id}`} viewTransition state={backState}>
           {wf.name}
         </TitleLink>
         {wf.description && (

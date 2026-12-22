@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "#/components/ui/dialog";
-import { Input } from "#/components/ui/input";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Skeleton } from "#/components/ui/skeleton";
@@ -30,6 +29,7 @@ import { ConnectorPlaylistImportRow } from "./ConnectorPlaylistImportRow";
 import { ConnectorPlaylistSelectRow } from "./ConnectorPlaylistSelectRow";
 import { EmptyState } from "./EmptyState";
 import { QueryStates } from "./QueryStates";
+import { SearchInput } from "./SearchInput";
 
 /**
  * On-demand picker: opened contextually from action buttons (Playlists
@@ -207,7 +207,7 @@ export function ConnectorPlaylistPickerDialog({
                   ? `Select a ${connectorLabel} playlist`
                   : `Import from ${connectorLabel}`}
               </DialogTitle>
-              <p className="mt-1 text-sm text-text-muted">
+              <p className="mt-2 text-sm text-text-muted">
                 {response?.from_cache
                   ? `Showing cached playlists. Refresh to pull the latest from ${connectorLabel}.`
                   : `Latest from ${connectorLabel}.`}
@@ -219,6 +219,8 @@ export function ConnectorPlaylistPickerDialog({
               onClick={() => refresh.mutate()}
               disabled={refresh.isPending}
               aria-label={`Refresh from ${connectorLabel}`}
+              // Level with the dialog's Close button.
+              className="mobile-tap-area -mt-4"
             >
               {refresh.isPending ? (
                 <Loader2 className="animate-spin" />
@@ -231,16 +233,13 @@ export function ConnectorPlaylistPickerDialog({
         </DialogHeader>
 
         <div className="space-y-3">
-          <div className="relative">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search playlists…"
-              className="pl-9"
-              aria-label={`Search ${connectorLabel} playlists`}
-            />
-          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            icon={<Search className="size-4" />}
+            placeholder="Search playlists…"
+            aria-label={`Search ${connectorLabel} playlists`}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
@@ -260,7 +259,7 @@ export function ConnectorPlaylistPickerDialog({
           </div>
         </div>
 
-        <div className="max-h-[50vh] overflow-y-auto rounded-md border">
+        <div className="max-h-[50vh] min-h-48 overflow-y-auto rounded-md border">
           <QueryStates
             loading={isLoading}
             isError={isLoadingError}
@@ -292,11 +291,12 @@ export function ConnectorPlaylistPickerDialog({
           >
             <div>
               {!isSelect && (
-                <div className="sticky top-0 z-10 flex items-center gap-3 border-b bg-background px-3 py-2 text-xs text-text-muted">
+                <div className="sticky top-0 z-10 flex items-center gap-3 border-b bg-background px-3 py-2 text-xs text-text-muted max-sm:min-h-11 pointer-coarse:min-h-11">
                   <Checkbox
                     checked={selection.headerChecked}
                     onCheckedChange={() => selection.toggleAll()}
                     aria-label="Select all visible playlists"
+                    className="mobile-tap-area"
                   />
                   <span>
                     {selection.visibleSize} of {filtered.length} selected

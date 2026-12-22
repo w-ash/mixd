@@ -23,9 +23,7 @@ import { useUndoToast } from "#/hooks/useUndoToast";
 import { toasts } from "#/lib/toasts";
 
 import type { AssignMode } from "./AssignPlaylistDialog";
-import { ImportStatusPill } from "./ImportStatusPill";
-import { PlaylistArtwork } from "./PlaylistArtwork";
-import { PlaylistMeta } from "./PlaylistMeta";
+import { ConnectorPlaylistSummary } from "./ConnectorPlaylistSummary";
 import { PreferenceBadge, type PreferenceState } from "./PreferenceToggle";
 import { TagChip } from "./TagChip";
 
@@ -40,9 +38,9 @@ interface ConnectorPlaylistImportRowProps {
 }
 
 /**
- * Multi-select row of the connector playlist picker: checkbox, artwork, name
- * with its current tag/rating chips, import status, and an overflow menu that
- * owns the assignment actions.
+ * Multi-select row of the connector playlist picker: checkbox, the playlist
+ * with its current tag/rating chips, and an overflow menu that owns the
+ * assignment actions.
  *
  * Re-apply and remove act on this playlist only, so their mutations live here
  * and their pending state is per-row.
@@ -139,32 +137,29 @@ export function ConnectorPlaylistImportRow({
         id={rowId}
         checked={selected}
         onCheckedChange={(next) => onSelectedChange(next === true)}
+        className="mobile-tap-area"
       />
-      <PlaylistArtwork src={playlist.image_url} />
       <label htmlFor={rowId} className="min-w-0 flex-1 cursor-pointer">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="truncate font-medium text-text">
-            {playlist.name}
-          </span>
-          {ratingAssignment && (
-            <PreferenceBadge
-              state={ratingAssignment.action_value as PreferenceState}
-            />
-          )}
-          {tagAssignments.map((a) => (
-            <TagChip
-              key={a.assignment_id}
-              tag={a.action_value}
-              className="text-xs"
-            />
-          ))}
-        </span>
-        <PlaylistMeta
-          owner={playlist.owner}
-          trackCount={playlist.track_count}
+        <ConnectorPlaylistSummary
+          playlist={playlist}
+          badges={
+            <>
+              {ratingAssignment && (
+                <PreferenceBadge
+                  state={ratingAssignment.action_value as PreferenceState}
+                />
+              )}
+              {tagAssignments.map((a) => (
+                <TagChip
+                  key={a.assignment_id}
+                  tag={a.action_value}
+                  className="text-xs"
+                />
+              ))}
+            </>
+          }
         />
       </label>
-      <ImportStatusPill status={playlist.import_status} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton label={`More actions for ${playlist.name}`} size="icon">

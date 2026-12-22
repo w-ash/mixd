@@ -49,6 +49,17 @@ export const STALE = {
   STATIC: 5 * 60_000,
 } as const;
 
+/**
+ * `placeholderData` for a list: the rows on screen stay until the next answer.
+ * An empty list does not stay, because "no matches" is no answer to a new search.
+ */
+export function keepPreviousRows<T extends { data: unknown }>(
+  previous: T | undefined,
+): T | undefined {
+  const body = previous?.data as { data?: readonly unknown[] } | undefined;
+  return body?.data?.length === 0 ? undefined : previous;
+}
+
 export function createQueryClient(): QueryClient {
   const client = new QueryClient({
     mutationCache: new MutationCache({

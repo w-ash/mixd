@@ -6,12 +6,15 @@ import { useListArtistsApiV1ArtistsGet } from "#/api/generated/artists/artists";
 // The generated model barrel does not yet re-export the artist schemas, so
 // this comes straight from its generated module.
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
+import { keepPreviousRows } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
 import { ListSearchInput } from "#/components/shared/ListSearchInput";
+import { NoMatches } from "#/components/shared/NoMatches";
+import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { ResultCount } from "#/components/shared/ResultCount";
@@ -34,14 +37,11 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
-import type { SortDirection } from "#/hooks/sort-param";
 import { useArtistFavorite } from "#/hooks/useArtistFavorite";
-import type { ArtistSortField } from "#/hooks/useArtistFilters";
-import { ARTIST_SORT_LABELS, useArtistFilters } from "#/hooks/useArtistFilters";
+import { useArtistFilters } from "#/hooks/useArtistFilters";
 import { useKeysetPagination } from "#/hooks/usePagination";
 import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
-import { cn } from "#/lib/utils";
 
 const PAGE_SIZE = 50;
 
@@ -106,11 +106,10 @@ export function Artists() {
     totalPages,
     setPage,
     rememberNextCursor,
-    resetCursors,
   } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
-  const { filters, setFilter, searchInput, isSearching, toQueryParams } =
-    useArtistFilters({ onMutate: resetCursors });
+  const { filters, setFilter, tableSort, searchInput, toQueryParams } =
+    useArtistFilters();
 
   const { data, isLoading, isLoadingError, error, isPlaceholderData } =
     useListArtistsApiV1ArtistsGet(
@@ -120,7 +119,7 @@ export function Artists() {
         offset,
         ...(cursor ? { cursor } : {}),
       },
-      { query: { staleTime: 30_000, placeholderData: (prev) => prev } },
+      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
     );
 
   const response = data?.status === 200 ? data.data : undefined;
@@ -135,20 +134,6 @@ export function Artists() {
       toggle(artist.id, artist.is_favorited === true),
     [toggle],
   );
-
-  const handleSort = useCallback(
-    (field: ArtistSortField, dir: SortDirection) =>
-      setFilter("sort", { field, dir }),
-    [setFilter],
-  );
-
-  const hasSearch = Boolean(filters.search);
-  const headSort = {
-    field: filters.sort.field,
-    dir: filters.sort.dir,
-    labels: ARTIST_SORT_LABELS,
-    onSort: handleSort,
-  };
 
   return (
     <div>
@@ -167,7 +152,6 @@ export function Artists() {
         <ListSearchInput
           value={searchInput}
           onChange={(next) => setFilter("search", next)}
-          isSearching={isSearching}
           placeholder="Search artists..."
           ariaLabel="Search artists"
         />
@@ -195,7 +179,13 @@ export function Artists() {
         }
         isEmpty={artists.length === 0}
         empty={
-          filters.favorites ? (
+          filters.search ? (
+            <NoMatches
+              icon={<Users className="size-10" />}
+              noun="artists"
+              onClear={() => setFilter("search", null)}
+            />
+          ) : filters.favorites ? (
             <EmptyState
               icon={<Users className="size-10" />}
               heading="No favorite artists yet"
@@ -213,29 +203,18 @@ export function Artists() {
           ) : (
             <EmptyState
               icon={<Users className="size-10" />}
-              heading={hasSearch ? "No matching artists" : "No artists yet"}
-              description={
-                hasSearch
-                  ? "Try a different name or clear the search."
-                  : "Import your music to see everyone who plays on it."
-              }
+              heading="No artists yet"
+              description="Import your music to see everyone who plays on it."
               action={
-                hasSearch ? undefined : (
-                  <Button size="sm" asChild>
-                    <Link to="/settings/sync">Import Music</Link>
-                  </Button>
-                )
+                <Button size="sm" asChild>
+                  <Link to="/settings/sync">Import Music</Link>
+                </Button>
               }
             />
           )
         }
       >
-        <div
-          className={cn(
-            "transition-all duration-200",
-            isPlaceholderData && "opacity-70 blur-[0.5px]",
-          )}
-        >
+        <PendingResults pending={isPlaceholderData}>
           <ResponsiveTable
             cards={
               <div className="flex flex-col gap-2">
@@ -255,12 +234,12 @@ export function Artists() {
                     <TableHead className="w-10">
                       <span className="sr-only">Favorite</span>
                     </TableHead>
-                    <SortableHead field="name" sort={headSort}>
+                    <SortableHead field="name" sort={tableSort}>
                       Name
                     </SortableHead>
                     <SortableHead
                       field="track_count"
-                      sort={headSort}
+                      sort={tableSort}
                       className="w-24 text-right"
                     >
                       Tracks
@@ -325,7 +304,7 @@ export function Artists() {
             limit={limit}
             onPageChange={setPage}
           />
-        </div>
+        </PendingResults>
       </QueryStates>
     </div>
   );

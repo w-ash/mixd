@@ -1,13 +1,13 @@
-/** Sync status configuration — shared across playlist list and detail views. */
+/**
+ * Sync status configuration — shared across playlist list and detail views.
+ * A `settled` status needs no attention, so a dense list may show only its icon.
+ */
 
 export const syncStatusConfig = {
-  synced: { label: "Synced", dotClass: "bg-status-connected" },
-  syncing: {
-    label: "Syncing\u2026",
-    dotClass: "bg-status-syncing animate-pulse",
-  },
-  error: { label: "Sync failed", dotClass: "bg-destructive" },
-  never_synced: { label: "Never synced", dotClass: "bg-text-muted/40" },
+  synced: { label: "Synced", settled: true },
+  syncing: { label: "Syncing\u2026", settled: false },
+  error: { label: "Sync failed", settled: false },
+  never_synced: { label: "Never synced", settled: true },
 } as const;
 
 export type SyncStatusKey = keyof typeof syncStatusConfig;

@@ -1,9 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { useFilterState } from "./useFilterState";
+import { usePagination } from "./usePagination";
 
 function wrapper(initialUrl: string) {
   return ({ children }: { children: ReactNode }) => (
@@ -44,28 +45,39 @@ describe("useFilterState", () => {
     expect(result.current.searchParams.toString()).toBe("");
   });
 
-  // Pins the constraint that makes `setFilters` necessary. `setSearchParams`
-  // does not queue like `setState`: react-router navigates immediately against
-  // the params captured at the current render, so two writes sharing a render
-  // both branch off the same base and the last one wins. Two writes in
-  // SEPARATE act() blocks do compose — a re-render lands between them — which
-  // is why a per-call test suite can pass while real handlers silently drop
-  // writes. Anything touching two keys must use `setFilters`.
-  it("drops the earlier write when two setFilter calls share a render", () => {
-    const { result } = renderHook(() => useFilterState(), {
-      wrapper: wrapper("/plays"),
-    });
+  it("keeps the earlier write when two writes share a render", () => {
+    const { result } = renderHook(
+      () => ({ filters: useFilterState(), pages: usePagination() }),
+      { wrapper: wrapper("/plays?page=4") },
+    );
 
     act(() => {
-      result.current.setFilter("from", "2026-01-01");
-      result.current.setFilter("to", "2026-02-01");
+      result.current.filters.setFilter("from", "2026-01-01");
+      result.current.filters.setMultiFilter("tag", ["a", "b"]);
+      result.current.pages.setPage(2);
     });
 
-    expect(result.current.searchParams.get("from")).toBeNull();
-    expect(result.current.searchParams.get("to")).toBe("2026-02-01");
+    expect(result.current.filters.searchParams.toString()).toBe(
+      "from=2026-01-01&tag=a&tag=b&page=2",
+    );
   });
 
-  it("setFilters keeps both keys where two setFilter calls would not", () => {
+  it("starts from the new URL after a navigation that it did not make", () => {
+    const { result } = renderHook(
+      () => ({ filters: useFilterState(), navigate: useNavigate() }),
+      { wrapper: wrapper("/plays") },
+    );
+    act(() => result.current.filters.setFilter("from", "2026-01-01"));
+    act(() => result.current.navigate("/plays"));
+
+    act(() => result.current.filters.setFilter("to", "2026-02-01"));
+
+    expect(result.current.filters.searchParams.toString()).toBe(
+      "to=2026-02-01",
+    );
+  });
+
+  it("setFilters writes both keys and clears the page param", () => {
     const { result } = renderHook(() => useFilterState(), {
       wrapper: wrapper("/plays?page=4"),
     });
@@ -114,5 +126,26 @@ describe("useFilterState", () => {
     act(() => result.current.clearAll());
 
     expect(onMutate).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the link state on every write, so a back link still works", () => {
+    const state = { from: "/artists?favorites=1" };
+    const { result } = renderHook(
+      () => ({ filters: useFilterState(), location: useLocation() }),
+      {
+        wrapper: ({ children }) => (
+          <MemoryRouter initialEntries={[{ pathname: "/library", state }]}>
+            {children}
+          </MemoryRouter>
+        ),
+      },
+    );
+
+    act(() => result.current.filters.setFilter("liked", "true"));
+    expect(result.current.location.state).toEqual(state);
+    act(() => result.current.filters.setMultiFilter("tag", ["a"]));
+    expect(result.current.location.state).toEqual(state);
+    act(() => result.current.filters.clearAll());
+    expect(result.current.location.state).toEqual(state);
   });
 });

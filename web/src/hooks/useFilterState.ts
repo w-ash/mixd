@@ -1,9 +1,10 @@
 import { useCallback } from "react";
-import { useSearchParams } from "react-router";
+
+import { useUrlParams } from "#/hooks/useUrlParams";
 
 interface UseFilterStateOptions {
   /** Called on every mutation so callers can reset page-scoped state
-   *  (e.g., clear the keyset-cursor cache, drop the multi-select). */
+   *  (e.g., drop the multi-select). */
   onMutate?: () => void;
 }
 
@@ -17,43 +18,37 @@ interface UseFilterStateOptions {
  * the URL write + page reset + onMutate callback so every call site
  * stays consistent.
  *
- * State that lives outside the URL (cursor cache, selection set) is
+ * State that lives outside the URL (such as a selection) is
  * cleared by the caller's `onMutate` — keeps this hook pure with respect
  * to things it doesn't own.
  */
 export function useFilterState({ onMutate }: UseFilterStateOptions = {}) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { searchParams, updateParams } = useUrlParams();
 
-  /**
-   * Write several params in ONE navigation.
-   *
-   * `setSearchParams` does not queue the way `setState` does: react-router
-   * builds the updater's input from the `searchParams` captured at the
-   * current render and navigates immediately. Two back-to-back calls
-   * therefore both branch off the same base and the second silently
-   * discards the first. Anything touching more than one key must go
-   * through here rather than calling `setFilter` twice.
-   */
-  const setFilters = useCallback(
-    (updates: Record<string, string | null>) => {
+  const writeFilters = useCallback(
+    (update: (params: URLSearchParams) => void) => {
       onMutate?.();
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          for (const [key, value] of Object.entries(updates)) {
-            if (value === null || value === "") {
-              next.delete(key);
-            } else {
-              next.set(key, value);
-            }
-          }
-          next.delete("page");
-          return next;
+      updateParams(
+        (params) => {
+          update(params);
+          params.delete("page");
         },
         { replace: true },
       );
     },
-    [setSearchParams, onMutate],
+    [updateParams, onMutate],
+  );
+
+  /** Write several params in one navigation. */
+  const setFilters = useCallback(
+    (updates: Record<string, string | null>) =>
+      writeFilters((params) => {
+        for (const [key, value] of Object.entries(updates)) {
+          if (value === null || value === "") params.delete(key);
+          else params.set(key, value);
+        }
+      }),
+    [writeFilters],
   );
 
   const setFilter = useCallback(
@@ -62,26 +57,21 @@ export function useFilterState({ onMutate }: UseFilterStateOptions = {}) {
   );
 
   const setMultiFilter = useCallback(
-    (key: string, values: string[]) => {
-      onMutate?.();
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete(key);
-          for (const v of values) next.append(key, v);
-          next.delete("page");
-          return next;
-        },
-        { replace: true },
-      );
-    },
-    [setSearchParams, onMutate],
+    (key: string, values: string[]) =>
+      writeFilters((params) => {
+        params.delete(key);
+        for (const value of values) params.append(key, value);
+      }),
+    [writeFilters],
   );
 
-  const clearAll = useCallback(() => {
-    onMutate?.();
-    setSearchParams(() => new URLSearchParams(), { replace: true });
-  }, [setSearchParams, onMutate]);
+  const clearAll = useCallback(
+    () =>
+      writeFilters((params) => {
+        for (const key of [...params.keys()]) params.delete(key);
+      }),
+    [writeFilters],
+  );
 
   return { searchParams, setFilter, setFilters, setMultiFilter, clearAll };
 }

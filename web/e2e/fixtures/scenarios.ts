@@ -15,7 +15,7 @@ import {
   playlistDetailMocks,
   syncDialogStates,
 } from "./playlist-detail";
-import { playlistMocks, taggedImport } from "./playlists";
+import { importWithArtwork, playlistMocks, taggedImport } from "./playlists";
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
@@ -64,6 +64,24 @@ const openDialog = (button: string | RegExp) => async (page: Page) => {
 const openFilters = async (page: Page) => {
   await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Filter by play count").waitFor();
+};
+
+const focusSearch = async (page: Page) => {
+  await page.keyboard.press("/");
+  await page
+    .getByRole("searchbox", { name: /^Search/ })
+    .and(page.locator(":focus"))
+    .waitFor();
+};
+
+const openSortMenu = async (page: Page) => {
+  await page.getByRole("combobox", { name: "Sort playlists" }).click();
+  await page.getByRole("option", { name: "Most tracks" }).waitFor();
+};
+
+const hoverSyncStatus = async (page: Page) => {
+  await page.getByText("Synced").first().locator("..").hover();
+  await page.getByRole("tooltip").waitFor();
 };
 
 const focusScope = async (page: Page) => {
@@ -203,6 +221,39 @@ export const SCENARIOS: Scenario[] = [
   ...readStates("playlists", "/playlists", "GET /playlists", {
     "GET /playlists": paged([]),
   }),
+  { name: "playlists/search-results", path: "/playlists?q=ing" },
+  { name: "playlists/search-none", path: "/playlists?q=polka" },
+  { name: "playlists/search-focused", path: "/playlists", act: focusSearch },
+  ...(
+    [
+      "name_asc",
+      "name_desc",
+      "track_count_asc",
+      "track_count_desc",
+      "updated_at_asc",
+    ] as const
+  ).map((sort) => ({
+    name: `playlists/sort-${sort}`,
+    path: `/playlists?sort=${sort}`,
+  })),
+  {
+    name: "playlists/sort-menu",
+    path: "/playlists",
+    widths: [390],
+    act: openSortMenu,
+  },
+  {
+    name: "playlists/sync-status-tooltip",
+    path: "/playlists",
+    act: hoverSyncStatus,
+  },
+  {
+    name: "playlists/import-picker-artwork",
+    path: "/playlists",
+    mocks: importWithArtwork,
+    act: openDialog(/^Import from/),
+    region: dialog,
+  },
   {
     name: "playlists/import-picker",
     path: "/playlists",

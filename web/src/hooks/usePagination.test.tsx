@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { useKeysetPagination, usePagination } from "./usePagination";
@@ -13,9 +13,15 @@ function wrapper(initialPath = "/") {
   };
 }
 
+/** The hook as a list page uses it: the total arrives after the request. */
+function usePaged(total: number, options?: { defaultLimit: number }) {
+  const { controlsFor, ...request } = usePagination(options);
+  return { ...request, ...controlsFor(total) };
+}
+
 describe("usePagination", () => {
   it("returns page 1 with offset 0 when no URL param", () => {
-    const { result } = renderHook(() => usePagination(100), {
+    const { result } = renderHook(() => usePaged(100), {
       wrapper: wrapper(),
     });
 
@@ -26,7 +32,7 @@ describe("usePagination", () => {
   });
 
   it("reads explicit page from URL", () => {
-    const { result } = renderHook(() => usePagination(150), {
+    const { result } = renderHook(() => usePaged(150), {
       wrapper: wrapper("/?page=2"),
     });
 
@@ -36,7 +42,7 @@ describe("usePagination", () => {
   });
 
   it("clamps display page when URL page exceeds totalPages", () => {
-    const { result } = renderHook(() => usePagination(100), {
+    const { result } = renderHook(() => usePaged(100), {
       wrapper: wrapper("/?page=99"),
     });
 
@@ -47,7 +53,7 @@ describe("usePagination", () => {
   });
 
   it("clamps negative page to 1", () => {
-    const { result } = renderHook(() => usePagination(100), {
+    const { result } = renderHook(() => usePaged(100), {
       wrapper: wrapper("/?page=-5"),
     });
 
@@ -56,7 +62,7 @@ describe("usePagination", () => {
   });
 
   it("treats NaN page as 1", () => {
-    const { result } = renderHook(() => usePagination(100), {
+    const { result } = renderHook(() => usePaged(100), {
       wrapper: wrapper("/?page=abc"),
     });
 
@@ -65,7 +71,7 @@ describe("usePagination", () => {
   });
 
   it("returns totalPages=1 when total is 0", () => {
-    const { result } = renderHook(() => usePagination(0), {
+    const { result } = renderHook(() => usePaged(0), {
       wrapper: wrapper(),
     });
 
@@ -74,10 +80,9 @@ describe("usePagination", () => {
   });
 
   it("respects custom defaultLimit", () => {
-    const { result } = renderHook(
-      () => usePagination(100, { defaultLimit: 25 }),
-      { wrapper: wrapper("/?page=3") },
-    );
+    const { result } = renderHook(() => usePaged(100, { defaultLimit: 25 }), {
+      wrapper: wrapper("/?page=3"),
+    });
 
     expect(result.current.limit).toBe(25);
     expect(result.current.totalPages).toBe(4);
@@ -85,7 +90,7 @@ describe("usePagination", () => {
   });
 
   it("setPage updates URL param for page > 1", () => {
-    const { result } = renderHook(() => usePagination(200), {
+    const { result } = renderHook(() => usePaged(200), {
       wrapper: wrapper(),
     });
 
@@ -99,7 +104,7 @@ describe("usePagination", () => {
 
   it("setPage removes param when navigating to page 1", () => {
     const { result } = renderHook(
-      () => ({ pagination: usePagination(200), location: useLocation() }),
+      () => ({ pagination: usePaged(200), location: useLocation() }),
       { wrapper: wrapper("/?page=3&sort=title") },
     );
 
@@ -116,7 +121,7 @@ describe("usePagination", () => {
   it("setPage keeps the link state, so a back link still works on page 2", () => {
     const from = { from: "/artists?favorites=1" };
     const { result } = renderHook(
-      () => ({ pagination: usePagination(200), location: useLocation() }),
+      () => ({ pagination: usePaged(200), location: useLocation() }),
       {
         wrapper: ({ children }) => (
           <MemoryRouter
@@ -169,20 +174,46 @@ describe("useKeysetPagination", () => {
     expect(result.current.offset).toBe(25);
   });
 
-  it("drops cached cursors on reset — they describe a stale result set", () => {
-    const { result, rerender } = renderHook(
-      () => useKeysetPagination({ defaultLimit: 25 }),
-      { wrapper: wrapper() },
+  // A sidebar link or Back changes the filters without a filter write.
+  it("asks for the page by offset after any other param changes", () => {
+    const { result } = renderHook(
+      () => ({
+        pages: useKeysetPagination({ defaultLimit: 25 }),
+        navigate: useNavigate(),
+      }),
+      { wrapper: wrapper("/artists?q=eno&page=2") },
     );
-
+    act(() => result.current.navigate("/artists"));
     act(() =>
-      result.current.rememberNextCursor({ total: 100, next_cursor: "c1" }),
+      result.current.pages.rememberNextCursor({
+        total: 450,
+        next_cursor: "unfiltered",
+      }),
     );
-    act(() => result.current.resetCursors());
-    act(() => result.current.setPage(2));
-    rerender();
 
-    expect(result.current.cursor).toBeUndefined();
+    act(() => result.current.navigate(-1));
+
+    expect(result.current.pages.cursor).toBeUndefined();
+    expect(result.current.pages.offset).toBe(25);
+    expect(result.current.pages.totalPages).toBe(1);
+  });
+
+  it("does not take the previous list's cursor while its rows still show", () => {
+    const { result } = renderHook(
+      () => ({
+        pages: useKeysetPagination({ defaultLimit: 25 }),
+        navigate: useNavigate(),
+      }),
+      { wrapper: wrapper("/artists") },
+    );
+    const unfiltered = { total: 450, next_cursor: "unfiltered" };
+    act(() => result.current.pages.rememberNextCursor(unfiltered));
+    act(() => result.current.navigate("/artists?q=eno"));
+    act(() => result.current.pages.rememberNextCursor(unfiltered));
+
+    act(() => result.current.pages.setPage(2));
+
+    expect(result.current.pages.cursor).toBeUndefined();
   });
 
   it("treats a missing response as no results", () => {
@@ -215,21 +246,5 @@ describe("useKeysetPagination", () => {
     act(() => result.current.rememberNextCursor({ total: null }));
 
     expect(result.current.totalPages).toBe(3);
-  });
-
-  it("resetCursors clears the remembered total along with the cursors", () => {
-    const { result } = renderHook(
-      () => useKeysetPagination({ defaultLimit: 50 }),
-      { wrapper: wrapper() },
-    );
-
-    act(() =>
-      result.current.rememberNextCursor({ total: 120, next_cursor: "c1" }),
-    );
-    expect(result.current.totalPages).toBe(3);
-
-    act(() => result.current.resetCursors());
-
-    expect(result.current.totalPages).toBe(1);
   });
 });

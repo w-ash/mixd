@@ -16,7 +16,7 @@ export interface SortState<F extends string> {
 export function toSortParam<F extends string>({
   field,
   dir,
-}: SortState<F>): string {
+}: SortState<F>): `${F}_${SortDirection}` {
   return `${field}_${dir}`;
 }
 

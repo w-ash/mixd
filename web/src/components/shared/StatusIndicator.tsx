@@ -3,17 +3,27 @@ import {
   CheckCircle2,
   Circle,
   Info,
+  Loader2,
+  type LucideIcon,
   XCircle,
 } from "lucide-react";
 import { cn } from "#/lib/utils";
 
-type StatusVariant = "success" | "warning" | "error" | "info" | "neutral";
+type StatusVariant =
+  | "success"
+  | "warning"
+  | "error"
+  | "info"
+  | "progress"
+  | "neutral";
 
 interface StatusIndicatorProps {
   variant: StatusVariant;
   label: string;
   detail?: string;
   size?: "sm" | "md";
+  /** Leave the label to screen readers. The icon still tells the variants apart. */
+  labelHidden?: boolean;
 }
 
 export const variantColorClass: Record<StatusVariant, string> = {
@@ -21,31 +31,18 @@ export const variantColorClass: Record<StatusVariant, string> = {
   warning: "text-status-expired",
   error: "text-destructive",
   info: "text-status-syncing",
+  progress: "text-status-syncing",
   neutral: "text-text-muted",
 };
 
-const variantConfig = {
-  success: {
-    icon: CheckCircle2,
-    colorClass: "text-status-connected",
-  },
-  warning: {
-    icon: AlertTriangle,
-    colorClass: "text-status-expired",
-  },
-  error: {
-    icon: XCircle,
-    colorClass: "text-destructive",
-  },
-  info: {
-    icon: Info,
-    colorClass: "text-status-syncing",
-  },
-  neutral: {
-    icon: Circle,
-    colorClass: "text-text-muted",
-  },
-} as const;
+const variantIcon: Record<StatusVariant, LucideIcon> = {
+  success: CheckCircle2,
+  warning: AlertTriangle,
+  error: XCircle,
+  info: Info,
+  progress: Loader2,
+  neutral: Circle,
+};
 
 /** Map a match confidence score (0-100) to a status variant. */
 export function confidenceVariant(confidence: number): StatusVariant {
@@ -60,7 +57,7 @@ export function syncStatusVariant(status: string): StatusVariant {
     case "synced":
       return "success";
     case "syncing":
-      return "info";
+      return "progress";
     case "error":
       return "error";
     default:
@@ -70,22 +67,35 @@ export function syncStatusVariant(status: string): StatusVariant {
 
 /**
  * Semantic status indicator combining icon + color + text label.
- * Never displays a bare colored dot — always provides at least icon + text.
+ * Never a bare colored dot: each variant has its own icon.
  */
 export function StatusIndicator({
   variant,
   label,
   detail,
   size = "sm",
+  labelHidden = false,
 }: StatusIndicatorProps) {
-  const config = variantConfig[variant];
-  const Icon = config.icon;
+  const Icon = variantIcon[variant];
   const iconSize = size === "sm" ? "size-3" : "size-3.5";
 
   return (
-    <span className={cn("inline-flex items-center gap-1.5", config.colorClass)}>
-      <Icon className={iconSize} />
-      <span className={cn("font-body", size === "sm" ? "text-xs" : "text-sm")}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5",
+        variantColorClass[variant],
+      )}
+    >
+      <Icon
+        className={cn(iconSize, variant === "progress" && "animate-spin")}
+      />
+      <span
+        className={cn(
+          "font-body",
+          size === "sm" ? "text-xs" : "text-sm",
+          labelHidden && "sr-only",
+        )}
+      >
         {label}
       </span>
       {detail && (

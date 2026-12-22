@@ -3,7 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
-import { STALE } from "#/api/query-client";
+import { keepPreviousRows, STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { ActiveFilterChips } from "#/components/library/ActiveFilterChips";
 import {
@@ -43,7 +43,6 @@ export function Library() {
     totalPages,
     setPage,
     rememberNextCursor,
-    resetCursors,
   } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
   // The selection lives below the tracks query, but the filter-write callback
   // above it has to clear it — the ref bridges the two without re-running.
@@ -51,12 +50,11 @@ export function Library() {
   const [bulkTagOpen, setBulkTagOpen] = useState(false);
   const [saveWorkflowOpen, setSaveWorkflowOpen] = useState(false);
 
-  // Every filter write clears the cursor cache and the selection, so the user
-  // can't silently bulk-tag tracks they can no longer see.
+  // Every filter write clears the selection, so the user can't silently bulk-tag
+  // tracks they can no longer see.
   const resetLocalState = useCallback(() => {
-    resetCursors();
     clearSelectionRef.current?.();
-  }, [resetCursors]);
+  }, []);
   const {
     filters,
     setFilter,
@@ -65,7 +63,6 @@ export function Library() {
     activeCount,
     mappableCount,
     searchInput,
-    isSearching,
     toQueryParams,
   } = useLibraryFilters({ onMutate: resetLocalState });
 
@@ -91,7 +88,7 @@ export function Library() {
         include_facets: filterPanelOpen,
         ...(cursor ? { cursor } : {}),
       },
-      { query: { staleTime: 30_000, placeholderData: (prev) => prev } },
+      { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
     );
 
   const response = data?.status === 200 ? data.data : undefined;
@@ -135,7 +132,6 @@ export function Library() {
         <ListSearchInput
           value={searchInput}
           onChange={(next) => setFilter("search", next)}
-          isSearching={isSearching}
           placeholder="Search tracks, artists, albums..."
           ariaLabel="Search tracks"
         />

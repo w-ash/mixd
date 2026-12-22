@@ -1,48 +1,55 @@
-import { Input } from "#/components/ui/input";
+import { useRef } from "react";
+
+import { SearchInput } from "#/components/shared/SearchInput";
+import { useDelayedText } from "#/hooks/useDelayedText";
+import { useKeyboardShortcut } from "#/hooks/useKeyboardShortcut";
 
 interface ListSearchInputProps {
-  /** Text shown in the box (the undebounced value). */
+  /** The applied search text. */
   value: string;
-  /** Called with the typed text; Escape calls it with `""`. */
+  /** Called when the user pauses, presses Enter, leaves, or clears the box. */
   onChange: (next: string) => void;
-  /** True while the typed text has not yet reached the query. */
-  isSearching: boolean;
   placeholder: string;
   ariaLabel: string;
 }
 
-/** Search box for list pages: Escape clears, and a "Searching..." cue shows while pending. */
+/**
+ * Search box for list pages. `/` focuses it. The typed text shows at once, and
+ * reaches `onChange` after a short pause. Render one per page.
+ */
 export function ListSearchInput({
   value,
   onChange,
-  isSearching,
   placeholder,
   ariaLabel,
 }: ListSearchInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useKeyboardShortcut(["/"], () => inputRef.current?.focus());
+  const { text, type, flush } = useDelayedText(value, onChange);
+
   return (
-    <div className="relative flex-1 min-w-48">
-      <Input
-        type="search"
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+    <div className="min-w-40 flex-1">
+      <SearchInput
+        ref={inputRef}
+        value={text}
+        onChange={type}
         onKeyDown={(e) => {
-          if (e.key === "Escape" && value !== "") {
-            e.preventDefault();
-            onChange("");
-          }
+          if (e.key === "Enter") flush();
         }}
+        onBlur={flush}
+        placeholder={placeholder}
         aria-label={ariaLabel}
-        className={isSearching ? "opacity-70" : ""}
+        aria-keyshortcuts="/"
+        className="pointer-fine:pr-9"
+        hint={
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm border border-border font-mono text-xs text-text-muted peer-focus:hidden pointer-coarse:hidden"
+          >
+            /
+          </span>
+        }
       />
-      {isSearching && (
-        <span
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-text-muted"
-          aria-live="polite"
-        >
-          Searching...
-        </span>
-      )}
     </div>
   );
 }

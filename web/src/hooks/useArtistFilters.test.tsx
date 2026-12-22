@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { useArtistFilters } from "./useArtistFilters";
 
@@ -11,8 +11,8 @@ function wrapper(initialUrl: string) {
   );
 }
 
-function render(url = "/artists", onMutate?: () => void) {
-  return renderHook(() => useArtistFilters({ onMutate }), {
+function render(url = "/artists") {
+  return renderHook(() => useArtistFilters(), {
     wrapper: wrapper(url),
   });
 }
@@ -90,15 +90,5 @@ describe("useArtistFilters — writes", () => {
     expect(result.current.searchParams.get("favorites")).toBeNull();
     // Every filter write resets paging — page 3 of the old result set is gone.
     expect(result.current.searchParams.get("page")).toBeNull();
-  });
-
-  it("runs onMutate before every write so the caller can drop page state", () => {
-    const onMutate = vi.fn();
-    const { result } = render("/artists", onMutate);
-
-    act(() => result.current.setFilter("sort", { field: "name", dir: "desc" }));
-    act(() => result.current.setFilter("favorites", true));
-
-    expect(onMutate).toHaveBeenCalledTimes(2);
   });
 });

@@ -8,7 +8,7 @@ import {
   PaginationPrevious,
 } from "#/components/ui/pagination";
 
-interface TablePaginationProps {
+export interface TablePaginationProps {
   page: number;
   totalPages: number;
   total: number;

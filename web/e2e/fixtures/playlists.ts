@@ -4,12 +4,13 @@ import type {
   ConnectorPlaylistBrowseResponse,
   PlaylistSummarySchema,
 } from "../../src/api/generated/model";
+import { parseSortParam } from "../../src/hooks/sort-param";
 import {
   makeConnectorPlaylistBrowse,
   makePlaylistSummary,
 } from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
-import { type ApiMocks, json, paged } from "./route-mock";
+import { type ApiMocks, json, type Mock, paged } from "./route-mock";
 
 const link = (
   connector_name: string,
@@ -90,6 +91,23 @@ export const PLAYLISTS: PlaylistSummarySchema[] = (
   }),
 );
 
+const SORTABLE = { name: "Name", track_count: "Tracks", updated_at: "Updated" };
+
+/** `GET /playlists`, which searches and sorts before it pages. */
+const listPlaylists: Mock = (request) => {
+  const q = request.query.get("q")?.toLowerCase() ?? "";
+  const { field, dir } = parseSortParam(request.query.get("sort"), SORTABLE, {
+    field: "updated_at",
+    dir: "desc",
+  });
+  const found = PLAYLISTS.filter(({ name }) => name.toLowerCase().includes(q));
+  found.sort((a, b) =>
+    String(a[field]).localeCompare(String(b[field]), "en", { numeric: true }),
+  );
+  if (dir === "desc") found.reverse();
+  return paged(found)(request);
+};
+
 const IMPORTABLE: ConnectorPlaylistBrowseResponse = {
   data: PLAYLISTS.slice(0, 8).map(({ name, description, track_count }, i) =>
     makeConnectorPlaylistBrowse({
@@ -105,8 +123,24 @@ const IMPORTABLE: ConnectorPlaylistBrowseResponse = {
 };
 
 export const playlistMocks: ApiMocks = {
-  "GET /playlists": paged(PLAYLISTS),
+  "GET /playlists": listPlaylists,
   "GET /connectors/{service}/playlists": json(IMPORTABLE),
+};
+
+/** A cover that needs no network. */
+const COVER = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#7a4b2a"/><circle cx="20" cy="20" r="12" fill="#e0b04a"/></svg>',
+)}`;
+
+/** The import picker, where every second playlist has a cover. */
+export const importWithArtwork: ApiMocks = {
+  "GET /connectors/{service}/playlists": json({
+    ...IMPORTABLE,
+    data: IMPORTABLE.data.map((playlist, i) => ({
+      ...playlist,
+      image_url: i % 2 === 0 ? COVER : null,
+    })),
+  } satisfies ConnectorPlaylistBrowseResponse),
 };
 
 /** The import picker, where the first playlist tags its tracks. */

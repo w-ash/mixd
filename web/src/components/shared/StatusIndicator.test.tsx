@@ -26,17 +26,21 @@ describe("StatusIndicator", () => {
   });
 
   // Never a bare colored dot: every variant shows an icon and its text label.
-  it.each(["success", "warning", "error", "info", "neutral"] as const)(
-    "renders an icon and the label for the %s variant",
-    (variant) => {
-      const { container } = render(
-        <StatusIndicator variant={variant} label="Weak match" />,
-      );
+  it.each([
+    "success",
+    "warning",
+    "error",
+    "info",
+    "progress",
+    "neutral",
+  ] as const)("renders an icon and the label for the %s variant", (variant) => {
+    const { container } = render(
+      <StatusIndicator variant={variant} label="Weak match" />,
+    );
 
-      expect(container.querySelector("svg")).toBeInTheDocument();
-      expect(container).toHaveTextContent(/^Weak match$/);
-    },
-  );
+    expect(container.querySelector("svg")).toBeInTheDocument();
+    expect(container).toHaveTextContent(/^Weak match$/);
+  });
 });
 
 describe("confidenceVariant", () => {
@@ -64,8 +68,8 @@ describe("syncStatusVariant", () => {
     expect(syncStatusVariant("synced")).toBe("success");
   });
 
-  it("returns info for syncing", () => {
-    expect(syncStatusVariant("syncing")).toBe("info");
+  it("returns progress for syncing", () => {
+    expect(syncStatusVariant("syncing")).toBe("progress");
   });
 
   it("returns error for error", () => {

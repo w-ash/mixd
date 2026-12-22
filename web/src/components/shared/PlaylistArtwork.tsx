@@ -1,7 +1,9 @@
+import { ListMusic } from "lucide-react";
+
 import { cn } from "#/lib/utils";
 
 interface PlaylistArtworkProps {
-  /** Connector-hosted cover image; a muted placeholder stands in when absent. */
+  /** Connector-hosted cover image; a playlist icon stands in when absent. */
   src: string | null | undefined;
   className?: string;
 }
@@ -22,6 +24,14 @@ export function PlaylistArtwork({ src, className }: PlaylistArtworkProps) {
       className={cn(shape, "object-cover")}
     />
   ) : (
-    <div className={cn(shape, "bg-surface-muted")} aria-hidden="true" />
+    <span
+      className={cn(
+        shape,
+        "flex items-center justify-center bg-surface-elevated text-text-faint",
+      )}
+      aria-hidden="true"
+    >
+      <ListMusic className="size-4" />
+    </span>
   );
 }

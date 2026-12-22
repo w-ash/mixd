@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
@@ -107,6 +107,33 @@ describe("Artists", () => {
     await waitFor(() => {
       expect(requests.at(-1)?.searchParams.get("favorites_only")).toBe("true");
     });
+  });
+
+  it("keeps a search that the user has just typed when a filter changes", async () => {
+    const requests = captureRequests();
+    overrideArtists(ARTISTS);
+    renderWithProviders(<Artists />);
+    await screen.findByText("Brian Eno");
+
+    fireEvent.change(screen.getByLabelText("Search artists"), {
+      target: { value: "eno" },
+    });
+    // One batch, so the router has not shown the first write before the second.
+    act(() => {
+      fireEvent.blur(screen.getByLabelText("Search artists"));
+      fireEvent.click(screen.getByRole("radio", { name: "Favorites" }));
+    });
+
+    await waitFor(() =>
+      expect(Object.fromEntries(requests.at(-1)?.searchParams ?? [])).toEqual({
+        search: "eno",
+        favorites_only: "true",
+        sort: "name_asc",
+        limit: "50",
+        offset: "0",
+      }),
+    );
+    expect(screen.getByLabelText("Search artists")).toHaveValue("eno");
   });
 
   it("sends the column sort as ?sort=", async () => {

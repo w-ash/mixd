@@ -7,8 +7,8 @@
  * Artists filter maps onto its param — parsing on the way in, serializing on
  * the way out, and projecting the set onto `GET /artists` query params.
  *
- * Writes go through `useFilterState`, which drops `?page=` and navigates with
- * `replace` so a filter tweak is not a history entry of its own.
+ * Search and sort come from `useListFilters`. Every write drops `?page=` and
+ * navigates with `replace`, so a filter tweak is not a history entry of its own.
  */
 
 import { useCallback, useMemo } from "react";
@@ -17,10 +17,13 @@ import { useCallback, useMemo } from "react";
 // these come straight from their generated modules.
 import { ArtistSortBy } from "#/api/generated/model/artistSortBy";
 import type { ListArtistsApiV1ArtistsGetParams } from "#/api/generated/model/listArtistsApiV1ArtistsGetParams";
-import type { SortState } from "#/hooks/sort-param";
-import { parseSortParam, toSortParam } from "#/hooks/sort-param";
-import { useFilterState } from "#/hooks/useFilterState";
-import { MIN_SEARCH_LENGTH, useTrackSearch } from "#/hooks/useTrackSearch";
+import type { TableSort } from "#/components/shared/SortableHead";
+import { type SortState, toSortParam } from "#/hooks/sort-param";
+import {
+  SEARCH_PARAM,
+  SORT_PARAM,
+  useListFilters,
+} from "#/hooks/useListFilters";
 
 /**
  * Sortable dimensions. `favorited_at` is descending-only on the backend and
@@ -28,7 +31,7 @@ import { MIN_SEARCH_LENGTH, useTrackSearch } from "#/hooks/useTrackSearch";
  */
 export type ArtistSortField = "name" | "track_count" | "favorited_at";
 
-export const ARTIST_SORT_LABELS: Record<ArtistSortField, string> = {
+const ARTIST_SORT_LABELS: Record<ArtistSortField, string> = {
   name: "Name",
   track_count: "Tracks",
   favorited_at: "Recently Favorited",
@@ -60,9 +63,9 @@ export type ArtistQueryParams = Pick<
 
 /** Search param backing each filter. */
 const PARAM = {
-  search: "q",
+  search: SEARCH_PARAM,
   favorites: "favorites",
-  sort: "sort",
+  sort: SORT_PARAM,
 } as const satisfies Record<keyof ArtistFilters, string>;
 
 /** Params the Dashboard and the toggle both write, and the URL may carry. */
@@ -80,66 +83,48 @@ function toApiSort(sort: ArtistSort): ArtistSortBy {
   return toSortParam(sort) as ArtistSortBy;
 }
 
-export interface UseArtistFiltersOptions {
-  /** Runs before every write so the caller can drop page-scoped state. */
-  onMutate?: () => void;
-}
-
 export interface UseArtistFiltersResult {
   filters: ArtistFilters;
   setFilter: SetArtistFilter;
-  /** Live search input value — leads `filters.search` while typing. */
+  /** The sort with its labels and handler, for the table headers. */
+  tableSort: TableSort<ArtistSortField>;
+  /** The search text in the URL, for the search box. */
   searchInput: string;
-  /** True while the applied search lags behind the input. */
-  isSearching: boolean;
   toQueryParams: () => ArtistQueryParams;
   /** The URL as this hook projects it, for anything else reading the params. */
   searchParams: URLSearchParams;
 }
 
-export function useArtistFilters({
-  onMutate,
-}: UseArtistFiltersOptions = {}): UseArtistFiltersResult {
-  const { searchParams, setFilter: setParam } = useFilterState({ onMutate });
-
-  const {
-    search: searchInput,
-    setSearch,
-    deferredSearch,
-    isSearching,
-  } = useTrackSearch(searchParams.get(PARAM.search) ?? "");
+export function useArtistFilters(): UseArtistFiltersResult {
+  const { searchParams, search, searchInput, sort, tableSort, setParam } =
+    useListFilters({
+      sortLabels: ARTIST_SORT_LABELS,
+      defaultSort: DEFAULT_SORT,
+      acceptsSort: isSortable,
+    });
 
   const filters = useMemo<ArtistFilters>(
     () => ({
-      search:
-        deferredSearch.length >= MIN_SEARCH_LENGTH ? deferredSearch : null,
+      search,
       favorites: TRUTHY.has(searchParams.get(PARAM.favorites) ?? ""),
-      sort: parseSortParam(
-        searchParams.get(PARAM.sort),
-        ARTIST_SORT_LABELS,
-        DEFAULT_SORT,
-        isSortable,
-      ),
+      sort,
     }),
-    [searchParams, deferredSearch],
+    [searchParams, search, sort],
   );
 
   const setFilter = useCallback<SetArtistFilter>(
     (key, value) => {
-      if (key === "search") {
-        // The input is local state; the param is what the query reads.
-        const next = (value as string | null) ?? "";
-        setSearch(next);
-        setParam(PARAM.search, next === "" ? null : next);
-        return;
-      }
       if (key === "favorites") {
         setParam(PARAM.favorites, value ? "1" : null);
         return;
       }
-      setParam(PARAM.sort, value ? toApiSort(value as ArtistSort) : null);
+      if (key === "sort") {
+        setParam(PARAM.sort, value ? toApiSort(value as ArtistSort) : null);
+        return;
+      }
+      setParam(PARAM.search, value as string | null);
     },
-    [setParam, setSearch],
+    [setParam],
   );
 
   const toQueryParams = useCallback(
@@ -154,8 +139,8 @@ export function useArtistFilters({
   return {
     filters,
     setFilter,
+    tableSort,
     searchInput,
-    isSearching,
     toQueryParams,
     searchParams,
   };
