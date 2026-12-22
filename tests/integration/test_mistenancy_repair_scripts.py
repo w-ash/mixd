@@ -48,6 +48,7 @@ from src.infrastructure.persistence.database.models import (
     DBPlaySource,
     DBResolutionEvent,
     DBTrack,
+    DBTrackLike,
     DBTrackMapping,
     DBTrackMetric,
     DBTrackPlay,
@@ -365,11 +366,56 @@ class TestCleanupPhaseThreeUnderRestrict:
         assert set(mapping_ids) == {live.id, retired.id}
 
         mappings_deleted, tracks_deleted = await delete_mappings_and_tracks(
-            db_session, [track.id], mapping_ids, _WINDOW
+            db_session, [track.id], mapping_ids, _WINDOW, user=_USER
         )
 
         assert (mappings_deleted, tracks_deleted) == (2, 1)
         assert await _owner_of(db_session, track.id) is None
+
+    async def test_a_third_users_like_stops_the_delete(self, db_session: AsyncSession):
+        """The guards before phase 3 count plays, so nothing named this row."""
+        track = await _track(db_session, user_id=_OWNER, suffix="third")
+        for user_id in (_OWNER, _USER, _THIRD):
+            db_session.add(
+                DBTrackLike(user_id=user_id, track_id=track.id, service="spotify")
+            )
+        await db_session.flush()
+
+        with pytest.raises(IntegrityError, match="still referenced"):
+            async with db_session.begin_nested():
+                _ = await delete_mappings_and_tracks(
+                    db_session, [track.id], [], _WINDOW, user=_USER
+                )
+
+        likes = await db_session.scalars(
+            select(DBTrackLike.user_id).where(DBTrackLike.track_id == track.id)
+        )
+        assert set(likes) == {_OWNER, _USER, _THIRD}
+
+    async def test_a_track_re_owned_since_the_count_keeps_everything(
+        self, db_session: AsyncSession
+    ):
+        """The id list is stale by then: the track belongs to a real user."""
+        track = await _track(db_session, user_id=_USER, suffix="reowned")
+        mapping = await _mapping(
+            db_session,
+            user_id=_USER,
+            track=track,
+            connector_track=await _connector_track(db_session, suffix="reowned"),
+        )
+        db_session.add(DBTrackLike(user_id=_USER, track_id=track.id, service="spotify"))
+        await db_session.flush()
+
+        deleted = await delete_mappings_and_tracks(
+            db_session, [track.id], [mapping.id], _WINDOW, user=_USER
+        )
+
+        assert deleted == (0, 0)
+        for model in (DBTrackLike, DBTrackMapping):
+            rows = await db_session.scalars(
+                select(model.id).where(model.track_id == track.id)
+            )
+            assert len(rows.all()) == 1
 
     async def test_resolution_events_naming_a_doomed_mapping_are_found_and_kept(
         self, db_session: AsyncSession
@@ -403,7 +449,7 @@ class TestCleanupPhaseThreeUnderRestrict:
         assert named == [mapping.id]
 
         _ = await delete_mappings_and_tracks(
-            db_session, [track.id], mapping_ids, _WINDOW
+            db_session, [track.id], mapping_ids, _WINDOW, user=_USER
         )
 
         surviving = (

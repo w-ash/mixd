@@ -45,7 +45,7 @@ from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.infrastructure.services.track_merge_service import TrackMergeService
 from tests.fixtures import TEST_USER_ID, make_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_track, seed_db_track
-from tests.fixtures.tenants import as_owner
+from tests.fixtures.tenants import PREDICATE, as_owner
 
 
 class TestTrackMergeServiceIntegration:
@@ -423,6 +423,70 @@ class TestTrackMergePreferences:
         events = result.scalars().all()
         assert len(events) == 2
 
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_different_users_no_conflict(
+        self, db_session: AsyncSession, test_data_tracker
+    ):
+        """Preferences for different users never conflict — both survive on winner."""
+        winner, loser = await self._make_pair(db_session, test_data_tracker)
+        repo = TrackPreferenceRepository(db_session)
+        now = datetime.now(UTC)
+
+        await repo.set_preferences(
+            [
+                TrackPreference(
+                    user_id="alice",
+                    track_id=winner.id,
+                    state="star",
+                    source="manual",
+                    preferred_at=now,
+                )
+            ],
+            user_id="alice",
+        )
+        await repo.set_preferences(
+            [
+                TrackPreference(
+                    user_id="bob",
+                    track_id=loser.id,
+                    state="nah",
+                    source="manual",
+                    preferred_at=now,
+                )
+            ],
+            user_id="bob",
+        )
+
+        await self._merge(db_session, winner.id, loser.id)
+
+        alice = await repo.get_preferences([winner.id], user_id="alice")
+        bob = await repo.get_preferences([winner.id], user_id="bob")
+        assert alice[winner.id].state == "star"
+        assert bob[winner.id].state == "nah"
+
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_different_users_likes_and_tags_never_conflict(
+        self, db_session: AsyncSession, test_data_tracker
+    ):
+        """The same like or tag from two users is two rows, and both survive."""
+        winner, loser = await self._make_pair(db_session, test_data_tracker)
+        tags = TrackTagRepository(db_session)
+        for user_id, track in (("alice", winner), ("bob", loser)):
+            db_session.add(
+                DBTrackLike(track_id=track.id, service="spotify", user_id=user_id)
+            )
+            _ = await tags.add_tags(
+                [make_track_tag(track_id=track.id, tag="gym", user_id=user_id)],
+                user_id=user_id,
+            )
+        await db_session.flush()
+
+        await self._merge(db_session, winner.id, loser.id)
+
+        for model in (DBTrackLike, DBTrackTag):
+            rows = await db_session.execute(select(model.user_id, model.track_id))
+            assert set(rows.tuples()) == {("alice", winner.id), ("bob", winner.id)}
+
 
 class TestMergePreservesMappingHistory:
     """A merge is an assertion about identity; it may not destroy the evidence."""
@@ -795,6 +859,40 @@ class TestMergeSourceIsUnambiguous:
             "the incumbent primary stands; the merge promotes nothing over it"
         )
 
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_a_merge_never_pairs_mappings_across_tenants(
+        self, db_session: AsyncSession, test_data_tracker
+    ):
+        """Two tenants' rows joined on connector_name alone before the fix.
+
+        Where the app connects as the owner, the join predicate is the only
+        isolation. A cross-tenant pair
+        would stamp one tenant's ``superseded_by_id`` with another's mapping
+        id and emit an edge whose successor the owner can never read.
+        """
+        winner = await self._track(db_session, "Winner", test_data_tracker)
+        loser = await self._track(db_session, "Loser", test_data_tracker)
+        shared_ct = await self._connector_track(db_session, "lastfm")
+
+        alice_mapping, bob_mapping = uuid7(), uuid7()
+        db_session.add_all([
+            self._raw_mapping(alice_mapping, winner.id, shared_ct.id, user_id="alice"),
+            self._raw_mapping(bob_mapping, loser.id, shared_ct.id, user_id="bob"),
+        ])
+        await db_session.flush()
+
+        uow = DatabaseUnitOfWork(db_session)
+        async with uow:
+            await TrackMergeService().merge_tracks(winner.id, loser.id, uow)
+
+        rows = {row.id: row for row in await self._all_mappings(db_session, winner.id)}
+        moved = rows[bob_mapping]
+        assert moved.superseded_at is None, (
+            "bob's mapping does not conflict with alice's — different tenants"
+        )
+        assert moved.superseded_by_id is None
+        assert moved.user_id == "bob", "the row keeps its own owner"
+
 
 _LEDGER_AT = datetime(2026, 3, 14, 21, 0, tzinfo=UTC)
 
@@ -987,6 +1085,29 @@ class TestMergePreservesTheLedger:
                 )
             )
         ).scalar_one() == resolved_at
+
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_another_tenants_observations_move_rather_than_die(
+        self, db_session: AsyncSession, test_data_tracker
+    ):
+        """A role that sees another tenant's rows moves them, and keeps their owner.
+
+        A role that does not see them is refused instead
+        (``TestMergeRefusesToTakeAnotherUsersRows``).
+        """
+        winner, loser = await self._pair(db_session, test_data_tracker)
+        theirs = await self._observation(db_session, loser.id, user_id="TEST_other")
+
+        await self._merge(db_session, winner.id, loser.id)
+
+        row = (
+            await db_session.execute(
+                select(
+                    DBConnectorPlay.resolved_track_id, DBConnectorPlay.user_id
+                ).where(DBConnectorPlay.id == theirs.id)
+            )
+        ).one()
+        assert row == (winner.id, "TEST_other"), "moved, and still their row"
 
 
 class TestMergeKeepsCanonicalHistoryReplayable:

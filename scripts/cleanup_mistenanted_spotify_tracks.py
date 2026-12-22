@@ -532,12 +532,18 @@ async def external_supersession_referrers(
     return sorted(referrers)
 
 
-def _restricting_columns() -> list[Column[object]]:
-    """The keys to ``tracks`` that refuse a delete, except the mappings' own."""
+def _dependent_columns() -> list[Column[object]]:
+    """The keys to ``tracks`` that refuse a delete and that phase 3 clears.
+
+    Not the mappings, which it deletes by their own ids, and not
+    ``connector_plays``: phase 2 unhooks the ledger, so a row that still points
+    here must stop the delete.
+    """
+    kept = (DBTrackMapping.__table__, DBConnectorPlay.__table__)
     return [
         key.parent
         for table in metadata.sorted_tables
-        if table is not DBTrackMapping.__table__
+        if table not in kept
         for key in table.foreign_keys
         if key.column.table is DBTrack.__table__ and key.ondelete == "RESTRICT"
     ]
@@ -548,11 +554,16 @@ async def delete_mappings_and_tracks(
     track_ids: Sequence[UUID],
     mapping_ids: Sequence[UUID],
     window_start: datetime,
+    *,
+    user: str,
 ) -> tuple[int, int]:
     """Phase 3: delete the candidate mappings, then the tracks they blocked.
 
     One session, therefore one transaction: a failure on the track DELETE must
-    not leave the mappings gone. Order inside it is forced by the RESTRICT FKs:
+    not leave the mappings gone. It first locks the tracks that are still
+    mistenanted. The id lists are older than this transaction, and a track that
+    was re-owned since then keeps everything. Order after that is forced by the
+    RESTRICT FKs:
 
     1. NULL ``superseded_by_id`` on the candidate rows. PostgreSQL evaluates
        RESTRICT row-at-a-time and will not accept that the referencing row is
@@ -561,39 +572,55 @@ async def delete_mappings_and_tracks(
        *external* referrers — nulling one of those would destroy information.
     2. DELETE the mappings — explicitly, not as a cascade. This is the C8 loss
        made deliberate and consented to; see the module docstring.
-    3. DELETE the tracks, with the tenant and window predicates repeated so
-       even a stale id list cannot reach outside the enumerated population.
-       The rows whose key is RESTRICT (migration 065: plays, likes, metrics,
-       preferences, tags) go first, by the same ids. Callers must have refused
-       on another tenant's rows. ``match_reviews``, ``resolution_negatives``
-       and the credits still cascade.
+    3. DELETE the plays, likes, metrics, preferences and tags that 'default' or
+       ``user`` holds on the tracks (migration 065). A third user's row stays,
+       and makes the next step fail.
+    4. DELETE the tracks. ``match_reviews``, ``resolution_negatives`` and the
+       credits still cascade.
     """
     mappings_deleted = 0
     tracks_deleted = 0
+    mistenanted = (
+        DBTrack.user_id == MISTENANTED_TENANT,
+        DBTrack.created_at >= window_start,
+    )
+    locked: list[UUID] = []
+    for batch in batched(track_ids, BATCH_SIZE, strict=False):
+        rows = await session.scalars(
+            select(DBTrack.id)
+            .where(DBTrack.id.in_(batch), *mistenanted)
+            .with_for_update()
+        )
+        locked.extend(rows)
+    on_mistenanted_track = DBTrackMapping.track_id.in_(
+        select(DBTrack.id).where(*mistenanted)
+    )
     for batch in batched(mapping_ids, BATCH_SIZE, strict=False):
         _ = await session.execute(
             update(DBTrackMapping)
             .where(
                 DBTrackMapping.id.in_(batch),
+                on_mistenanted_track,
                 DBTrackMapping.superseded_by_id.is_not(None),
             )
             .values(superseded_by_id=None)
         )
     for batch in batched(mapping_ids, BATCH_SIZE, strict=False):
         result = await session.execute(
-            delete(DBTrackMapping).where(DBTrackMapping.id.in_(batch))
-        )
-        mappings_deleted += result.rowcount
-    for batch in batched(track_ids, BATCH_SIZE, strict=False):
-        for column in _restricting_columns():
-            _ = await session.execute(delete(column.table).where(column.in_(batch)))
-        result = await session.execute(
-            delete(DBTrack).where(
-                DBTrack.user_id == MISTENANTED_TENANT,
-                DBTrack.created_at >= window_start,
-                DBTrack.id.in_(batch),
+            delete(DBTrackMapping).where(
+                DBTrackMapping.id.in_(batch), on_mistenanted_track
             )
         )
+        mappings_deleted += result.rowcount
+    for batch in batched(locked, BATCH_SIZE, strict=False):
+        for column in _dependent_columns():
+            _ = await session.execute(
+                delete(column.table).where(
+                    column.in_(batch),
+                    column.table.c.user_id.in_((MISTENANTED_TENANT, user)),
+                )
+            )
+        result = await session.execute(delete(DBTrack).where(DBTrack.id.in_(batch)))
         tracks_deleted += result.rowcount
     return mappings_deleted, tracks_deleted
 
@@ -707,7 +734,7 @@ async def _run(
     with user_context(MISTENANTED_TENANT):
         async with get_system_session() as session:
             mappings_deleted, deleted = await delete_mappings_and_tracks(
-                session, track_ids, mapping_ids, window_start
+                session, track_ids, mapping_ids, window_start, user=user
             )
     logger.info(
         "Phase 3 complete: mappings and mistenanted tracks deleted",
