@@ -174,7 +174,7 @@ export function Integrations() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, error } =
+  const { data, isLoading, isLoadingError, error } =
     useGetConnectorsApiV1ConnectorsGet({
       query: { staleTime: STALE.STATIC },
     });
@@ -237,7 +237,7 @@ export function Integrations() {
 
       <QueryStates
         loading={isLoading}
-        isError={isError}
+        isError={isLoadingError}
         error={error}
         errorHeading="Failed to load connectors"
         skeleton={<IntegrationsSkeleton />}

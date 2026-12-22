@@ -108,3 +108,24 @@ export const playlistMocks: ApiMocks = {
   "GET /playlists": paged(PLAYLISTS),
   "GET /connectors/{service}/playlists": json(IMPORTABLE),
 };
+
+/** The import picker, where the first playlist tags its tracks. */
+export const taggedImport: ApiMocks = {
+  "GET /connectors/{service}/playlists": json({
+    ...IMPORTABLE,
+    data: IMPORTABLE.data.map((playlist, i) => ({
+      ...playlist,
+      current_assignments:
+        i === 0
+          ? [
+              {
+                assignment_id: fixtureId("assignment", 1),
+                action_type: "add_tag",
+                action_value: "context:drive",
+              },
+            ]
+          : [],
+    })),
+  } satisfies ConnectorPlaylistBrowseResponse),
+  "DELETE /playlist-assignments/{assignment_id}": json(null),
+};

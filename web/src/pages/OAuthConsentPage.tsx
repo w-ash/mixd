@@ -25,7 +25,7 @@ export function OAuthConsentPage() {
   const requestId = searchParams.get("request_id") ?? "";
   const [decided, setDecided] = useState(false);
 
-  const { data, isLoading, isError, error } =
+  const { data, isLoading, isLoadingError, error } =
     useGetConsentDetailsApiV1OauthConsentRequestIdGet(requestId, {
       query: { enabled: requestId !== "", retry: false },
     });
@@ -65,7 +65,7 @@ export function OAuthConsentPage() {
     <ConsentShell>
       <QueryStates
         loading={isLoading}
-        isError={isError}
+        isError={isLoadingError}
         error={error}
         errorHeading="This authorization request has expired"
         skeleton={

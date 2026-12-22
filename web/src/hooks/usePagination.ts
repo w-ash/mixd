@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 
 const PAGE_PARAM = "page";
 
@@ -55,6 +55,8 @@ interface UseKeysetPaginationResult extends UsePaginationResult {
 /** The raw `?page=` value, coerced to a whole page at or above 1. */
 function usePageParam(): { rawPage: number; setPage: (page: number) => void } {
   const [searchParams, setSearchParams] = useSearchParams();
+  // A page change must not drop what the link here carried (see `BackLink`).
+  const { state } = useLocation();
 
   const raw = Number(searchParams.get(PAGE_PARAM) ?? "1");
   const rawPage = Number.isFinite(raw) && raw >= 1 ? raw : 1;
@@ -71,10 +73,10 @@ function usePageParam(): { rawPage: number; setPage: (page: number) => void } {
           }
           return next;
         },
-        { replace: false },
+        { replace: false, state },
       );
     },
-    [setSearchParams],
+    [setSearchParams, state],
   );
 
   return { rawPage, setPage };

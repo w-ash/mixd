@@ -214,7 +214,10 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   }, []);
 
   // Escape closes the panel (not on the full-screen mobile route).
-  useKeyboardShortcut(["Escape"], closePanel, !fullScreen);
+  useKeyboardShortcut(["Escape"], closePanel, {
+    enabled: !fullScreen,
+    inFields: true,
+  });
 
   const hasMessages = messages.length > 0;
   const canRegenerate = !isStreaming && messages.at(-1)?.role === "assistant";

@@ -286,13 +286,13 @@ describe("Sync page", () => {
       name: /since last import/i,
     });
     const fullBtn = screen.getByRole("radio", { name: /full/i });
-    expect(recentBtn).toHaveAttribute("aria-checked", "true");
-    expect(incrementalBtn).toHaveAttribute("aria-checked", "false");
-    expect(fullBtn).toHaveAttribute("aria-checked", "false");
+    expect(recentBtn).toBeChecked();
+    expect(incrementalBtn).not.toBeChecked();
+    expect(fullBtn).not.toBeChecked();
 
     await userEvent.click(fullBtn);
-    expect(fullBtn).toHaveAttribute("aria-checked", "true");
-    expect(recentBtn).toHaveAttribute("aria-checked", "false");
+    expect(fullBtn).toBeChecked();
+    expect(recentBtn).not.toBeChecked();
 
     const historyCard = screen
       .getByText("Scrobble History")

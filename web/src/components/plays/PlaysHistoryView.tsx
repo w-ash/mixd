@@ -129,7 +129,7 @@ export function PlaysHistoryView({
 
       <QueryStates
         loading={feed.isLoading}
-        isError={feed.isError}
+        isError={feed.isLoadingError}
         error={feed.error}
         errorHeading="Couldn't load plays"
         skeleton={

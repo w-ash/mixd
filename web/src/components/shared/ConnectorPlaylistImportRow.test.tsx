@@ -1,10 +1,12 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   ActiveAssignmentSchema,
   ConnectorPlaylistBrowseSchema,
 } from "#/api/generated/model";
+import { Toaster } from "#/components/ui/sonner";
 import { makeConnectorPlaylistBrowse } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
@@ -56,6 +58,11 @@ const openMenu = () =>
   userEvent.click(
     screen.getByRole("button", { name: /More actions for Chill Vibes/ }),
   );
+
+// Sonner keeps its toasts outside React, so they outlive a test.
+afterEach(() => {
+  toast.dismiss();
+});
 
 describe("ConnectorPlaylistImportRow", () => {
   it("renders the playlist, its meta line and its assignment chips", () => {
@@ -160,6 +167,44 @@ describe("ConnectorPlaylistImportRow", () => {
 
     await waitFor(() =>
       expect(appliedIds.sort()).toEqual([TAG_ASSIGN_ID, RATING_ASSIGN_ID]),
+    );
+  });
+
+  it("Undo assigns a removed tag again", async () => {
+    const created: unknown[] = [];
+    server.use(
+      http.delete(
+        `*/api/v1/playlist-assignments/${TAG_ASSIGN_ID}`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post("*/api/v1/playlist-assignments", async ({ request }) => {
+        created.push(await request.json());
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    renderWithProviders(<Toaster />);
+    setup(
+      makeConnectorPlaylistBrowse({
+        ...CHILL,
+        connector_playlist_db_id: "db-1",
+        current_assignments: [TAG],
+      }),
+    );
+
+    await openMenu();
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await waitFor(() =>
+      expect(created).toEqual([
+        {
+          connector_playlist_id: "db-1",
+          action_type: "add_tag",
+          action_value: "mood:chill",
+        },
+      ]),
     );
   });
 });

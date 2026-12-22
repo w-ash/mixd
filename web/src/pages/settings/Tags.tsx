@@ -5,7 +5,7 @@ import {
   Tag as TagIcon,
   Trash2,
 } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { memo, useCallback, useDeferredValue, useState } from "react";
 import type {
   HTTPValidationError,
   TagOperationResult,
@@ -26,6 +26,7 @@ import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TableCard } from "#/components/shared/TableCard";
 import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { Input } from "#/components/ui/input";
 import {
   Table,
@@ -35,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { useAnnounce } from "#/hooks/useAnnounce";
 import { formatDate } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 import { toasts } from "#/lib/toasts";
@@ -57,61 +59,44 @@ interface TagDialogConfig {
   input?: { placeholder: string; ariaLabel: string };
 }
 
-interface TagRowActionsProps {
+interface TagRowProps {
   tag: TagSummarySchema;
-  onRename: (tag: TagSummarySchema) => void;
-  onMerge: (tag: TagSummarySchema) => void;
-  onDelete: (tag: TagSummarySchema) => void;
+  onAction: (mode: DialogMode, tag: TagSummarySchema) => void;
 }
 
-function TagRowActions({
+/** Memoized: the list is long, and the page renders on every typed letter. */
+const TagRowActions = memo(function TagRowActions({
   tag,
-  onRename,
-  onMerge,
-  onDelete,
-}: TagRowActionsProps) {
+  onAction,
+}: TagRowProps) {
   return (
-    <div className="flex items-center gap-1">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Rename ${tag.tag}`}
-        onClick={() => onRename(tag)}
+    // Gaps of 12 px keep the 44 px tap areas from overlapping.
+    <div className="flex items-center gap-3">
+      <IconButton
+        label={`Rename ${tag.tag}`}
+        onClick={() => onAction("rename", tag)}
       >
-        <Pencil className="size-3.5" aria-hidden />
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Merge ${tag.tag} into another tag`}
-        onClick={() => onMerge(tag)}
+        <Pencil className="size-3.5" />
+      </IconButton>
+      <IconButton
+        label={`Merge ${tag.tag} into another tag`}
+        onClick={() => onAction("merge", tag)}
       >
-        <GitMerge className="size-3.5" aria-hidden />
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Delete ${tag.tag}`}
-        onClick={() => onDelete(tag)}
+        <GitMerge className="size-3.5" />
+      </IconButton>
+      <IconButton
+        label={`Delete ${tag.tag}`}
+        onClick={() => onAction("delete", tag)}
       >
-        <Trash2 className="size-3.5" aria-hidden />
-      </Button>
+        <Trash2 className="size-3.5" />
+      </IconButton>
     </div>
   );
-}
+});
 
-function TagCard({ tag, onRename, onMerge, onDelete }: TagRowActionsProps) {
+function TagCard({ tag, onAction }: TagRowProps) {
   return (
-    <TableCard
-      trailing={
-        <TagRowActions
-          tag={tag}
-          onRename={onRename}
-          onMerge={onMerge}
-          onDelete={onDelete}
-        />
-      }
-    >
+    <TableCard trailing={<TagRowActions tag={tag} onAction={onAction} />}>
       <p className="truncate font-mono text-sm text-text">{tag.tag}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-text-muted">
         {tag.namespace && <span>ns: {tag.namespace}</span>}
@@ -127,6 +112,7 @@ function TagCard({ tag, onRename, onMerge, onDelete }: TagRowActionsProps) {
 }
 
 export function Tags() {
+  const announce = useAnnounce();
   const [search, setSearch] = useState("");
   const [activeDialog, setActiveDialog] = useState<ActiveDialog | null>(null);
   const [targetInput, setTargetInput] = useState("");
@@ -135,7 +121,7 @@ export function Tags() {
   const deferredSearch = useDeferredValue(search);
   const trimmedSearch = deferredSearch.trim();
 
-  const { data, isPending, isError } = useListTagsApiV1TagsGet({
+  const { data, isPending, isLoadingError } = useListTagsApiV1TagsGet({
     q: trimmedSearch || undefined,
     limit: 500,
   });
@@ -146,11 +132,11 @@ export function Tags() {
     setTargetInput("");
   };
 
-  const openDialog = (mode: DialogMode, tag: TagSummarySchema) => {
+  const openDialog = useCallback((mode: DialogMode, tag: TagSummarySchema) => {
     if (mode === "rename") setTargetInput(tag.tag);
     else if (mode === "merge") setTargetInput("");
     setActiveDialog({ mode, tag });
-  };
+  }, []);
 
   const renameMutation = useRenameTagApiV1TagsTagPatch();
   const deleteMutation = useDeleteTagApiV1TagsTagDelete();
@@ -221,11 +207,6 @@ export function Tags() {
       ),
     );
   };
-
-  const isMutating =
-    renameMutation.isPending ||
-    deleteMutation.isPending ||
-    mergeMutation.isPending;
 
   // One dialog, mode-keyed. Copy per mode must stay byte-identical — the tests
   // assert the exact description text and its track/tracks pluralization.
@@ -306,7 +287,7 @@ export function Tags() {
 
       <QueryStates
         loading={isPending}
-        isError={isError}
+        isError={isLoadingError}
         errorHeading="Couldn't load tags"
         errorDescription="Refresh the page or check your connection."
         skeleton={
@@ -337,13 +318,7 @@ export function Tags() {
           cards={
             <div className="flex flex-col gap-2">
               {tags.map((tag) => (
-                <TagCard
-                  key={tag.tag}
-                  tag={tag}
-                  onRename={(t) => openDialog("rename", t)}
-                  onMerge={(t) => openDialog("merge", t)}
-                  onDelete={(t) => openDialog("delete", t)}
-                />
+                <TagCard key={tag.tag} tag={tag} onAction={openDialog} />
               ))}
             </div>
           }
@@ -375,12 +350,7 @@ export function Tags() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end">
-                        <TagRowActions
-                          tag={tag}
-                          onRename={(t) => openDialog("rename", t)}
-                          onMerge={(t) => openDialog("merge", t)}
-                          onDelete={(t) => openDialog("delete", t)}
-                        />
+                        <TagRowActions tag={tag} onAction={openDialog} />
                       </div>
                     </TableCell>
                   </TableRow>
@@ -401,7 +371,10 @@ export function Tags() {
         destructive={activeConfig?.destructive}
         isPending={activeConfig?.isPending}
         disabled={activeConfig?.disabled}
-        onConfirm={() => activeConfig?.onConfirm()}
+        onConfirm={() => {
+          announce("Updating tags…");
+          activeConfig?.onConfirm();
+        }}
       >
         {activeConfig?.input && (
           <Input
@@ -413,14 +386,6 @@ export function Tags() {
           />
         )}
       </ConfirmationDialog>
-
-      {/* Lightweight overlay while any mutation is in flight (in case dialog
-          closes before completion). */}
-      {isMutating && (
-        <span className="sr-only" role="status">
-          Updating tags…
-        </span>
-      )}
     </div>
   );
 }

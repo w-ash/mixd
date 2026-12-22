@@ -3,8 +3,11 @@ import { type RenderOptions, render } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { MemoryRouter, type MemoryRouterProps } from "react-router";
 
+import { TooltipProvider } from "#/components/ui/tooltip";
 import { ThemeProvider } from "#/contexts/ThemeContext";
 import { WorkflowExecutionProvider } from "#/contexts/WorkflowExecutionContext";
+import { AnnounceProvider } from "#/hooks/useAnnounce";
+import { UndoToastProvider } from "#/hooks/useUndoToast";
 
 interface ProvidersProps {
   children: ReactNode;
@@ -30,7 +33,13 @@ function Providers({
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <WorkflowExecutionProvider>
-          <MemoryRouter {...routerProps}>{children}</MemoryRouter>
+          <TooltipProvider>
+            <MemoryRouter {...routerProps}>
+              <AnnounceProvider>
+                <UndoToastProvider>{children}</UndoToastProvider>
+              </AnnounceProvider>
+            </MemoryRouter>
+          </TooltipProvider>
         </WorkflowExecutionProvider>
       </QueryClientProvider>
     </ThemeProvider>

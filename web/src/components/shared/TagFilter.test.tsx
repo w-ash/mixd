@@ -56,10 +56,7 @@ describe("TagFilter", () => {
     expect(
       screen.getByRole("group", { name: "Tag filter mode" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
   });
 
   it("switches mode to OR when 'Any' is clicked", async () => {
@@ -67,7 +64,7 @@ describe("TagFilter", () => {
       tags: ["mood:chill", "energy:high"],
       mode: "and",
     });
-    await userEvent.click(screen.getByRole("button", { name: "Any" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Any" }));
     expect(onModeChange).toHaveBeenCalledWith("or");
   });
 

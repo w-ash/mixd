@@ -112,6 +112,27 @@ describe("usePagination", () => {
     // Page 1 is the canonical URL: no `?page=1`, other params untouched.
     expect(result.current.location.search).toBe("?sort=title");
   });
+
+  it("setPage keeps the link state, so a back link still works on page 2", () => {
+    const from = { from: "/artists?favorites=1" };
+    const { result } = renderHook(
+      () => ({ pagination: usePagination(200), location: useLocation() }),
+      {
+        wrapper: ({ children }) => (
+          <MemoryRouter
+            initialEntries={[{ pathname: "/artists/1", state: from }]}
+          >
+            {children}
+          </MemoryRouter>
+        ),
+      },
+    );
+
+    act(() => result.current.pagination.setPage(2));
+
+    expect(result.current.location.search).toBe("?page=2");
+    expect(result.current.location.state).toEqual(from);
+  });
 });
 
 describe("useKeysetPagination", () => {

@@ -15,7 +15,8 @@ vi.mock("#/lib/workflow-layout", async (importOriginal) => {
 });
 
 import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { useKeyboardShortcut } from "#/hooks/useKeyboardShortcut";
+import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { WorkflowGraph } from "./WorkflowGraph";
 
@@ -57,5 +58,28 @@ describe("WorkflowGraph", () => {
     expect(container.querySelector(".react-flow")).toBeInTheDocument();
     // No loading overlay for empty tasks
     expect(screen.queryByText("Computing layout...")).not.toBeInTheDocument();
+  });
+
+  it("Escape leaves fullscreen before it reaches anything behind the graph", async () => {
+    const closeChat = vi.fn();
+    function Chat() {
+      useKeyboardShortcut(["Escape"], closeChat, { inFields: true });
+      return null;
+    }
+    renderWithProviders(
+      <>
+        <Chat />
+        <WorkflowGraph tasks={[]} />
+      </>,
+    );
+
+    await userEvent.click(screen.getByTitle("Fullscreen"));
+    expect(
+      screen.getByRole("dialog", { name: "Workflow graph" }),
+    ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.getByTitle("Fullscreen")).toBeInTheDocument();
+    expect(closeChat).not.toHaveBeenCalled();
   });
 });

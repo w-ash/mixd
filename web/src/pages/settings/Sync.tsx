@@ -35,6 +35,7 @@ import { OperationProgress } from "#/components/shared/OperationProgress";
 import { ScheduleCard } from "#/components/shared/ScheduleCard";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
+import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
 import { useImportOperation } from "#/hooks/useImportOperation";
 import type { OperationProgress as OperationProgressState } from "#/hooks/useOperationProgress";
@@ -350,42 +351,14 @@ function LastfmHistoryImport({
       syncTarget="lastfm:plays"
     >
       <div>
-        <div
-          className="inline-flex w-full rounded-lg bg-surface-sunken p-1"
-          role="radiogroup"
-          aria-label="Import mode"
-          onKeyDown={(e) => {
-            const options = ["recent", "incremental", "full"] as const;
-            const idx = options.indexOf(mode);
-            if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-              e.preventDefault();
-              setMode(options[(idx + 1) % options.length]);
-            } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setMode(options[(idx - 1 + options.length) % options.length]);
-            }
-          }}
-        >
-          {HISTORY_MODES.map((option) => (
-            // biome-ignore lint/a11y/useSemanticElements: styled segmented control
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={mode === option.value}
-              tabIndex={mode === option.value ? 0 : -1}
-              onClick={() => setMode(option.value)}
-              className={cn(
-                "flex-1 rounded-md py-1.5 font-display text-xs font-medium transition-all duration-150",
-                mode === option.value
-                  ? "bg-surface-elevated text-text shadow-sm"
-                  : "text-text-muted hover:text-text",
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Import mode"
+          options={HISTORY_MODES}
+          value={mode}
+          onValueChange={setMode}
+          size="sm"
+          className="flex w-full"
+        />
         <p className="mt-2 text-xs text-text-faint">
           {HISTORY_MODES.find((m) => m.value === mode)?.desc}
         </p>
@@ -706,7 +679,7 @@ function ArtistEnrichment() {
 // ─── Page ───────────────────────────────────────────────────────
 
 export function Sync() {
-  const { data, isError, error } =
+  const { data, isLoadingError, error } =
     useGetCheckpointsApiV1ImportsCheckpointsGet();
   const checkpoints = data?.status === 200 ? data.data : [];
 
@@ -718,11 +691,11 @@ export function Sync() {
         description="Import and sync your music data across services."
       />
 
-      {isError && isDatabaseUnavailable(error) ? (
+      {isLoadingError && isDatabaseUnavailable(error) ? (
         <DatabaseUnavailable />
       ) : (
         <>
-          {isError && (
+          {isLoadingError && (
             <div
               role="alert"
               className="mb-6 flex items-center gap-2 rounded-lg border border-status-expired/30 bg-status-expired/5 px-4 py-2.5 text-sm text-status-expired"

@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 
 import { Badge } from "#/components/ui/badge";
+import { IconButton } from "#/components/ui/icon-button";
 import { cn } from "#/lib/utils";
 
 export type DismissibleChipFontVariant = "mono" | "display";
@@ -33,21 +34,23 @@ export function DismissibleChip({
     <Badge
       variant="outline"
       className={cn(
-        "gap-1.5",
+        "max-w-full gap-1.5",
+        onRemove && "overflow-visible",
         fontVariant === "mono" && "font-mono",
         className,
       )}
     >
-      <span>{label}</span>
+      <span className="min-w-0 overflow-x-clip text-ellipsis">{label}</span>
       {onRemove && (
-        <button
-          type="button"
+        <IconButton
+          label={ariaRemoveLabel ?? `Remove ${label}`}
+          size="icon-xs"
           onClick={onRemove}
-          aria-label={ariaRemoveLabel ?? `Remove ${label}`}
-          className="-mr-1 rounded-sm text-text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          // As tall as a row of wrapped chips, so the rows do not overlap.
+          className="-mr-1 size-3 after:min-h-[30px] rounded-sm text-text-muted hover:bg-transparent dark:hover:bg-transparent"
         >
-          <X className="size-3" strokeWidth={2.5} />
-        </button>
+          <X strokeWidth={2.5} />
+        </IconButton>
       )}
     </Badge>
   );

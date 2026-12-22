@@ -1,6 +1,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { useTheme } from "#/contexts/ThemeContext";
 
 const modes = ["dark", "light", "system"] as const;
@@ -21,14 +21,13 @@ export function ThemeToggle() {
   }
 
   return (
-    <Button
-      variant="ghost"
+    <IconButton
+      label={label}
       size="icon-xs"
       onClick={cycle}
-      aria-label={label}
       className="text-text-faint hover:text-text"
     >
       <Icon />
-    </Button>
+    </IconButton>
   );
 }

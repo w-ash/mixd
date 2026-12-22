@@ -147,7 +147,7 @@ describe("ConnectorPlaylistPickerDialog", () => {
     setup();
 
     await screen.findByText("Chill Vibes");
-    await userEvent.click(screen.getByRole("button", { name: "Imported" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Imported" }));
 
     await waitFor(() => {
       expect(screen.queryByText("Chill Vibes")).not.toBeInTheDocument();
@@ -161,9 +161,7 @@ describe("ConnectorPlaylistPickerDialog", () => {
     setup();
 
     await screen.findByText("Chill Vibes");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Collaborative" }),
-    );
+    await userEvent.click(screen.getByRole("radio", { name: "Collaborative" }));
 
     await waitFor(() => {
       expect(screen.queryByText("Chill Vibes")).not.toBeInTheDocument();
@@ -264,7 +262,7 @@ describe("ConnectorPlaylistPickerDialog", () => {
     setup();
 
     await screen.findByText("Workout Mix");
-    await userEvent.click(screen.getByRole("button", { name: "Not imported" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Not imported" }));
 
     expect(
       await screen.findByText("No playlists match your filters"),

@@ -29,7 +29,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
     rememberNextCursor,
   } = useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
-  const { data, isLoading, isError, error, isPlaceholderData } =
+  const { data, isLoading, isLoadingError, error, isPlaceholderData } =
     useListTracksApiV1TracksGet(
       {
         artist_id: artistId,
@@ -48,7 +48,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
   return (
     <QueryStates
       loading={isLoading}
-      isError={isError}
+      isError={isLoadingError}
       error={error}
       errorHeading="Failed to load tracks"
       skeleton={

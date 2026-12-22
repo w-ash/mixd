@@ -9,6 +9,10 @@ interface QueryStatesProps {
    * (They differ for `enabled: false` queries, so the wrapper never picks.)
    */
   loading: boolean;
+  /**
+   * The query's `isLoadingError`, not its `isError`: a failed background
+   * refresh keeps the loaded data on screen.
+   */
   isError: boolean;
   /** The query's error; forwarded to QueryErrorState. */
   error?: unknown;

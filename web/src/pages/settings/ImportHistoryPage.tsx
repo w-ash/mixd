@@ -168,7 +168,7 @@ function IssuesList({
 }
 
 function RunRowDetail({ runId }: { runId: string }) {
-  const { data, isPending, isError } =
+  const { data, isPending } =
     useGetOperationRunApiV1OperationRunsRunIdGet(runId);
 
   if (isPending) {
@@ -178,7 +178,7 @@ function RunRowDetail({ runId }: { runId: string }) {
       </div>
     );
   }
-  if (isError || data?.status !== 200) {
+  if (data?.status !== 200) {
     return (
       <p className="px-4 py-3 text-sm text-destructive">
         Couldn't load run detail.
@@ -201,7 +201,7 @@ export function ImportHistoryPage() {
   );
   const [cursor, setCursor] = useState<string | null>(null);
 
-  const { data, isPending, isError } =
+  const { data, isPending, isLoadingError } =
     useListOperationRunsApiV1OperationRunsGet({
       limit: 20,
       ...(cursor !== null ? { cursor } : {}),
@@ -237,7 +237,7 @@ export function ImportHistoryPage() {
 
       <QueryStates
         loading={isPending}
-        isError={isError}
+        isError={isLoadingError}
         errorHeading="Couldn't load import history"
         errorDescription="Refresh the page or check your connection."
         skeleton={

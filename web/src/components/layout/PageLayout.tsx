@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { lazy, Suspense, useCallback } from "react";
+import { lazy, Suspense } from "react";
 
 import { ChatEdgeTab } from "#/components/chat/ChatEdgeTab";
 import { useChatAvailable } from "#/hooks/useChatAvailable";
@@ -17,19 +17,19 @@ const ChatPanel = lazy(() =>
   import("#/components/chat/ChatPanel").then((m) => ({ default: m.ChatPanel })),
 );
 
+const togglePanel = () => useChatStore.getState().togglePanel();
+
 export function PageLayout() {
   const isMobile = useIsMobile();
   const isPanelOpen = useChatStore((s) => s.isPanelOpen);
   // Per-user gate (v0.9.0.1): no Anthropic key → no assistant surface at all.
   const { available: chatAvailable } = useChatAvailable();
 
-  const togglePanel = useCallback(() => {
-    if (!chatAvailable) return;
-    useChatStore.getState().togglePanel();
-  }, [chatAvailable]);
-
   // Cmd/Ctrl+K toggles the assistant panel — inert until a key is connected.
-  useKeyboardShortcut(["cmd", "k"], togglePanel);
+  useKeyboardShortcut(["cmd", "k"], togglePanel, {
+    enabled: chatAvailable,
+    inFields: true,
+  });
 
   if (isMobile) {
     // Mobile reaches chat through the full-screen `/chat` route (ChatPage);

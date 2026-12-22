@@ -8,6 +8,7 @@ import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { TokenConnectDialog } from "#/components/shared/TokenConnectDialog";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { useAppleMusicConnect } from "#/hooks/useAppleMusicConnect";
 import { useConnectorAuth } from "#/hooks/useConnectorAuth";
 import { type ConnectorBrand, connectorBrand } from "#/lib/connector-brand";
@@ -117,17 +118,16 @@ function SettingsGear({
 }) {
   return (
     <Collapsible.Trigger asChild>
-      <Button
-        variant="ghost"
+      <IconButton
+        label={`${label} settings`}
         size="icon-xs"
-        aria-label={`${label} settings`}
         className={cn(
           "text-text-faint transition-colors hover:text-text",
           showSettings && "text-text",
         )}
       >
         <Settings className="size-3.5" />
-      </Button>
+      </IconButton>
     </Collapsible.Trigger>
   );
 }

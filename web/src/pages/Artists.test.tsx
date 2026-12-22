@@ -1,9 +1,13 @@
+import { act } from "@testing-library/react";
 import { delay, HttpResponse, http } from "msw";
+import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { BackLink } from "#/components/shared/BackLink";
 import { makeArtistSummary } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
+  createTestQueryClient,
   renderWithProviders,
   screen,
   userEvent,
@@ -98,7 +102,7 @@ describe("Artists", () => {
     renderWithProviders(<Artists />);
     await waitFor(() => expect(screen.getByText("Brian Eno")).toBeVisible());
 
-    await user.click(screen.getByRole("button", { name: "Favorites" }));
+    await user.click(screen.getByRole("radio", { name: "Favorites" }));
 
     await waitFor(() => {
       expect(requests.at(-1)?.searchParams.get("favorites_only")).toBe("true");
@@ -301,5 +305,54 @@ describe("Artists", () => {
     await waitFor(() => {
       expect(screen.getByText("Failed to load artists")).toBeInTheDocument();
     });
+  });
+
+  it("keeps the loaded rows on screen when a background refresh fails", async () => {
+    overrideArtists(ARTISTS);
+    const queryClient = createTestQueryClient();
+    renderWithProviders(<Artists />, { queryClient });
+    await screen.findByText("Brian Eno");
+
+    server.use(
+      http.get("*/api/v1/artists", () =>
+        HttpResponse.json(
+          { error: { code: "INTERNAL_ERROR", message: "Server error" } },
+          { status: 500 },
+        ),
+      ),
+    );
+    await act(() => queryClient.refetchQueries());
+
+    expect(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ["/api/v1/artists"], exact: false })?.state.status,
+    ).toBe("error");
+    expect(screen.getByText("Brian Eno")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Failed to load artists"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("gives an artist's page the way back to the filtered list", async () => {
+    overrideArtists(ARTISTS);
+    renderWithProviders(
+      <Routes>
+        <Route path="/artists" element={<Artists />} />
+        <Route
+          path="/artists/:id"
+          element={<BackLink to="/artists">Artists</BackLink>}
+        />
+      </Routes>,
+      { routerProps: { initialEntries: ["/artists?q=brian&favorites=1"] } },
+    );
+
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Brian Eno" }),
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Artists" }));
+
+    expect(await screen.findByLabelText("Search artists")).toHaveValue("brian");
+    expect(screen.getByRole("radio", { name: "Favorites" })).toBeChecked();
   });
 });

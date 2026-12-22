@@ -1,8 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LibraryFilters } from "#/hooks/useLibraryFilters";
+import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { ActiveFilterChips } from "./ActiveFilterChips";
 
@@ -25,7 +24,7 @@ function makeFilters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
 
 describe("ActiveFilterChips", () => {
   it("renders nothing when no filters are active", () => {
-    const { container } = render(
+    const { container } = renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters()}
         setFilter={vi.fn()}
@@ -36,7 +35,7 @@ describe("ActiveFilterChips", () => {
   });
 
   it("renders one chip per active filter + a Clear all link", () => {
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({
           search: "radiohead",
@@ -61,7 +60,7 @@ describe("ActiveFilterChips", () => {
   });
 
   it("labels a connector chip from the brand table, not a capitalized name", () => {
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ connector: "lastfm" })}
         setFilter={vi.fn()}
@@ -73,7 +72,7 @@ describe("ActiveFilterChips", () => {
 
   it("dismissing a non-tag chip clears that filter", async () => {
     const setFilter = vi.fn();
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ preference: "star" })}
         setFilter={setFilter}
@@ -89,7 +88,7 @@ describe("ActiveFilterChips", () => {
 
   it("dismissing a tag chip writes back the remaining tags", async () => {
     const setFilter = vi.fn();
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ tags: ["mood:chill", "energy:low"] })}
         setFilter={setFilter}
@@ -106,7 +105,7 @@ describe("ActiveFilterChips", () => {
 
   it("clicking Clear all fires onClearAll", async () => {
     const onClearAll = vi.fn();
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ preference: "yah" })}
         setFilter={vi.fn()}
@@ -119,7 +118,7 @@ describe("ActiveFilterChips", () => {
   });
 
   it("treats liked='false' as an active filter labeled 'Not liked'", () => {
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ liked: "false" })}
         setFilter={vi.fn()}
@@ -131,7 +130,7 @@ describe("ActiveFilterChips", () => {
 
   it("keeps a zero minimum-play filter visible", () => {
     // `0` is falsy but a real filter — the chip must not vanish for it.
-    render(
+    renderWithProviders(
       <ActiveFilterChips
         filters={makeFilters({ minPlays: 0 })}
         setFilter={vi.fn()}

@@ -88,7 +88,7 @@ describe("PageLayout", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("toggles the panel with Cmd+K", async () => {
+    it("toggles the panel with Ctrl+K off a Mac", async () => {
       mockMatchMedia(1280);
       renderWithProviders(<PageLayout />);
 
@@ -97,12 +97,12 @@ describe("PageLayout", () => {
         await screen.findByRole("button", { name: /open chat assistant/i }),
       ).toBeInTheDocument();
 
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
       expect(
         await screen.findByRole("button", { name: /close chat/i }),
       ).toBeInTheDocument();
 
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
       await waitFor(() =>
         expect(
           screen.getByRole("button", { name: /open chat assistant/i }),
@@ -115,7 +115,7 @@ describe("PageLayout", () => {
       renderWithProviders(<PageLayout />);
 
       await screen.findByRole("button", { name: /open chat assistant/i });
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
       await screen.findByRole("button", { name: /close chat/i });
 
       fireEvent.keyDown(window, { key: "Escape" });
@@ -141,7 +141,7 @@ describe("PageLayout", () => {
       expect(
         screen.getByRole("navigation", { name: /main navigation/i }),
       ).toBeInTheDocument();
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
 
       expect(
         screen.queryByRole("button", { name: /open chat assistant/i }),

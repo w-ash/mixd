@@ -18,6 +18,8 @@ import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { OperationsProvider } from "./contexts/OperationsContext";
 import { WorkflowExecutionProvider } from "./contexts/WorkflowExecutionContext";
+import { AnnounceProvider } from "./hooks/useAnnounce";
+import { UndoToastProvider } from "./hooks/useUndoToast";
 
 const Login = lazy(() =>
   import("./pages/Login").then((m) => ({ default: m.Login })),
@@ -138,6 +140,16 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+function AppProviders({ children }: { children: React.ReactNode }) {
+  return (
+    <AnnounceProvider>
+      <UndoToastProvider>
+        <OperationsProvider>{children}</OperationsProvider>
+      </UndoToastProvider>
+    </AnnounceProvider>
+  );
+}
+
 export function App() {
   return (
     <LucideProvider size={16} strokeWidth={2}>
@@ -145,7 +157,7 @@ export function App() {
         <WorkflowExecutionProvider>
           <BrowserRouter>
             <AuthProvider>
-              <OperationsProvider>
+              <AppProviders>
                 <Routes>
                   {authEnabled && (
                     <>
@@ -365,7 +377,7 @@ export function App() {
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Route>
                 </Routes>
-              </OperationsProvider>
+              </AppProviders>
               <Toaster />
             </AuthProvider>
           </BrowserRouter>

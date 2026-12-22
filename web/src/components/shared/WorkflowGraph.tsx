@@ -94,7 +94,10 @@ function WorkflowGraphInner({
   // Fullscreen toggle
   const [expanded, setExpanded] = useState(false);
 
-  useKeyboardShortcut(["Escape"], () => setExpanded(false), expanded);
+  useKeyboardShortcut(["Escape"], () => setExpanded(false), {
+    enabled: expanded,
+    inDialogs: true,
+  });
 
   const toggleExpanded = useCallback(() => {
     setExpanded((v) => !v);
@@ -189,7 +192,9 @@ function WorkflowGraphInner({
   }, [nodes, nodeStatuses, highlightMap]);
 
   return (
+    // Not `Dialog`: its portal would mount a new canvas on every toggle.
     <div
+      {...(expanded && { role: "dialog", "aria-label": "Workflow graph" })}
       className={
         expanded
           ? "fixed inset-0 z-50 h-screen w-screen bg-surface-sunken"

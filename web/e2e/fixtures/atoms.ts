@@ -19,6 +19,7 @@ const ID_GROUPS = {
   schedule: "0008",
   play: "0009",
   mapping: "000a",
+  assignment: "000b",
 } as const;
 
 /** A stable UUIDv7-shaped id: the group says what it names, `n` says which. */

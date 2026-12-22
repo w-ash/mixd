@@ -212,7 +212,7 @@ function StatsGrid({ stats }: { stats: DashboardStatsSchema }) {
 /* ── Page ─────────────────────────────────────────────────── */
 
 export function Dashboard() {
-  const { data, isLoading, isError, error } =
+  const { data, isLoading, isLoadingError, error } =
     useGetDashboardStatsApiV1StatsDashboardGet({
       query: { staleTime: STALE.STATIC },
     });
@@ -245,7 +245,7 @@ export function Dashboard() {
 
       <QueryStates
         loading={isLoading}
-        isError={isError}
+        isError={isLoadingError}
         error={error}
         errorHeading="Failed to load statistics"
         skeleton={

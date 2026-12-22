@@ -7,6 +7,7 @@ import { useListArtistsApiV1ArtistsGet } from "#/api/generated/artists/artists";
 // this comes straight from its generated module.
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
 import { PageHeader } from "#/components/layout/PageHeader";
+import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
@@ -24,6 +25,7 @@ import {
   rowStaggerStyle,
 } from "#/components/shared/table-row-motion";
 import { Button } from "#/components/ui/button";
+import { SegmentedControl } from "#/components/ui/segmented-control";
 import {
   Table,
   TableBody,
@@ -55,6 +57,7 @@ interface ArtistRowProps {
  * @2xl container threshold (typically iPhone / iPad portrait widths).
  */
 function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
+  const backState = useBackLinkState();
   return (
     <TableCard
       trailing={
@@ -66,7 +69,7 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
         />
       }
     >
-      <TitleLink to={`/artists/${artist.id}`} viewTransition>
+      <TitleLink to={`/artists/${artist.id}`} viewTransition state={backState}>
         {artist.name}
       </TitleLink>
       <div className="mt-1.5 flex items-center gap-3 text-xs text-text-muted">
@@ -87,45 +90,10 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
   );
 }
 
-/** Two-option scope switch: the whole library, or just the favorites. */
-function ScopeToggle({
-  favorites,
-  onChange,
-}: {
-  favorites: boolean;
-  onChange: (favorites: boolean) => void;
-}) {
-  const options: { value: boolean; label: string }[] = [
-    { value: false, label: "All" },
-    { value: true, label: "Favorites" },
-  ];
-
-  return (
-    <fieldset className="inline-flex items-center gap-1 rounded-lg border border-border-muted bg-surface-sunken p-1">
-      <legend className="sr-only">Artist scope</legend>
-      {options.map((option) => {
-        const isActive = favorites === option.value;
-        return (
-          <button
-            key={option.label}
-            type="button"
-            aria-pressed={isActive}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "rounded-md px-3 py-1.5 font-display text-sm transition-colors",
-              "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-              isActive
-                ? "bg-surface-elevated text-primary"
-                : "text-text-muted hover:text-text",
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </fieldset>
-  );
-}
+const SCOPES = [
+  { value: "all", label: "All" },
+  { value: "favorites", label: "Favorites" },
+] as const;
 
 /* ── Page ────────────────────────────────────────────────── */
 
@@ -144,7 +112,7 @@ export function Artists() {
   const { filters, setFilter, searchInput, isSearching, toQueryParams } =
     useArtistFilters({ onMutate: resetCursors });
 
-  const { data, isLoading, isError, error, isPlaceholderData } =
+  const { data, isLoading, isLoadingError, error, isPlaceholderData } =
     useListArtistsApiV1ArtistsGet(
       {
         ...toQueryParams(),
@@ -160,6 +128,7 @@ export function Artists() {
   const total = response?.total ?? 0;
   rememberNextCursor(response);
 
+  const backState = useBackLinkState();
   const { toggle } = useArtistFavorite();
   const handleToggleFavorite = useCallback(
     (artist: ArtistSummarySchema) =>
@@ -203,15 +172,19 @@ export function Artists() {
           ariaLabel="Search artists"
         />
 
-        <ScopeToggle
-          favorites={filters.favorites}
-          onChange={(next) => setFilter("favorites", next)}
+        <SegmentedControl
+          label="Artist scope"
+          options={SCOPES}
+          value={filters.favorites ? "favorites" : "all"}
+          onValueChange={(scope) =>
+            setFilter("favorites", scope === "favorites")
+          }
         />
       </div>
 
       <QueryStates
         loading={isLoading}
-        isError={isError}
+        isError={isLoadingError}
         error={error}
         errorHeading="Failed to load artists"
         skeleton={
@@ -320,6 +293,7 @@ export function Artists() {
                         <Link
                           to={`/artists/${artist.id}`}
                           viewTransition
+                          state={backState}
                           className="font-medium text-text hover:text-primary transition-colors"
                         >
                           {artist.name}

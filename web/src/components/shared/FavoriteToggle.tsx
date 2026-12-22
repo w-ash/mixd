@@ -1,6 +1,6 @@
 import { Heart } from "lucide-react";
 
-import { Button } from "#/components/ui/button";
+import { IconButton } from "#/components/ui/icon-button";
 import { cn } from "#/lib/utils";
 
 export interface FavoriteToggleProps {
@@ -29,16 +29,12 @@ export function FavoriteToggle({
   label,
 }: FavoriteToggleProps) {
   const action = isFavorited ? "Unfavorite" : "Favorite";
-  const accessibleLabel = label ? `${action} ${label}` : action;
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
+    <IconButton
+      label={label ? `${action} ${label}` : action}
       size={size === "sm" ? "icon-sm" : "icon"}
       aria-pressed={isFavorited}
-      aria-label={accessibleLabel}
-      title={accessibleLabel}
       disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
@@ -56,8 +52,7 @@ export function FavoriteToggle({
           size === "sm" ? "size-3.5" : "size-5",
           isFavorited && "fill-current",
         )}
-        aria-hidden="true"
       />
-    </Button>
+    </IconButton>
   );
 }

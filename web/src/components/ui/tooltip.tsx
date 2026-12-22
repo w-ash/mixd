@@ -22,10 +22,21 @@ function Tooltip({
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
 }
 
+/** Focus that a closing menu or dialog hands back to a mouse user opens nothing. */
+function openOnlyOnKeyboardFocus(event: React.FocusEvent<HTMLElement>) {
+  if (!event.currentTarget.matches(":focus-visible")) event.preventDefault();
+}
+
 function TooltipTrigger({
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      onFocus={openOnlyOnKeyboardFocus}
+      {...props}
+    />
+  );
 }
 
 function TooltipContent({

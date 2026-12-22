@@ -15,7 +15,7 @@ import {
   playlistDetailMocks,
   syncDialogStates,
 } from "./playlist-detail";
-import { playlistMocks } from "./playlists";
+import { playlistMocks, taggedImport } from "./playlists";
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
@@ -64,6 +64,37 @@ const openDialog = (button: string | RegExp) => async (page: Page) => {
 const openFilters = async (page: Page) => {
   await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Filter by play count").waitFor();
+};
+
+const focusScope = async (page: Page) => {
+  await page.getByLabel("Search artists").focus();
+  await page.keyboard.press("Tab");
+};
+
+const hoverRename = async (page: Page) => {
+  const rename = page.getByRole("button", { name: /^Rename/ });
+  await rename.filter({ visible: true }).first().hover();
+  await page.getByRole("tooltip").waitFor();
+};
+
+const removeAssignedTag = async (page: Page) => {
+  await openDialog(/^Import from/)(page);
+  await page
+    .getByRole("button", { name: /^More actions/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: /^Remove tag/ }).click();
+  await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+const focusUndo = async (page: Page) => {
+  await removeAssignedTag(page);
+  // An open menu hides the dialog from `getByRole`.
+  await page.getByRole("menu").waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "hidden" });
+  await page.keyboard.press("Alt+t");
+  await page.getByRole("button", { name: "Undo" }).focus();
 };
 
 const selectTwoTracks = async (page: Page) => {
@@ -133,6 +164,12 @@ export const SCENARIOS: Scenario[] = [
   }),
   { name: "library/filters-open", path: "/library", act: openFilters },
   { name: "library/two-selected", path: "/library", act: selectTwoTracks },
+  {
+    name: "library/two-tags",
+    path: "/library?tag=mood:chill&tag=banger",
+    act: (page) =>
+      page.getByRole("group", { name: "Tag filter mode" }).waitFor(),
+  },
 
   ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
   {
@@ -160,6 +197,7 @@ export const SCENARIOS: Scenario[] = [
   ...readStates("artists", "/artists", "GET /artists", {
     "GET /artists": paged([]),
   }),
+  { name: "artists/scope-focused", path: "/artists", act: focusScope },
   ...readStates("artist-detail", ARTIST, "GET /artists/{artist_id}"),
 
   ...readStates("playlists", "/playlists", "GET /playlists", {
@@ -170,6 +208,18 @@ export const SCENARIOS: Scenario[] = [
     path: "/playlists",
     act: openDialog(/^Import from/),
     region: dialog,
+  },
+  {
+    name: "playlists/undo-showing",
+    path: "/playlists",
+    mocks: taggedImport,
+    act: removeAssignedTag,
+  },
+  {
+    name: "playlists/undo-focused",
+    path: "/playlists",
+    mocks: taggedImport,
+    act: focusUndo,
   },
   {
     name: "playlists/create",
@@ -236,6 +286,7 @@ export const SCENARIOS: Scenario[] = [
   ...readStates("settings-tags", "/settings/tags", "GET /tags", {
     "GET /tags": json([]),
   }),
+  { name: "settings-tags/tooltip", path: "/settings/tags", act: hoverRename },
   ...readStates(
     "settings-imports",
     "/settings/imports",

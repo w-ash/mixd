@@ -10,7 +10,6 @@ import {
   deleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDelete,
   useCreateAndApplyAssignmentApiV1PlaylistAssignmentsPost,
 } from "#/api/generated/playlist-assignments/playlist-assignments";
-import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -19,6 +18,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import { IconButton } from "#/components/ui/icon-button";
+import { useUndoToast } from "#/hooks/useUndoToast";
 import { toasts } from "#/lib/toasts";
 
 import type { AssignMode } from "./AssignPlaylistDialog";
@@ -53,8 +54,9 @@ export function ConnectorPlaylistImportRow({
   onSelectedChange,
   onAssign,
 }: ConnectorPlaylistImportRowProps) {
+  const undoToast = useUndoToast();
   const undoRemove = useCreateAndApplyAssignmentApiV1PlaylistAssignmentsPost({
-    mutation: { meta: { errorLabel: "Undo failed" } },
+    mutation: { meta: { suppressErrorToast: true } },
   });
 
   const reApply = useMutation({
@@ -99,26 +101,20 @@ export function ConnectorPlaylistImportRow({
     },
     onSuccess: (assignment) => {
       const isTag = assignment.action_type === "add_tag";
-      toasts.success(
-        isTag
+      undoToast.show({
+        message: isTag
           ? `${assignment.action_value} removed from '${playlist.name}'`
           : `Rating removed from '${playlist.name}'`,
-        {
-          description: "Tags you've added directly in Mixd are untouched.",
-          action: {
-            label: "Undo",
-            onClick: () => {
-              undoRemove.mutate({
-                data: {
-                  connector_playlist_id: playlist.connector_playlist_db_id,
-                  action_type: assignment.action_type,
-                  action_value: assignment.action_value,
-                },
-              });
+        description: "Tags you've added directly in Mixd are untouched.",
+        undo: () =>
+          undoRemove.mutateAsync({
+            data: {
+              connector_playlist_id: playlist.connector_playlist_db_id,
+              action_type: assignment.action_type,
+              action_value: assignment.action_value,
             },
-          },
-        },
-      );
+          }),
+      });
     },
     // The undo toast names the assignment, so the list must be current first.
     meta: {
@@ -171,13 +167,9 @@ export function ConnectorPlaylistImportRow({
       <ImportStatusPill status={playlist.import_status} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`More actions for ${playlist.name}`}
-          >
+          <IconButton label={`More actions for ${playlist.name}`} size="icon">
             <MoreHorizontal />
-          </Button>
+          </IconButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => onAssign("tag", playlist)}>

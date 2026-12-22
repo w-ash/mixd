@@ -19,11 +19,11 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
 import { useTrackSearch } from "#/hooks/useTrackSearch";
 import { pluralize } from "#/lib/pluralize";
-import { cn } from "#/lib/utils";
 
 import { type AssignMode, AssignPlaylistDialog } from "./AssignPlaylistDialog";
 import { ConnectorPlaylistImportRow } from "./ConnectorPlaylistImportRow";
@@ -42,20 +42,19 @@ import { QueryStates } from "./QueryStates";
  * close and emits via onConfirm.
  */
 
-type StatusFilter = "all" | "not_imported" | "imported";
-type AttributeFilter = "all" | "collaborative" | "public";
+const STATUS_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "not_imported", label: "Not imported" },
+  { value: "imported", label: "Imported" },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 
-const STATUS_FILTERS: ReadonlyArray<readonly [StatusFilter, string]> = [
-  ["all", "All"],
-  ["not_imported", "Not imported"],
-  ["imported", "Imported"],
-];
-
-const ATTRIBUTE_FILTERS: ReadonlyArray<readonly [AttributeFilter, string]> = [
-  ["all", "Any kind"],
-  ["collaborative", "Collaborative"],
-  ["public", "Public"],
-];
+const ATTRIBUTE_FILTERS = [
+  { value: "all", label: "Any kind" },
+  { value: "collaborative", label: "Collaborative" },
+  { value: "public", label: "Public" },
+] as const;
+type AttributeFilter = (typeof ATTRIBUTE_FILTERS)[number]["value"];
 
 const NO_PLAYLISTS: ConnectorPlaylistBrowseSchema[] = [];
 
@@ -98,31 +97,6 @@ function PlaylistRowSkeleton() {
   );
 }
 
-function FilterChip({
-  label,
-  selected,
-  onClick,
-}: {
-  label: string;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center rounded-full border px-3 py-1 font-display text-xs font-medium transition-colors",
-        selected
-          ? "border-primary bg-primary/15 text-primary"
-          : "border-border text-text-muted hover:bg-accent hover:text-text",
-      )}
-    >
-      {label}
-    </button>
-  );
-}
-
 export function ConnectorPlaylistPickerDialog({
   open,
   onOpenChange,
@@ -143,7 +117,7 @@ export function ConnectorPlaylistPickerDialog({
   const connectorName = connector.name;
   const connectorLabel = connector.display_name;
 
-  const { data, isLoading, isError, error } =
+  const { data, isLoading, isLoadingError, error } =
     useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet(
       connectorName,
       { force_refresh: false },
@@ -225,7 +199,7 @@ export function ConnectorPlaylistPickerDialog({
         onOpenChange={handleOpenChange}
         className="sm:max-w-2xl"
       >
-        <DialogHeader>
+        <DialogHeader className="pl-0 text-left">
           <div className="flex items-start justify-between gap-3">
             <div>
               <DialogTitle>
@@ -269,30 +243,27 @@ export function ConnectorPlaylistPickerDialog({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {STATUS_FILTERS.map(([value, label]) => (
-              <FilterChip
-                key={value}
-                label={label}
-                selected={statusFilter === value}
-                onClick={() => setStatusFilter(value)}
-              />
-            ))}
-            <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-            {ATTRIBUTE_FILTERS.map(([value, label]) => (
-              <FilterChip
-                key={value}
-                label={label}
-                selected={attributeFilter === value}
-                onClick={() => setAttributeFilter(value)}
-              />
-            ))}
+            <SegmentedControl
+              label="Import status"
+              options={STATUS_FILTERS}
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              size="sm"
+            />
+            <SegmentedControl
+              label="Kind of playlist"
+              options={ATTRIBUTE_FILTERS}
+              value={attributeFilter}
+              onValueChange={setAttributeFilter}
+              size="sm"
+            />
           </div>
         </div>
 
         <div className="max-h-[50vh] overflow-y-auto rounded-md border">
           <QueryStates
             loading={isLoading}
-            isError={isError}
+            isError={isLoadingError}
             error={error}
             errorHeading={`Couldn't load ${connectorLabel} playlists`}
             skeleton={

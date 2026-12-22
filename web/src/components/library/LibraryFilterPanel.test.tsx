@@ -1,9 +1,12 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LibraryFilters } from "#/hooks/useLibraryFilters";
-import { mockMatchMedia } from "#/test/test-utils";
+import {
+  mockMatchMedia,
+  renderWithProviders,
+  screen,
+  userEvent,
+} from "#/test/test-utils";
 
 import { LibraryFilterPanel } from "./LibraryFilterPanel";
 
@@ -40,7 +43,7 @@ function baseProps() {
 
 describe("LibraryFilterPanel", () => {
   it("groups the filters under Preference, Tags, Plays and Source", () => {
-    render(<LibraryFilterPanel {...baseProps()} />);
+    renderWithProviders(<LibraryFilterPanel {...baseProps()} />);
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["Preference", "Tags", "Plays", "Source"]);
@@ -51,7 +54,9 @@ describe("LibraryFilterPanel", () => {
   });
 
   it("is collapsed but not removed when expanded=false (state preserved for transition)", () => {
-    render(<LibraryFilterPanel {...baseProps()} expanded={false} />);
+    renderWithProviders(
+      <LibraryFilterPanel {...baseProps()} expanded={false} />,
+    );
     const panel = document.querySelector("#library-filter-panel");
     // Panel stays mounted with `data-state="closed"` + `aria-hidden` so the
     // collapse transition animates and nested component state isn't blown away.
@@ -61,14 +66,16 @@ describe("LibraryFilterPanel", () => {
 
   it("clicking a preference button writes the preference filter", async () => {
     const setFilter = vi.fn();
-    render(<LibraryFilterPanel {...baseProps()} setFilter={setFilter} />);
+    renderWithProviders(
+      <LibraryFilterPanel {...baseProps()} setFilter={setFilter} />,
+    );
     await userEvent.click(screen.getByRole("button", { name: /Star/ }));
     expect(setFilter).toHaveBeenCalledWith("preference", "star");
   });
 
   it("editing the minimum play count writes both play params at once", async () => {
     const setFilters = vi.fn();
-    render(
+    renderWithProviders(
       <LibraryFilterPanel
         {...baseProps()}
         filters={makeFilters({ neverPlayed: true })}
@@ -88,7 +95,7 @@ describe("LibraryFilterPanel", () => {
     // Radix Select + jsdom don't cooperate (hasPointerCapture missing) so we
     // don't click-through the popover here; end-to-end behavior is covered by
     // Library.tsx's existing integration and the Select primitive's own tests.
-    render(
+    renderWithProviders(
       <LibraryFilterPanel
         {...baseProps()}
         filters={makeFilters({ liked: "false", connector: "lastfm" })}
@@ -110,7 +117,9 @@ describe("LibraryFilterPanel — mobile branch", () => {
 
   it("renders as a Sheet (native <dialog>) below lg: when expanded", () => {
     mockMatchMedia(390);
-    render(<LibraryFilterPanel {...baseProps()} expanded onClose={vi.fn()} />);
+    renderWithProviders(
+      <LibraryFilterPanel {...baseProps()} expanded onClose={vi.fn()} />,
+    );
     const sheet = screen.getByRole("dialog", { name: "Library filters" });
     expect(sheet).toBeInTheDocument();
     expect(sheet).toHaveAttribute("open");
@@ -121,7 +130,9 @@ describe("LibraryFilterPanel — mobile branch", () => {
   it("clicking the close button calls onClose", async () => {
     mockMatchMedia(390);
     const onClose = vi.fn();
-    render(<LibraryFilterPanel {...baseProps()} expanded onClose={onClose} />);
+    renderWithProviders(
+      <LibraryFilterPanel {...baseProps()} expanded onClose={onClose} />,
+    );
     await userEvent.click(
       screen.getByRole("button", { name: "Close filters" }),
     );

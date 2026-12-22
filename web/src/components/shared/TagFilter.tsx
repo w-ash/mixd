@@ -1,12 +1,17 @@
 import { useState } from "react";
 
 import { Button } from "#/components/ui/button";
-import { cn } from "#/lib/utils";
+import { SegmentedControl } from "#/components/ui/segmented-control";
 
 import { TagAutocomplete } from "./TagAutocomplete";
 import { TagChip } from "./TagChip";
 
 type TagMode = "and" | "or";
+
+const MODES = [
+  { value: "and", label: "All" },
+  { value: "or", label: "Any" },
+] as const;
 
 interface TagFilterProps {
   tags: string[];
@@ -67,35 +72,13 @@ export function TagFilter({
       )}
 
       {tags.length >= 2 && (
-        <fieldset className="inline-flex overflow-hidden rounded-md border border-border-muted p-0 text-xs">
-          <legend className="sr-only">Tag filter mode</legend>
-          <button
-            type="button"
-            onClick={() => onModeChange("and")}
-            className={cn(
-              "px-2 py-1 font-display uppercase tracking-wider transition-colors",
-              mode === "and"
-                ? "bg-primary text-primary-foreground"
-                : "text-text-muted hover:bg-surface-sunken",
-            )}
-            aria-pressed={mode === "and"}
-          >
-            All
-          </button>
-          <button
-            type="button"
-            onClick={() => onModeChange("or")}
-            className={cn(
-              "border-l border-border-muted px-2 py-1 font-display uppercase tracking-wider transition-colors",
-              mode === "or"
-                ? "bg-primary text-primary-foreground"
-                : "text-text-muted hover:bg-surface-sunken",
-            )}
-            aria-pressed={mode === "or"}
-          >
-            Any
-          </button>
-        </fieldset>
+        <SegmentedControl
+          label="Tag filter mode"
+          options={MODES}
+          value={mode}
+          onValueChange={onModeChange}
+          size="sm"
+        />
       )}
     </div>
   );

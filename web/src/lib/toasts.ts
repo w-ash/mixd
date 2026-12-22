@@ -12,7 +12,7 @@
  */
 
 import type { Mutation } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "#/api/client";
@@ -27,7 +27,8 @@ export type { RunOperationType };
 
 export interface ToastAction {
   label: string;
-  onClick: () => void;
+  /** The toast closes after the click, unless the event is prevented. */
+  onClick: (event: MouseEvent) => void;
 }
 
 export interface ToastOptions {
@@ -42,6 +43,9 @@ export interface ToastOptions {
    * on (vs. a raw `setTimeout`, which keeps ticking while the toast is paused).
    */
   onAutoClose?: () => void;
+  /** Fires when the user closes the toast, or `toasts.dismiss` does. */
+  onDismiss?: () => void;
+  actionButtonStyle?: CSSProperties;
 }
 
 /**
@@ -160,6 +164,11 @@ export const toasts = {
 
   info(title: string, options: ToastOptions = {}) {
     toast.info(title, options);
+  },
+
+  /** Spinner that stays until another call with the same `id` replaces it. */
+  loading(title: string, options: ToastOptions = {}) {
+    toast.loading(title, options);
   },
 
   /** Dismiss a toast by id (e.g. a deferred-action snackbar that's been preempted). */

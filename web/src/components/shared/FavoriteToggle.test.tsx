@@ -1,12 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { FavoriteToggle } from "./FavoriteToggle";
 
 describe("FavoriteToggle", () => {
   it("labels the action the click will perform", () => {
-    const { rerender } = render(
+    const { rerender } = renderWithProviders(
       <FavoriteToggle isFavorited={false} onToggle={() => {}} label="Bowie" />,
     );
 
@@ -21,7 +20,9 @@ describe("FavoriteToggle", () => {
   });
 
   it("falls back to a bare label when no entity name is given", () => {
-    render(<FavoriteToggle isFavorited={false} onToggle={() => {}} />);
+    renderWithProviders(
+      <FavoriteToggle isFavorited={false} onToggle={() => {}} />,
+    );
 
     expect(screen.getByRole("button", { name: "Favorite" })).toBeVisible();
   });
@@ -40,7 +41,7 @@ describe("FavoriteToggle", () => {
     row.appendChild(mount);
     document.body.appendChild(row);
 
-    render(
+    renderWithProviders(
       <FavoriteToggle isFavorited={false} onToggle={onToggle} label="Bowie" />,
       { container: mount },
     );
@@ -55,7 +56,7 @@ describe("FavoriteToggle", () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();
 
-    render(
+    renderWithProviders(
       <FavoriteToggle
         isFavorited={false}
         onToggle={onToggle}
