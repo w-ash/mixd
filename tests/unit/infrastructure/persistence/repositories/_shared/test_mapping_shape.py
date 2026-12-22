@@ -6,7 +6,8 @@ a shape column the table lacks, or a ``supersession=True`` shape on a table
 missing one of the three supersession columns (``supersession_reason`` in
 particular is only ever a string key in the assert's ``set_``, so nothing
 else would notice). Both must fail at construction, naming the shape and the
-table — not on the first assert.
+table — not on the first assert. So must a shape whose fields contradict each
+other.
 
 No database: the probe models are declared on their own ``DeclarativeBase``
 and never created.
@@ -82,6 +83,7 @@ def _shape(
         connector_id_col="connector_album_id",
         live_key=("user_id", "connector_album_id"),
         supersession=supersession,
+        claim="hold",
     )
 
 
@@ -94,6 +96,19 @@ def _repo[DBM: _ProbeBase](
         mapper=BaseModelMapper[DBM, DBM](),
         shape=shape,
     )
+
+
+class TestShapeValidation:
+    def test_rewrite_without_supersession_is_rejected(self):
+        with pytest.raises(ValueError, match=r"'album'.*without supersession"):
+            _ = MappingShape(
+                entity_kind="album",
+                owner_id_col="album_id",
+                connector_id_col="connector_album_id",
+                live_key=("user_id", "connector_album_id"),
+                supersession=False,
+                claim="rewrite",
+            )
 
 
 class TestTableColumnValidation:

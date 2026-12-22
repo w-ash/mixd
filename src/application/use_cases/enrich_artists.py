@@ -19,7 +19,8 @@ resolves keeps the mapping it has — the import path's first-hand ``direct``
 outranks an inferred rel — and is merely stamped as seen. When the live
 mapping names a different canonical artist, the two disagree about who owns
 the id; the mapping still stands, and the disagreement is reported as an
-issue for its owner to settle. The MusicBrainz mapping is no exception: two
+issue for its owner to settle. ``assert_mappings`` applies that rule; this
+operation reads its verdict. The MusicBrainz mapping is no exception: two
 canonical artists may share an MBID — it is a reference, not a key, and both
 keep the identity and the aliases — but only the first may map it.
 
@@ -30,7 +31,7 @@ Justice, Jungle and Tourist collide on every service, and a collision leaves
 the artist unidentified and merely touched.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Final
 from uuid import UUID
@@ -53,6 +54,7 @@ from src.domain.entities.progress import (
     tracked_operation,
 )
 from src.domain.entities.shared import JsonDict, JsonValue
+from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.artist_confidence import calculate_artist_confidence
 from src.domain.matching.artist_enrichment import (
     ArtistEnrichmentProviderProtocol,
@@ -68,7 +70,7 @@ from src.domain.repositories.artist import (
     ArtistConnectorRepositoryProtocol,
     ArtistRepositoryProtocol,
 )
-from src.domain.repositories.mapping import PrimaryCandidate
+from src.domain.repositories.mapping import MappingAssertion, PrimaryCandidate
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -142,25 +144,39 @@ class _Tally:
             self.issues_dropped += 1
 
 
+@define(frozen=True, slots=True)
+class _Claim:
+    """One connector artist this run asks to map to one canonical artist."""
+
+    artist: Artist
+    connector_artist: ConnectorArtist
+    match_method: MatchMethod
+    evidence: ArtistEvidence
+
+    def as_row(self) -> dict[str, object]:
+        """The row the mapping assert takes."""
+        return {
+            "user_id": self.artist.user_id,
+            "artist_id": self.artist.id,
+            "connector_artist_id": self.connector_artist.id,
+            "connector_name": self.connector_artist.connector_name,
+            "match_method": self.match_method,
+            "confidence": self.evidence.final_score,
+            "confidence_evidence": self.evidence.as_dict(),
+        }
+
+
 @define(slots=True)
 class _Batch:
     """Writes held back until the batch boundary."""
 
-    mapping_rows: list[dict[str, object]] = field(factory=list)
-    primaries: list[PrimaryCandidate] = field(factory=list)
+    claims: list[_Claim] = field(factory=list)
     touched: list[UUID] = field(factory=list)
-    # Connector artists this batch has already staged a mapping for, by the
-    # artist staking the claim. The database cannot answer for rows that are
-    # still in ``mapping_rows``, and two of a user's artists naming one
-    # Spotify id through their url-rels is exactly the case that needs it.
-    claimed: dict[UUID, Artist] = field(factory=dict)
 
     def clear(self) -> None:
         """Drop everything this batch has already flushed."""
-        self.mapping_rows.clear()
-        self.primaries.clear()
+        self.claims.clear()
         self.touched.clear()
-        self.claimed.clear()
 
 
 @define(slots=True)
@@ -242,10 +258,16 @@ class EnrichArtistsUseCase:
                             command=command,
                             artists=artists,
                             connectors=connectors,
+                            tally=tally,
                         )
 
                 await self._flush(
-                    batch, uow, command=command, artists=artists, connectors=connectors
+                    batch,
+                    uow,
+                    command=command,
+                    artists=artists,
+                    connectors=connectors,
+                    tally=tally,
                 )
 
         logger.info(
@@ -376,9 +398,7 @@ class EnrichArtistsUseCase:
             artist.id, user_id=artist.user_id, mbid=lookup.mbid, kind=lookup.kind
         )
 
-        await self._stage_mbid_mapping(
-            artist, mb_row, evidence, connectors=connectors, batch=batch, tally=tally
-        )
+        batch.claims.append(_Claim(artist, mb_row, "mbid", evidence))
 
         # One MusicBrainz response is four services' worth of ids. Several
         # rels for one service are normal (alias projects carry separate ids
@@ -388,7 +408,6 @@ class EnrichArtistsUseCase:
         # ``connector_artists`` is global. Writing this user's canonical name
         # and ``{"url": …}`` over the row an import wrote from the service's
         # own payload would degrade what every tenant's detail page reads.
-        seeded: dict[str, list[tuple[ArtistUrlRel, ConnectorArtist]]] = {}
         for service, rels in _rels_by_service(lookup).items():
             stored_rels = await connectors.ensure_connector_artists(
                 service,
@@ -402,130 +421,10 @@ class EnrichArtistsUseCase:
                     for rel in rels
                 ],
             )
-            seeded[service] = [
-                (rel, row)
+            batch.claims.extend(
+                _Claim(artist, stored_rels[rel.identifier], "mb_url_rel", id_evidence)
                 for rel in rels
-                if (row := stored_rels.get(rel.identifier)) is not None
-            ]
-
-        tally.mappings += await self._seed_rel_mappings(
-            artist,
-            seeded,
-            connectors=connectors,
-            batch=batch,
-            tally=tally,
-            evidence=id_evidence,
-        )
-
-    async def _stage_mbid_mapping(
-        self,
-        artist: Artist,
-        mb_row: ConnectorArtist,
-        evidence: ArtistEvidence,
-        *,
-        connectors: ArtistConnectorRepositoryProtocol,
-        batch: _Batch,
-        tally: _Tally,
-    ) -> None:
-        """Claim the MusicBrainz row for this artist, unless someone else holds it.
-
-        ``artists.mbid`` is a reference, never a key: a MusicBrainz merge, or
-        one act imported from two services and never merged by name, leaves
-        two canonical artists legitimately on one MBID, and both keep the
-        identity and the alias cache. The *mapping* is a different matter —
-        ``artist_mappings`` is keyed live on ``(user_id,
-        connector_artist_id)``, so only one of them may hold it, and asserting
-        it unconditionally would hand the row back and forth between the two
-        on every pass.
-
-        So the owner is probed exactly as the url-rel path probes its own: the
-        first claimant keeps the mapping, a re-run by that same artist is a
-        freshness stamp, and the overlap is reported for its owner to settle —
-        merging or splitting two canonical artists is not a background pass's
-        decision.
-        """
-        owners = await connectors.find_artists_by_connector_artist_ids(
-            [mb_row.id], user_id=artist.user_id
-        )
-        owner = owners.get(mb_row.id) or batch.claimed.get(mb_row.id)
-        if owner is not None:
-            if owner.id == artist.id:
-                await connectors.touch_last_seen(
-                    MUSICBRAINZ, [mb_row.id], user_id=artist.user_id
-                )
-            else:
-                tally.shared_mbid += 1
-                tally.record_issue(
-                    artist,
-                    f"musicbrainz id {mb_row.connector_artist_identifier} already "
-                    f"maps to {owner.name} — mapping left as is",
-                )
-            return
-
-        batch.claimed[mb_row.id] = artist
-        batch.mapping_rows.append(
-            _mapping_row(artist, mb_row.id, MUSICBRAINZ, "mbid", evidence)
-        )
-        batch.primaries.append(PrimaryCandidate(artist.id, MUSICBRAINZ, mb_row.id))
-        tally.mappings += 1
-
-    async def _seed_rel_mappings(
-        self,
-        artist: Artist,
-        seeded: Mapping[str, Sequence[tuple[ArtistUrlRel, ConnectorArtist]]],
-        *,
-        connectors: ArtistConnectorRepositoryProtocol,
-        batch: _Batch,
-        tally: _Tally,
-        evidence: ArtistEvidence,
-    ) -> int:
-        """Stage mappings for the rels that have no live mapping yet.
-
-        Seeding is additive, never corrective. A url-rel is the weakest way
-        Mixd can learn an id: the import path writes the same Spotify id from
-        the payload it was handed, at ``direct``, and rewriting that to
-        ``mb_url_rel`` would replace first-hand evidence with hearsay. So an
-        id this user already resolves is left exactly as it is and only
-        stamped as seen — re-encounter is freshness, not evidence.
-
-        When the live mapping belongs to a *different* canonical artist, the
-        rel and the existing mapping disagree about who owns the id. The
-        existing mapping was written against real listening data and this one
-        is an inference from a relation, so the rule is the same: the mapping
-        stands, the disagreement is recorded as an issue, and nothing is
-        re-pointed. Splitting or merging the two artists is a decision for
-        their owner, not for a trickle-scheduled background pass.
-        """
-        owners = await connectors.find_artists_by_connector_artist_ids(
-            [row.id for pairs in seeded.values() for _, row in pairs],
-            user_id=artist.user_id,
-        )
-        staged = 0
-        for service, pairs in seeded.items():
-            re_seen: list[UUID] = []
-            for rel, row in pairs:
-                owner = owners.get(row.id) or batch.claimed.get(row.id)
-                if owner is not None:
-                    if owner.id == artist.id:
-                        re_seen.append(row.id)
-                    else:
-                        tally.record_issue(
-                            artist,
-                            f"{service} id {rel.identifier} already maps to "
-                            f"{owner.name} — mapping left as is",
-                        )
-                    continue
-                batch.claimed[row.id] = artist
-                batch.mapping_rows.append(
-                    _mapping_row(artist, row.id, service, "mb_url_rel", evidence)
-                )
-                batch.primaries.append(PrimaryCandidate(artist.id, service, row.id))
-                staged += 1
-            if re_seen:
-                await connectors.touch_last_seen(
-                    service, re_seen, user_id=artist.user_id
-                )
-        return staged
+            )
 
     async def _flush(
         self,
@@ -535,6 +434,7 @@ class EnrichArtistsUseCase:
         command: EnrichArtistsCommand,
         artists: ArtistRepositoryProtocol,
         connectors: ArtistConnectorRepositoryProtocol,
+        tally: _Tally,
     ) -> None:
         """Assert the batch's mappings, elect primaries, and commit.
 
@@ -550,17 +450,66 @@ class EnrichArtistsUseCase:
         if batch.touched:
             await artists.touch(list(batch.touched), user_id=command.user_id)
 
-        if batch.mapping_rows:
-            assertion = await connectors.assert_mappings(list(batch.mapping_rows))
+        if batch.claims:
+            assertion = await connectors.assert_mappings([
+                claim.as_row() for claim in batch.claims
+            ])
+            tally.mappings += len(assertion.created)
             # "fill" only: an artist that already has a primary for a service
             # keeps it — an arriving seed is not a mandate to overrule a
-            # decision the owner already holds.
-            _ = await connectors.ensure_primaries(list(batch.primaries), mode="fill")
+            # decision the owner already holds. The candidates are the new
+            # mappings alone: the election takes the first per service, and a
+            # refused id in that place would leave the vacancy open.
+            _ = await connectors.ensure_primaries(
+                [
+                    PrimaryCandidate(row.owner_id, row.connector_name, row.connector_id)
+                    for row in assertion.written
+                ],
+                mode="fill",
+            )
             await connectors.record_assertion(assertion)
+            await self._report_held(
+                batch.claims,
+                assertion,
+                user_id=command.user_id,
+                connectors=connectors,
+                tally=tally,
+            )
 
-        if batch.touched or batch.mapping_rows:
+        if batch.touched or batch.claims:
             await commit_batch(uow)
         batch.clear()
+
+    async def _report_held(
+        self,
+        claims: Sequence[_Claim],
+        assertion: MappingAssertion,
+        *,
+        user_id: str,
+        connectors: ArtistConnectorRepositoryProtocol,
+        tally: _Tally,
+    ) -> None:
+        """Record an issue for each claim another artist's mapping refused.
+
+        Splitting or merging the two artists is a decision for their owner,
+        not for a trickle-scheduled background pass.
+        """
+        if not assertion.held:
+            return
+        holders = await connectors.find_artists_by_connector_artist_ids(
+            list(assertion.held), user_id=user_id
+        )
+        for claim in claims:
+            row = claim.connector_artist
+            if assertion.held.get(row.id) in {None, claim.artist.id}:
+                continue
+            if row.connector_name == MUSICBRAINZ:
+                tally.shared_mbid += 1
+            tally.record_issue(
+                claim.artist,
+                f"{row.connector_name} id {row.connector_artist_identifier} already "
+                f"maps to {holders[row.id].name} — mapping left as is",
+            )
 
     def _build_result(self, tally: _Tally, *, dry_run: bool) -> EnrichArtistsResult:
         """Render the run's counters as a reportable result."""
@@ -721,25 +670,6 @@ def _rels_by_service(lookup: ArtistLookup) -> dict[str, list[ArtistUrlRel]]:
     for rel in lookup.url_rels:
         grouped.setdefault(rel.service, []).append(rel)
     return grouped
-
-
-def _mapping_row(
-    artist: Artist,
-    connector_artist_id: UUID,
-    connector_name: str,
-    match_method: str,
-    evidence: ArtistEvidence,
-) -> dict[str, object]:
-    """One row for the mapping assert."""
-    return {
-        "user_id": artist.user_id,
-        "artist_id": artist.id,
-        "connector_artist_id": connector_artist_id,
-        "connector_name": connector_name,
-        "match_method": match_method,
-        "confidence": evidence.final_score,
-        "confidence_evidence": evidence.as_dict(),
-    }
 
 
 async def run_enrich_artists(

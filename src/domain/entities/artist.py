@@ -7,8 +7,9 @@ about the service, not about the user — and :class:`ArtistMapping` is the
 per-user statement that one connector artist *is* one canonical artist.
 
 Artist mappings are :class:`~src.domain.entities.track_mapping.LiveMapping`
-rows: a changed decision rewrites the row instead of retiring it, because
-artist ids are treated as permanent while track ids die and relink.
+rows: the first artist to map a connector artist keeps it, and no row is
+retired, because artist ids are treated as permanent while track ids die and
+relink.
 """
 
 from datetime import datetime

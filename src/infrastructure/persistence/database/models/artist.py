@@ -6,9 +6,9 @@ like ``connector_tracks``), and ``artist_mappings`` the per-user statement
 joining them.
 
 ``artist_mappings`` carries no supersession columns: artist ids are treated as
-permanent, so a changed decision rewrites the row and the event log is the only
-history. The generic mapping repository reads that off its ``MappingShape``,
-so the capability can be switched on later as columns, not code.
+permanent and the first claimant keeps the row, so no decision is retired. The
+generic mapping repository reads both off its ``MappingShape``, so the
+capability can be switched on later as columns, not code.
 
 This module references ``tracks`` and ``connector_tracks`` by name and imports
 nothing but ``base`` — ``track`` names :class:`DBTrackArtist` and

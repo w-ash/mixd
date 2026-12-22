@@ -234,7 +234,7 @@ class TestLookupsThroughMappings:
 
 
 class TestMappingMechanism:
-    async def test_assert_creates_then_touches_then_rewrites(self, db_session):
+    async def test_assert_creates_then_touches_then_holds(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, connectors = (
             uow.get_artist_repository(),
@@ -254,22 +254,22 @@ class TestMappingMechanism:
         touched = await connectors.assert_mappings([
             _mapping_row(user_id, artist.id, connector_artist_id, confidence=60)
         ])
-        rewritten = await connectors.assert_mappings([
+        refused = await connectors.assert_mappings([
             _mapping_row(user_id, other.id, connector_artist_id, confidence=95)
         ])
 
         assert len(created.created) == 1
         assert touched.touched == created.created
-        assert rewritten.rewritten == created.created
-        # No supersession columns: one live row, rewritten in place.
+        # Higher confidence is not a mandate: the first artist keeps the id.
+        assert refused.held == {connector_artist_id: artist.id}
         result = await db_session.execute(
             select(DBArtistMapping)
             .where(DBArtistMapping.connector_artist_id == connector_artist_id)
             .execution_options(populate_existing=True)
         )
         (row,) = result.scalars().all()
-        assert row.artist_id == other.id
-        assert row.confidence == 95
+        assert row.artist_id == artist.id
+        assert row.confidence == 60
 
     async def test_ensure_primaries_fills_a_vacancy(self, db_session):
         uow = get_unit_of_work(db_session)

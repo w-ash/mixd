@@ -186,7 +186,7 @@ class ConnectorMapping:
 
 @define(frozen=True, slots=True, kw_only=True)
 class LiveMapping(ConnectorMapping):
-    """A mapping whose row is rewritten in place when the decision changes.
+    """A mapping whose first owner keeps it, so no row is ever retired.
 
     It has none of the supersession fields of :class:`TrackMapping`; the
     generic mapping repository reads that difference off its

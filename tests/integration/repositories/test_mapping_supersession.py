@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import NamedTuple
 from uuid import UUID, uuid4, uuid7
 
+from attrs import evolve
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -28,8 +29,13 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.repositories._shared.mapping import (
+    MappingRepository,
+)
 from src.infrastructure.persistence.repositories.track.connector import (
+    TRACK_MAPPING_SHAPE,
     TrackConnectorRepository,
+    TrackMappingMapper,
     TrackMappingRepository,
 )
 from src.infrastructure.persistence.repositories.track.core import (
@@ -223,6 +229,33 @@ async def _live_spotify_mappings_by_connector_track(
 
 class TestAssertMappingsSemantics:
     """The three outcomes: fresh insert, freshness touch, supersession."""
+
+    async def test_a_hold_shape_refuses_against_the_live_row_not_the_retired_one(
+        self, db_session: AsyncSession, mapping_repo: TrackMappingRepository
+    ):
+        """Claim policy is separate from history: only the live row holds the key."""
+        retired_owner = await _make_track(db_session, "Retired")
+        holder = await _make_track(db_session, "Holder")
+        ct_id = await _make_connector_track(db_session)
+        await mapping_repo.assert_mappings([_row(retired_owner, ct_id)])
+        await mapping_repo.assert_mappings([_row(holder, ct_id)])
+        hold_repo = MappingRepository(
+            db_session,
+            model_class=DBTrackMapping,
+            mapper=TrackMappingMapper(),
+            shape=evolve(TRACK_MAPPING_SHAPE, claim="hold"),
+        )
+
+        outcome = await hold_repo.assert_mappings([_row(retired_owner, ct_id)])
+
+        assert outcome.held == {ct_id: holder}
+        assert not outcome.superseded
+        live = [
+            row.track_id
+            for row in await _all_rows(db_session, ct_id)
+            if row.superseded_at is None
+        ]
+        assert live == [holder]
 
     async def test_new_key_inserts_one_live_row(
         self, db_session: AsyncSession, mapping_repo: TrackMappingRepository

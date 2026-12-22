@@ -90,9 +90,8 @@ class ArtistMinter:
             assertion = await artist_connectors.assert_mappings(
                 list(writes.mapping_rows)
             )
-            # The rows ask for primacy on insert; a row that landed on an
-            # already-mapped key was rewritten without it, and the fill
-            # promotes into exactly that vacancy.
+            # The rows ask for primacy on insert; the fill elects only for a
+            # pair that still has none, and never on a mapping another holds.
             _ = await artist_connectors.ensure_primaries(
                 list(writes.primaries), mode="fill"
             )

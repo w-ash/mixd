@@ -6,11 +6,11 @@ per entity, and the live-uniqueness index is per entity — but all three need
 the same four things done to it: assert a batch of mappings, keep the live
 rows unique, elect one primary per (canonical, connector) pair, and record the
 decision as an event. :class:`MappingRepository` is that mechanism, addressed
-by a :class:`MappingShape` that names the two entity-specific columns and says
-whether the table carries supersession.
+by a :class:`MappingShape` that names the two entity-specific columns, says
+whether the table carries supersession, and declares who wins a contended key.
 
-The track instantiation (``track/connector.py``) is the one exercised in
-production; its ``assert_mappings`` shape — two statements, a deferred
+The track instantiation (``track/connector.py``) is the one that supersedes;
+its ``assert_mappings`` shape — two statements, a deferred
 self-FK, a 23505 retry — is PG17-verified and reproduced here unchanged.
 Everything the generic does not know about an entity (the
 ``DBTrack.mappings`` identity-map collection) is a hook the instantiation
@@ -21,13 +21,12 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import starmap
-from typing import Final, NamedTuple, Self, cast
+from typing import Final, Literal, Self, cast
 from uuid import UUID, uuid7
 
-from attrs import define, field
+from attrs import define
 from psycopg.errors import UniqueViolation
 from sqlalchemy import (
-    Boolean,
     ColumnCollection,
     ColumnElement,
     FromClause,
@@ -35,14 +34,17 @@ from sqlalchemy import (
     case,
     column,
     func,
-    literal_column,
+    or_,
     select,
     true,
     tuple_,
     update,
     values,
 )
-from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
+from sqlalchemy.dialects.postgresql import (
+    UUID as PGUUID,
+    insert as pg_insert,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import ReturningInsert
@@ -58,7 +60,9 @@ from src.domain.entities.track_mapping import (
 )
 from src.domain.matching.types import final_score_of
 from src.domain.repositories.mapping import (
+    AssertedMappingRow,
     ElectionMode,
+    MappingAssertion,
     PrimaryCandidate,
     PrimaryVacancyRepair,
 )
@@ -117,11 +121,14 @@ class MappingShape:
     ``match_method``, ``confidence``, ``confidence_evidence``, ``origin``,
     ``is_primary``, ``last_seen_at``) is spelled the same on every table.
 
-    ``supersession`` is a per-table capability: with it, a changed decision
-    retires the incumbent and inserts a successor (the append-only ledger);
-    without it, the row is the mapping and a changed decision rewrites it in
-    place — the event log is then the only history, which is why
-    :meth:`MappingRepository.record_assertion` reports rewritten rows too.
+    ``claim`` is what an assert does to a live key that already has a row.
+    ``rewrite``: the latest decision wins. ``hold``: the first claimant keeps
+    the key, its own re-assert is a freshness touch, and every other claimant
+    is refused and reported in ``MappingAssertion.held``.
+
+    ``supersession`` is a per-table capability: a changed decision retires the
+    incumbent and inserts a successor (the append-only ledger). ``rewrite``
+    requires it, because a decision overwritten in place leaves no history.
     """
 
     entity_kind: EntityKind
@@ -129,6 +136,7 @@ class MappingShape:
     connector_id_col: str
     live_key: tuple[str, ...]
     supersession: bool
+    claim: Literal["rewrite", "hold"]
 
     @property
     def required_keys(self) -> tuple[str, ...]:
@@ -141,15 +149,13 @@ class MappingShape:
             "match_method",
         )
 
-    @property
-    def decision_cols(self) -> tuple[str, ...]:
-        """The identity of a mapping *decision*: owner, confidence, method, origin.
-
-        A change to any of them retires (or rewrites) the incumbent; every
-        other field — evidence, freshness, primacy — is drift and never does,
-        or an enrichment refresh would grow the chain (ROR's rule).
-        """
-        return (self.owner_id_col, "confidence", "match_method", "origin")
+    def __attrs_post_init__(self) -> None:
+        """Reject the one combination no assert implements."""
+        if self.claim == "rewrite" and not self.supersession:
+            raise ValueError(
+                f"MappingShape({self.entity_kind!r}) declares claim='rewrite' "
+                "without supersession; a changed decision would leave no history"
+            )
 
 
 @define(frozen=True, slots=True)
@@ -244,80 +250,13 @@ class MappingColumns:
 
     @property
     def decision(self) -> Tuple:
-        """``ROW(owner, confidence, method, origin)`` — NULL-safe under IS DISTINCT FROM."""
+        """``ROW(owner, confidence, method, origin)`` — NULL-safe under IS DISTINCT FROM.
+
+        A change to any of them is a changed decision. Every other field —
+        evidence, freshness, primacy — is drift, or an enrichment refresh
+        would grow the chain (ROR's rule).
+        """
         return tuple_(self.owner_id, self.confidence, self.match_method, self.origin)
-
-
-class _Incumbent(NamedTuple):
-    """What a live row on one of the batch's keys held before the upsert."""
-
-    id: UUID
-    owner_id: UUID
-    confidence: int
-    match_method: str
-    origin: str
-    is_primary: bool
-
-    @property
-    def decision(self) -> tuple[object, ...]:
-        return (self.owner_id, self.confidence, self.match_method, self.origin)
-
-
-@define(frozen=True, slots=True)
-class AssertedMappingRow:
-    """One row ``assert_mappings`` actually wrote this batch — new, successor, or rewritten.
-
-    Populated in the assert straight from ``prepared`` (the repository's own
-    normalised insert rows, keyed by the pre-generated ``id``), never re-read
-    from the database. :meth:`MappingRepository.record_assertion` groups over
-    these to emit events instead of re-querying: within one transaction, the
-    row this session just wrote already *is* what a same-transaction SELECT
-    would return.
-    """
-
-    id: UUID
-    user_id: str
-    owner_id: UUID
-    connector_id: UUID
-    connector_name: str
-    confidence: int
-    origin: str
-    confidence_evidence: JsonDict | None
-
-
-@define(frozen=True, slots=True)
-class MappingAssertion:
-    """Outcome of one ``assert_mappings`` batch.
-
-    ``superseded`` maps each retired mapping to the successor that replaced it
-    — the edges a resolution event needs. ``rewritten`` names the rows whose
-    decision changed *in place*, which only a table without supersession
-    columns does; both earn an event, and neither is a ``touched`` row.
-
-    ``primacy_restorations`` names the pairs whose retired (or rewritten)
-    incumbent had been primary, for the caller to re-elect on the successor's
-    owner. ``vacated_owners`` names the (owner, connector) pairs a changed
-    decision left without a primary because the successor landed on a
-    *different* owner; the restoration above only re-promotes on the new one,
-    and the departed owner needs its own heal (a surviving sibling promoted)
-    — the FM4d drift migration 044's pre-pass had to repair on 366 production
-    rows.
-
-    ``written`` carries the full row for every mapping that landed live this
-    batch (``created`` plus ``superseded.values()`` plus ``rewritten``); it is
-    what :meth:`MappingRepository.record_assertion` sources its events from.
-    ``reason`` is the reason stamped on every retired row this batch produced,
-    so event emission agrees with the column.
-    """
-
-    created: tuple[UUID, ...] = ()
-    touched: tuple[UUID, ...] = ()
-    rewritten: tuple[UUID, ...] = ()
-    superseded: Mapping[UUID, UUID] = field(factory=dict[UUID, UUID])
-    primacy_restorations: tuple[PrimaryCandidate, ...] = ()
-    vacated_owners: tuple[tuple[UUID, str], ...] = ()
-    written: tuple[AssertedMappingRow, ...] = ()
-    reason: SupersessionReason = "rematch"
 
 
 def _is_unique_violation(error: IntegrityError) -> bool:
@@ -407,32 +346,34 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
     ) -> MappingAssertion:
         """Assert a batch of mappings; the database decides each row's outcome.
 
-        Three outcomes per row, never a read-modify-write:
+        On a ``claim="rewrite"`` shape, three outcomes per row, never a
+        read-modify-write:
 
         - **new key** → inserted live;
         - **same key, same decision** → freshness touch only (``last_seen_at``
           moves, no new row — the no-churn rule);
-        - **same key, different decision** → with supersession, the incumbent
-          is retired (``superseded_at`` / ``supersession_reason`` /
-          ``superseded_by_id``) and the successor inserted live; without it,
-          the row is rewritten in place and reported as ``rewritten``.
+        - **same key, different decision** → the incumbent is retired
+          (``superseded_at`` / ``supersession_reason`` / ``superseded_by_id``)
+          and the successor inserted live.
 
-        With supersession this is two statements in one transaction: an
-        ``ON CONFLICT … DO UPDATE`` restating the partial index predicate
-        (PostgreSQL requires it to infer a partial unique index), then a plain
-        insert of exactly the successors the first statement named — those
-        keys are free by then, because their predecessors left the partial
-        index the moment they were superseded. Without it, the first statement
-        is the whole write.
+        This is two statements in one transaction: an ``ON CONFLICT … DO
+        UPDATE`` restating the partial index predicate (PostgreSQL requires it
+        to infer a partial unique index), then a plain insert of exactly the
+        successors the first statement named — those keys are free by then,
+        because their predecessors left the partial index the moment they were
+        superseded.
+
+        A ``claim="hold"`` shape never changes a decision: see
+        :meth:`_assert_holding`.
         """
         if not rows:
             return MappingAssertion(reason=reason)
 
-        prepared = self._deduplicate_batch(
-            [self._prepare_assert_row(row) for row in rows],
-            list(self.shape.live_key),
-            label="assert_mappings",
-        )
+        prepared = [self._prepare_assert_row(row) for row in rows]
+        if self.shape.claim == "rewrite":
+            prepared = self._deduplicate_batch(
+                prepared, list(self.shape.live_key), label="assert_mappings"
+            )
 
         remaining = _ASSERT_RETRY_ATTEMPTS
         while True:
@@ -441,9 +382,9 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
                 # Savepoint per attempt: a unique violation poisons the
                 # transaction, so a retry needs a clean point to resume from.
                 async with self.session.begin_nested():
-                    if self.shape.supersession:
-                        return await self._assert_superseding(prepared, reason)
-                    return await self._assert_in_place(prepared, reason)
+                    if self.shape.claim == "hold":
+                        return await self._assert_holding(prepared, reason)
+                    return await self._assert_superseding(prepared, reason)
             except IntegrityError as error:
                 if remaining <= 0 or not _is_unique_violation(error):
                     raise
@@ -473,14 +414,9 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
     def _key_of(self, row: Mapping[str, object]) -> tuple[object, ...]:
         return tuple(row[name] for name in self.shape.live_key)
 
-    def _decision_of(self, row: Mapping[str, object]) -> tuple[object, ...]:
-        return tuple(row[name] for name in self.shape.decision_cols)
-
-    def _written_row(
-        self, row: Mapping[str, object], *, id_: UUID | None = None
-    ) -> AssertedMappingRow:
+    def _written_row(self, row: Mapping[str, object]) -> AssertedMappingRow:
         return AssertedMappingRow(
-            id=id_ if id_ is not None else cast("UUID", row["id"]),
+            id=cast("UUID", row["id"]),
             user_id=cast("str", row["user_id"]),
             owner_id=cast("UUID", row[self.shape.owner_id_col]),
             connector_id=cast("UUID", row[self.shape.connector_id_col]),
@@ -516,31 +452,6 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         )
         keys = cast("Sequence[Sequence[object]]", result.all())
         return {tuple(key) for key in keys}
-
-    async def _live_incumbents(
-        self, prepared: Sequence[Mapping[str, object]]
-    ) -> dict[tuple[object, ...], _Incumbent]:
-        """What each of this batch's live keys currently holds, by key.
-
-        The in-place assert needs the whole decision to tell a touch from a
-        rewrite; read before the upsert for the same reason as
-        :meth:`_live_primary_keys`.
-        """
-        cols = self.columns
-        result = await self.session.execute(
-            select(
-                cols.id,
-                cols.owner_id,
-                cols.confidence,
-                cols.match_method,
-                cols.origin,
-                cols.is_primary,
-                *cols.live_key,
-            ).where(self._key_predicate(prepared), cols.live)
-        )
-        # (*decision columns, *live_key) — the key's width is the shape's.
-        rows = cast("Sequence[Sequence[object]]", result.all())
-        return {tuple(row[6:]): _Incumbent._make(row[:6]) for row in rows}
 
     async def _assert_superseding(
         self, prepared: list[dict[str, object]], reason: SupersessionReason
@@ -659,106 +570,93 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             reason=reason,
         )
 
-    async def _assert_in_place(
+    async def _assert_holding(
         self, prepared: list[dict[str, object]], reason: SupersessionReason
     ) -> MappingAssertion:
-        """The plain write for a table without supersession: touch or rewrite.
+        """The write for a contended key: insert, touch, or refuse.
 
-        One statement. A same-decision conflict is a freshness touch exactly
-        as with supersession; a changed decision overwrites the decision
-        columns in place — the row *is* the mapping, and the event log is the
-        history. Primacy is cleared on a rewrite for the same reason a
-        retirement clears it: the pair the row now belongs to may already
-        hold a primary, and two would violate the primary partial unique.
+        One statement, and no read before it. ``DO UPDATE`` waits for a
+        concurrent writer on the key and then evaluates against the row that
+        writer committed, and ``RETURNING`` names that row's owner. So a race
+        between two claimants ends as any other refusal does: the first to
+        commit holds the key, and the second is told who that is.
 
-        Insert-or-update is read off ``RETURNING`` (``xmax = 0`` is true only
-        for a freshly inserted tuple), not inferred from the pre-upsert read:
-        a row another transaction committed between ``_live_incumbents`` and
-        this statement is updated here without ever having been read. Touch
-        versus rewrite still needs the incumbent's decision, so such a row —
-        updated, but with no incumbent on record — is classified as rewritten:
-        the event and the (vacancy-only) restoration are the safe side of not
-        knowing, and its prior owner, which nobody read, cannot be reported
-        as vacated.
+        The first row per key is the one inserted. A later claimant of the
+        same key may still be its holder in the table, so the freshness stamp
+        goes to a live row that *any* of the batch's rows re-asserts. The
+        decision columns are never written, and the evidence refreshes only
+        when it explains the decision the row already carries.
         """
-        incumbents = await self._live_incumbents(prepared)
         cols = self.columns
-        insert_stmt = pg_insert(self.model_class).values(prepared)
+        if len({row["user_id"] for row in prepared}) > 1:
+            raise ValueError(
+                f"a {self.shape.entity_kind} mapping batch must belong to one user: "
+                "held is keyed by connector row, and each user has their own holder"
+            )
+        first: dict[tuple[object, ...], dict[str, object]] = {}
+        later_claims: list[tuple[object, ...]] = []
+        for row in prepared:
+            key = self._key_of(row)
+            if first.setdefault(key, row) is not row:
+                later_claims.append((*key, row[self.shape.owner_id_col]))
+
+        insert_stmt = pg_insert(self.model_class).values(list(first.values()))
         excluded = MappingColumns.of(insert_stmt.excluded, self.shape)
+        reasserted = or_(
+            cols.owner_id == excluded.owner_id,
+            tuple_(*cols.live_key, cols.owner_id).in_(later_claims),
+        )
         decision_differs = cols.decision.is_distinct_from(excluded.decision)
         on_conflict = insert_stmt.on_conflict_do_update(
             index_elements=list(self.shape.live_key),
+            index_where=cols.live if self.shape.supersession else None,
             set_={
-                "last_seen_at": excluded.last_seen_at,
-                "updated_at": excluded.updated_at,
-                "confidence_evidence": excluded.confidence_evidence,
-                self.shape.owner_id_col: excluded.owner_id,
-                "confidence": excluded.confidence,
-                "match_method": excluded.match_method,
-                "origin": excluded.origin,
-                "is_primary": case((decision_differs, False), else_=cols.is_primary),
+                "last_seen_at": case(
+                    (reasserted, excluded.last_seen_at), else_=cols.last_seen_at
+                ),
+                "updated_at": case(
+                    (reasserted, excluded.updated_at), else_=cols.updated_at
+                ),
+                "confidence_evidence": case(
+                    (decision_differs, cols.confidence_evidence),
+                    else_=excluded.confidence_evidence,
+                ),
             },
         )
-        # (id, inserted, *live_key): the key's width is the shape's, and pyright
+        # (id, owner, *live_key): the key's width is the shape's, and pyright
         # cannot choose among returning()'s fixed-arity overloads for a starred
         # argument, so the statement's row type is stated here.
         returning = cast(
             ReturningInsert[*tuple[object, ...]],
-            on_conflict.returning(
-                cols.id, literal_column("xmax = 0", Boolean()), *cols.live_key
-            ),
+            on_conflict.returning(cols.id, cols.owner_id, *cols.live_key),
         )
-        upsert = returning.execution_options(synchronize_session=False)
-        result = await self.session.execute(upsert)
-        returned: Sequence[Sequence[object]] = result.all()
-        affected = [
-            (cast("UUID", row[0]), cast("bool", row[1]), tuple(row[2:]))
-            for row in returned
-        ]
+        result = await self.session.execute(
+            returning.execution_options(synchronize_session=False)
+        )
+        live_rows = {
+            tuple(live[2:]): (cast("UUID", live[0]), cast("UUID", live[1]))
+            for live in cast("Sequence[Sequence[object]]", result.all())
+        }
 
-        by_key = {self._key_of(row): row for row in prepared}
-        created: list[UUID] = []
-        touched: list[UUID] = []
-        rewritten: list[UUID] = []
+        # A row's id is generated here, so a live row that carries one of
+        # these ids is a row this statement inserted.
+        submitted_ids = {row["id"] for row in first.values()}
         written: list[AssertedMappingRow] = []
-        restorations: list[PrimaryCandidate] = []
-        vacated: set[tuple[UUID, str]] = set()
-        for mapping_id, inserted, key in affected:
-            row = by_key[key]
-            if inserted:
-                created.append(mapping_id)
+        touched: dict[UUID, None] = {}
+        held: dict[UUID, UUID] = {}
+        for row in prepared:
+            live_id, holder = live_rows[self._key_of(row)]
+            if row["id"] == live_id:
                 written.append(self._written_row(row))
-                continue
-            incumbent = incumbents.get(key)
-            if incumbent is not None and incumbent.decision == self._decision_of(row):
-                touched.append(mapping_id)
-                continue
-            rewritten.append(mapping_id)
-            written.append(self._written_row(row, id_=mapping_id))
-            if incumbent is None or incumbent.is_primary:
-                restorations.append(self._candidate_of(row))
-            if incumbent is not None and incumbent.is_primary:
-                new_owner = cast("UUID", row[self.shape.owner_id_col])
-                if incumbent.owner_id != new_owner:
-                    vacated.add((
-                        incumbent.owner_id,
-                        cast("str", row["connector_name"]),
-                    ))
-        if rewritten:
-            self._expire_identity(
-                mapping_ids=rewritten,
-                owner_ids=[
-                    *(cast("UUID", row[self.shape.owner_id_col]) for row in prepared),
-                    *(owner for owner, _ in vacated),
-                ],
-            )
+            elif row[self.shape.owner_id_col] != holder:
+                held[cast("UUID", row[self.shape.connector_id_col])] = holder
+            elif live_id not in submitted_ids:
+                touched[live_id] = None
 
         return MappingAssertion(
-            created=tuple(created),
+            created=tuple(row.id for row in written),
             touched=tuple(touched),
-            rewritten=tuple(rewritten),
-            primacy_restorations=tuple(restorations),
-            vacated_owners=tuple(vacated),
+            held=held,
             written=tuple(written),
             reason=reason,
         )
@@ -1095,8 +993,6 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
 
 __all__ = [
     "STALE_ID_METHODS",
-    "AssertedMappingRow",
-    "MappingAssertion",
     "MappingColumns",
     "MappingRepository",
     "MappingShape",

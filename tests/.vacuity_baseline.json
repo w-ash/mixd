@@ -115,7 +115,6 @@
       "tests/unit/domain/test_progress_entities.py::TestProgressStatus::test_status_values"
     ],
     "V7": [
-      "tests/integration/repositories/test_generic_mapping_repository.py::TestAssertWithoutSupersession::test_a_row_the_pre_read_missed_is_still_a_rewrite",
       "tests/unit/application/use_cases/test_match_and_identify_tracks.py::TestMatchAndIdentifyTracksProgress::test_creates_sub_operation_when_progress_broker_provided",
       "tests/unit/application/use_cases/test_match_and_identify_tracks.py::TestMatchAndIdentifyTracksProgress::test_no_sub_operation_without_progress_broker",
       "tests/unit/application/use_cases/test_match_and_identify_tracks.py::TestMatchAndIdentifyTracksUseCase::test_new_tracks_resolved_and_persisted",

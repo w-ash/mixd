@@ -63,6 +63,7 @@ from src.domain.repositories.connector import (
 )
 from src.domain.repositories.mapping import (
     ElectionMode,
+    MappingAssertion,
     PrimaryCandidate,
     PrimaryVacancyRepair,
 )
@@ -92,7 +93,6 @@ from src.infrastructure.persistence.repositories._shared.connector_tracks import
 )
 from src.infrastructure.persistence.repositories._shared.mapping import (
     STALE_ID_METHODS,
-    MappingAssertion,
     MappingRepository,
     MappingShape,
 )
@@ -399,6 +399,7 @@ TRACK_MAPPING_SHAPE = MappingShape(
     connector_id_col="connector_track_id",
     live_key=("user_id", "connector_track_id", "connector_name"),
     supersession=True,
+    claim="rewrite",
 )
 
 

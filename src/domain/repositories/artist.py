@@ -37,6 +37,7 @@ from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.mapping import (
     ElectionMode,
+    MappingAssertion,
     PrimaryCandidate,
 )
 
@@ -254,16 +255,16 @@ class ArtistConnectorRepositoryProtocol(Protocol):
 
     def assert_mappings(
         self, rows: Sequence[Mapping[str, object]]
-    ) -> Awaitable[object]:
-        """Assert a batch of artist mappings, returning an opaque assertion.
+    ) -> Awaitable[MappingAssertion]:
+        """Assert a batch of one user's artist mappings; the first claimant keeps an id.
 
-        The assertion is the generic mapping mechanism's own value; a caller
-        holds it only to hand it back to :meth:`record_assertion` once the
-        primaries it names are elected.
+        A row whose connector artist another artist already maps, in the table
+        or earlier in the batch, is refused and reported in ``held``. A
+        re-assert by the artist that holds it only stamps freshness.
         """
         ...
 
-    def record_assertion(self, assertion: object) -> Awaitable[None]:
+    def record_assertion(self, assertion: MappingAssertion) -> Awaitable[None]:
         """Emit the resolution events one assertion earned."""
         ...
 

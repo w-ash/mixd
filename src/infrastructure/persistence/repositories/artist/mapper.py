@@ -102,8 +102,7 @@ class ConnectorArtistMapper(BaseModelMapper[DBConnectorArtist, ConnectorArtist])
 class ArtistMappingMapper(BaseModelMapper[DBArtistMapping, ArtistMapping]):
     """Bidirectional mapper for one artist mapping.
 
-    No supersession fields: the table carries none, so a changed decision is a
-    rewrite and the event log is the history.
+    No supersession fields: the table carries none.
     """
 
     @override

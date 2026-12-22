@@ -240,9 +240,8 @@ class ArtistWrites:
     """Everything a decided batch persists, in the order it persists it.
 
     Only creations assert a mapping: a reused artist was found *through* its
-    live mapping, which may carry other provenance (a MusicBrainz url-rel
-    seed, a user pin) that a re-assertion at the import tier would rewrite.
-    ``reused`` names those artists for the freshness touch instead.
+    live mapping, so there is nothing to claim. ``reused`` names those artists
+    for the freshness touch instead.
     """
 
     artists: tuple[Artist, ...]

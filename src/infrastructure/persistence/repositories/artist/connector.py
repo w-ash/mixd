@@ -7,8 +7,8 @@ the mapping table that a Core write could leave stale. (``DBArtist.mappings``
 is ``lazy="raise_on_sql"`` and nothing in this stack eager-loads it, so the
 ``_expire_owner_identity`` hook has nothing to expire.)
 
-``artist_mappings`` carries no supersession columns, so a changed decision is
-rewritten in place and the resolution event log is the only history.
+``artist_mappings`` is a ``claim="hold"`` table: two canonical artists may meet
+on one service id, and the first to map it keeps it.
 """
 
 from collections.abc import Mapping, Sequence
@@ -22,14 +22,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import get_logger
 from src.domain.entities.artist import Artist, ArtistMapping, ConnectorArtist
 from src.domain.repositories.artist import ArtistMappingInfo
-from src.domain.repositories.mapping import ElectionMode, PrimaryCandidate
+from src.domain.repositories.mapping import (
+    ElectionMode,
+    MappingAssertion,
+    PrimaryCandidate,
+)
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistMapping,
     DBConnectorArtist,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import (
-    MappingAssertion,
     MappingRepository,
     MappingShape,
 )
@@ -51,6 +54,7 @@ ARTIST_MAPPING_SHAPE = MappingShape(
     connector_id_col="connector_artist_id",
     live_key=("user_id", "connector_artist_id"),
     supersession=False,
+    claim="hold",
 )
 
 
@@ -324,8 +328,8 @@ class ArtistConnectorRepository:
     ) -> MappingAssertion:
         """Assert a batch of artist mappings through the generic mechanism.
 
-        No supersession reason: the artist table has no supersession columns,
-        so a changed decision rewrites in place and the reason is never stamped.
+        No supersession reason: the first claimant keeps the key, so no
+        decision is ever retired for one.
         """
         return await self.mapping_repo.assert_mappings(rows)
 
@@ -338,16 +342,8 @@ class ArtistConnectorRepository:
         """Elect one primary mapping per (artist, connector) pair."""
         return await self.mapping_repo.ensure_primaries(candidates, mode=mode)
 
-    async def record_assertion(self, assertion: object) -> None:
-        """Record the resolution events one assertion earned.
-
-        The protocol hands the assertion around opaquely; only one produced by
-        :meth:`assert_mappings` can be recorded.
-        """
-        if not isinstance(assertion, MappingAssertion):
-            raise TypeError(
-                f"record_assertion expects a MappingAssertion, got {type(assertion).__name__}"
-            )
+    async def record_assertion(self, assertion: MappingAssertion) -> None:
+        """Record the resolution events one assertion earned."""
         await self.mapping_repo.record_assertion(assertion)
 
 

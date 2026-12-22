@@ -4,11 +4,11 @@
 the *generic* — an artist-shaped mapping table with its own column names, a
 plain (not partial) live key, and **no** supersession columns — round-trips
 assert, election, the manual-override filter and event recording through the
-same code. What is pinned: a re-assert with the same decision is a touch and
-never a new row; a changed decision rewrites in place (there is no history
-column to retire into) and clears primacy exactly as a retirement does; the
-election's vacancy guard and reset mode behave as they do for tracks; and the
-event lands in ``resolution_events`` saying ``entity_kind='artist'``.
+same code. What is pinned: a re-assert by the holder is a touch and never a new
+row; the first claimant of a key keeps it, in the batch and in the table, and
+the others are reported; the election's vacancy guard and reset mode behave as
+they do for tracks; and the event lands in ``resolution_events`` saying
+``entity_kind='artist'``.
 
 The probe table is declared on its own ``DeclarativeBase`` (own registry, own
 ``MetaData``), created inside the test's savepoint and dropped again — it is
@@ -18,7 +18,6 @@ never on ``DatabaseModel.metadata``, so the schema gates never see it.
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid7
 
 import pytest
@@ -105,6 +104,7 @@ ARTIST_SHAPE = MappingShape(
     connector_id_col="connector_artist_id",
     live_key=("user_id", "connector_artist_id"),
     supersession=False,
+    claim="hold",
 )
 
 
@@ -179,7 +179,6 @@ class TestAssertWithoutSupersession:
 
         assert len(outcome.created) == 1
         assert not outcome.touched
-        assert not outcome.rewritten
         assert not outcome.superseded
         rows = await _rows(db_session, ca)
         assert [r.id for r in rows] == list(outcome.created)
@@ -200,46 +199,15 @@ class TestAssertWithoutSupersession:
 
         assert outcome.touched == first.created
         assert not outcome.created
-        assert not outcome.rewritten
         assert not outcome.written
         (row,) = await _rows(db_session, ca)
         assert row.last_seen_at is not None
         assert row.last_seen_at > earlier
         assert row.confidence_evidence == {"final_score": 0.8}
 
-    async def test_changed_decision_is_rewritten_in_place(
+    async def test_a_mixed_batch_tells_inserts_from_touches(
         self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
     ) -> None:
-        artist, other, ca = uuid7(), uuid7(), uuid7()
-        first = await repo.assert_mappings([_row(artist, ca, confidence=60)])
-        _ = await repo.ensure_primaries(
-            [PrimaryCandidate(artist, "spotify", ca)], mode="fill"
-        )
-
-        outcome = await repo.assert_mappings([_row(other, ca, confidence=95)])
-
-        assert outcome.rewritten == first.created
-        assert not outcome.created
-        assert not outcome.touched
-        assert not outcome.superseded
-        (row,) = await _rows(db_session, ca)
-        assert row.id == first.created[0]
-        assert row.artist_id == other
-        assert row.confidence == 95
-        # A rewrite clears primacy exactly as a retirement does, and reports
-        # both halves of the repair: re-elect on the new owner, heal the old.
-        assert row.is_primary is False
-        assert outcome.primacy_restorations == (PrimaryCandidate(other, "spotify", ca),)
-        assert outcome.vacated_owners == ((artist, "spotify"),)
-        # The rewritten row is what the event describes.
-        assert [w.id for w in outcome.written] == [first.created[0]]
-        assert outcome.written[0].owner_id == other
-
-    async def test_a_mixed_batch_tells_inserts_from_updates_by_returning(
-        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
-    ) -> None:
-        """One statement, both outcomes: the new key is created, the existing
-        one touched — classified from ``xmax``, not from id bookkeeping."""
         artist, ca_old, ca_new = uuid7(), uuid7(), uuid7()
         first = await repo.assert_mappings([_row(artist, ca_old)])
 
@@ -251,40 +219,130 @@ class TestAssertWithoutSupersession:
         assert outcome.touched == first.created
         assert len(outcome.created) == 1
         assert outcome.created[0] == (await _rows(db_session, ca_new))[0].id
-        assert not outcome.rewritten
         assert [w.id for w in outcome.written] == list(outcome.created)
 
-    async def test_a_row_the_pre_read_missed_is_still_a_rewrite(
+
+class TestHoldClaim:
+    async def test_a_second_claimant_is_held_and_the_first_keeps_everything(
         self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
     ) -> None:
-        """The race: a row committed between ``_live_incumbents`` and the
-        upsert is updated by ``DO UPDATE`` but was never read. It used to
-        land in no bucket — no event, no restoration. Simulated by an empty
-        incumbent read."""
-        artist, other, ca = uuid7(), uuid7(), uuid7()
-        first = await repo.assert_mappings([_row(artist, ca, confidence=60)])
+        first, second, ca = uuid7(), uuid7(), uuid7()
+        seen = datetime(2026, 1, 1, tzinfo=UTC)
+        created = await repo.assert_mappings([
+            _row(first, ca, confidence=60, evidence={"final_score": 0.6})
+            | {"last_seen_at": seen}
+        ])
         _ = await repo.ensure_primaries(
-            [PrimaryCandidate(artist, "spotify", ca)], mode="fill"
+            [PrimaryCandidate(first, "spotify", ca)], mode="fill"
         )
 
-        with patch.object(
-            ArtistMappingProbeRepository, "_live_incumbents", AsyncMock(return_value={})
-        ):
-            outcome = await repo.assert_mappings([_row(other, ca, confidence=95)])
+        outcome = await repo.assert_mappings([
+            _row(second, ca, confidence=95, evidence={"final_score": 0.95})
+        ])
 
-        assert outcome.rewritten == first.created
+        assert outcome.held == {ca: first}
         assert not outcome.created
         assert not outcome.touched
-        assert [w.id for w in outcome.written] == [first.created[0]]
-        assert outcome.written[0].owner_id == other
-        # Nobody read the incumbent, so its primacy is unknown: restoring is
-        # the safe side (fill mode never deposes), and the owner it left
-        # cannot be named.
-        assert outcome.primacy_restorations == (PrimaryCandidate(other, "spotify", ca),)
-        assert outcome.vacated_owners == ()
+        assert not outcome.written
+        assert not outcome.primacy_restorations
+        assert not outcome.vacated_owners
         (row,) = await _rows(db_session, ca)
-        assert row.artist_id == other
-        assert row.is_primary is False
+        assert row.id == created.created[0]
+        assert row.artist_id == first
+        assert row.confidence == 60
+        assert row.confidence_evidence == {"final_score": 0.6}
+        assert row.is_primary is True
+        # Someone else's claim is not a re-encounter of this mapping.
+        assert row.last_seen_at == seen
+
+    async def test_the_first_claimant_in_a_batch_wins(
+        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
+    ) -> None:
+        first, second, ca, ca_free = uuid7(), uuid7(), uuid7(), uuid7()
+
+        outcome = await repo.assert_mappings([
+            _row(first, ca),
+            _row(second, ca),
+            _row(second, ca_free),
+        ])
+
+        assert outcome.held == {ca: first}
+        assert [(w.owner_id, w.connector_id) for w in outcome.written] == [
+            (first, ca),
+            (second, ca_free),
+        ]
+        assert outcome.created == tuple(w.id for w in outcome.written)
+        assert not outcome.touched
+        (row,) = await _rows(db_session, ca)
+        assert row.artist_id == first
+
+    async def test_the_holder_is_stamped_behind_an_earlier_claimant(
+        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
+    ) -> None:
+        """The holder's own row is not the one inserted, and still counts."""
+        holder, other, ca = uuid7(), uuid7(), uuid7()
+        created = await repo.assert_mappings([
+            _row(holder, ca, evidence={"by": "holder"})
+            | {"last_seen_at": datetime(2026, 1, 1, tzinfo=UTC)}
+        ])
+        now = datetime(2026, 2, 1, tzinfo=UTC)
+
+        outcome = await repo.assert_mappings([
+            _row(other, ca, evidence={"by": "other"}) | {"last_seen_at": now},
+            _row(holder, ca, evidence={"by": "holder"}) | {"last_seen_at": now},
+        ])
+
+        assert outcome.held == {ca: holder}
+        assert outcome.touched == created.created
+        assert not outcome.created
+        (row,) = await _rows(db_session, ca)
+        assert row.artist_id == holder
+        assert row.last_seen_at == now
+        assert row.confidence_evidence == {"by": "holder"}
+
+    async def test_the_holders_changed_decision_is_only_a_touch(
+        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
+    ) -> None:
+        """A weaker re-learn of an id must not replace first-hand provenance."""
+        artist, ca = uuid7(), uuid7()
+        created = await repo.assert_mappings([
+            _row(artist, ca, confidence=100, evidence={"via": "payload"})
+            | {"last_seen_at": datetime(2026, 1, 1, tzinfo=UTC)}
+        ])
+        now = datetime(2026, 2, 1, tzinfo=UTC)
+
+        outcome = await repo.assert_mappings([
+            _row(
+                artist,
+                ca,
+                confidence=90,
+                match_method="mb_url_rel",
+                evidence={"via": "rel"},
+            )
+            | {"last_seen_at": now}
+        ])
+
+        assert outcome.touched == created.created
+        assert not outcome.held
+        assert not outcome.written
+        (row,) = await _rows(db_session, ca)
+        assert (row.match_method, row.confidence) == ("direct", 100)
+        assert row.confidence_evidence == {"via": "payload"}
+        assert row.last_seen_at == now
+
+    async def test_a_batch_of_two_users_is_rejected(
+        self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
+    ) -> None:
+        """``held`` names one holder per connector row, and each user has their own."""
+        ca = uuid7()
+
+        with pytest.raises(ValueError, match="must belong to one user"):
+            _ = await repo.assert_mappings([
+                _row(uuid7(), ca),
+                _row(uuid7(), ca, user_id=_OTHER_USER),
+            ])
+
+        assert await _rows(db_session, ca) == []
 
 
 class TestElection:
@@ -422,26 +480,18 @@ class TestEvents:
         assert event.score == pytest.approx(0.88)
         assert event.zone == "accept"
 
-    async def test_a_touch_records_nothing_and_a_rewrite_records_the_same_id(
+    async def test_a_touch_records_nothing(
         self, db_session: AsyncSession, repo: ArtistMappingProbeRepository
     ) -> None:
         artist, ca = uuid7(), uuid7()
-        first = await repo.assert_mappings([_row(artist, ca, confidence=60)])
+        first = await repo.assert_mappings([_row(artist, ca)])
         await repo.record_assertion(first)
 
-        await repo.record_assertion(
-            await repo.assert_mappings([_row(artist, ca, confidence=60)])
-        )
-        await repo.record_assertion(
-            await repo.assert_mappings([_row(artist, ca, confidence=70)])
-        )
+        await repo.record_assertion(await repo.assert_mappings([_row(artist, ca)]))
 
         result = await db_session.execute(
-            select(DBResolutionEvent.confidence)
-            .where(
-                DBResolutionEvent.user_id == _USER,
-                DBResolutionEvent.resulting_mapping_id == first.created[0],
+            select(DBResolutionEvent.resulting_mapping_id).where(
+                DBResolutionEvent.user_id == _USER
             )
-            .order_by(DBResolutionEvent.recorded_at)
         )
-        assert list(result.scalars().all()) == [60, 70]
+        assert list(result.scalars().all()) == list(first.created)
