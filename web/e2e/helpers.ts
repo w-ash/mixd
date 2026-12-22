@@ -25,12 +25,16 @@ async function settleRendering(page: Page) {
     .getByText("Computing layout...")
     .first()
     .waitFor({ state: "hidden" });
-  await page.waitForFunction(async () => {
-    const graph = document.querySelector(".react-flow__viewport");
-    const zoom = graph?.getAttribute("style");
-    if (graph) await new Promise((resolve) => setTimeout(resolve, 300));
-    return zoom === graph?.getAttribute("style");
-  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const graph = document.querySelector(".react-flow__viewport");
+        const zoom = graph?.getAttribute("style");
+        if (graph) await new Promise((resolve) => setTimeout(resolve, 300));
+        return zoom === graph?.getAttribute("style");
+      }),
+    )
+    .toBe(true);
 }
 
 /**
@@ -38,7 +42,8 @@ async function settleRendering(page: Page) {
  *
  * The theme travels in `/settings`: ThemeProvider adopts the server's
  * `theme_mode` over its stored default, so the media query alone changes
- * nothing. Returns `settle`, to call again after an interaction.
+ * nothing. Returns `settle`, to call again after an interaction. Both fail on a
+ * call that has no mock; to expect a 404, mock it with `errorRes`.
  */
 export async function openPage(
   page: Page,
@@ -51,6 +56,7 @@ export async function openPage(
   });
   const settle = async () => {
     await api.idle();
+    expect(api.unmocked, "API calls with no mock").toEqual([]);
     await settleRendering(page);
   };
   await page.goto(path);

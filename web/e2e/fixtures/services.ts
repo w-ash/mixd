@@ -13,7 +13,7 @@ import type {
 } from "../../src/api/generated/model";
 import { makeConnectorMetadata } from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
-import { type ApiMocks, json } from "./route-mock";
+import { type ApiMocks, json, pending } from "./route-mock";
 
 const CONNECTORS: ConnectorMetadataSchema[] = [
   makeConnectorMetadata({
@@ -212,6 +212,8 @@ export const serviceMocks: ApiMocks = {
   "GET /health": json({ status: "ok", version: "0.0.0" }),
   "GET /assistant/status": json({ connected: true, source: "user" }),
   "GET /connectors": json(CONNECTORS),
+  // Held: an answer makes the page run Apple's own script with a false token.
+  "GET /connectors/apple_music/musickit-config": pending(),
   "GET /connectors/{service}/play-polling": json({
     enabled: true,
     interval_minutes: 30,
@@ -219,6 +221,8 @@ export const serviceMocks: ApiMocks = {
   } satisfies PlayPollingResponse),
   "GET /imports/checkpoints": json(CHECKPOINTS),
   "GET /sync/targets": json(SYNC_TARGETS),
+  // A running operation's stream stays open.
+  "GET /operations/{operation_id}/progress": pending(),
   // The app-wide badge asks for `status=running`: no run is, so it stays hidden.
   "GET /operation-runs": ({ query }) => {
     const status = query.get("status");

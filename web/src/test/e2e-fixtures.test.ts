@@ -53,6 +53,20 @@ describe("page fixtures", () => {
   });
 });
 
+describe("error scenarios", () => {
+  it("never answer with a 5xx, which the app retries before it shows an error", () => {
+    const retried = SCENARIOS.filter(({ mocks }) =>
+      Object.values(mocks ?? {}).some(
+        (mock) =>
+          typeof mock !== "function" &&
+          mock.kind === "json" &&
+          mock.status >= 500,
+      ),
+    );
+    expect(retried.map((s) => s.name)).toEqual([]);
+  });
+});
+
 describe("a long playlist", () => {
   it("arrives whole when the page asks for no limit, with no repeated track", async () => {
     const mocks = playlistDetail([], makeEntries(5000));

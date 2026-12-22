@@ -4,6 +4,7 @@ import {
   expectAccessible,
   expectNoSideScroll,
   expectNothingMoved,
+  openPage,
 } from "./helpers";
 
 /** A check that never fails is worse than none, so each one meets a bad page. */
@@ -62,4 +63,34 @@ test.describe("Design checks", () => {
       ),
     ).rejects.toThrow(/watched elements/);
   });
+
+  test("a check waits for a workflow graph that is still zooming", async ({
+    page,
+  }) => {
+    await show(page, '<p class="react-flow__viewport">Graph</p>');
+    // One second of zoom, driven by script as React Flow drives it.
+    await page.evaluate(() => {
+      const graph = document.querySelector<HTMLElement>(
+        ".react-flow__viewport",
+      );
+      let step = 0;
+      const timer = setInterval(() => {
+        step += 1;
+        graph?.setAttribute("style", `margin-left: ${step * 10}px`);
+        if (step === 20) clearInterval(timer);
+      }, 50);
+    });
+    const graph = page.locator(".react-flow__viewport");
+
+    // The first measurement must already see the zoom's last position.
+    await expectNothingMoved(page, graph, () =>
+      expect(graph).toHaveAttribute("style", "margin-left: 200px"),
+    );
+  });
+});
+
+test("openPage fails on an API call that has no mock", async ({ page }) => {
+  await expect(
+    openPage(page, { path: "/settings/tags", theme: "dark", mocks: {} }),
+  ).rejects.toThrow(/GET \/tags/);
 });

@@ -39,7 +39,8 @@ await openPage(page, {
 - An endpoint is spelled as in `openapi.json`, without `/api/v1`. The Vitest file
   `src/test/e2e-fixtures.test.ts` fails on one that the API doesn't have.
 - An answer is `json`, `errorRes`, `pending`, `sse`, `paged`, or a function of the
-  request (`fixtures/route-mock.ts`). An unmocked call gets a 404.
+  request (`fixtures/route-mock.ts`). A call with no mock gets a 404,
+  and fails `openPage`; to expect a 404, mock it with `errorRes`.
 - `playlistDetail([], makeEntries(5000))` makes a playlist of any size.
 
 `helpers.ts` holds `openPage` and the design checks: `expectAccessible`,

@@ -18,7 +18,14 @@ import { formatArtists } from "../../src/lib/format";
 import type { SSEEventPayloads } from "../../src/lib/sse-types";
 import type { PlaylistChanges } from "../../src/lib/workflow-config";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
-import { type ApiMocks, json, paged, type SSEFrame } from "./route-mock";
+import {
+  type ApiMocks,
+  errorRes,
+  json,
+  type Mock,
+  paged,
+  type SSEFrame,
+} from "./route-mock";
 import { LIBRARY } from "./tracks";
 
 export const WF_A = fixtureId("workflow", 1);
@@ -235,7 +242,23 @@ const SCHEDULES: ScheduleListItem[] = [
     last_error: "Spotify token expired.",
     consecutive_failures: 2,
   }),
+  schedule(3, {
+    target_type: "sync",
+    workflow_id: null,
+    sync_target: "lastfm:plays",
+    target_label: "Last.fm plays",
+    schedule_type: "daily",
+    day_of_week: null,
+    next_run_at: daysAgo(-0.75),
+    last_run_at: hoursAgo(6),
+  }),
 ];
+
+/** The API answers 404 for a target that has no schedule. */
+const syncSchedule: Mock = ({ params }) => {
+  const found = SCHEDULES.find((s) => s.sync_target === params.target_id);
+  return found ? json(found) : errorRes(404, "NOT_FOUND", "No schedule");
+};
 
 const RUNS: WorkflowRunSummarySchema[] = (
   ["completed", "failed", "completed", "cancelled", "completed"] as const
@@ -349,5 +372,6 @@ export const workflowMocks: ApiMocks = {
   "GET /workflows/{workflow_id}/runs/{run_id}": json(COMPLETED_RUN),
   "GET /workflows/{workflow_id}/schedule": json(SCHEDULES[0]),
   "GET /workflows/{workflow_id}/versions": json(VERSIONS),
+  "GET /sync/schedules/{target_id}": syncSchedule,
   "GET /schedules": json({ data: SCHEDULES } satisfies ScheduleListResponse),
 };

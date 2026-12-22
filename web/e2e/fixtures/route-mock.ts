@@ -154,9 +154,11 @@ function fulfill(
  *
  * Returns `idle`, which waits until the page has started and finished no request
  * for 500 ms. Unlike `networkidle`, it ignores the calls that a mock holds open,
- * so it also settles a loading state.
+ * so it also settles a loading state. `unmocked` lists the calls that found no
+ * mock, so far.
  */
 export async function installApi(page: Page, mocks: ApiMocks) {
+  const unmocked: string[] = [];
   const inFlight = new Set<Request>();
   let quietSince = Date.now();
   const finish = (request: Request) => {
@@ -172,11 +174,10 @@ export async function installApi(page: Page, mocks: ApiMocks) {
     // From here on the mock decides how long the answer takes.
     finish(request);
     const { pathname, searchParams } = new URL(request.url());
-    const { mock, params } = matchMock(
-      mocks,
-      request.method(),
-      pathname.slice(API_PREFIX.length),
-    ) ?? { mock: UNMOCKED, params: {} };
+    const path = pathname.slice(API_PREFIX.length);
+    const match = matchMock(mocks, request.method(), path);
+    if (!match) unmocked.push(`${request.method()} ${path}`);
+    const { mock, params } = match ?? { mock: UNMOCKED, params: {} };
     const res =
       typeof mock === "function"
         ? await mock({
@@ -189,6 +190,7 @@ export async function installApi(page: Page, mocks: ApiMocks) {
   });
 
   return {
+    unmocked,
     idle: async () => {
       while (inFlight.size > 0 || Date.now() - quietSince < 500) {
         await new Promise((resolve) => setTimeout(resolve, 50));

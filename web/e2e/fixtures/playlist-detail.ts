@@ -243,6 +243,6 @@ export const syncDialogStates = {
   noop: syncDialog(json(makePreview({ tracks_unchanged: 50 }))),
   "preview-loading": syncDialog(pending()),
   "preview-error": syncDialog(
-    errorRes(500, "PREVIEW_FAILED", "Preview failed"),
+    errorRes(400, "PREVIEW_FAILED", "Preview failed"),
   ),
 } satisfies Record<string, ApiMocks>;
