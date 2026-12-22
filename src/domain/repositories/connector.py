@@ -458,10 +458,9 @@ class ConnectorRepositoryProtocol(Protocol):
             mapping_id: Database ID of the mapping to update.
             new_track_id: Target canonical track ID.
             origin: New origin value (e.g., "manual_override").
-            user_id: Ownership scope. Required rather than inferred: PDR-002
-                records the Neon owner role as BYPASSRLS in production, so the
-                WHERE clause this builds is the isolation that actually runs,
-                not a second opinion on RLS.
+            user_id: Ownership scope. Required rather than inferred: the
+                WHERE clause this builds is the isolation, and RLS is only its
+                backstop.
 
         Returns:
             Updated TrackMapping entity.

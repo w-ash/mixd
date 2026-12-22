@@ -35,14 +35,14 @@ async def _reap_dead_operation_runs() -> None:
 
     Interface merely wires the tick; the staleness rule, age bound, and the
     deliberate absence of a heartbeat column live in
-    ``application/services/operation_run_reaper.py``. Data access goes through
-    ``execute_use_case`` like any other lifespan row work.
+    ``application/services/operation_run_reaper.py``. It runs as the table owner,
+    because the runs belong to every user.
     """
     try:
-        from src.application.runner import execute_use_case
         from src.application.services.operation_run_reaper import reap_dead_runs
+        from src.application.system_runner import execute_system_use_case
 
-        reaped = await execute_use_case(reap_dead_runs)
+        reaped = await execute_system_use_case(reap_dead_runs)
         if reaped:
             logger.warning("Reaped operation runs from a dead process", count=reaped)
     except Exception as e:

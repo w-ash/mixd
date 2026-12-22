@@ -117,7 +117,7 @@ def _refuse_default_user_on_remote(uid: str) -> None:
         f"{host!r}. {uid!r} is local-dev only — writing it to a hosted "
         f"database creates a tenant nobody owns. Set MIXD_USER_ID to the "
         f"account you mean, or point DATABASE_URL at localhost. "
-        f"(Cross-tenant maintenance should declare system_context().)"
+        f"(Background work with no user should declare system_context().)"
     )
 
 

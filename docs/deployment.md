@@ -131,11 +131,11 @@ Row-level security filters rows only when the app's role cannot bypass it, so pr
 | Secret | Role | Used by |
 |---|---|---|
 | `DATABASE_URL` | `mixd_app`, no `BYPASSRLS`, pooled host | The app |
-| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs |
+| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs, and the work that must see every user's rows: the startup run reaper, the deploy busy gate, `mixd admin reset`, and the cross-user scripts |
 
 Without `MIGRATION_DATABASE_URL`, everything uses `DATABASE_URL`. If that is the owner, the app works but the policies filter nothing, and startup logs `Row-level security is NOT enforcing`.
 
-`alembic` refuses to run as a role that does not own the schema, so a release with a missing `MIGRATION_DATABASE_URL` stops before it deploys.
+If `DATABASE_URL` is `mixd_app` and `MIGRATION_DATABASE_URL` is missing, nothing deploys until you set it: `alembic` refuses to run as a role that does not own the schema, and the busy gate reports `busy: true` with a `busy_probe_error`, because it cannot see the runs.
 
 Migration 063 grants table access to the `mixd_readwrite` group role, for current tables and for every table that the same owner creates later. The login role gets its access by joining the group.
 

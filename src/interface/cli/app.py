@@ -139,15 +139,9 @@ def _check_user_has_data() -> None:
     if not user_id or user_id == BusinessLimits.DEFAULT_USER_ID:
         return
 
-    from src.config.settings import get_sync_database_url
+    from src.interface.cli.sync_db import read_as_user
 
-    db_url = get_sync_database_url()
-    if not db_url:
-        return
-
-    import psycopg
-
-    with psycopg.connect(db_url, autocommit=True) as conn:
+    with read_as_user(user_id) as conn:
         row = conn.execute(
             "SELECT count(*) FROM tracks WHERE user_id = %s", (user_id,)
         ).fetchone()

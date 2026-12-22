@@ -98,9 +98,8 @@ async def _find_stranded(since: datetime | None, user: str) -> list[DBConnectorP
     """Return ``user``'s connector_plays with no ``play_sources`` membership edge.
 
     The tenant predicate is explicit and load-bearing. This function used to
-    rely on ``user_context`` + RLS alone — but per PDR-002 the Neon role owns
-    the tables and carries ``BYPASSRLS``, so in production the policies do not
-    run and an unscoped scan sees every tenant. On 2026-08-20 that swept 34
+    rely on ``user_context`` + RLS alone — but under a role that bypasses
+    the policies an unscoped scan sees every tenant. On 2026-08-20 that swept 34
     rows belonging to ``default`` into a run for another user and re-resolved
     them onto *that* user's tracks, re-creating the cross-tenant ledger state
     the mistenancy repair had just removed. RLS is defence in depth here, never

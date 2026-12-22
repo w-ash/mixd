@@ -94,7 +94,7 @@ from src.domain.matching.recording_identity import (
     describe_track,
     describes_same_recording,
 )
-from src.infrastructure.persistence.database import get_session
+from src.infrastructure.persistence.database.system_engine import get_system_session
 
 # An ISRC is CC-XXX-YY-NNNNN once punctuation is stripped: 2-char country,
 # 3-char registrant, 2-digit year of reference, 5-digit designation code.
@@ -654,7 +654,7 @@ async def main() -> None:
     if "--user-id" in args:
         user_id = args[args.index("--user-id") + 1]
 
-    async with get_session() as session:
+    async with get_system_session() as session:
         groups = await load_groups(session, user_id)
         pairs = await load_cross_tenant_pairs(session, user_id)
 

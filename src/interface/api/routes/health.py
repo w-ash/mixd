@@ -72,8 +72,8 @@ async def _probe_busy() -> dict[str, bool | int | str]:
     reaper-dead (see ``count_running_runs``), and release.yml warns when the
     gate passes with a nonzero stale count.
     """
-    from src.application.runner import execute_use_case
     from src.application.services.operation_run_reaper import count_running_runs
+    from src.application.system_runner import execute_system_use_case
     from src.interface.api.services.import_queue import (
         any_queue_undrained,
         uploads_streaming,
@@ -84,7 +84,7 @@ async def _probe_busy() -> dict[str, bool | int | str]:
     queue_pending = any_queue_undrained()
     streaming = uploads_streaming()
     try:
-        counts = await execute_use_case(count_running_runs)
+        counts = await execute_system_use_case(count_running_runs)
     except Exception as exc:
         # Two distinct failure modes, two distinct answers. An UNREACHABLE
         # endpoint means the app is not serving, so it cannot be importing —

@@ -578,9 +578,8 @@ class ResolutionNegativeRepository(
         rows: ``uq_track_mappings_live_connector`` admits one live mapping per
         (user, connector track, connector).
 
-        Scoped by ``user_id`` in the WHERE clause rather than relying on RLS —
-        PDR-002 records the Neon owner role as BYPASSRLS in production, so RLS
-        is inert there and this predicate is the actual isolation.
+        Scoped by ``user_id`` in the WHERE clause rather than relying on RLS,
+        which is only the backstop.
         """
         if connector_track_ids is not None and not connector_track_ids:
             return []

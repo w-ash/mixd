@@ -39,12 +39,24 @@ class TestResetRemoteGuard:
     @pytest.fixture
     def truncate(self):
         with patch(
-            "src.application.runner.execute_use_case", new_callable=AsyncMock
+            "src.application.system_runner.execute_system_use_case",
+            new_callable=AsyncMock,
         ) as mock:
             yield mock
 
     def test_refuses_remote_database(self, monkeypatch, truncate):
         monkeypatch.setenv("DATABASE_URL", _NEON)
+
+        result = runner.invoke(app, ["admin", "reset", "--yes"])
+
+        assert result.exit_code == 1
+        assert "Refusing to reset" in result.output
+        truncate.assert_not_awaited()
+
+    def test_refuses_when_only_the_owner_url_is_remote(self, monkeypatch, truncate):
+        # The reset runs as the owner, so the owner's host is the one at risk.
+        monkeypatch.setenv("DATABASE_URL", _LOCAL)
+        monkeypatch.setenv("MIGRATION_DATABASE_URL", _NEON)
 
         result = runner.invoke(app, ["admin", "reset", "--yes"])
 

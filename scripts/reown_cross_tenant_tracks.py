@@ -159,8 +159,8 @@ RLS
 This operation is inherently cross-tenant: the UPDATE reads a row under one
 tenant and writes it under another. A single-tenant ``FOR ALL`` policy applies
 its ``USING`` expression as ``WITH CHECK`` too, so under an RLS-*enforced* role
-no statement here can succeed — by design. It works today only because
-``neondb_owner`` has BYPASSRLS (PDR-002), and every statement therefore carries
+no statement here can succeed — by design. It therefore connects as
+the table owner (``get_system_session``), and every statement carries
 an explicit ``user_id`` predicate as the actual isolation.
 
 Dry-run by default — prints the full plan without writing. Pass ``--apply``.
@@ -193,7 +193,6 @@ from src.domain.matching.recording_identity import (
 )
 from src.domain.repositories.resolution import SupersessionEdge
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import (
     DBMatchReview,
     DBResolutionNegative,
@@ -201,6 +200,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackMapping,
     DBTrackMetric,
 )
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import (
     statement_timeout_context,
     user_context,
@@ -1286,7 +1286,7 @@ async def merge_pair(
 async def _run_merge_mode(*, user: str, from_tenant: str | None, apply: bool) -> None:
     """Plan — and with ``--apply --merge``, execute — the cross-tenant merges."""
     with user_context(user):
-        async with get_session() as session:
+        async with get_system_session() as session:
             pairs = await discover_merge_pairs(
                 session, user=user, from_tenant=from_tenant
             )
@@ -1319,7 +1319,7 @@ async def _run_merge_mode(*, user: str, from_tenant: str | None, apply: bool) ->
 
     for pair in mergeable:
         with user_context(user):
-            async with get_session() as session:
+            async with get_system_session() as session:
                 uow = get_unit_of_work(session)
                 counts = await merge_pair(session, uow, pair)
                 await uow.commit()
@@ -1339,7 +1339,7 @@ async def _run(*, user: str, from_tenant: str | None, apply: bool, merge: bool) 
     # Discovery is inherently cross-tenant (it compares two tenants' rows), so
     # it runs under the target's context and relies on the explicit predicates.
     with user_context(user):
-        async with get_session() as session:
+        async with get_system_session() as session:
             tracks = await discover(session, user=user, from_tenant=from_tenant)
     logger.info(
         "Cross-tenant tracks discovered",
@@ -1362,7 +1362,7 @@ async def _run(*, user: str, from_tenant: str | None, apply: bool, merge: bool) 
         by_owner.setdefault(track.owner, []).append(track.track_id)
 
     with user_context(user):
-        async with get_session() as session:
+        async with get_system_session() as session:
             for owner, ids in sorted(by_owner.items()):
                 straddling = await straddling_chain_edges(
                     session, owner=owner, track_ids=ids
@@ -1384,7 +1384,7 @@ async def _run(*, user: str, from_tenant: str | None, apply: bool, merge: bool) 
     else:
         for owner, ids in sorted(by_owner.items()):
             with user_context(owner):
-                async with get_session() as session:
+                async with get_system_session() as session:
                     counts = await reown(session, user=user, owner=owner, track_ids=ids)
             logger.info("Re-own complete", from_tenant=owner, to_user=user, **counts)
             if counts.get("tracks", 0) != len(ids):

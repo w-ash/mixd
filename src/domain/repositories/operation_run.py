@@ -105,17 +105,12 @@ class OperationRunRepositoryProtocol(Protocol):
     ) -> Awaitable[list[OperationRun]]:
         """Rows still ``running`` whose ``started_at`` precedes ``cutoff`` — all users.
 
-        The one cross-user read on this table: the startup reaper
-        (``operation_run_reaper``) and the pre-deploy busy gate ask a
+        This and the two counts below read every user's runs: the startup
+        reaper (``operation_run_reaper``) and the pre-deploy busy gate ask a
         process-level question ("is anything in flight on this machine?"),
-        not a tenant one. ``cutoff = now`` is the degenerate case meaning
-        "every running row", which is how the busy gate counts in-flight
-        work with the same query the reaper filters by age.
-
-        Requires the connection role to bypass RLS (Neon's owner role has
-        BYPASSRLS — migration 035 documents that posture): under a future
-        non-bypass role this query would silently see only the ambient
-        ``app.user_id``'s rows.
+        not a tenant one. Call all three through ``system_runner``, as the
+        table owner. The app's role sees one user's rows, so there the answer
+        would be wrong.
         """
         ...
 
@@ -128,8 +123,7 @@ class OperationRunRepositoryProtocol(Protocol):
         :meth:`list_running_started_before` is capped by its ``limit``, so
         enough stale rows could truncate a live run out of the count and let a
         deploy land mid-import. The reaper keeps the list method (it needs the
-        rows to finalize). Same cross-user/BYPASSRLS posture as
-        :meth:`list_running_started_before`.
+        rows to finalize).
         """
         ...
 
@@ -140,6 +134,6 @@ class OperationRunRepositoryProtocol(Protocol):
         busy gate excludes these rows as reaper-dead (the deploy it guards is
         the restart that reaps them), and this count is what lets the gate
         report the exclusion — ``stale_running_operation_runs`` in the health
-        probe — instead of hiding it. Same cross-user/BYPASSRLS posture.
+        probe — instead of hiding it.
         """
         ...

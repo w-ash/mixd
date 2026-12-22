@@ -550,6 +550,9 @@ ignore_imports = [
     "src.application.runner -> src.infrastructure.persistence.database.db_connection",
     "src.application.runner -> src.infrastructure.persistence.database.user_context",
     "src.application.runner -> src.infrastructure.persistence.repositories.factories",
+    # The same bridge for work that spans every user, on the table owner's engine.
+    "src.application.system_runner -> src.infrastructure.persistence.database.system_engine",
+    "src.application.system_runner -> src.infrastructure.persistence.repositories.factories",
     # application-patterns.md: the `metric_config` protocol's concrete provider,
     # imported inside the function that needs it. It lives once, beside the
     # protocol it provides, so every consumer — a call-site construction or an
@@ -664,7 +667,25 @@ ignore_imports = [
     "src.interface.api.app -> src.infrastructure.persistence.database.rls_check",
 ]
 
-# Sixth contract, v0.11.3 Tidal churn defense: the hand-written models derived
+# The owner's engine bypasses every row-level security policy, so each module in
+# src/ that can reach it is named here. A new caller needs a reason to see all
+# users' rows. The first three use the runner; the runner alone opens the engine
+# (the interface contract above refuses that import to the others).
+[[tool.importlinter.contracts]]
+name = "Only the reaper, the busy gate and the admin reset run as the table owner"
+type = "protected"
+protected_modules = [
+    "src.application.system_runner",
+    "src.infrastructure.persistence.database.system_engine",
+]
+allowed_importers = [
+    "src.interface.api.app",
+    "src.interface.api.routes.health",
+    "src.interface.cli.admin_commands",
+    "src.application.system_runner",
+]
+
+# v0.11.3 Tidal churn defense: the hand-written models derived
 # from the vendored, SHA-pinned Tidal OpenAPI spec live in one isolated module
 # (`tidal/oas_models.py`) that only the Tidal connector package may import.
 # Tidal revises its API in place, so wire-format shapes must never leak past

@@ -13,8 +13,8 @@ artists, so the default listing does not aggregate the whole library.
 Everything else about the page (probe row, NULL tail) is the same code the
 track listing pages with.
 
-Every query names ``user_id`` in its WHERE clause: RLS is inert in production
-(PDR-002), so repository scoping *is* the tenant isolation.
+Every query names ``user_id`` in its WHERE clause: repository scoping is the
+tenant isolation, and RLS is only its backstop.
 """
 
 from collections.abc import Callable, Mapping, Sequence

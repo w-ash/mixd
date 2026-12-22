@@ -184,8 +184,7 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
         """All-user ``running`` rows started before ``cutoff``, oldest first.
 
         Cross-user by design (no ``user_id`` predicate) — see the protocol
-        docstring for the reaper/busy-gate rationale and the BYPASSRLS
-        dependency. Oldest-first so a capped batch reaps the longest-dead
+        docstring for the reaper/busy-gate rationale. Oldest-first so a capped batch reaps the longest-dead
         rows before the freshest ones.
         """
         stmt = (
@@ -207,8 +206,7 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
         A SQL ``count(*)``, not a fetch-and-count: the busy gate needs one
         integer covering every live run, and hydrating capped batches to
         produce it both truncates (a live run past the cap goes uncounted) and
-        wastes the round-trip. Cross-user / BYPASSRLS posture as
-        ``list_running_started_before``.
+        wastes the round-trip.
         """
         return await self._count_running(self.model_class.started_at >= cutoff)
 
@@ -218,8 +216,7 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
 
         The complementary window to ``count_running_started_since`` — the
         rows the busy gate EXCLUDES as reaper-dead, counted so the gate can
-        report what it excluded instead of silently ignoring it. Same
-        cross-user / BYPASSRLS posture.
+        report what it excluded instead of silently ignoring it.
         """
         return await self._count_running(self.model_class.started_at < cutoff)
 

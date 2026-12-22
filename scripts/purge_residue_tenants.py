@@ -54,7 +54,7 @@ Together those are exhaustive over the FK graph: anything CASCADE-reachable is
 *in* the closure and answered by (1), anything else that points into it is
 answered by (2).
 
-**RLS is configured on every tenant table and enforced on none.** v0.10.3.6: a
+**The table owner bypasses RLS, so RLS isolates nothing here.** v0.10.3.6: a
 repair script that leaned on the session for tenant isolation reattached 34 rows
 to the wrong account in production. Every statement here carries its own
 explicit tenancy predicate; nothing is left to the session. And because that
@@ -382,7 +382,7 @@ def assert_undeclared_by_value_columns_are_none(conn: Conn) -> None:
 def assert_rows_are_fully_visible(conn: Conn) -> None:
     """Refuse unless this role sees every row of every table in scope.
 
-    RLS is enabled and FORCEd on 24 prod tables, and the pooled connection sets
+    RLS is enabled and FORCEd on every tenant table, and this connection sets
     no ``app.user_id``. A role without BYPASSRLS therefore sees a *filtered*
     database — and referential actions run as the table owner and ignore RLS
     entirely, so the cascade would take rows the safety check could not see.
@@ -1235,7 +1235,7 @@ def _open_transaction(conn: Conn, *, read_only: bool, tenant: str) -> None:
 
 
 def _run(tenant: str, backup: Path | None, apply: bool, stale_days: int) -> int:
-    from src.config.settings import database_host_and_mode, get_database_url
+    from src.config.settings import database_host_and_mode, get_owner_database_url
 
     if tenant not in _KNOWN_RESIDUE:
         raise PurgeRefusedError(
@@ -1262,7 +1262,7 @@ def _run(tenant: str, backup: Path | None, apply: bool, stale_days: int) -> int:
             f"overwriting the first backup with the third loses it silently."
         )
 
-    db_url = get_database_url()
+    db_url = get_owner_database_url()
     if not db_url:
         raise PurgeRefusedError("no database URL resolved — set DATABASE_URL.")
     host, mode = database_host_and_mode(db_url)

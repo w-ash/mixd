@@ -69,9 +69,8 @@ class RelinkConnectorTrackUseCase:
 
             # 3. Move the mapping (resets is_primary to False). ``user_id`` is
             # redundant with the ``require_owned_mapping`` check above and is
-            # passed anyway: PDR-002 records that the Neon owner role has
-            # BYPASSRLS, so RLS is inert in production and the repository's own
-            # WHERE clause is the isolation rather than a second opinion on it.
+            # passed anyway: the repository's own WHERE clause is the isolation,
+            # and RLS is only its backstop.
             await connector_repo.update_mapping_track(
                 command.mapping_id,
                 command.new_track_id,

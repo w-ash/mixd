@@ -1301,9 +1301,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                  -- track_mappings carries its own user_id, so without this
                  -- two tenants' mappings on the same pair of tracks pair up
                  -- and the merge stamps a cross-tenant superseded_by_id.
-                 -- RLS does not backstop it: PDR-002 records that the Neon
-                 -- owner role has BYPASSRLS, so this predicate *is* the
-                 -- isolation, not defense in depth.
+                 -- This predicate is the isolation, and RLS is only its backstop.
                  AND loser.user_id = winner.user_id
                 WHERE loser.track_id = :from_id AND winner.track_id = :to_id
                   AND loser.superseded_at IS NULL

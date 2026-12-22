@@ -193,9 +193,8 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
         Grouped by owner because a batch may span users — the same reason
         ``MappingRepository.record_assertion`` groups its assertions.
         Reading the tenant off the first candidate checked everyone else's
-        pairs against the wrong owner, and with RLS inert in production
-        (PDR-002: the Neon owner role has BYPASSRLS) that is not an error but a
-        silently empty answer — the rejection is ignored and the pair the user
+        pairs against the wrong owner, which is not an error but a silently
+        empty answer — the rejection is ignored and the pair the user
         already refused gets proposed again.
         """
         candidates = list(matches.values())

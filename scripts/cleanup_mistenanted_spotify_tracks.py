@@ -83,11 +83,9 @@ Deliberately kept, in full:
   (``candidate_track_id IS NULL``), so they name no mistenanted canonical and
   their backoff clocks stay honest across the re-import.
 
-Correctness holds with and without BYPASSRLS: every mutating statement carries
-an explicit ``user_id`` predicate, and each phase runs under the
-``user_context`` whose tenant it touches (tracks live under ``default``, the
-ledger under ``--user``), so an RLS-enforced role sees exactly the rows the
-predicates name. The one deliberate exception is the phase-3 third-tenant
+The script connects as the table owner (``get_system_session``), which bypasses
+RLS, so every mutating statement carries an explicit ``user_id`` predicate. The
+one deliberate exception is the phase-3 third-tenant
 guard, which drops the predicate to see tenants the operator never named —
 see ``_pointing_count_stmt``.
 
@@ -112,7 +110,6 @@ import typer
 
 from src.config import get_logger, setup_script_logger
 from src.config.constants import BusinessLimits
-from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
@@ -129,6 +126,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPreference,
     DBTrackTag,
 )
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import (
     statement_timeout_context,
     user_context,
@@ -196,7 +194,7 @@ async def _sum_over_batches(
 ) -> int:
     """Run one COUNT per id batch and sum — the single counting shape."""
     total = 0
-    async with get_session() as session:
+    async with get_system_session() as session:
         for batch in batched(ids, BATCH_SIZE, strict=False):
             total += (await session.execute(count_stmt(batch))).scalar_one()
     return total
@@ -209,7 +207,7 @@ async def _enumerate_candidates(
 
     Runs under the 'default' context — the rows live under that tenant.
     """
-    async with get_session() as session:
+    async with get_system_session() as session:
         rows = (
             await session.execute(
                 select(DBTrack.id, DBTrack.created_at)
@@ -315,7 +313,7 @@ async def _reset_resolutions(user: str, track_ids: Sequence[UUID]) -> int:
     guard, which refuses the delete and names the tenants to re-run for.
     """
     total = 0
-    async with get_session() as session:
+    async with get_system_session() as session:
         for batch in batched(track_ids, BATCH_SIZE, strict=False):
             result = await session.execute(
                 update(DBConnectorPlay)
@@ -390,7 +388,7 @@ async def _pointing_tenant_ids(track_ids: Sequence[UUID]) -> list[str]:
     phase-3 refusal message.
     """
     tenants: set[str] = set()
-    async with get_session() as session:
+    async with get_system_session() as session:
         for batch in batched(track_ids, BATCH_SIZE, strict=False):
             for stmt in (
                 select(DBConnectorPlay.user_id)
@@ -616,7 +614,7 @@ async def _run(
     # 051 made these rows a hard blocker, and the operator has to consent to
     # their deletion; discovering that after the ledger reset would leave the
     # database half-repaired for no reason.
-    async with get_session() as session:
+    async with get_system_session() as session:
         mapping_ids = await candidate_mapping_ids(session, track_ids)
         event_named = (
             await events_naming_mappings(session, mapping_ids) if mapping_ids else []
@@ -690,7 +688,7 @@ async def _run(
     # Phase 3 — delete the mappings explicitly, then the tracks (tenant:
     # default); CASCADE clears everything that is not a mapping.
     with user_context(MISTENANTED_TENANT):
-        async with get_session() as session:
+        async with get_system_session() as session:
             mappings_deleted, deleted = await delete_mappings_and_tracks(
                 session, track_ids, mapping_ids, window_start
             )

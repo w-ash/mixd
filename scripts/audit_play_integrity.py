@@ -27,7 +27,7 @@ from sqlalchemy.engine.row import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import setup_script_logger
-from src.infrastructure.persistence.database import get_session
+from src.infrastructure.persistence.database.system_engine import get_system_session
 
 # Pair an API observation with the nearest Last.fm scrobble of the same listen.
 # ±10 min is deliberately far wider than any plausible clock skew: the point is
@@ -902,8 +902,8 @@ async def check_census(session: AsyncSession) -> CheckResult:
 
     The before/after substrate for at-scale imports: run once against the
     frozen pre-import Neon branch, again after the import, and diff. Counts
-    are cross-tenant whenever the connection role holds BYPASSRLS (Neon's
-    ``neondb_owner`` does) — which is what a census wants; the per-user
+    are cross-tenant, because the checks run as the table owner — which is what
+    a census wants; the per-user
     breakdown makes tenancy explicit instead of trusting RLS to scope it.
     """
     counts = await _census_rows(session, _CENSUS_COUNTS_QUERY)
@@ -991,7 +991,7 @@ async def main() -> None:
             return
         selected = [name]
 
-    async with get_session() as session:
+    async with get_system_session() as session:
         for name in selected:
             _render(await CHECKS[name](session))
 

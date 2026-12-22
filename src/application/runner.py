@@ -1,8 +1,9 @@
 """Use case runner with session/UoW lifecycle management.
 
-Provides a single entry point for executing use cases with proper database
-session and unit-of-work wiring. Both CLI (via run_async) and FastAPI
-(via Depends) should use this runner — zero business logic duplication.
+The entry point for executing use cases with proper database session and
+unit-of-work wiring. Both CLI (via run_async) and FastAPI (via Depends) should
+use this runner — zero business logic duplication. Work that must see every
+user's rows uses ``system_runner`` instead.
 """
 
 from collections.abc import Awaitable, Callable
@@ -24,16 +25,15 @@ async def execute_use_case[TResult](
     factory function, and returns the result. Session is committed on success,
     rolled back on failure.
 
-    When ``user_id`` is provided (API path), sets the ContextVar that feeds
-    the ``after_begin`` event handler — this calls ``SET LOCAL app.user_id``
-    on the PostgreSQL transaction for RLS enforcement.  When ``None`` (CLI
-    path), the ContextVar stays at its default (``"default"``).
+    When ``user_id`` is provided, sets the ContextVar that feeds the
+    ``after_begin`` event handler — this calls ``SET LOCAL app.user_id``
+    on the PostgreSQL transaction for RLS enforcement.  ``None`` is for
+    background work on tables that have no policy, such as schedules.
 
     Args:
         use_case_factory: Async callable that receives a UoW and returns a result.
             Typically constructs and executes a use case.
-        user_id: Neon Auth ``sub`` claim from the route handler, or ``None``
-            for CLI callers.
+        user_id: The acting user, or ``None`` for background work that has none.
         rollback: When ``False``, an exception closes the session without an
             explicit ``rollback()`` first. Only ``services/run_lifecycle.py``
             wants this: it writes terminal run status *during* failure
@@ -70,9 +70,10 @@ async def execute_use_case[TResult](
             if user_id is not None:
                 _ = stack.enter_context(user_context(user_id))
             else:
-                # No user_id means cross-tenant maintenance (the sweeper, the
-                # run reaper) — already the documented contract here. Declaring
-                # it lets the session layer refuse an *accidental* default-user
+                # No user_id means cross-tenant work on tables that have no
+                # row-level security policy (the sweeper, the scheduler); work on
+                # a table with one goes through ``system_runner``. Declaring it
+                # lets the session layer refuse an *accidental* default-user
                 # transaction without also refusing these.
                 _ = stack.enter_context(system_context())
             if statement_timeout is not None:

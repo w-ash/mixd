@@ -1096,8 +1096,7 @@ class TrackConnectorRepository:
         its pre-flip state (v0.10.0 hit exactly this on plays).
 
         ``user_id`` is required, with no "scope it if you happen to have one"
-        escape: per PDR-002 the Neon owner role has BYPASSRLS in production, so
-        this WHERE clause — not RLS — is the isolation that actually runs, and
+        escape: this WHERE clause is the isolation, RLS is only its backstop, and
         a fetch-then-act helper that can be called unscoped is one refactor
         away from being called unscoped somewhere it matters.
         """
@@ -1240,9 +1239,8 @@ class TrackConnectorRepository:
         ``user_id`` scopes both lookups the same way ``get_mapping_by_id`` and
         ``delete_mapping`` are scoped (see ``_live_mapping_row``). The sole
         caller already validates ownership via ``require_owned_mapping``, so
-        this is not the only guard — but PDR-002 records the Neon owner role as
-        BYPASSRLS in production, and a move that can be issued unscoped should
-        not be reachable just because today's caller happens to check first.
+        this is not the only guard — but RLS is only a backstop, and a move
+        that can be issued unscoped should not be reachable just because today's caller happens to check first.
         """
         row = await self._live_mapping_row(mapping_id, user_id=user_id)
         if row is None:

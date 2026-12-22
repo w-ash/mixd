@@ -17,7 +17,7 @@ import typer
 from src.application.use_cases.repair_missing_primaries import (
     RepairMissingPrimariesResult,
 )
-from src.config.settings import database_host_and_mode, get_database_url
+from src.config.settings import database_host_and_mode, get_owner_database_url
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import get_cli_user_id, handle_cli_error
 from src.interface.cli.console import brand_status, get_console
@@ -48,7 +48,10 @@ def reset(
     Refuses a remote database unless ``--remote-ok`` names its host. The reset
     runs without a user, so the default-user guard does not apply to it.
     """
-    host, mode = database_host_and_mode(get_database_url())
+    try:
+        host, mode = database_host_and_mode(get_owner_database_url())
+    except ValueError as e:
+        handle_cli_error(e, "Refusing to reset")
     if mode == "remote" and remote_ok != host:
         console.print(
             f"[red]Refusing to reset the remote database at {host}.[/red]\n"
@@ -78,13 +81,13 @@ def reset(
 
 async def _truncate_all():
     """Run the reset use case."""
-    from src.application.runner import execute_use_case
+    from src.application.system_runner import execute_system_use_case
     from src.application.use_cases.reset_database import (
         ResetDatabaseCommand,
         ResetDatabaseUseCase,
     )
 
-    return await execute_use_case(
+    return await execute_system_use_case(
         lambda uow: ResetDatabaseUseCase().execute(ResetDatabaseCommand(), uow)
     )
 

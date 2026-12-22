@@ -8,6 +8,8 @@ allowing us to debug why specific tracks are failing to match with external serv
 import asyncio
 from pathlib import Path
 import sys
+from typing import Annotated
+from uuid import UUID
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -25,16 +27,19 @@ from src.domain.entities.track import Track, TrackList
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.lastfm import LastFMConnector
 from src.infrastructure.persistence.database.db_connection import get_session
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 
 console = Console()
 logger = get_logger(__name__)
 
 
-async def _load_and_show_track(uow: UnitOfWorkProtocol, track_id: int) -> Track:
+async def _load_and_show_track(
+    uow: UnitOfWorkProtocol, track_id: UUID, user_id: str
+) -> Track:
     """Load a canonical track and print its metadata + connector mappings."""
     track_repo = uow.get_track_repository()
-    track = await track_repo.get_by_id(track_id)
+    track = await track_repo.get_track_by_id(track_id, user_id=user_id)
 
     console.print(
         f"✅ Found track: [green]{track.title}[/green] by [green]{track.artists_display}[/green]"
@@ -45,9 +50,9 @@ async def _load_and_show_track(uow: UnitOfWorkProtocol, track_id: int) -> Track:
         console.print(f"   Duration: [dim]{track.duration_ms}ms[/dim]")
 
     # Show existing connector mappings
-    if track.connector_track_ids:
+    if track.connector_track_identifiers:
         console.print("   Existing connectors:")
-        for connector, ext_id in track.connector_track_ids.items():
+        for connector, ext_id in track.connector_track_identifiers.items():
             console.print(f"     • [cyan]{connector}[/cyan]: {ext_id}")
     else:
         console.print("   [dim]No existing connector mappings[/dim]")
@@ -132,7 +137,9 @@ async def _run_and_show_matching(
         console.print("\n[red]❌ No identity mappings found[/red]")
 
 
-async def debug_track_matching(track_id: int, connector_name: str = "lastfm") -> None:
+async def debug_track_matching(
+    track_id: UUID, user_id: str, connector_name: str = "lastfm"
+) -> None:
     """Debug track matching for a specific canonical track ID."""
     console.print(
         f"\n[bold blue]🔍 Debugging track matching for ID {track_id} with {connector_name}[/bold blue]\n"
@@ -144,7 +151,7 @@ async def debug_track_matching(track_id: int, connector_name: str = "lastfm") ->
         # Step 1: Load the track from database
         console.print("[yellow]Step 1: Loading track from database...[/yellow]")
         try:
-            track = await _load_and_show_track(uow, track_id)
+            track = await _load_and_show_track(uow, track_id, user_id)
         except Exception as e:
             console.print(f"❌ Failed to load track: [red]{e}[/red]")
             return
@@ -171,6 +178,7 @@ async def debug_track_matching(track_id: int, connector_name: str = "lastfm") ->
         try:
             tracklist = TrackList(tracks=[track])
             command = MatchAndIdentifyTracksCommand(
+                user_id=user_id,
                 tracklist=tracklist,
                 connector=connector_name,
                 connector_instance=connector_instance,
@@ -195,12 +203,16 @@ async def debug_track_matching(track_id: int, connector_name: str = "lastfm") ->
 
 
 def main(
-    track_id: int = typer.Argument(..., help="Canonical track ID to test matching for"),
+    track_id: Annotated[
+        UUID, typer.Argument(help="Canonical track ID to test matching for")
+    ],
+    user: Annotated[str, typer.Option(help="The user who owns the track")],
     connector: str = typer.Option("lastfm", help="Connector to test (default: lastfm)"),
 ) -> None:
     """Debug track matching pipeline for a specific canonical track ID."""
     setup_script_logger("debug_track_matching")
-    asyncio.run(debug_track_matching(track_id, connector))
+    with user_context(user):
+        asyncio.run(debug_track_matching(track_id, user, connector))
 
 
 if __name__ == "__main__":

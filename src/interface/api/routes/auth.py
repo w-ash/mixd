@@ -72,7 +72,7 @@ async def _create_state(
     # their context — a bare session rides the default-user contextvar, which
     # the session layer refuses against a remote database (v0.10.4.1 guard).
     # The opportunistic prune shares this transaction (RLS context is fixed at
-    # BEGIN); prod connects with BYPASSRLS, and api/app.py's startup prune
+    # BEGIN); oauth_states has no policy, and api/app.py's startup prune
     # remains the global sweep.
     with user_context(user_id):
         async with get_session() as session:
