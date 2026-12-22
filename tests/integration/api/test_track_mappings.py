@@ -47,11 +47,11 @@ async def _create_track_with_mapping(
             await uow.commit()
 
             mappings = await connector_repo.get_full_mappings_for_track(
-                saved.id, user_id="default"
+                saved.id, user_id=TEST_USER_ID
             )
             return saved.id, mappings[0]["mapping_id"]
 
-    return await execute_use_case(_create)
+    return await execute_use_case(_create, user_id=TEST_USER_ID)
 
 
 async def _add_stale_id_mapping(track_id: UUID, external_id: str) -> UUID:
@@ -91,7 +91,7 @@ async def _add_spotify_mapping(
                 if m["connector_track_id"] == external_id
             )
 
-    return await execute_use_case(_add)
+    return await execute_use_case(_add, user_id=TEST_USER_ID)
 
 
 async def _create_bare_track(
@@ -114,7 +114,7 @@ async def _create_bare_track(
             await uow.commit()
             return saved.id
 
-    return await execute_use_case(_create)
+    return await execute_use_case(_create, user_id=TEST_USER_ID)
 
 
 class TestRelinkMappingEndpoint:

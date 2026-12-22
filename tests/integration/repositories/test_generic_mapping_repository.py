@@ -47,8 +47,9 @@ from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingShape,
 )
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
+from tests.fixtures.tenants import TEST_USER_ID, as_owner
 
-_USER = "artist-probe"
+_USER = TEST_USER_ID
 _OTHER_USER = "artist-probe-other"
 
 
@@ -121,16 +122,18 @@ class ArtistMappingProbeRepository(
 
 @async_fixture
 async def repo(db_session: AsyncSession) -> AsyncIterator[ArtistMappingProbeRepository]:
-    conn = await db_session.connection()
-    await conn.run_sync(_ProbeBase.metadata.create_all)
+    async with as_owner(db_session):
+        conn = await db_session.connection()
+        await conn.run_sync(_ProbeBase.metadata.create_all)
     try:
         yield ArtistMappingProbeRepository(db_session)
     finally:
         # The savepoint rollback undoes the DDL too; the explicit drop is for
         # the case where it does not run (a transaction left aborted mid-test).
         with suppress(Exception):
-            conn = await db_session.connection()
-            await conn.run_sync(_ProbeBase.metadata.drop_all)
+            async with as_owner(db_session):
+                conn = await db_session.connection()
+                await conn.run_sync(_ProbeBase.metadata.drop_all)
 
 
 def _row(

@@ -4,13 +4,8 @@ Covers ``ConnectorTrackPlayRepository.bulk_insert_connector_plays``, which
 streams rows through ``COPY`` into a per-transaction staging table and then
 moves them across with ``INSERT ... SELECT ... ON CONFLICT DO NOTHING``.
 
-What is deliberately *not* covered here: Row-Level Security enforcement.
-testcontainers connects as a superuser and the test schema comes from
-``metadata.create_all()``, which never emits ``CREATE POLICY`` — so no policy
-exists to enforce. What these tests do prove is the input to that policy: every
-row lands stamped with its own tenant's ``user_id``, and user-scoped reads see
-only their own. (RLS rejection of a cross-tenant row through this exact code
-path was verified separately against a real policy and a non-superuser role.)
+Every row must land stamped with its own tenant's ``user_id``, and user-scoped
+reads must see only their own.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -26,8 +21,9 @@ from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
-USER_A: Final = "copy-tenant-a"
+USER_A: Final = TEST_USER_ID
 USER_B: Final = "copy-tenant-b"
 
 _EPOCH: Final = datetime(2019, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -304,6 +300,7 @@ class TestCopyBulkInsertEdgeCases:
         assert len(await _stored(db_session, user_id=USER_A)) == 1
 
 
+@pytest.mark.owner_role(PREDICATE)
 class TestCopyBulkInsertTenancy:
     """Every streamed row keeps the tenant stamp its entity carried."""
 

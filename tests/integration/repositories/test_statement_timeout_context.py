@@ -32,7 +32,6 @@ _CONNECTION_DEFAULT_AS_SHOWN = "30s"
 @async_fixture
 async def bulk_sessions(
     postgres_url: str,
-    _init_test_schema: None,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Production session factory on a production engine.
 

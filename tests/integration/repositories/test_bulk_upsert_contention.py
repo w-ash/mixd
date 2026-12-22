@@ -18,12 +18,18 @@ import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.repositories.errors import LOCK_NOT_AVAILABLE, postgres_sqlstate
 from src.infrastructure.persistence.database.db_connection import create_session_factory
 from src.infrastructure.persistence.database.models import DBTrack
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
 from tests.fixtures import TEST_USER_ID
@@ -66,16 +72,17 @@ def _entity(isrc: str, title: str) -> dict[str, object]:
 @async_fixture
 async def concurrent_sessions(
     postgres_url: str,
-    _init_test_schema: None,
+    _test_engine: AsyncEngine,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """A factory whose sessions really do run in separate transactions."""
     engine = create_async_engine(postgres_url)
     try:
-        yield create_session_factory(engine)
+        with user_context(_USER):
+            yield create_session_factory(engine)
     finally:
         # A fallback-path test may leave committed-by-flush rows behind if a
         # future regression stops rolling back; sweep the probe user either way.
-        async with engine.begin() as conn:
+        async with _test_engine.begin() as conn:
             _ = await conn.execute(
                 sa.text("DELETE FROM tracks WHERE user_id = :uid"), {"uid": _USER}
             )

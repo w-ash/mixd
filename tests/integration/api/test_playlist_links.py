@@ -10,11 +10,11 @@ from uuid import UUID, uuid4
 
 import httpx2
 
-from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBPlaylistMapping,
 )
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from tests.fixtures import TEST_USER_ID
 from tests.fixtures.factories import nonexistent_id
 
@@ -33,7 +33,7 @@ async def _seed_link(client: httpx2.AsyncClient) -> tuple[str, str]:
 
     # Seed connector playlist + mapping directly (no real Spotify needed)
     uid = uuid4().hex[:8]
-    async with get_session() as session:
+    async with get_system_session() as session:
         db_cp = DBConnectorPlaylist(
             connector_name="spotify",
             connector_playlist_identifier=f"sp_{uid}",

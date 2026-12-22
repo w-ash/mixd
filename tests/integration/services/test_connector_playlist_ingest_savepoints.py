@@ -50,13 +50,15 @@ from src.domain.entities import ArtistCredit, ConnectorArtistCredit, ConnectorTr
 from src.domain.entities.track import Track
 from src.domain.repositories.errors import LOCK_NOT_AVAILABLE, postgres_sqlstate
 from src.infrastructure.persistence.database.models import DBTrack
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.ingest_lock import (
     ingest_lock_keys,
 )
+from tests.fixtures.tenants import TEST_USER_ID
 
-USER = "default"
+USER = TEST_USER_ID
 CONNECTOR = "spotify"
 
 
@@ -444,15 +446,16 @@ class TestTheTwoWritersSerialize:
 
     @async_fixture
     async def concurrent_sessions(
-        self, postgres_url: str, _init_test_schema: None
+        self, postgres_url: str, _test_engine: AsyncEngine
     ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         """A factory whose sessions really do run in separate transactions."""
         engine = create_async_engine(postgres_url)
         try:
-            yield async_sessionmaker(engine, expire_on_commit=False)
+            with user_context(_SERIALIZATION_USER):
+                yield async_sessionmaker(engine, expire_on_commit=False)
         finally:
             # Only writer A commits; sweep its rows either way.
-            async with engine.begin() as conn:
+            async with _test_engine.begin() as conn:
                 _ = await conn.execute(
                     text("DELETE FROM tracks WHERE user_id = :uid"),
                     {"uid": _SERIALIZATION_USER},

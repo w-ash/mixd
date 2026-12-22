@@ -29,6 +29,7 @@ from tests.fixtures import TEST_USER_ID
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("app_database")
 class TestLastfmImportE2E:
     """End-to-end tests for complete LastFM import workflow."""
 
@@ -97,7 +98,7 @@ class TestLastfmImportE2E:
                 command = ImportTracksCommand(
                     service="lastfm",
                     mode="incremental",
-                    user_id="e2e_test_user",
+                    user_id=TEST_USER_ID,
                     from_date=datetime(2024, 1, 1, tzinfo=UTC),
                     to_date=datetime(2024, 1, 2, tzinfo=UTC),
                 )
@@ -143,7 +144,7 @@ class TestLastfmImportE2E:
             command = ImportTracksCommand(
                 service="lastfm",
                 mode="incremental",
-                user_id="error_test_user",
+                user_id=TEST_USER_ID,
                 from_date=datetime(2024, 1, 1, tzinfo=UTC),
                 to_date=datetime(2024, 1, 2, tzinfo=UTC),
             )
@@ -182,7 +183,7 @@ class TestLastfmImportE2E:
             command = ImportTracksCommand(
                 service="lastfm",
                 mode="incremental",
-                user_id="empty_test_user",
+                user_id=TEST_USER_ID,
                 from_date=datetime(2024, 1, 1, tzinfo=UTC),
                 to_date=datetime(2024, 1, 2, tzinfo=UTC),
             )
@@ -254,7 +255,7 @@ class TestLastfmImportE2E:
                 command = ImportTracksCommand(
                     service="lastfm",
                     mode="incremental",
-                    user_id="checkpoint_test_user",
+                    user_id=TEST_USER_ID,
                     from_date=datetime(2024, 2, 15, tzinfo=UTC),
                     to_date=datetime(2024, 2, 16, tzinfo=UTC),
                 )
@@ -267,7 +268,7 @@ class TestLastfmImportE2E:
                 assert result.operation_result.summary_metrics.get("errors") == 0
                 checkpoint = (
                     await unit_of_work.get_checkpoint_repository().get_sync_checkpoint(
-                        "checkpoint_test_user", "lastfm", "plays"
+                        TEST_USER_ID, "lastfm", "plays"
                     )
                 )
                 assert checkpoint is not None
@@ -278,7 +279,7 @@ class TestLastfmImportE2E:
                 incremental_command = ImportTracksCommand(
                     service="lastfm",
                     mode="incremental",
-                    user_id="checkpoint_test_user",
+                    user_id=TEST_USER_ID,
                     # No dates - should use checkpoint
                 )
 

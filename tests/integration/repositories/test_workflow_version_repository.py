@@ -14,13 +14,14 @@ from src.infrastructure.persistence.repositories.workflow.versions import (
     WorkflowVersionRepository,
 )
 from tests.fixtures import make_workflow_def
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _create_parent_workflow(db_session) -> Workflow:
     """Create and persist a parent workflow, returning the saved domain entity."""
     repo = WorkflowRepository(db_session)
     return await repo.save_workflow(
-        Workflow(user_id="default", definition=make_workflow_def())
+        Workflow(user_id=TEST_USER_ID, definition=make_workflow_def())
     )
 
 
@@ -109,13 +110,13 @@ class TestListVersions:
         workflow_repo = WorkflowRepository(db_session)
         wf_a = await workflow_repo.save_workflow(
             Workflow(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 definition=make_workflow_def(id="wf-a", name="Workflow A"),
             )
         )
         wf_b = await workflow_repo.save_workflow(
             Workflow(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 definition=make_workflow_def(id="wf-b", name="Workflow B"),
             )
         )
@@ -209,13 +210,13 @@ class TestDeleteVersionsForWorkflow:
         workflow_repo = WorkflowRepository(db_session)
         wf_a = await workflow_repo.save_workflow(
             Workflow(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 definition=make_workflow_def(id="wf-a", name="Workflow A"),
             )
         )
         wf_b = await workflow_repo.save_workflow(
             Workflow(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 definition=make_workflow_def(id="wf-b", name="Workflow B"),
             )
         )

@@ -9,6 +9,7 @@ projection, and out through the track repository's domain mapping.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import delete as sa_delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,12 +21,13 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.plays import TrackPlayRepository
 from tests.fixtures import make_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 _BASE = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
 
 
 async def _seed_track(
-    session: AsyncSession, *, user_id: str = "default", title: str | None = None
+    session: AsyncSession, *, user_id: str = TEST_USER_ID, title: str | None = None
 ) -> Track:
     track = await TrackRepository(session).save_track(
         make_track(id=None, title=title or f"Agg {uuid4().hex[:8]}", user_id=user_id)
@@ -39,7 +41,7 @@ async def _insert_plays(
     track_id: UUID,
     played_ats: list[datetime],
     *,
-    user_id: str = "default",
+    user_id: str = TEST_USER_ID,
 ) -> None:
     plays = [
         TrackPlay(track_id=track_id, user_id=user_id, played_at=at, service="lastfm")
@@ -71,7 +73,7 @@ class TestRecomputeDirect:
 
         affected = await TrackPlayRepository(
             db_session
-        ).recompute_track_play_aggregates([track.id], user_id="default")
+        ).recompute_track_play_aggregates([track.id], user_id=TEST_USER_ID)
 
         assert affected == 1
         assert await _stored_aggregates(db_session, track.id) == (
@@ -87,13 +89,13 @@ class TestRecomputeDirect:
         assert track.id is not None
         await _insert_plays(db_session, track.id, [_BASE, _BASE + timedelta(hours=1)])
         repo = TrackPlayRepository(db_session)
-        _ = await repo.recompute_track_play_aggregates([track.id], user_id="default")
+        _ = await repo.recompute_track_play_aggregates([track.id], user_id=TEST_USER_ID)
 
         _ = await db_session.execute(
             sa_delete(DBTrackPlay).where(DBTrackPlay.track_id == track.id)
         )
         affected = await repo.recompute_track_play_aggregates(
-            [track.id], user_id="default"
+            [track.id], user_id=TEST_USER_ID
         )
 
         assert affected == 1
@@ -108,7 +110,7 @@ class TestRecomputeDirect:
 
         affected = await TrackPlayRepository(
             db_session
-        ).recompute_track_play_aggregates([track.id], user_id="default")
+        ).recompute_track_play_aggregates([track.id], user_id=TEST_USER_ID)
 
         assert affected == 0
         assert await _stored_aggregates(db_session, track.id) == (0, None, None)
@@ -116,14 +118,14 @@ class TestRecomputeDirect:
     async def test_empty_track_ids_is_a_noop(self, db_session: AsyncSession) -> None:
         affected = await TrackPlayRepository(
             db_session
-        ).recompute_track_play_aggregates([], user_id="default")
+        ).recompute_track_play_aggregates([], user_id=TEST_USER_ID)
         assert affected == 0
 
     async def test_none_rederives_whole_library_matching_group_by(
         self, db_session: AsyncSession
     ) -> None:
         """``track_ids=None`` must converge on exactly a fresh GROUP BY."""
-        user = f"TEST_agg_lib_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
         played_a = await _seed_track(db_session, user_id=user)
         played_b = await _seed_track(db_session, user_id=user)
         stale = await _seed_track(db_session, user_id=user)
@@ -175,6 +177,7 @@ class TestRecomputeDirect:
         )
         assert await _stored_aggregates(db_session, stale.id) == (0, None, None)
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session: AsyncSession) -> None:
         """Neither the count nor the zero-out arm may cross tenants."""
         user_a = f"TEST_agg_a_{uuid4().hex[:8]}"
@@ -232,7 +235,7 @@ class TestAggregatesThroughProjection:
         )
 
     async def test_projection_sets_aggregates(self, db_session: AsyncSession) -> None:
-        user = f"TEST_agg_proj_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await _seed_track(db_session, user_id=user)
         assert track.id is not None
@@ -253,7 +256,7 @@ class TestAggregatesThroughProjection:
         self, db_session: AsyncSession
     ) -> None:
         """Re-pointing a play must zero the old track and set the new one."""
-        user = f"TEST_agg_move_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         old = await _seed_track(db_session, user_id=user)
         new = await _seed_track(db_session, user_id=user)
@@ -295,7 +298,7 @@ class TestDomainEntityExposure:
         assert track.id is not None
         await _insert_plays(db_session, track.id, [_BASE, _BASE + timedelta(days=2)])
         _ = await TrackPlayRepository(db_session).recompute_track_play_aggregates(
-            [track.id], user_id="default"
+            [track.id], user_id=TEST_USER_ID
         )
 
         # The recompute is a Core UPDATE — expire the identity map so the

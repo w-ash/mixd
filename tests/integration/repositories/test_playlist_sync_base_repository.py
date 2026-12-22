@@ -40,7 +40,7 @@ async def _make_link(session: AsyncSession) -> UUID:
     session.add_all([playlist, connector_playlist])
     await session.flush()
     mapping = DBPlaylistMapping(
-        user_id="default",
+        user_id=TEST_USER_ID,
         playlist_id=playlist.id,
         connector_name="spotify",
         connector_playlist_id=connector_playlist.id,
@@ -55,7 +55,7 @@ async def _make_link(session: AsyncSession) -> UUID:
 def _base(link_id: UUID, *, snapshot: str) -> PlaylistSyncBase:
     return PlaylistSyncBase(
         link_id=link_id,
-        user_id="default",
+        user_id=TEST_USER_ID,
         connector_name="spotify",
         connector_playlist_identifier="ext1",
         base_snapshot_id=snapshot,

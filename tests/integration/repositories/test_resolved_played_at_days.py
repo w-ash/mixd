@@ -11,9 +11,12 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Final
 from uuid import uuid4
 
+import pytest
+
 from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _play(played_at: datetime, *, user_id: str, index: int) -> ConnectorTrackPlay:
@@ -37,7 +40,7 @@ class TestResolvedPlayedAtDays:
     async def test_returns_ascending_distinct_days_of_resolved_rows_only(
         self, db_session
     ):
-        user_id = f"TEST_days_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_play_repository()
         track = await uow.get_track_repository().save_track(
@@ -74,7 +77,7 @@ class TestResolvedPlayedAtDays:
     async def test_day_boundary_is_utc_not_the_stored_offset(self, db_session):
         """A play at 20:30-05:00 is 01:30 UTC the NEXT day — the projection's
         chunk cores are UTC midnights, so the query must agree."""
-        user_id = f"TEST_days_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_play_repository()
         track = await uow.get_track_repository().save_track(
@@ -99,6 +102,7 @@ class TestResolvedPlayedAtDays:
             date(2024, 6, 16)
         ]
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_the_asking_tenant(self, db_session):
         user_a = f"TEST_days_{uuid4().hex[:8]}"
         user_b = f"TEST_days_{uuid4().hex[:8]}"

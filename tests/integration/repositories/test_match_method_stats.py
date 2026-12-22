@@ -91,7 +91,7 @@ class TestMatchMethodStatsEmpty:
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
 
-        result = await repo.get_match_method_stats(user_id="default")
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID)
 
         assert result == []
 
@@ -112,7 +112,7 @@ class TestMatchMethodStatsAggregation:
 
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
-        result = await repo.get_match_method_stats(user_id="default")
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID)
 
         # Should have 2 groups
         assert len(result) == 2
@@ -156,7 +156,7 @@ class TestMatchMethodStatsRecentWindow:
 
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
-        result = await repo.get_match_method_stats(user_id="default", recent_days=30)
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID, recent_days=30)
 
         assert len(result) == 1
         assert result[0]["total_count"] == 3
@@ -179,7 +179,7 @@ class TestMatchMethodStatsConfidence:
 
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
-        result = await repo.get_match_method_stats(user_id="default")
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID)
 
         assert len(result) == 1
         row = result[0]
@@ -209,7 +209,7 @@ class TestMatchMethodStatsBands:
 
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
-        result = await repo.get_match_method_stats(user_id="default")
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID)
 
         assert len(result) == 1
         row = result[0]
@@ -231,7 +231,7 @@ class TestMatchMethodStatsBands:
 
         uow = get_unit_of_work(db_session)
         repo = uow.get_connector_repository()
-        result = await repo.get_match_method_stats(user_id="default")
+        result = await repo.get_match_method_stats(user_id=TEST_USER_ID)
 
         assert len(result) == 2
         by_method = {row["match_method"]: row for row in result}

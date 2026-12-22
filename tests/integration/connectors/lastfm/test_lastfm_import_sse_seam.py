@@ -80,6 +80,7 @@ class _FakeResolver:
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("app_database")
 class TestWebImportPersistsBothPlayKinds:
     """The data-loss regression for the v0.8.5 SSE-seam inversion."""
 
@@ -94,7 +95,7 @@ class TestWebImportPersistsBothPlayKinds:
     async def test_two_phase_import_under_bound_emitter_creates_track_plays(
         self, unit_of_work, db_session, test_data_tracker
     ):
-        user_id = f"seam_user_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
 
         # Seed a real track so the resolved TrackPlay's FK is satisfiable.
         from src.domain.entities import ArtistCredit, Track

@@ -4,76 +4,33 @@ Provides an httpx2.AsyncClient wired to the FastAPI app via ASGITransport,
 with an isolated PostgreSQL test database for full request → response testing.
 """
 
-from collections.abc import AsyncGenerator, Generator, Iterator
+from collections.abc import AsyncGenerator, Iterator
 import contextlib
-import os
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import patch
 
 import httpx2
+import psycopg
 import pytest
 
 from src.domain.entities.connector import ConnectorDescriptor
 from src.infrastructure.connectors.discovery import discover_connectors
-from src.infrastructure.persistence.database.db_connection import (
-    reset_engine_cache,
-)
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.interface.api.app import create_app
+from src.interface.api.deps import get_current_user_id
 import src.interface.api.routes.workflows as _workflows_mod
 import src.interface.api.services.import_queue as _import_queue_mod
 import src.interface.api.services.sse_operations as _sse_operations_mod
 import src.interface.api.services.workflow_execution as _workflow_execution_mod
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _noop_launch(_name: str, _coro_factory: object, **_kwargs: object) -> None:
     """No-op stub — never invokes the factory, so no coroutines are created."""
 
 
-@contextlib.contextmanager
-def _stub_launch_background(*modules: Any) -> Generator[None]:
-    """Replace ``launch_background`` on each route module with a no-op for the duration.
-
-    Each module imports ``launch_background`` by-value via
-    ``from ... import launch_background`` — so stubbing must target the
-    module's own binding at every usage site, not the source module.
-
-    The seam-level helper ``launch_sse_operation`` in ``sse_operations``
-    fronts the imports / connectors / playlist-assignments / playlist-sync
-    routes, so stubbing there covers them all at once. ``workflows`` (preview
-    kickoff), ``workflow_execution`` (run kickoff, via ``launch_workflow_run``)
-    and ``import_queue`` (the queue drain task) are the remaining direct
-    callers and each need their own stub. Tests that need the import queue to
-    actually drain restore the real function on the relevant modules — see
-    ``_drain_import_queues_for_real`` in ``test_imports.py``.
-    """
-    originals = [(m, m.launch_background) for m in modules]
-    for m, _ in originals:
-        m.launch_background = _noop_launch
-    try:
-        yield
-    finally:
-        for m, original in originals:
-            m.launch_background = original
-
-
-@contextlib.contextmanager
-def _test_db_env(postgres_url: str) -> Generator[None]:
-    """Swap DATABASE_URL to the test container and reset engine cache on exit."""
-    original_db_url = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = postgres_url
-    reset_engine_cache()
-    try:
-        yield
-    finally:
-        reset_engine_cache()
-        if original_db_url:
-            os.environ["DATABASE_URL"] = original_db_url
-
-
-# Auth/identity tables are preserved across tests so the "default" user
-# context (and any cached OAuth state) survives. Every other table is
+# Auth/identity tables are preserved across tests so any cached OAuth state
+# survives. Every other table is
 # derived from SQLAlchemy metadata, so a new domain table is picked up
 # automatically — v0.7.7's ``operation_runs`` was originally missed from
 # a hand-maintained list and silently leaked rows across tests.
@@ -93,19 +50,18 @@ def _build_truncate_all() -> str:
     return f"TRUNCATE TABLE {', '.join(targets)} CASCADE"
 
 
-async def _truncate_all_tables() -> None:
-    """Truncate all tables in the test database for isolation.
+@pytest.fixture
+def empty_database(app_database: None, owner_url: str) -> Iterator[None]:
+    """The app's database, with every table truncated before AND after the test.
 
-    Must be called inside a ``_test_db_env`` context so ``get_engine()``
-    returns the engine pointed at the test database.  Reuses the cached
-    engine instead of creating (and disposing) a throwaway one per call.
+    API tests commit directly via the real stack, so savepoint rollback doesn't
+    apply here. Truncating afterwards prevents data from leaking into repository
+    tests that share the same xdist worker. Only the owner can truncate.
     """
-    from sqlalchemy import text
-
-    from src.infrastructure.persistence.database.db_connection import get_engine
-
-    async with get_engine().begin() as conn:
-        await conn.execute(text(_build_truncate_all()))
+    with psycopg.connect(owner_url.replace("+psycopg", ""), autocommit=True) as owner:
+        owner.execute(_build_truncate_all())
+        yield
+        owner.execute(_build_truncate_all())
 
 
 def valid_workflow_definition() -> dict:
@@ -135,47 +91,56 @@ async def create_workflow(client: httpx2.AsyncClient) -> str:
     return resp.json()["id"]
 
 
+@contextlib.asynccontextmanager
+async def client_for(user_id: str) -> AsyncGenerator[httpx2.AsyncClient]:
+    """An HTTP client whose requests come from ``user_id``."""
+    app = create_app()
+    app.dependency_overrides[get_current_user_id] = lambda: user_id
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
 @pytest.fixture
-async def client(
-    postgres_url: str,
-    _init_test_schema: None,
-) -> AsyncGenerator[httpx2.AsyncClient]:
-    """Async HTTP client backed by the test PostgreSQL database.
+def stub_background_launches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Never start the background task behind a route.
 
-    Sets up the global DATABASE_URL to point at the test container so
-    API endpoints exercise the full stack (routes → use cases → real repos → DB).
+    Each module imports ``launch_background`` by-value, so the stub targets the
+    binding at every usage site. The seam-level helper ``launch_sse_operation``
+    in ``sse_operations`` fronts the imports / connectors / playlist-assignments
+    / playlist-sync routes; ``workflows`` (preview kickoff),
+    ``workflow_execution`` (run kickoff) and ``import_queue`` (the drain task)
+    are the remaining direct callers. A test that needs the import queue to
+    drain sets the real function back through the same ``monkeypatch`` — see
+    ``_drain_import_queues_for_real`` in ``test_imports.py``.
 
-    Truncates all tables before AND after each test — API tests commit
-    directly via the real stack, so savepoint rollback doesn't apply here.
-    Post-test truncation prevents data from leaking into repository tests
-    that share the same xdist worker.
-
-    Restores the shared operation slots on exit. The launch stub drops the
-    background tasks that release them (preview kickoff, import-queue drain),
-    so a claim made during the test otherwise counts against the 429 cap for
-    every later test on the worker.
+    Restores the shared operation slots on exit. The stub drops the background
+    tasks that release them, so a claim made during the test otherwise counts
+    against the 429 cap for every later test on the worker.
     """
     slots_before = set(_sse_operations_mod._active_operations)
-    with _test_db_env(postgres_url):
-        await _truncate_all_tables()
+    for module in (
+        _sse_operations_mod,
+        _workflows_mod,
+        _workflow_execution_mod,
+        _import_queue_mod,
+    ):
+        monkeypatch.setattr(module, "launch_background", _noop_launch)
+    yield
+    _sse_operations_mod._active_operations.intersection_update(slots_before)
 
-        try:
-            with _stub_launch_background(
-                _sse_operations_mod,
-                _workflows_mod,
-                _workflow_execution_mod,
-                _import_queue_mod,
-            ):
-                app = create_app()
-                transport = httpx2.ASGITransport(app=app)
-                async with httpx2.AsyncClient(
-                    transport=transport, base_url="http://test"
-                ) as c:
-                    yield c
-        finally:
-            _sse_operations_mod._active_operations.intersection_update(slots_before)
 
-        await _truncate_all_tables()
+@pytest.fixture
+async def client(
+    empty_database: None, stub_background_launches: None
+) -> AsyncGenerator[httpx2.AsyncClient]:
+    """Async HTTP client for ``TEST_USER_ID``, backed by the test database.
+
+    API endpoints exercise the full stack (routes → use cases → real repos →
+    DB), on the app's own database role.
+    """
+    async with client_for(TEST_USER_ID) as c:
+        yield c
 
 
 @pytest.fixture
@@ -241,8 +206,7 @@ def mock_connector_provider() -> Iterator[dict[str, object]]:
 
 @pytest.fixture
 async def mcp_enabled_app(
-    postgres_url: str,
-    _init_test_schema: None,
+    empty_database: None,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The full app with the remote-MCP surface (v0.9.5) enabled.
@@ -275,25 +239,22 @@ async def mcp_enabled_app(
     monkeypatch.setattr(settings.mcp_oauth, "resource_uri", "http://localhost/mcp")
     monkeypatch.setattr(settings.mcp_oauth, "issuer", "")
     monkeypatch.setattr(settings.server, "allowed_emails", "")
-    with _test_db_env(postgres_url):
-        await _truncate_all_tables()
-        app = create_app()
-        manager = app.state.mcp_session_manager
-        assert manager is not None
+    app = create_app()
+    manager = app.state.mcp_session_manager
+    assert manager is not None
 
-        started = asyncio.Event()
-        stop = asyncio.Event()
+    started = asyncio.Event()
+    stop = asyncio.Event()
 
-        async def _run_manager() -> None:
-            async with manager.run():
-                started.set()
-                await stop.wait()
+    async def _run_manager() -> None:
+        async with manager.run():
+            started.set()
+            await stop.wait()
 
-        runner = asyncio.create_task(_run_manager())
-        await started.wait()
-        try:
-            yield app
-        finally:
-            stop.set()
-            await runner
-            await _truncate_all_tables()
+    runner = asyncio.create_task(_run_manager())
+    await started.wait()
+    try:
+        yield app
+    finally:
+        stop.set()
+        await runner

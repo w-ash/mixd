@@ -22,16 +22,14 @@ Marked ``slow``: spins a dedicated container and runs the chain to 049 first.
 
 from datetime import UTC, datetime
 import json
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "049_tracks_user_normalized"
 _HEAD = "050_play_exclusion_reason"
 
@@ -41,23 +39,6 @@ _USER = "test-user"
 _SPOTIFY_ID = "4iV5W9uYEdYUVa79Axb7Rh"
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _insert_known_track(conn: sa.Connection) -> None:
@@ -153,7 +134,7 @@ def _reasons(engine: sa.Engine) -> dict[uuid.UUID, str | None]:
 
 
 def test_050_separates_skips_from_genuine_resolution_failures(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)

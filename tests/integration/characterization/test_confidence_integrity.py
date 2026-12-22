@@ -52,7 +52,7 @@ class TestReingestRecordsFreshnessNotConfidence:
 
         ct = _connector_track("sp_bump_001")
         tracks = await TrackResolutionService().ingest(
-            "spotify", [ct], uow, user_id="default"
+            "spotify", [ct], uow, user_id=TEST_USER_ID
         )
         track_id = tracks[0].id
 
@@ -70,7 +70,9 @@ class TestReingestRecordsFreshnessNotConfidence:
         await db_session.flush()
 
         # Re-encounter the same connector track.
-        await TrackResolutionService().ingest("spotify", [ct], uow, user_id="default")
+        await TrackResolutionService().ingest(
+            "spotify", [ct], uow, user_id=TEST_USER_ID
+        )
 
         row = (
             await db_session.execute(

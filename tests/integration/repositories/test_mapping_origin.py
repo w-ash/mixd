@@ -9,6 +9,7 @@ Tests that manual_override mappings are protected during:
 from datetime import UTC, datetime
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.persistence.database.models import DBTrackMapping
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 async def _create_track_with_mapping(
@@ -43,7 +45,7 @@ async def _create_track_with_mapping(
         connector,
         [connector_track],
         uow,
-        user_id="default",
+        user_id=TEST_USER_ID,
     )
     track_id = tracks[0].id
     assert track_id is not None
@@ -97,7 +99,9 @@ class TestIngestSkipsManualOverride:
             raw_metadata={},
             last_updated=datetime.now(UTC),
         )
-        await TrackResolutionService().ingest("spotify", [ct], uow, user_id="default")
+        await TrackResolutionService().ingest(
+            "spotify", [ct], uow, user_id=TEST_USER_ID
+        )
 
         result = await db_session.execute(
             select(
@@ -130,7 +134,9 @@ class TestIngestSkipsManualOverride:
             raw_metadata={},
             last_updated=datetime.now(UTC),
         )
-        await TrackResolutionService().ingest("spotify", [ct], uow, user_id="default")
+        await TrackResolutionService().ingest(
+            "spotify", [ct], uow, user_id=TEST_USER_ID
+        )
 
         result = await db_session.execute(
             select(DBTrackMapping.confidence, DBTrackMapping.last_seen_at).where(
@@ -162,7 +168,9 @@ class TestIngestSkipsManualOverride:
             raw_metadata={},
             last_updated=datetime.now(UTC),
         )
-        await TrackResolutionService().ingest("spotify", [ct], uow, user_id="default")
+        await TrackResolutionService().ingest(
+            "spotify", [ct], uow, user_id=TEST_USER_ID
+        )
 
         result = await db_session.execute(
             select(DBTrackMapping.last_seen_at).where(DBTrackMapping.id == mapping_id)
@@ -206,6 +214,7 @@ class TestMapTracksSkipsManualOverride:
         assert row.confidence == 80
         assert row.origin == "manual_override"
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_users_override_on_a_shared_connector_track_is_not_a_guard(
         self, db_session: AsyncSession
     ):

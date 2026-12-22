@@ -18,27 +18,17 @@ from pydantic import SecretStr
 import pytest
 
 from src.config.settings import settings
-from src.interface.api.app import create_app
-from src.interface.api.deps import get_current_user_id
 import src.interface.api.routes.assistant as assistant_route
-from tests.integration.api.conftest import _test_db_env
+from tests.integration.api.conftest import client_for
 
 _VALID_KEY = "sk-ant-api03-test0000000000000000000000"
 
 
 @pytest.fixture
-async def user_client(
-    postgres_url: str,
-    _init_test_schema: None,
-) -> AsyncGenerator[httpx2.AsyncClient]:
+async def user_client(app_database: None) -> AsyncGenerator[httpx2.AsyncClient]:
     """An httpx2 client acting as a fresh, unique user (isolated credential row)."""
-    with _test_db_env(postgres_url):
-        app = create_app()
-        uid = f"assist-{uuid.uuid4().hex[:12]}"
-        app.dependency_overrides[get_current_user_id] = lambda: uid
-        transport = httpx2.ASGITransport(app=app)
-        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
-            yield c
+    async with client_for(f"assist-{uuid.uuid4().hex[:12]}") as c:
+        yield c
 
 
 @pytest.fixture(autouse=True)

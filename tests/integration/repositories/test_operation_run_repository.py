@@ -12,12 +12,14 @@ Covers the audit-log contract:
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.persistence.repositories.operation_run import (
     OperationRunRepository,
 )
 from tests.fixtures import make_operation_run
+from tests.fixtures.tenants import PREDICATE, RUNS_AS_OWNER, TEST_USER_ID
 
 
 class TestCreateAndRead:
@@ -72,20 +74,21 @@ class TestCreateAndRead:
         self, db_session: AsyncSession
     ) -> None:
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice")
+        run = make_operation_run(user_id=TEST_USER_ID)
         await repo.create(run)
 
-        fetched = await repo.get_by_id_for_user(run.id, user_id="alice")
+        fetched = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
 
         assert fetched is not None
         assert fetched.id == run.id
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_get_by_id_for_user_returns_none_for_non_owner(
         self, db_session: AsyncSession
     ) -> None:
         """Critical: 404 for non-owner avoids row-existence leak."""
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice")
+        run = make_operation_run(user_id=TEST_USER_ID)
         await repo.create(run)
 
         fetched = await repo.get_by_id_for_user(run.id, user_id="bob")
@@ -96,7 +99,7 @@ class TestCreateAndRead:
         self, db_session: AsyncSession
     ) -> None:
         repo = OperationRunRepository(db_session)
-        fetched = await repo.get_by_id_for_user(uuid7(), user_id="alice")
+        fetched = await repo.get_by_id_for_user(uuid7(), user_id=TEST_USER_ID)
         assert fetched is None
 
 
@@ -107,19 +110,19 @@ class TestUpdateStatus:
         self, db_session: AsyncSession
     ) -> None:
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice", status="running")
+        run = make_operation_run(user_id=TEST_USER_ID, status="running")
         await repo.create(run)
 
         ended = datetime.now(UTC)
         await repo.update_status(
             run.id,
-            user_id="alice",
+            user_id=TEST_USER_ID,
             status="complete",
             ended_at=ended,
             counts={"tracks_imported": 42},
         )
 
-        updated = await repo.get_by_id_for_user(run.id, user_id="alice")
+        updated = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
         assert updated is not None
         assert updated.status == "complete"
         assert updated.ended_at == ended
@@ -129,20 +132,20 @@ class TestUpdateStatus:
         """JSONB || preserves prior counts and overwrites only colliding keys."""
         repo = OperationRunRepository(db_session)
         run = make_operation_run(
-            user_id="alice",
+            user_id=TEST_USER_ID,
             counts={"playlists_seen": 5, "tracks_imported": 10},
         )
         await repo.create(run)
 
         await repo.update_status(
             run.id,
-            user_id="alice",
+            user_id=TEST_USER_ID,
             status="complete",
             ended_at=datetime.now(UTC),
             counts={"tracks_imported": 50, "issues_count": 2},
         )
 
-        updated = await repo.get_by_id_for_user(run.id, user_id="alice")
+        updated = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
         assert updated is not None
         # playlists_seen retained; tracks_imported overwritten; issues_count added.
         assert updated.counts == {
@@ -157,21 +160,21 @@ class TestAppendIssues:
 
     async def test_append_issues_is_additive(self, db_session: AsyncSession) -> None:
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice")
+        run = make_operation_run(user_id=TEST_USER_ID)
         await repo.create(run)
 
         await repo.append_issues(
             run.id,
-            user_id="alice",
+            user_id=TEST_USER_ID,
             issues=[{"track_id": "abc", "reason": "no_match"}],
         )
         await repo.append_issues(
             run.id,
-            user_id="alice",
+            user_id=TEST_USER_ID,
             issues=[{"track_id": "def", "reason": "rate_limit"}],
         )
 
-        updated = await repo.get_by_id_for_user(run.id, user_id="alice")
+        updated = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
         assert updated is not None
         assert updated.issues == [
             {"track_id": "abc", "reason": "no_match"},
@@ -182,7 +185,7 @@ class TestAppendIssues:
         # A partial import appends its headline + one issue per unresolved track
         # in a single UPDATE; the row must read back in the order it was sent.
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice")
+        run = make_operation_run(user_id=TEST_USER_ID)
         await repo.create(run)
         batch: list[dict[str, object]] = [
             {"message": "2 of 100 plays failed import"},
@@ -190,20 +193,20 @@ class TestAppendIssues:
             {"track": "C - D", "reason": "track_resolution_failed"},
         ]
 
-        await repo.append_issues(run.id, user_id="alice", issues=batch)
+        await repo.append_issues(run.id, user_id=TEST_USER_ID, issues=batch)
 
-        updated = await repo.get_by_id_for_user(run.id, user_id="alice")
+        updated = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
         assert updated is not None
         assert updated.issues == batch
 
     async def test_empty_batch_is_a_no_op(self, db_session: AsyncSession) -> None:
         repo = OperationRunRepository(db_session)
-        run = make_operation_run(user_id="alice")
+        run = make_operation_run(user_id=TEST_USER_ID)
         await repo.create(run)
 
-        await repo.append_issues(run.id, user_id="alice", issues=[])
+        await repo.append_issues(run.id, user_id=TEST_USER_ID, issues=[])
 
-        updated = await repo.get_by_id_for_user(run.id, user_id="alice")
+        updated = await repo.get_by_id_for_user(run.id, user_id=TEST_USER_ID)
         assert updated is not None
         assert updated.issues == []
 
@@ -211,29 +214,34 @@ class TestAppendIssues:
 class TestListForUser:
     """User scoping, ordering, and keyset pagination."""
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_user_scoped(self, db_session: AsyncSession) -> None:
         repo = OperationRunRepository(db_session)
-        await repo.create(make_operation_run(user_id="alice"))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID))
         await repo.create(make_operation_run(user_id="bob"))
 
-        rows, _ = await repo.list_for_user(user_id="alice")
+        rows, _ = await repo.list_for_user(user_id=TEST_USER_ID)
 
         assert len(rows) == 1
-        assert all(r.user_id == "alice" for r in rows)
+        assert all(r.user_id == TEST_USER_ID for r in rows)
 
     async def test_orders_newest_first(self, db_session: AsyncSession) -> None:
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         # Older first, newer last in insertion order, but list returns newest first.
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=2))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=2)
+            )
         )
         middle = await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=1))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=1)
+            )
         )
-        await repo.create(make_operation_run(user_id="alice", started_at=now))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID, started_at=now))
 
-        rows, _ = await repo.list_for_user(user_id="alice")
+        rows, _ = await repo.list_for_user(user_id=TEST_USER_ID)
 
         assert len(rows) == 3
         assert rows[0].started_at >= rows[1].started_at >= rows[2].started_at
@@ -243,15 +251,15 @@ class TestListForUser:
         repo = OperationRunRepository(db_session)
         await repo.create(
             make_operation_run(
-                user_id="alice", operation_type="import_spotify_playlists"
+                user_id=TEST_USER_ID, operation_type="import_spotify_playlists"
             )
         )
         await repo.create(
-            make_operation_run(user_id="alice", operation_type="workflow_run")
+            make_operation_run(user_id=TEST_USER_ID, operation_type="workflow_run")
         )
 
         rows, _ = await repo.list_for_user(
-            user_id="alice", operation_types=["import_spotify_playlists"]
+            user_id=TEST_USER_ID, operation_types=["import_spotify_playlists"]
         )
 
         assert len(rows) == 1
@@ -265,11 +273,11 @@ class TestListForUser:
         for i in range(5):
             await repo.create(
                 make_operation_run(
-                    user_id="alice", started_at=now - timedelta(minutes=i)
+                    user_id=TEST_USER_ID, started_at=now - timedelta(minutes=i)
                 )
             )
 
-        page1, next_key = await repo.list_for_user(user_id="alice", limit=2)
+        page1, next_key = await repo.list_for_user(user_id=TEST_USER_ID, limit=2)
 
         assert len(page1) == 2
         assert next_key is not None
@@ -281,9 +289,9 @@ class TestListForUser:
     ) -> None:
         repo = OperationRunRepository(db_session)
         for _ in range(2):
-            await repo.create(make_operation_run(user_id="alice"))
+            await repo.create(make_operation_run(user_id=TEST_USER_ID))
 
-        rows, next_key = await repo.list_for_user(user_id="alice", limit=10)
+        rows, next_key = await repo.list_for_user(user_id=TEST_USER_ID, limit=10)
 
         assert len(rows) == 2
         assert next_key is None
@@ -293,9 +301,9 @@ class TestListForUser:
     ) -> None:
         """``limit=0`` fetches only the probe row: no rows, no next key."""
         repo = OperationRunRepository(db_session)
-        await repo.create(make_operation_run(user_id="alice"))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID))
 
-        rows, next_key = await repo.list_for_user(user_id="alice", limit=0)
+        rows, next_key = await repo.list_for_user(user_id=TEST_USER_ID, limit=0)
 
         assert rows == []
         assert next_key is None
@@ -310,15 +318,15 @@ class TestListForUser:
         for i in range(5):
             run = await repo.create(
                 make_operation_run(
-                    user_id="alice", started_at=now - timedelta(minutes=i)
+                    user_id=TEST_USER_ID, started_at=now - timedelta(minutes=i)
                 )
             )
             runs.append(run)
 
-        page1, next_key = await repo.list_for_user(user_id="alice", limit=2)
+        page1, next_key = await repo.list_for_user(user_id=TEST_USER_ID, limit=2)
         assert next_key is not None
         page2, _ = await repo.list_for_user(
-            user_id="alice",
+            user_id=TEST_USER_ID,
             limit=2,
             after_started_at=next_key[0],
             after_id=next_key[1],
@@ -332,22 +340,27 @@ class TestListForUser:
 class TestListRunningStartedBefore:
     """The reaper/busy-gate query: cross-user, running-only, cutoff-bounded."""
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_returns_only_running_rows_older_than_cutoff(
         self, db_session: AsyncSession
     ) -> None:
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         stale = await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=13))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=13)
+            )
         )
         # Fresh running row: still inside the bound, must survive.
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(minutes=5))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(minutes=5)
+            )
         )
         # Terminal row older than the cutoff: not running, must survive.
         await repo.create(
             make_operation_run(
-                user_id="alice",
+                user_id=TEST_USER_ID,
                 status="error",
                 started_at=now - timedelta(hours=20),
                 ended_at=now - timedelta(hours=19),
@@ -360,13 +373,14 @@ class TestListRunningStartedBefore:
 
         assert [r.id for r in rows] == [stale.id]
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_crosses_user_boundaries(self, db_session: AsyncSession) -> None:
         # Deliberately NOT user-scoped: the reaper and the deploy busy gate ask
         # about the whole process, and rows carry their own user_id for the
         # per-row finalize writes.
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
-        for user_id in ("alice", "bob"):
+        for user_id in (TEST_USER_ID, "bob"):
             await repo.create(
                 make_operation_run(
                     user_id=user_id, started_at=now - timedelta(hours=13)
@@ -375,27 +389,33 @@ class TestListRunningStartedBefore:
 
         rows = await repo.list_running_started_before(now, limit=10)
 
-        assert {r.user_id for r in rows} == {"alice", "bob"}
+        assert {r.user_id for r in rows} == {TEST_USER_ID, "bob"}
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_cutoff_now_counts_every_running_row(
         self, db_session: AsyncSession
     ) -> None:
         # The busy gate's degenerate case: a run started seconds ago counts.
         repo = OperationRunRepository(db_session)
-        await repo.create(make_operation_run(user_id="alice"))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID))
 
         rows = await repo.list_running_started_before(datetime.now(UTC), limit=10)
 
         assert len(rows) == 1
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_oldest_first_within_limit(self, db_session: AsyncSession) -> None:
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         oldest = await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=30))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=30)
+            )
         )
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=13))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=13)
+            )
         )
 
         rows = await repo.list_running_started_before(
@@ -413,6 +433,7 @@ class TestCountRunningStartedSince:
     a live run out of the count and let a deploy land mid-import.
     """
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_counts_only_running_rows_since_cutoff(
         self, db_session: AsyncSession
     ) -> None:
@@ -420,19 +441,23 @@ class TestCountRunningStartedSince:
         now = datetime.now(UTC)
         # Live cross-user runs: both counted.
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(minutes=30))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(minutes=30)
+            )
         )
         await repo.create(
             make_operation_run(user_id="bob", started_at=now - timedelta(minutes=5))
         )
         # Phantom older than the cutoff: excluded by the SQL predicate.
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(hours=13))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(hours=13)
+            )
         )
         # Fresh but terminal: not running, excluded.
         await repo.create(
             make_operation_run(
-                user_id="alice",
+                user_id=TEST_USER_ID,
                 status="complete",
                 started_at=now - timedelta(minutes=1),
                 ended_at=now,
@@ -450,7 +475,7 @@ class TestCountRunningStartedSince:
         # still the gate's problem, not yet the reaper's.
         repo = OperationRunRepository(db_session)
         cutoff = datetime.now(UTC) - timedelta(hours=12)
-        await repo.create(make_operation_run(user_id="alice", started_at=cutoff))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID, started_at=cutoff))
 
         assert await repo.count_running_started_since(cutoff) == 1
 
@@ -474,6 +499,7 @@ class TestCountRunningStartedBefore:
     silently ignoring a possibly-live 12h+ run.
     """
 
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
     async def test_partitions_running_rows_with_since_at_the_same_cutoff(
         self, db_session: AsyncSession
     ) -> None:
@@ -482,14 +508,16 @@ class TestCountRunningStartedBefore:
         cutoff = now - timedelta(hours=12)
         # One live, one stale, one fresh-but-terminal (never counted).
         await repo.create(
-            make_operation_run(user_id="alice", started_at=now - timedelta(minutes=30))
+            make_operation_run(
+                user_id=TEST_USER_ID, started_at=now - timedelta(minutes=30)
+            )
         )
         await repo.create(
             make_operation_run(user_id="bob", started_at=now - timedelta(hours=13))
         )
         await repo.create(
             make_operation_run(
-                user_id="alice",
+                user_id=TEST_USER_ID,
                 status="complete",
                 started_at=now - timedelta(hours=14),
                 ended_at=now,
@@ -506,6 +534,6 @@ class TestCountRunningStartedBefore:
         # strict < here keeps the partition airtight — no double count.
         repo = OperationRunRepository(db_session)
         cutoff = datetime.now(UTC) - timedelta(hours=12)
-        await repo.create(make_operation_run(user_id="alice", started_at=cutoff))
+        await repo.create(make_operation_run(user_id=TEST_USER_ID, started_at=cutoff))
 
         assert await repo.count_running_started_before(cutoff) == 0

@@ -56,7 +56,7 @@ async def _make_link(session: AsyncSession, external_id: str) -> PlaylistLink:
     session.add_all([playlist, connector_playlist])
     await session.flush()
     mapping = DBPlaylistMapping(
-        user_id="default",
+        user_id=TEST_USER_ID,
         playlist_id=playlist.id,
         connector_name="spotify",
         connector_playlist_id=connector_playlist.id,
@@ -119,7 +119,7 @@ def _fake_conversion_connector() -> MagicMock:
 async def _canonical_track_count(session: AsyncSession, playlist_id: UUID) -> int:
     uow = get_unit_of_work(session)
     playlist = await uow.get_playlist_repository().get_playlist_by_id(
-        playlist_id, user_id="default"
+        playlist_id, user_id=TEST_USER_ID
     )
     return len(playlist.entries)
 
@@ -141,7 +141,7 @@ class TestPullRoundTrip:
                 link,
                 SyncDirection.PULL,
                 get_unit_of_work(db_session),
-                user_id="default",
+                user_id=TEST_USER_ID,
             )
 
         assert result.skipped is False
@@ -172,14 +172,14 @@ class TestPullRoundTrip:
                 link,
                 SyncDirection.PULL,
                 get_unit_of_work(db_session),
-                user_id="default",
+                user_id=TEST_USER_ID,
             )
             # Second pull with the SAME remote → nothing to change.
             second = await engine.apply(
                 link,
                 SyncDirection.PULL,
                 get_unit_of_work(db_session),
-                user_id="default",
+                user_id=TEST_USER_ID,
             )
 
         assert first.skipped is False
@@ -214,7 +214,7 @@ class TestPushRoundTrip:
                     link,
                     SyncDirection.PULL,
                     get_unit_of_work(db_session),
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                 )
             # Remote is missing t3 → push diff adds it.
             partial = _remote("ext-push-1", ["t1", "t2"], snapshot="snap2")
@@ -223,7 +223,7 @@ class TestPushRoundTrip:
                     link,
                     SyncDirection.PUSH,
                     get_unit_of_work(db_session),
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                 )
 
         assert result.skipped is False

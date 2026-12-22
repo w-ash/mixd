@@ -19,6 +19,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 _START = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
 _MS = 201_000
@@ -93,7 +94,7 @@ async def _canonical_state(db_session, user_id: str):
 
 class TestProjectionPipeline:
     async def test_two_sources_project_to_one_play_with_membership(self, db_session):
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -125,7 +126,7 @@ class TestProjectionPipeline:
         assert all(s.track_play_id == play.id for s in sources)
 
     async def test_reprojection_is_a_mechanical_noop(self, db_session):
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -161,7 +162,7 @@ class TestProjectionPipeline:
     ):
         """The milestone's user story in miniature: Last.fm first, GDPR later
         (or vice versa) — the later source deepens the same play."""
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -203,7 +204,7 @@ class TestProjectionPipeline:
     async def test_order_dependent_doubles_merge_keeping_lowest_id(self, db_session):
         """The F1 defect state (two rows for one listen) converges: lowest id
         survives, membership repoints, the other row is deleted."""
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         plays_repo = uow.get_plays_repository()
         track = await uow.get_track_repository().save_track(
@@ -290,7 +291,7 @@ class TestApplePlayChannelProjection:
     of one listen project to ONE canonical play with the observed timestamp."""
 
     async def test_apple_and_lastfm_observations_project_to_one_play(self, db_session):
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -324,7 +325,7 @@ class TestApplePlayChannelProjection:
 
     async def test_apple_observation_alone_still_becomes_a_play(self, db_session):
         """Presence evidence stands on its own when nobody else observed it."""
-        user_id = f"TEST_proj_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -359,7 +360,7 @@ class TestRebuildPlayHistory:
             RebuildPlayHistoryUseCase,
         )
 
-        user_id = f"TEST_rebuild_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         plays_repo = uow.get_plays_repository()
         track = await uow.get_track_repository().save_track(

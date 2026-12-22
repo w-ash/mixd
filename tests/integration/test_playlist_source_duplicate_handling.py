@@ -16,6 +16,7 @@ from src.application.use_cases.create_canonical_playlist import (
 from src.domain.entities.playlist import ConnectorPlaylist, ConnectorPlaylistItem
 from src.domain.entities.track import TrackList
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 class TestPlaylistSourceDuplicateHandling:
@@ -112,7 +113,7 @@ class TestPlaylistSourceDuplicateHandling:
                     await processing_service.process_connector_playlist(
                         connector_playlist,
                         uow,
-                        user_id="default",
+                        user_id=TEST_USER_ID,
                     )
                 )
 
@@ -132,7 +133,7 @@ class TestPlaylistSourceDuplicateHandling:
                     },
                 )
                 command = CreateCanonicalPlaylistCommand(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     name="Test Integration Playlist",
                     tracklist=tracklist,
                     # Use test-specific metadata to ensure we're working with test data
@@ -200,7 +201,7 @@ class TestPlaylistSourceDuplicateHandling:
             # Process empty ConnectorPlaylist - should return empty but valid TrackList
             processing_service = ConnectorPlaylistProcessingService()
             processed_tracklist = await processing_service.process_connector_playlist(
-                empty_connector_playlist, uow, user_id="default"
+                empty_connector_playlist, uow, user_id=TEST_USER_ID
             )
 
             # Verify: Processing service returns an empty playlist, not an error

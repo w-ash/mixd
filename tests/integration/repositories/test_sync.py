@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import SyncCheckpoint
 from src.infrastructure.persistence.repositories.sync import SyncCheckpointRepository
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, limit_to_app_role
 
 _NOW = datetime(2026, 7, 27, 12, 0, tzinfo=UTC)
 _MAX_AGE = timedelta(minutes=30)
@@ -39,7 +40,7 @@ class TestGetOrCreateSyncCheckpoint:
         repo = SyncCheckpointRepository(db_session)
         saved = await repo.save_sync_checkpoint(
             SyncCheckpoint(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 service="spotify",
                 entity_type="likes",
                 last_timestamp=datetime.now(UTC),
@@ -48,7 +49,7 @@ class TestGetOrCreateSyncCheckpoint:
         )
 
         result = await repo.get_or_create_sync_checkpoint(
-            user_id="default", service="spotify", entity_type="likes"
+            user_id=TEST_USER_ID, service="spotify", entity_type="likes"
         )
 
         assert result.id == saved.id
@@ -60,10 +61,10 @@ class TestGetOrCreateSyncCheckpoint:
         repo = SyncCheckpointRepository(db_session)
 
         result = await repo.get_or_create_sync_checkpoint(
-            user_id="default", service="lastfm", entity_type="plays"
+            user_id=TEST_USER_ID, service="lastfm", entity_type="plays"
         )
 
-        assert result.user_id == "default"
+        assert result.user_id == TEST_USER_ID
         assert result.service == "lastfm"
         assert result.entity_type == "plays"
         assert result.last_timestamp is None
@@ -73,13 +74,13 @@ class TestGetOrCreateSyncCheckpoint:
         repo = SyncCheckpointRepository(db_session)
 
         _ = await repo.get_or_create_sync_checkpoint(
-            user_id="default", service="lastfm", entity_type="likes"
+            user_id=TEST_USER_ID, service="lastfm", entity_type="likes"
         )
 
         # Row-absence is the "never synced" signal — the miss must not write.
         assert (
             await repo.get_sync_checkpoint(
-                user_id="default", service="lastfm", entity_type="likes"
+                user_id=TEST_USER_ID, service="lastfm", entity_type="likes"
             )
             is None
         )
@@ -94,7 +95,12 @@ class TestPollLease:
         repo = SyncCheckpointRepository(db_session)
 
         won = await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
 
         assert won is True
@@ -102,7 +108,7 @@ class TestPollLease:
         # must not read as "already synced", or the importer would resume from a
         # cursor that was never established.
         row = await repo.get_sync_checkpoint(
-            user_id="u1", service="spotify", entity_type="plays"
+            user_id=TEST_USER_ID, service="spotify", entity_type="plays"
         )
         assert row is not None
         assert row.last_timestamp is None
@@ -112,11 +118,16 @@ class TestPollLease:
     ) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
 
         second = await repo.try_claim_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             now=_NOW + timedelta(minutes=1),
@@ -129,13 +140,18 @@ class TestPollLease:
     async def test_expired_lease_is_reclaimable(self, db_session: AsyncSession) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
 
         # The holder's process died without calling finish_poll. Past the TTL the
         # lease must be reclaimable, or one crash would wedge polling forever.
         reclaimed = await repo.try_claim_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             now=_NOW + _CLAIM_TTL + timedelta(minutes=1),
@@ -150,10 +166,15 @@ class TestPollLease:
     ) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
         await repo.finish_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             polled_at=_NOW,
@@ -163,7 +184,7 @@ class TestPollLease:
         # Lease is free, but the checkpoint was polled 5 minutes ago and max_age
         # is 30 — the staleness half of the predicate must still reject it.
         too_soon = await repo.try_claim_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             now=_NOW + timedelta(minutes=5),
@@ -176,12 +197,19 @@ class TestPollLease:
     async def test_claimable_again_once_stale(self, db_session: AsyncSession) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
-        await repo.finish_poll("u1", "spotify", "plays", polled_at=_NOW, poll_state={})
+        await repo.finish_poll(
+            TEST_USER_ID, "spotify", "plays", polled_at=_NOW, poll_state={}
+        )
 
         stale = await repo.try_claim_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             now=_NOW + _MAX_AGE + timedelta(minutes=1),
@@ -196,11 +224,16 @@ class TestPollLease:
     ) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
 
         await repo.finish_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             polled_at=_NOW,
@@ -208,7 +241,7 @@ class TestPollLease:
         )
 
         row = await repo.get_sync_checkpoint(
-            user_id="u1", service="spotify", entity_type="plays"
+            user_id=TEST_USER_ID, service="spotify", entity_type="plays"
         )
         assert row is not None
         assert row.last_polled_at == _NOW
@@ -219,14 +252,19 @@ class TestPollLease:
     ) -> None:
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
 
         # polled_at=None is how the runner reports a failure. Advancing the
         # freshness gate here would make a persistently broken connector look
         # recently checked — silencing the surface meant to reveal it.
         await repo.finish_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             polled_at=None,
@@ -234,7 +272,7 @@ class TestPollLease:
         )
 
         row = await repo.get_sync_checkpoint(
-            user_id="u1", service="spotify", entity_type="plays"
+            user_id=TEST_USER_ID, service="spotify", entity_type="plays"
         )
         assert row is not None
         assert row.last_polled_at is None
@@ -242,7 +280,7 @@ class TestPollLease:
         # The lease is still released, so the next trigger can retry immediately.
         assert (
             await repo.try_claim_poll(
-                "u1",
+                TEST_USER_ID,
                 "spotify",
                 "plays",
                 now=_NOW + timedelta(seconds=1),
@@ -264,10 +302,15 @@ class TestPollLease:
         """
         repo = SyncCheckpointRepository(db_session)
         await repo.try_claim_poll(
-            "u1", "spotify", "plays", now=_NOW, max_age=_MAX_AGE, claim_ttl=_CLAIM_TTL
+            TEST_USER_ID,
+            "spotify",
+            "plays",
+            now=_NOW,
+            max_age=_MAX_AGE,
+            claim_ttl=_CLAIM_TTL,
         )
         await repo.finish_poll(
-            "u1",
+            TEST_USER_ID,
             "spotify",
             "plays",
             polled_at=_NOW,
@@ -275,7 +318,7 @@ class TestPollLease:
         )
 
         existing = await repo.get_sync_checkpoint(
-            user_id="u1", service="spotify", entity_type="plays"
+            user_id=TEST_USER_ID, service="spotify", entity_type="plays"
         )
         assert existing is not None
         await repo.save_sync_checkpoint(
@@ -283,7 +326,7 @@ class TestPollLease:
         )
 
         after = await repo.get_sync_checkpoint(
-            user_id="u1", service="spotify", entity_type="plays"
+            user_id=TEST_USER_ID, service="spotify", entity_type="plays"
         )
         assert after is not None
         assert after.cursor == "9999"
@@ -298,7 +341,7 @@ class TestConcurrentPollClaim:
     async def two_db_sessions(
         self, _test_engine
     ) -> AsyncGenerator[tuple[AsyncSession, AsyncSession]]:
-        """Two committed sessions on SEPARATE connections + TEST_%% cleanup.
+        """Two committed sessions on SEPARATE connections, and their cleanup.
 
         The savepoint-isolated ``db_session`` keeps writes in one uncommitted
         transaction, invisible to a second connection — so the race can't happen
@@ -309,6 +352,8 @@ class TestConcurrentPollClaim:
         conn2 = await _test_engine.connect()
         s1 = AsyncSession(bind=conn1, expire_on_commit=False, autoflush=False)
         s2 = AsyncSession(bind=conn2, expire_on_commit=False, autoflush=False)
+        limit_to_app_role(s1, TEST_USER_ID)
+        limit_to_app_role(s2, TEST_USER_ID)
         try:
             yield s1, s2
         finally:
@@ -318,7 +363,8 @@ class TestConcurrentPollClaim:
             await s2.close()
             async with _test_engine.begin() as cleanup:
                 await cleanup.execute(
-                    text("DELETE FROM sync_checkpoints WHERE user_id LIKE 'TEST_%'")
+                    text("DELETE FROM sync_checkpoints WHERE user_id = :user"),
+                    {"user": TEST_USER_ID},
                 )
             await conn1.close()
             await conn2.close()
@@ -327,7 +373,7 @@ class TestConcurrentPollClaim:
         self, two_db_sessions: tuple[AsyncSession, AsyncSession]
     ) -> None:
         s1, s2 = two_db_sessions
-        user = f"TEST_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
         repo1, repo2 = SyncCheckpointRepository(s1), SyncCheckpointRepository(s2)
 
         async def claim(repo: SyncCheckpointRepository, session: AsyncSession) -> bool:
@@ -360,7 +406,7 @@ class TestConcurrentPollClaim:
         case a two-phase find-then-write would lose.
         """
         s1, s2 = two_db_sessions
-        user = f"TEST_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
         repo1, repo2 = SyncCheckpointRepository(s1), SyncCheckpointRepository(s2)
 
         # Establish a committed row with a released lease and a stale gate.
@@ -394,7 +440,7 @@ class TestListForUser:
         self, db_session: AsyncSession
     ) -> None:
         repo = SyncCheckpointRepository(db_session)
-        user_id = f"list-user-{uuid4()}"
+        user_id = TEST_USER_ID
 
         for service, entity_type in (
             ("spotify", "likes"),
@@ -418,6 +464,7 @@ class TestListForUser:
             ("lastfm", "plays"),
         }
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_excludes_other_users(self, db_session: AsyncSession) -> None:
         repo = SyncCheckpointRepository(db_session)
         owner = f"list-owner-{uuid4()}"

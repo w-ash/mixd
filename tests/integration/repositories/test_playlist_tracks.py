@@ -1,4 +1,4 @@
-"""Integration tests for PlaylistRepository.get_playlists_for_track(user_id="default").
+"""Integration tests for PlaylistRepository.get_playlists_for_track(user_id=TEST_USER_ID).
 
 Verifies that we can find all playlists containing a specific track,
 which powers the Track Detail page's "appears in playlists" section.
@@ -76,7 +76,7 @@ class TestGetPlaylistsForTrack:
         uow = get_unit_of_work(db_session)
         playlist_repo = uow.get_playlist_repository()
         playlists = await playlist_repo.get_playlists_for_track(
-            track_id, user_id="default"
+            track_id, user_id=TEST_USER_ID
         )
 
         names = {p.name for p in playlists}
@@ -99,7 +99,7 @@ class TestGetPlaylistsForTrack:
         uow = get_unit_of_work(db_session)
         playlist_repo = uow.get_playlist_repository()
         playlists = await playlist_repo.get_playlists_for_track(
-            track.id, user_id="default"
+            track.id, user_id=TEST_USER_ID
         )
 
         assert playlists == []

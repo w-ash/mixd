@@ -11,6 +11,7 @@ from src.domain.entities.operations import TrackPlay
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.plays import TrackPlayRepository
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _seed_track_with_plays(db_session, played_at_offsets: list[int]):
@@ -23,7 +24,7 @@ async def _seed_track_with_plays(db_session, played_at_offsets: list[int]):
     plays = [
         TrackPlay(
             track_id=track.id,
-            user_id="default",
+            user_id=TEST_USER_ID,
             played_at=now + timedelta(days=offset),
             service="lastfm",
         )
@@ -43,7 +44,7 @@ class TestPeriodPlayAggregation:
         result = await repo.get_play_aggregations(
             [track.id],
             ["period_plays"],
-            user_id="default",
+            user_id=TEST_USER_ID,
             period_start=now - timedelta(days=7),
             period_end=now,
         )
@@ -61,7 +62,7 @@ class TestPeriodPlayAggregation:
         result = await repo.get_play_aggregations(
             [track.id],
             ["period_plays"],
-            user_id="default",
+            user_id=TEST_USER_ID,
             period_start=now - timedelta(days=7),
             period_end=now,
         )
@@ -77,7 +78,7 @@ class TestPeriodPlayAggregation:
         result = await repo.get_play_aggregations(
             [track.id],
             ["total_plays", "period_plays"],
-            user_id="default",
+            user_id=TEST_USER_ID,
             period_start=now - timedelta(days=7),
             period_end=now,
         )

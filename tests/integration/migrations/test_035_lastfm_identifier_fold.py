@@ -1,7 +1,7 @@
 """End-to-end tests for migration 035 (Last.fm identifier fold).
 
 Drives the *real* Alembic ``upgrade``/``downgrade`` against throwaway Postgres
-containers (schema owned by the migration chain, not ``create_all``), because
+containers because
 the fold's set-based row surgery — survivor election, mapping-conflict
 tiebreak, primary re-assertion, review merge, raw_metadata provenance, and the
 RLS ``NO FORCE`` bracket — lives entirely in SQL the integration harness cannot
@@ -23,40 +23,21 @@ Marked ``slow``: each spins a dedicated container and runs the chain to 034.
 from datetime import UTC, datetime, timedelta
 import json
 import os
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "034_track_mappings_last_seen_at"  # revision just before 035
 _HEAD = "035_lastfm_identifier_fold"
 
 _NOW = datetime(2026, 7, 3, 12, 0, 0, tzinfo=UTC)
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 # --------------------------------------------------------------------------- #
@@ -234,7 +215,7 @@ def _uid() -> uuid.UUID:
 
 
 def test_035_folds_variants_and_preserves_invariants(migration_db: str) -> None:
-    cfg = _alembic_config()
+    cfg = alembic_config()
     engine = sa.create_engine(migration_db)
 
     # Identity registry for cross-referencing seed rows in assertions.
@@ -710,7 +691,7 @@ def test_035_fold_runs_under_non_superuser_owner_role(migration_db: str) -> None
     connector_track delete then cascade-drops those rows. This asserts they
     survive on the survivor, so the bracket is proven load-bearing.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     engine = sa.create_engine(migration_db)
 
     survivor = _uid()
@@ -870,7 +851,7 @@ def test_035_survivor_rename_collision_completes(migration_db: str) -> None:
     raised IntegrityError and rolled back the whole migration. The two-phase
     park-then-assign rename must let both land.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     engine = sa.create_engine(migration_db)
     x_id, y_id = _uid(), _uid()
 
@@ -912,7 +893,7 @@ def test_035_normalizes_whitespace_like_runtime_mint(migration_db: str) -> None:
     tab, so it renamed the row to a ``…\\t``-suffixed key the runtime mint could
     never reproduce — re-minting a duplicate on the next import.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     engine = sa.create_engine(migration_db)
     z_id = _uid()
     canonical = "bob marley::redemption song"

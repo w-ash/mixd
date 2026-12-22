@@ -22,6 +22,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _credit(
@@ -184,7 +185,7 @@ async def _connector_track_id(session, connector: str, identifier: str) -> UUID:
 
 class TestMappingSpecsWriteCredits:
     async def test_a_spec_with_credits_stores_them_with_ids(self, db_session):
-        user_id = f"cta-{uuid7()}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(
@@ -212,7 +213,7 @@ class TestMappingSpecsWriteCredits:
         assert await _rows(db_session, row_id) == [(0, "Caribou", f"{key}-a1", None)]
 
     async def test_a_spec_without_credits_stores_the_canonical_names(self, db_session):
-        user_id = f"cta-{uuid7()}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(

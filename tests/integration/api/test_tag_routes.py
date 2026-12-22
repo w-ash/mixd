@@ -35,7 +35,7 @@ async def _create_track(
             await uow.commit()
             return saved.id
 
-    return await execute_use_case(_save)
+    return await execute_use_case(_save, user_id=TEST_USER_ID)
 
 
 class TestAddTrackTag:

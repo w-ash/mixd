@@ -14,15 +14,11 @@ for real; each test uses a unique user_id and deletes its row on teardown.
 
 import asyncio
 from collections.abc import AsyncIterator
-import os
 from uuid import uuid4
 
 import pytest
 
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.infrastructure.persistence.database.db_connection import (
-    reset_engine_cache,
-)
 from src.infrastructure.persistence.repositories.token_refresh_lock import (
     single_flight_token_refresh,
 )
@@ -47,28 +43,12 @@ ROTATED_TOKEN: StoredToken = {
 
 
 @pytest.fixture
-async def standalone_db(
-    postgres_url: str, _init_test_schema: None
-) -> AsyncIterator[None]:
-    """Point the standalone ``get_session()`` path at the test container."""
-    original = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = postgres_url
-    reset_engine_cache()
-    try:
-        yield
-    finally:
-        reset_engine_cache()
-        if original is not None:
-            os.environ["DATABASE_URL"] = original
-
-
-@pytest.fixture
 def user_id() -> str:
     return f"ts-user-{uuid4().hex[:12]}"
 
 
 @pytest.fixture
-async def seeded_token(standalone_db: None, user_id: str) -> AsyncIterator[None]:
+async def seeded_token(app_database: None, user_id: str) -> AsyncIterator[None]:
     """Seed one stored token; delete the committed row on teardown."""
     storage = DatabaseTokenStorage()
     await storage.save_token(SERVICE, user_id, dict(SEED_TOKEN))
@@ -94,7 +74,7 @@ class TestUpdateExtraData:
         # Existing keys survive the merge — this is an update, not a replace.
         assert extra.get("authorized_at") == 1700000000
 
-    @pytest.mark.usefixtures("standalone_db")
+    @pytest.mark.usefixtures("app_database")
     async def test_noop_when_no_row_exists(self, user_id: str) -> None:
         """No stored token: the update writes nothing and creates nothing."""
         storage = DatabaseTokenStorage()
@@ -181,7 +161,7 @@ class TestLoadTokens:
 
         assert tokens == {SERVICE: None}
 
-    @pytest.mark.usefixtures("standalone_db")
+    @pytest.mark.usefixtures("app_database")
     async def test_empty_request_returns_an_empty_mapping(self, user_id: str) -> None:
         storage = DatabaseTokenStorage()
 

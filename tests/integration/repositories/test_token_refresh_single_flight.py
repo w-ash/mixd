@@ -4,13 +4,12 @@ Deliberately not the shared ``db_session`` fixture: the guard opens its own
 short sessions off the standalone ``get_session()`` path (the
 ``DatabaseTokenStorage`` seam — token refresh runs inside httpx2 auth flows,
 outside any UoW), so these tests point the global engine at the test
-container per test, mirroring ``api/conftest._test_db_env``. Rows commit for
+container per test, mirroring ``the ``app_database`` fixture``. Rows commit for
 real; each test uses a unique user_id and deletes its row on teardown.
 """
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
-import os
 from uuid import uuid4
 
 from cryptography.fernet import Fernet
@@ -19,9 +18,6 @@ import pytest
 
 from src.config import settings
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.infrastructure.persistence.database.db_connection import (
-    reset_engine_cache,
-)
 from src.infrastructure.persistence.repositories.token_encryption import (
     _get_fernet,
 )
@@ -51,28 +47,12 @@ ROTATED_TOKEN: StoredToken = {
 
 
 @pytest.fixture
-async def standalone_db(
-    postgres_url: str, _init_test_schema: None
-) -> AsyncIterator[None]:
-    """Point the standalone ``get_session()`` path at the test container."""
-    original = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = postgres_url
-    reset_engine_cache()
-    try:
-        yield
-    finally:
-        reset_engine_cache()
-        if original is not None:
-            os.environ["DATABASE_URL"] = original
-
-
-@pytest.fixture
 def user_id() -> str:
     return f"sf-user-{uuid4().hex[:12]}"
 
 
 @pytest.fixture
-async def seeded_token(standalone_db: None, user_id: str) -> AsyncIterator[None]:
+async def seeded_token(app_database: None, user_id: str) -> AsyncIterator[None]:
     """Seed one stored token; delete the committed row on teardown."""
     storage = DatabaseTokenStorage()
     await storage.save_token(SERVICE, user_id, SEED_TOKEN)

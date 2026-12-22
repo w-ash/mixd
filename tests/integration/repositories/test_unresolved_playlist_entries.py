@@ -23,6 +23,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 _GHOST_ADDED_AT = datetime(2024, 3, 1, 12, 0, tzinfo=UTC)
 
@@ -31,7 +32,7 @@ def _mixed_playlist() -> Playlist:
     """Resolved A · unresolved (local file) · resolved B — order matters."""
     return Playlist(
         name="Imported With Holes",
-        user_id="default",
+        user_id=TEST_USER_ID,
         entries=[
             PlaylistEntry(track=make_track(title="Resolved A")),
             PlaylistEntry(
@@ -55,7 +56,7 @@ class TestUnresolvedRoundTrip:
         repo = uow.get_playlist_repository()
 
         saved = await repo.save_playlist(_mixed_playlist())
-        loaded = await repo.get_playlist_by_id(saved.id, user_id="default")
+        loaded = await repo.get_playlist_by_id(saved.id, user_id=TEST_USER_ID)
 
         # Complete: all three positions survive, in order.
         assert len(loaded.entries) == 3
@@ -138,8 +139,8 @@ class TestUnresolvedRoundTrip:
         original_id = original_row.id
 
         # Reload (entries now carry their DB membership ids) and re-save unchanged.
-        loaded = await repo.get_playlist_by_id(saved.id, user_id="default")
-        await repo.update_playlist(saved.id, loaded, user_id="default")
+        loaded = await repo.get_playlist_by_id(saved.id, user_id=TEST_USER_ID)
+        await repo.update_playlist(saved.id, loaded, user_id=TEST_USER_ID)
 
         after = (
             await db_session.scalars(stmt.execution_options(populate_existing=True))
@@ -164,17 +165,17 @@ class TestUnresolvedRoundTrip:
         saved = await repo.save_playlist(_mixed_playlist())
 
         # Reload, then hydrate the middle (unresolved) entry to a real track.
-        loaded = await repo.get_playlist_by_id(saved.id, user_id="default")
+        loaded = await repo.get_playlist_by_id(saved.id, user_id=TEST_USER_ID)
         entries = list(loaded.entries)
         assert not entries[1].is_resolved
         entries[1] = attrs.evolve(
             entries[1], track=make_track(title="Now Matched"), connector_track_ref=None
         )
         await repo.update_playlist(
-            saved.id, attrs.evolve(loaded, entries=entries), user_id="default"
+            saved.id, attrs.evolve(loaded, entries=entries), user_id=TEST_USER_ID
         )
 
-        reloaded = await repo.get_playlist_by_id(saved.id, user_id="default")
+        reloaded = await repo.get_playlist_by_id(saved.id, user_id=TEST_USER_ID)
         assert reloaded.unresolved_count == 0
         assert len(reloaded.entries) == 3
         assert [e.is_resolved for e in reloaded.entries] == [True, True, True]

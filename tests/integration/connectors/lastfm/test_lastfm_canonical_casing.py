@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from src.infrastructure.connectors.lastfm.inward_resolver import LastfmInwardResolver
 from src.infrastructure.persistence.database.models import DBTrack
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 class TestLastfmResolutionReusesSpotifyCanonical:
@@ -44,7 +45,7 @@ class TestLastfmResolutionReusesSpotifyCanonical:
         resolver = LastfmInwardResolver(lastfm_client=lastfm_client)
 
         result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["test_carwash::test_striptease"], unit_of_work, user_id="default"
+            ["test_carwash::test_striptease"], unit_of_work, user_id=TEST_USER_ID
         )
         await unit_of_work.commit()
 

@@ -14,10 +14,11 @@ import httpx2
 from src.application.runner import execute_use_case
 from src.domain.entities.operation_run import OperationRun
 from tests.fixtures import make_operation_run
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _seed_run(
-    user_id: str = "default",
+    user_id: str = TEST_USER_ID,
     operation_type: str = "import_lastfm_history",
     started_at: datetime | None = None,
     status: str = "complete",
@@ -337,7 +338,7 @@ class TestRetryFailed:
         assert response.status_code == 202
         mock_import.assert_awaited_once()
         kwargs = mock_import.await_args.kwargs
-        assert kwargs["user_id"] == "default"
+        assert kwargs["user_id"] == TEST_USER_ID
         assert kwargs["connector_name"] == "spotify"
         assert kwargs["sync_direction"] == SyncDirection.PULL
         assert [str(x) for x in kwargs["connector_playlist_identifiers"]] == [

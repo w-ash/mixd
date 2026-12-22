@@ -15,7 +15,8 @@ from unittest.mock import patch
 import httpx2
 import pytest
 
-from tests.integration.api.conftest import _test_db_env
+from tests.fixtures.tenants import TEST_USER_ID
+from tests.integration.api.conftest import client_for
 
 
 @pytest.fixture
@@ -44,43 +45,26 @@ def dist_dir(tmp_path: pathlib.Path) -> pathlib.Path:
 
 @pytest.fixture
 async def client_with_static(
-    dist_dir: pathlib.Path,
-    postgres_url: str,
-    _init_test_schema: None,
+    dist_dir: pathlib.Path, app_database: None
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     """Client with static serving enabled (patched _WEB_DIST).
 
     The patch stays active for the requests too: the catch-all resolves real
     files against ``_WEB_DIST`` per request, not at mount time.
     """
-    with (
-        _test_db_env(postgres_url),
-        patch("src.interface.api.app._WEB_DIST", dist_dir),
-    ):
-        from src.interface.api.app import create_app
-
-        app = create_app()
-
-        transport = httpx2.ASGITransport(app=app)
-        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+    with patch("src.interface.api.app._WEB_DIST", dist_dir):
+        async with client_for(TEST_USER_ID) as c:
             yield c
 
 
 @pytest.fixture
 async def client_without_static(
-    postgres_url: str,
-    _init_test_schema: None,
+    app_database: None,
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     """Client without static serving (no web/dist/ directory)."""
-    with _test_db_env(postgres_url):
-        nonexistent = pathlib.Path(tempfile.gettempdir()) / "nonexistent_dist"
-        with patch("src.interface.api.app._WEB_DIST", nonexistent):
-            from src.interface.api.app import create_app
-
-            app = create_app()
-
-        transport = httpx2.ASGITransport(app=app)
-        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
+    nonexistent = pathlib.Path(tempfile.gettempdir()) / "nonexistent_dist"
+    with patch("src.interface.api.app._WEB_DIST", nonexistent):
+        async with client_for(TEST_USER_ID) as c:
             yield c
 
 

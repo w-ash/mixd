@@ -47,7 +47,7 @@ class TestLastfmCanonicalParentheticalReuse:
         resolver = LastfmInwardResolver(lastfm_client=lastfm_client)
 
         result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["ultraviolet::new kind of soft"], uow, user_id="default"
+            ["ultraviolet::new kind of soft"], uow, user_id=TEST_USER_ID
         )
 
         # Canonical reuse should find the existing track via title_stripped
@@ -82,7 +82,7 @@ class TestLastfmCanonicalParentheticalReuse:
         result, metrics = await resolver.resolve_to_canonical_tracks(
             ["ultraviolet::new kind of soft (feat. neon priest)"],
             uow,
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert result["ultraviolet::new kind of soft (feat. neon priest)"].id == (
@@ -154,7 +154,7 @@ class TestCrossDiscoveryISRCCollision:
 
         provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
         outcome = await discover_one(
-            provider, probe, "Radiohead", "Creep", uow, user_id="default"
+            provider, probe, "Radiohead", "Creep", uow, user_id=TEST_USER_ID
         )
 
         # Reuse the ISRC owner (Track A), with the found Spotify id to map onto it.

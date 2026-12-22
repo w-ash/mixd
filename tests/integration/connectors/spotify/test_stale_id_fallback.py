@@ -6,8 +6,7 @@ old export data and can be resolved via artist+title search.
 Diagnostic only — opt in by setting ``MIXD_DIAGNOSTIC_RUN=1`` and running
 against a developer environment with a stored Spotify OAuth token plus a
 local Spotify Wrapped export file. Without the opt-in, these tests skip:
-under the pytest harness, the ``_init_test_schema`` fixture redirects
-``DATABASE_URL`` to a fresh testcontainers Postgres with no token, so the
+under the pytest harness, ``DATABASE_URL`` names no database with a token, so the
 Spotify client would fall back to launching the interactive browser OAuth
 flow — never an acceptable side effect of an automated test run.
 """

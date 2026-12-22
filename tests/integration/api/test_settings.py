@@ -16,8 +16,8 @@ import httpx2
 import pytest
 from sqlalchemy import delete
 
-from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import DBUserSettings
+from src.infrastructure.persistence.database.system_engine import get_system_session
 
 _URL = "/api/v1/settings"
 
@@ -25,10 +25,10 @@ _URL = "/api/v1/settings"
 @pytest.fixture(autouse=True)
 async def _clean_settings(client: httpx2.AsyncClient) -> AsyncGenerator[None]:
     """Drop settings rows either side of the test — the shared truncate spares them."""
-    async with get_session() as session:
+    async with get_system_session() as session:
         await session.execute(delete(DBUserSettings))
     yield
-    async with get_session() as session:
+    async with get_system_session() as session:
         await session.execute(delete(DBUserSettings))
 
 

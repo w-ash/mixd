@@ -383,6 +383,9 @@ markers = [
     # Execution Filtering (skipped by default via addopts)
     "slow: tests that take longer than 1 second",
     "performance: performance and load testing with timing assertions",
+    # Who ``db_session`` acts as (tests/conftest.py)
+    "acting_user(user_id): the user whose rows the test's session can see",
+    "owner_role(reason): run as the table owner, which bypasses row-level security",
     "diagnostic: diagnostic and profiling tests - for investigation only (skip by default)",
 ]
 

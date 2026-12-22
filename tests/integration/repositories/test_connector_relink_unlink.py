@@ -87,7 +87,9 @@ class TestGetMappingById:
     ) -> None:
         _, _, mapping_id = await _setup_track_with_mapping(db_session)
 
-        result = await connector_repo.get_mapping_by_id(mapping_id, user_id="default")
+        result = await connector_repo.get_mapping_by_id(
+            mapping_id, user_id=TEST_USER_ID
+        )
 
         assert result is not None
         assert result.id == mapping_id
@@ -96,7 +98,7 @@ class TestGetMappingById:
     async def test_returns_none_when_missing(
         self, db_session: AsyncSession, connector_repo
     ) -> None:
-        result = await connector_repo.get_mapping_by_id(uuid7(), user_id="default")
+        result = await connector_repo.get_mapping_by_id(uuid7(), user_id=TEST_USER_ID)
         assert result is None
 
 
@@ -111,7 +113,7 @@ class TestDeleteMapping:
         self, db_session: AsyncSession, connector_repo
     ) -> None:
         with pytest.raises(NotFoundError):
-            await connector_repo.delete_mapping(uuid7(), user_id="default")
+            await connector_repo.delete_mapping(uuid7(), user_id=TEST_USER_ID)
 
 
 class TestUpdateMappingTrack:
@@ -129,7 +131,7 @@ class TestUpdateMappingTrack:
         await db_session.flush()
 
         result = await connector_repo.update_mapping_track(
-            mapping_id, target.id, "manual_override", user_id="default"
+            mapping_id, target.id, "manual_override", user_id=TEST_USER_ID
         )
 
         assert result.track_id == target.id
@@ -141,7 +143,7 @@ class TestUpdateMappingTrack:
     ) -> None:
         with pytest.raises(NotFoundError):
             await connector_repo.update_mapping_track(
-                uuid7(), uuid7(), "manual_override", user_id="default"
+                uuid7(), uuid7(), "manual_override", user_id=TEST_USER_ID
             )
 
     async def test_raises_not_found_for_mismatched_user_id(

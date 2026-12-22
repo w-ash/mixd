@@ -28,11 +28,7 @@ from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
 from src.interface.api.routes.auth import _create_state, validate_state
-from tests.integration.api.conftest import (
-    _stub_launch_background,
-    _test_db_env,
-    _truncate_all_tables,
-)
+from tests.integration.api.conftest import client_for
 
 REAL_USER = "neon-auth-sub-remote-regression"
 
@@ -58,40 +54,11 @@ def remote_mode(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def user_client(
-    postgres_url: str,
-    _init_test_schema: None,
+    empty_database: None, stub_background_launches: None
 ) -> AsyncGenerator[httpx2.AsyncClient]:
-    """The conftest ``client``, but authenticated as a real (non-default) user.
-
-    ``get_current_user_id`` falls back to ``DEFAULT_USER_ID`` when auth is
-    unconfigured, which under remote mode is precisely the accident the guard
-    refuses — so the end-to-end tests need a real ``sub`` on the request.
-    """
-    from src.interface.api.app import create_app
-    from src.interface.api.deps import get_current_user_id
-    import src.interface.api.routes.workflows as _workflows_mod
-    import src.interface.api.services.import_queue as _import_queue_mod
-    import src.interface.api.services.sse_operations as _sse_operations_mod
-    import src.interface.api.services.workflow_execution as _workflow_execution_mod
-
-    with _test_db_env(postgres_url):
-        await _truncate_all_tables()
-
-        with _stub_launch_background(
-            _sse_operations_mod,
-            _workflows_mod,
-            _workflow_execution_mod,
-            _import_queue_mod,
-        ):
-            app = create_app()
-            app.dependency_overrides[get_current_user_id] = lambda: REAL_USER
-            transport = httpx2.ASGITransport(app=app)
-            async with httpx2.AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as c:
-                yield c
-
-        await _truncate_all_tables()
+    """The conftest ``client``, but for the real account that these tests name."""
+    async with client_for(REAL_USER) as c:
+        yield c
 
 
 class TestCreateState:
@@ -185,7 +152,7 @@ class TestOAuthASStorageRemoteMode:
             upsert_client,
         )
 
-        await upsert_client("cid-remote", "dynamic", {"client_name": "t"})
+        await upsert_client("cid-remote", "dcr", {"client_name": "t"})
         stored = await get_client("cid-remote")
         assert stored is not None
         assert stored.client_id == "cid-remote"

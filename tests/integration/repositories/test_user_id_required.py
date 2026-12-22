@@ -1,9 +1,7 @@
 """An INSERT that omits ``user_id`` fails instead of minting a phantom tenant.
 
 Migration ``056_drop_user_id_defaults`` dropped ``DEFAULT 'default'`` from every tenanted ``user_id``
-column and the ORM lost ``server_default`` in the same change. The schema here
-comes from ``metadata.create_all``, so this proves the ORM declaration — the
-migration itself is checked by the manual round-trip in the release gate.
+column and the ORM lost ``server_default`` in the same change.
 """
 
 from psycopg.errors import NotNullViolation
@@ -13,8 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.persistence.database.models import DBTrack
+from tests.fixtures.tenants import BENEATH_POLICY
 
 
+@pytest.mark.owner_role(BENEATH_POLICY)
 class TestUserIdHasNoDefault:
     """Every tenanted table refuses a row with no tenant."""
 

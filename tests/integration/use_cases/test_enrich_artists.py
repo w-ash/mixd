@@ -7,8 +7,6 @@ and that running the same pass again changes nothing, because the artist is
 no longer a candidate.
 """
 
-from uuid import uuid7
-
 from sqlalchemy import func, select
 
 from src.application.use_cases.enrich_artists import (
@@ -29,6 +27,7 @@ from src.infrastructure.persistence.database.models import (
     DBResolutionEvent,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 MBID = "d2f1f4f0-0000-4000-8000-00000000abcd"
 
@@ -83,7 +82,7 @@ class TestEnrichmentRoundTrip:
     async def test_one_lookup_writes_identity_aliases_and_two_services(
         self, db_session
     ):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         artist = await seed_artist(db_session, user_id, "TEED")
         provider = FakeEnrichmentProvider(make_lookup())
 
@@ -152,7 +151,7 @@ class TestEnrichmentRoundTrip:
         )
 
     async def test_a_second_run_is_a_no_op(self, db_session):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         _ = await seed_artist(db_session, user_id, "TEED")
         provider = FakeEnrichmentProvider(make_lookup())
         command = EnrichArtistsCommand(user_id=user_id)
@@ -180,7 +179,7 @@ class TestEnrichmentRoundTrip:
     async def test_a_collision_leaves_the_artist_unidentified_but_touched(
         self, db_session
     ):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         artist = await seed_artist(db_session, user_id, "Justice")
 
         class Colliding(FakeEnrichmentProvider):
@@ -253,7 +252,7 @@ class TestExistingMappingsSurvive:
     async def test_a_direct_mapping_is_not_downgraded_by_the_rel_that_repeats_it(
         self, db_session
     ):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         artist = await seed_artist(db_session, user_id, "TEED")
         await self.seed_spotify_mapping(db_session, artist)
 
@@ -273,7 +272,7 @@ class TestExistingMappingsSurvive:
     async def test_a_rel_claiming_another_artists_id_is_reported_not_re_pointed(
         self, db_session
     ):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         owner = await seed_artist(db_session, user_id, "Orlando Higginbottom")
         await self.seed_spotify_mapping(db_session, owner)
         # Identified already, so the run below only has the claimant to do.
@@ -309,7 +308,7 @@ class TestSharedMbid:
     """
 
     async def test_both_carry_the_mbid_but_only_one_maps_it(self, db_session):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         # One is the lookup's primary name, the other its stated alias.
         first = await seed_artist(
             db_session, user_id, "Totally Enormous Extinct Dinosaurs"

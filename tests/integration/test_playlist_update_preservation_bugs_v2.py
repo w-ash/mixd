@@ -64,7 +64,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         )
 
         create_command = CreateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             name="Test Playlist",
             tracklist=TrackList(tracks=[track_a, track_b, track_c]),
         )
@@ -117,7 +117,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         async with uow:
             playlist_repo = uow.get_playlist_repository()
             current_playlist = await playlist_repo.get_playlist_by_id(
-                playlist_id, user_id="default"
+                playlist_id, user_id=TEST_USER_ID
             )
 
         reordered_tracks = [
@@ -130,7 +130,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
             metric_config=_MOCK_METRIC_CONFIG
         )
         update_command = UpdateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             playlist_id=str(playlist_id),
             new_tracklist=TrackList(tracks=reordered_tracks),
             append_mode=False,
@@ -227,7 +227,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         )
 
         create_command = CreateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             name="Playlist with Duplicates",
             tracklist=TrackList(tracks=[track_a, track_b]),
         )
@@ -264,7 +264,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         async with uow:
             playlist_repo = uow.get_playlist_repository()
             current_playlist = await playlist_repo.get_playlist_by_id(
-                playlist_id, user_id="default"
+                playlist_id, user_id=TEST_USER_ID
             )
 
         # Add duplicate - same track at position 2
@@ -283,7 +283,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
             metric_config=_MOCK_METRIC_CONFIG
         )
         update_command = UpdateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             playlist_id=str(playlist_id),
             new_tracklist=TrackList(tracks=updated_tracks),
             append_mode=False,
@@ -377,7 +377,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         )
 
         create_command = CreateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             name="Test Removal",
             tracklist=TrackList(tracks=[track_a, track_b, track_c]),
         )
@@ -420,7 +420,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
         async with uow:
             playlist_repo = uow.get_playlist_repository()
             current_playlist = await playlist_repo.get_playlist_by_id(
-                playlist_id, user_id="default"
+                playlist_id, user_id=TEST_USER_ID
             )
 
         tracks_after_removal = [
@@ -432,7 +432,7 @@ class TestPlaylistUpdateRecordIdentityBugs:
             metric_config=_MOCK_METRIC_CONFIG
         )
         update_command = UpdateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             playlist_id=str(playlist_id),
             new_tracklist=TrackList(tracks=tracks_after_removal),
             append_mode=False,

@@ -95,7 +95,7 @@ async def _seed_canonical_track(
             )
         ],
         uow,
-        user_id="default",
+        user_id=TEST_USER_ID,
     )
     await db_session.flush()
     track_id = tracks[0].id

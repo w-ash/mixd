@@ -14,7 +14,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from src.application.use_cases.add_playlist_tracks import (
     AddPlaylistTracksCommand,
@@ -47,6 +52,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.playlist.core import PlaylistRepository
 from src.infrastructure.persistence.repositories.track.connector import (
@@ -67,7 +73,7 @@ type Edit = Callable[[UnitOfWorkProtocol, Playlist], Awaitable[object]]
 
 @async_fixture
 async def concurrent_sessions(
-    postgres_url: str, _init_test_schema: None
+    postgres_url: str, _test_engine: AsyncEngine
 ) -> AsyncIterator[Sessions]:
     """A factory whose sessions really do run in separate transactions."""
     # A wait that does not end fails the test, and does not hold the run.
@@ -76,9 +82,10 @@ async def concurrent_sessions(
         connect_args={"options": "-c lock_timeout=10s -c statement_timeout=20s"},
     )
     try:
-        yield create_session_factory(engine)
+        with user_context(_USER):
+            yield create_session_factory(engine)
     finally:
-        async with engine.begin() as conn:
+        async with _test_engine.begin() as conn:
             for model in (DBPlaylist, DBTrackMapping, DBTrack):
                 _ = await conn.execute(sa.delete(model).where(model.user_id == _USER))
             _ = await conn.execute(

@@ -49,7 +49,7 @@ async def _surviving_states() -> set[str]:
 
 
 @pytest.fixture(autouse=True)
-async def _cleanup(_init_test_schema: None):
+async def _cleanup(app_database: None):
     yield
     async with get_session() as session:
         await session.execute(

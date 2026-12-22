@@ -13,10 +13,8 @@ nothing:
   property — and a RESTRICT that PostgreSQL evaluates row-at-a-time is
   precisely what a fake can't reproduce.
 
-Integration tests build the schema with ``metadata.create_all``, which mirrors
-migration 051's referential actions — the first test here asserts that directly,
-so a divergence surfaces as a named failure rather than as every other test
-quietly passing against a schema production never has.
+The first test here asserts migration 051's referential actions directly, so a
+later migration that drops one surfaces as a named failure.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -55,6 +53,9 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import RUNS_AS_OWNER
+
+pytestmark = pytest.mark.owner_role(RUNS_AS_OWNER)
 
 _OWNER = "default"
 _USER = "TEST_user_cfe9d062"
@@ -165,7 +166,7 @@ class TestRestrictIsLiveInTheTestSchema:
     async def test_deleting_a_track_with_mappings_raises(
         self, db_session: AsyncSession
     ):
-        """Migration 051's fence, as ``metadata.create_all`` builds it.
+        """Migration 051's fence.
 
         Before 051 this DELETE succeeded and took the mapping with it — that is
         finding C8, and this assertion is what stops it coming back.

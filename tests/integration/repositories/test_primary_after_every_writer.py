@@ -20,6 +20,7 @@ from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import DBTrackMapping
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_track, make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _connector_track(identifier: str, *, title: str) -> ConnectorTrack:
@@ -58,7 +59,7 @@ async def _assert_no_vacancy(db_session: AsyncSession, *track_ids: UUID) -> list
     uow = get_unit_of_work(db_session)
     assert await uow.get_connector_repository().find_missing_primary_violations() == []
     return [
-        await uow.get_track_repository().get_track_by_id(track_id, user_id="default")
+        await uow.get_track_repository().get_track_by_id(track_id, user_id=TEST_USER_ID)
         for track_id in track_ids
     ]
 
@@ -327,7 +328,7 @@ class TestOtherWriters:
                 _connector_track(f"sp_b_{tag}", title=f"Beta {tag}"),
             ],
             uow,
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await _assert_no_vacancy(db_session, *[t.id for t in tracks if t.id])
@@ -345,7 +346,7 @@ class TestOtherWriters:
                 _connector_track(f"sp_l_{tag}", title=f"Loser {tag}"),
             ],
             uow,
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert winner.id
         assert loser.id
@@ -395,7 +396,7 @@ class TestOtherWriters:
 
         # Retire the primary (the unlink use case's write) and re-elect.
         assert await uow.get_resolution_recorder().retire_mapping(
-            primary_mapping_id, user_id="default", reason="manual"
+            primary_mapping_id, user_id=TEST_USER_ID, reason="manual"
         )
         await connector_repo.ensure_primary_for_connector(track.id, "spotify")
         await _assert_no_vacancy(db_session, track.id)
@@ -409,7 +410,7 @@ class TestOtherWriters:
             )
         ).scalar_one()
         await connector_repo.update_mapping_track(
-            survivor_id, other.id, "manual_override", user_id="default"
+            survivor_id, other.id, "manual_override", user_id=TEST_USER_ID
         )
         await connector_repo.ensure_primary_for_connector(track.id, "spotify")
         await connector_repo.ensure_primary_for_connector(other.id, "spotify")

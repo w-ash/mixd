@@ -36,8 +36,9 @@ from src.infrastructure.persistence.repositories.track.core import (
     TrackRepository,
 )
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
-_USER = "default"
+_USER = TEST_USER_ID
 
 
 @pytest.fixture
@@ -966,6 +967,7 @@ class TestCascadeCannotOutliveTheLog:
         assert len(caught.value.mapping_ids) == 2
         assert len(await _track_rows(db_session, track_id)) == 2
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_mapping_is_guarded_too(
         self,
         db_session: AsyncSession,

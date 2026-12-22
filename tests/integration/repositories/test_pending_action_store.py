@@ -28,7 +28,7 @@ from src.infrastructure.persistence.database.models import DBPendingAction
 
 
 @pytest.fixture
-async def store(_init_test_schema: None):
+async def store(app_database: None):
     """A store on the test database, with full table cleanup afterwards."""
     yield PostgresPendingActionStore()
     async with get_session() as session:

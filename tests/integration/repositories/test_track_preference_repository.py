@@ -10,6 +10,7 @@ from unittest.mock import ANY
 from uuid import uuid7
 
 from attrs import evolve
+import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
 from tests.fixtures import make_track_preference, seed_db_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 class TestSetPreferences:
@@ -33,9 +35,9 @@ class TestSetPreferences:
             state="star",
             preferred_at=datetime.now(UTC),
         )
-        await repo.set_preferences([pref], user_id="default")
+        await repo.set_preferences([pref], user_id=TEST_USER_ID)
 
-        fetched = await repo.get_preferences([track.id], user_id="default")
+        fetched = await repo.get_preferences([track.id], user_id=TEST_USER_ID)
         assert fetched == {track.id: evolve(pref, updated_at=ANY)}
 
     async def test_batch_create(self, db_session: AsyncSession) -> None:
@@ -51,16 +53,18 @@ class TestSetPreferences:
             )
             for t, state in zip(tracks, ["star", "yah", "nah"], strict=True)
         ]
-        await repo.set_preferences(prefs, user_id="default")
+        await repo.set_preferences(prefs, user_id=TEST_USER_ID)
 
-        fetched = await repo.get_preferences([t.id for t in tracks], user_id="default")
+        fetched = await repo.get_preferences(
+            [t.id for t in tracks], user_id=TEST_USER_ID
+        )
         assert {p.state for p in fetched.values()} == {"star", "yah", "nah"}
 
     async def test_empty_batch_sends_nothing(
         self, db_session: AsyncSession, captured_sql: list[str]
     ) -> None:
         await TrackPreferenceRepository(db_session).set_preferences(
-            [], user_id="default"
+            [], user_id=TEST_USER_ID
         )
         assert captured_sql == []
 
@@ -74,16 +78,16 @@ class TestSetPreferences:
             state="hmm",
             preferred_at=now,
         )
-        await repo.set_preferences([pref1], user_id="default")
+        await repo.set_preferences([pref1], user_id=TEST_USER_ID)
 
         pref2 = make_track_preference(
             track_id=track.id,
             state="star",
             preferred_at=now,
         )
-        await repo.set_preferences([pref2], user_id="default")
+        await repo.set_preferences([pref2], user_id=TEST_USER_ID)
 
-        fetched = await repo.get_preferences([track.id], user_id="default")
+        fetched = await repo.get_preferences([track.id], user_id=TEST_USER_ID)
         assert fetched[track.id].state == "star"
 
     async def test_full_batch_is_one_statement(
@@ -97,12 +101,13 @@ class TestSetPreferences:
                     """
                     INSERT INTO tracks
                         (id, user_id, title, artists, version, created_at, updated_at)
-                    SELECT gen_random_uuid(), 'default', 'Track ' || n,
+                    SELECT gen_random_uuid(), :user_id, 'Track ' || n,
                         '{"names": ["Artist"]}', 1, now(), now()
                     FROM generate_series(1, 15000) AS n
                     RETURNING id
                     """
-                )
+                ),
+                {"user_id": TEST_USER_ID},
             )
         ).all()
         repo = TrackPreferenceRepository(db_session)
@@ -110,16 +115,17 @@ class TestSetPreferences:
 
         await repo.set_preferences(
             [make_track_preference(track_id=tid) for tid in track_ids],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert len(captured_sql) == 1
-        assert await repo.count_by_state(user_id="default") == {"yah": 15_000}
+        assert await repo.count_by_state(user_id=TEST_USER_ID) == {"yah": 15_000}
 
 
 class TestMultiUser:
     """Multi-user isolation for preferences."""
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_different_users_same_track(self, db_session: AsyncSession) -> None:
         track = await seed_db_track(db_session)
         repo = TrackPreferenceRepository(db_session)
@@ -170,22 +176,22 @@ class TestRemovePreferences:
                     preferred_at=datetime.now(UTC),
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
-        removed = await repo.remove_preferences([track.id], user_id="default")
+        removed = await repo.remove_preferences([track.id], user_id=TEST_USER_ID)
 
         assert removed == 1
-        fetched = await repo.get_preferences([track.id], user_id="default")
+        fetched = await repo.get_preferences([track.id], user_id=TEST_USER_ID)
         assert fetched == {}
 
     async def test_remove_nonexistent(self, db_session: AsyncSession) -> None:
         repo = TrackPreferenceRepository(db_session)
-        removed = await repo.remove_preferences([uuid7()], user_id="default")
+        removed = await repo.remove_preferences([uuid7()], user_id=TEST_USER_ID)
         assert removed == 0
 
     async def test_remove_empty_batch(self, db_session: AsyncSession) -> None:
         repo = TrackPreferenceRepository(db_session)
-        removed = await repo.remove_preferences([], user_id="default")
+        removed = await repo.remove_preferences([], user_id=TEST_USER_ID)
         assert removed == 0
 
 
@@ -207,12 +213,12 @@ class TestCascadeDelete:
                     preferred_at=now,
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         await repo.add_events(
             [
                 PreferenceEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=track.id,
                     old_state=None,
                     new_state="star",
@@ -220,18 +226,18 @@ class TestCascadeDelete:
                     preferred_at=now,
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await db_session.delete(track)
         await db_session.flush()
 
-        fetched = await repo.get_preferences([track.id], user_id="default")
+        fetched = await repo.get_preferences([track.id], user_id=TEST_USER_ID)
         assert fetched == {}
         remaining_events = (
             await db_session.scalars(
                 select(DBTrackPreferenceEvent).where(
-                    DBTrackPreferenceEvent.user_id == "default",
+                    DBTrackPreferenceEvent.user_id == TEST_USER_ID,
                     DBTrackPreferenceEvent.new_state == "star",
                 )
             )
@@ -255,9 +261,9 @@ class TestCountByState:
                         preferred_at=now,
                     )
                 )
-        await repo.set_preferences(prefs, user_id="default")
+        await repo.set_preferences(prefs, user_id=TEST_USER_ID)
 
-        counts = await repo.count_by_state(user_id="default")
+        counts = await repo.count_by_state(user_id=TEST_USER_ID)
         assert counts.get("star") == 3
         assert counts.get("yah") == 2
         assert counts.get("nah") == 1
@@ -275,7 +281,7 @@ class TestAddEvents:
 
         events = [
             PreferenceEvent(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 old_state=None,
                 new_state="yah",
@@ -283,7 +289,7 @@ class TestAddEvents:
                 preferred_at=source_time,
             )
         ]
-        result = await repo.add_events(events, user_id="default")
+        result = await repo.add_events(events, user_id=TEST_USER_ID)
 
         assert len(result) == 1
         assert result[0].preferred_at == source_time
@@ -299,7 +305,7 @@ class TestAddEvents:
         result = await repo.add_events(
             [
                 PreferenceEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=track.id,
                     old_state="yah",
                     new_state=None,
@@ -307,7 +313,7 @@ class TestAddEvents:
                     preferred_at=datetime.now(UTC),
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert result[0].new_state is None
@@ -319,7 +325,7 @@ class TestAddEvents:
 
         events = [
             PreferenceEvent(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 old_state=None,
                 new_state=state,
@@ -328,7 +334,7 @@ class TestAddEvents:
             )
             for state in ("hmm", "yah", "star")
         ]
-        result = await repo.add_events(events, user_id="default")
+        result = await repo.add_events(events, user_id=TEST_USER_ID)
         assert len(result) == 3
 
 
@@ -346,9 +352,11 @@ class TestGetPreferences:
             )
             for t, state in zip(tracks, ["hmm", "yah", "star"], strict=True)
         ]
-        await repo.set_preferences(prefs, user_id="default")
+        await repo.set_preferences(prefs, user_id=TEST_USER_ID)
 
-        result = await repo.get_preferences([t.id for t in tracks], user_id="default")
+        result = await repo.get_preferences(
+            [t.id for t in tracks], user_id=TEST_USER_ID
+        )
 
         assert len(result) == 3
         assert result[tracks[0].id].state == "hmm"
@@ -356,7 +364,7 @@ class TestGetPreferences:
 
     async def test_empty_input(self, db_session: AsyncSession) -> None:
         repo = TrackPreferenceRepository(db_session)
-        assert await repo.get_preferences([], user_id="default") == {}
+        assert await repo.get_preferences([], user_id=TEST_USER_ID) == {}
 
 
 class TestListByState:
@@ -374,8 +382,8 @@ class TestListByState:
                     preferred_at=now,
                 )
             )
-        await repo.set_preferences(prefs, user_id="default")
+        await repo.set_preferences(prefs, user_id=TEST_USER_ID)
 
-        stars = await repo.list_by_state("star", user_id="default")
+        stars = await repo.list_by_state("star", user_id=TEST_USER_ID)
         assert len(stars) == 2
         assert all(p.state == "star" for p in stars)

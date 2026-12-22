@@ -2,9 +2,7 @@
 
 Pre-flight 2 made the readers raise on an out-of-vocabulary row, which is late:
 by then the row is stored and its writer is gone. Migration 054 moved the check
-to the storage boundary, and these tests are what proves the ORM declaration
-reaches ``metadata.create_all`` — every integration test builds its schema that
-way, so a constraint that lived only in the migration would be absent here.
+to the storage boundary.
 """
 
 from datetime import UTC, datetime
@@ -22,7 +20,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from tests.fixtures import TEST_USER_ID
 
-_USER = "default"
+_USER = TEST_USER_ID
 
 
 async def _make_track(db_session: AsyncSession) -> UUID:

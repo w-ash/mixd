@@ -26,7 +26,7 @@ async def _create_artist(name: str = "Radiohead") -> UUID:
             await uow.commit()
             return saved[0].id
 
-    return await execute_use_case(_save)
+    return await execute_use_case(_save, user_id=TEST_USER_ID)
 
 
 async def _create_track_credited_to(title: str, artist_id: UUID | None) -> UUID:
@@ -49,7 +49,7 @@ async def _create_track_credited_to(title: str, artist_id: UUID | None) -> UUID:
             await uow.commit()
             return saved.id
 
-    return await execute_use_case(_save)
+    return await execute_use_case(_save, user_id=TEST_USER_ID)
 
 
 class TestListArtistsEndpoint:

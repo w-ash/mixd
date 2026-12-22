@@ -45,8 +45,9 @@ from src.infrastructure.persistence.repositories.track.connector import (
 )
 from src.infrastructure.services.resolution_recorder import ResolutionRecorder
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
-_USER = "default"
+_USER = TEST_USER_ID
 _OTHER_USER = "resolution-other-user"
 _DAY = 86_400
 
@@ -809,6 +810,7 @@ class TestTenantIsolation:
         assert mine == {(ct_id, track_id)}
         assert theirs == set()
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_backoff_state_is_scoped_to_its_user(
         self, db_session: AsyncSession, negatives: ResolutionNegativeRepository
     ):

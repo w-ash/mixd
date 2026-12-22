@@ -22,6 +22,7 @@ from src.infrastructure.persistence.repositories.workflow.runs import (
     WorkflowRunRepository,
 )
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
 
 def _make_def(wf_id: str = "test", name: str = "Test") -> WorkflowDef:
@@ -41,7 +42,7 @@ async def _create_workflow(db_session) -> Workflow:
     """Helper to create a workflow that runs can reference via FK."""
     wf_repo = WorkflowRepository(db_session)
     return await wf_repo.save_workflow(
-        Workflow(user_id="default", definition=_make_def())
+        Workflow(user_id=TEST_USER_ID, definition=_make_def())
     )
 
 
@@ -267,10 +268,10 @@ class TestActiveRunGuard:
         wf_repo = WorkflowRepository(db_session)
         repo = WorkflowRunRepository(db_session)
         wf1 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf1", "WF1"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf1", "WF1"))
         )
         wf2 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf2", "WF2"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf2", "WF2"))
         )
 
         run1 = await repo.create_run(_make_run(wf1.id))
@@ -421,10 +422,10 @@ class TestLatestRunQueries:
         repo = WorkflowRunRepository(db_session)
 
         wf1 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf1", "WF1"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf1", "WF1"))
         )
         wf2 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf2", "WF2"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf2", "WF2"))
         )
 
         await repo.create_run(_make_run(wf1.id, status="completed"))
@@ -459,10 +460,10 @@ class TestSuccessfulRunCounts:
         repo = WorkflowRunRepository(db_session)
 
         wf1 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf1", "WF1"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf1", "WF1"))
         )
         wf2 = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("wf2", "WF2"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("wf2", "WF2"))
         )
 
         for status in ("completed", "completed", "failed", "cancelled", "crashed"):
@@ -495,11 +496,11 @@ class TestCascadeDelete:
         run_repo = WorkflowRunRepository(db_session)
 
         workflow = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def())
+            Workflow(user_id=TEST_USER_ID, definition=_make_def())
         )
         run = await run_repo.create_run(_make_run(workflow.id))
 
-        await wf_repo.delete_workflow(workflow.id, user_id="default")
+        await wf_repo.delete_workflow(workflow.id, user_id=TEST_USER_ID)
         await db_session.flush()
 
         # Run should be gone
@@ -558,10 +559,10 @@ class TestHeartbeatAndStaleSweep:
         # must belong to different workflows.
         wf_repo = WorkflowRepository(db_session)
         wf_cold = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("cold", "Cold"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("cold", "Cold"))
         )
         wf_silent = await wf_repo.save_workflow(
-            Workflow(user_id="default", definition=_make_def("silent", "Silent"))
+            Workflow(user_id=TEST_USER_ID, definition=_make_def("silent", "Silent"))
         )
 
         # Cold-start: started 5min ago, heartbeat NEVER set
@@ -783,20 +784,21 @@ class TestActiveRunsForUser:
         repo = WorkflowRunRepository(db_session)
         # One active run per workflow (uq_workflow_runs_active), so spread the
         # pending + running + completed runs across three workflows.
-        pending_wf = await self._workflow_for(db_session, "user-a")
-        running_wf = await self._workflow_for(db_session, "user-a")
-        done_wf = await self._workflow_for(db_session, "user-a")
+        pending_wf = await self._workflow_for(db_session, TEST_USER_ID)
+        running_wf = await self._workflow_for(db_session, TEST_USER_ID)
+        done_wf = await self._workflow_for(db_session, TEST_USER_ID)
         await repo.create_run(_make_run(pending_wf, status="pending"))
         await repo.create_run(_make_run(running_wf, status="running"))
         await repo.create_run(_make_run(done_wf, status="completed"))
         await db_session.flush()
 
-        runs, total = await repo.get_active_runs_for_user("user-a")
+        runs, total = await repo.get_active_runs_for_user(TEST_USER_ID)
 
         assert total == 2
         statuses = {r.status for r in runs}
         assert statuses == {"pending", "running"}
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session) -> None:
         repo = WorkflowRunRepository(db_session)
         mine = await self._workflow_for(db_session, "me")
@@ -812,7 +814,7 @@ class TestActiveRunsForUser:
 
     async def test_preserves_operation_id(self, db_session) -> None:
         repo = WorkflowRunRepository(db_session)
-        wf = await self._workflow_for(db_session, "user-a")
+        wf = await self._workflow_for(db_session, TEST_USER_ID)
         run = _make_run(wf, status="running")
         run = WorkflowRun(
             workflow_id=run.workflow_id,
@@ -824,17 +826,17 @@ class TestActiveRunsForUser:
         await repo.create_run(run)
         await db_session.flush()
 
-        runs, _ = await repo.get_active_runs_for_user("user-a")
+        runs, _ = await repo.get_active_runs_for_user(TEST_USER_ID)
 
         assert runs[0].operation_id == "op-1234"
 
     async def test_empty_when_no_active_runs(self, db_session) -> None:
         repo = WorkflowRunRepository(db_session)
-        done_wf = await self._workflow_for(db_session, "user-a")
+        done_wf = await self._workflow_for(db_session, TEST_USER_ID)
         await repo.create_run(_make_run(done_wf, status="completed"))
         await db_session.flush()
 
-        runs, total = await repo.get_active_runs_for_user("user-a")
+        runs, total = await repo.get_active_runs_for_user(TEST_USER_ID)
 
         assert runs == []
         assert total == 0

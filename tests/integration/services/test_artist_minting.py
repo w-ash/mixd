@@ -24,6 +24,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackArtist,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _user() -> str:
@@ -162,7 +163,7 @@ async def _artist_events(session, user_id: str) -> int:
 
 class TestSpotifyIngestMints:
     async def test_ingest_creates_artists_mappings_and_fills_credits(self, db_session):
-        user_id = _user()
+        user_id = TEST_USER_ID
         service = TrackResolutionService()
 
         (track,) = await service.ingest(
@@ -193,7 +194,7 @@ class TestSpotifyIngestMints:
     async def test_a_musicbrainz_join_phrase_reaches_the_canonical_credits(
         self, db_session
     ):
-        user_id = _user()
+        user_id = TEST_USER_ID
 
         (track,) = await TrackResolutionService().ingest(
             "musicbrainz",
@@ -211,7 +212,7 @@ class TestSpotifyIngestMints:
         assert await _join_phrases(db_session, track.id) == [" & ", None]
 
     async def test_reingest_is_zero_delta(self, db_session):
-        user_id = _user()
+        user_id = TEST_USER_ID
         service = TrackResolutionService()
         payload = _spotify_track("sp-t1", "Odessa", ("Caribou", "sp-a1"))
 
@@ -236,7 +237,7 @@ class TestSpotifyIngestMints:
         ]
 
     async def test_a_second_track_by_the_same_artist_reuses_it(self, db_session):
-        user_id = _user()
+        user_id = TEST_USER_ID
         service = TrackResolutionService()
         _ = await service.ingest(
             "spotify",
@@ -262,7 +263,7 @@ class TestSpotifyIngestMints:
 
     async def test_a_reencounter_heals_a_credit_left_without_an_id(self, db_session):
         """The backfill's rows carry no ids; the next import fills them."""
-        user_id = _user()
+        user_id = TEST_USER_ID
         service = TrackResolutionService()
         payload = _spotify_track("sp-t1", "Odessa", ("Caribou", "sp-a1"))
         (track,) = await service.ingest(
@@ -287,7 +288,7 @@ class TestSpotifyIngestMints:
 
 class TestPayloadsWithoutIds:
     async def test_apple_credits_stay_pending(self, db_session):
-        user_id = _user()
+        user_id = TEST_USER_ID
 
         (track,) = await TrackResolutionService().ingest(
             "apple",
@@ -301,7 +302,7 @@ class TestPayloadsWithoutIds:
         assert await _credits(db_session, track.id) == [(0, "Tycho", None)]
 
     async def test_various_artists_is_never_minted(self, db_session):
-        user_id = _user()
+        user_id = TEST_USER_ID
 
         (track,) = await TrackResolutionService().ingest(
             "spotify",

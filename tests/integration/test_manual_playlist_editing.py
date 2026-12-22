@@ -34,11 +34,12 @@ from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import NotFoundError
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_mock_metric_config, make_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 _MOCK_METRIC_CONFIG = make_mock_metric_config()
 
 
-async def _persist_track(uow, title: str, *, user_id: str = "default") -> Track:
+async def _persist_track(uow, title: str, *, user_id: str = TEST_USER_ID) -> Track:
     """Insert a canonical track and return it with its DB id."""
     async with uow:
         track = await uow.get_track_repository().save_track(
@@ -49,7 +50,7 @@ async def _persist_track(uow, title: str, *, user_id: str = "default") -> Track:
 
 
 async def _make_playlist(
-    uow, tracks: list[Track], *, user_id: str = "default", name: str = "P"
+    uow, tracks: list[Track], *, user_id: str = TEST_USER_ID, name: str = "P"
 ) -> Playlist:
     async with uow:
         result = await CreateCanonicalPlaylistUseCase(
@@ -64,7 +65,7 @@ async def _make_playlist(
     return result.playlist
 
 
-async def _load(uow, playlist_id, *, user_id: str = "default") -> Playlist:
+async def _load(uow, playlist_id, *, user_id: str = TEST_USER_ID) -> Playlist:
     async with uow:
         return await uow.get_playlist_repository().get_playlist_by_id(
             playlist_id, user_id=user_id
@@ -83,7 +84,7 @@ class TestAddTracks:
         async with uow:
             await AddPlaylistTracksUseCase().execute(
                 AddPlaylistTracksCommand(
-                    user_id="default", playlist_id=playlist.id, track_ids=[a.id]
+                    user_id=TEST_USER_ID, playlist_id=playlist.id, track_ids=[a.id]
                 ),
                 uow,
             )
@@ -102,11 +103,14 @@ class TestAddTracks:
             async with uow:
                 await AddPlaylistTracksUseCase().execute(
                     AddPlaylistTracksCommand(
-                        user_id="default", playlist_id=playlist.id, track_ids=[uuid7()]
+                        user_id=TEST_USER_ID,
+                        playlist_id=playlist.id,
+                        track_ids=[uuid7()],
                     ),
                     uow,
                 )
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_add_other_users_track_raises_not_found(self, db_session):
         """find_tracks_by_ids is unscoped, so the use case must gate on ownership."""
         uow = get_unit_of_work(db_session)
@@ -116,7 +120,7 @@ class TestAddTracks:
             async with uow:
                 await AddPlaylistTracksUseCase().execute(
                     AddPlaylistTracksCommand(
-                        user_id="default",
+                        user_id=TEST_USER_ID,
                         playlist_id=playlist.id,
                         track_ids=[foreign.id],
                     ),
@@ -141,7 +145,7 @@ class TestRemoveEntries:
         async with uow:
             await RemovePlaylistEntriesUseCase().execute(
                 RemovePlaylistEntriesCommand(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     playlist_id=playlist.id,
                     entry_ids=[first_a.id],
                 ),
@@ -169,7 +173,7 @@ class TestRemoveEntries:
         async with uow:
             await RemovePlaylistEntriesUseCase().execute(
                 RemovePlaylistEntriesCommand(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     playlist_id=playlist.id,
                     entry_ids=[by_track[a.id], by_track[c.id]],
                 ),
@@ -187,7 +191,7 @@ class TestRemoveEntries:
             async with uow:
                 await RemovePlaylistEntriesUseCase().execute(
                     RemovePlaylistEntriesCommand(
-                        user_id="default",
+                        user_id=TEST_USER_ID,
                         playlist_id=playlist.id,
                         entry_ids=[uuid7()],
                     ),
@@ -214,7 +218,7 @@ class TestReorderEntries:
         async with uow:
             await ReorderPlaylistEntriesUseCase().execute(
                 ReorderPlaylistEntriesCommand(
-                    user_id="default", playlist_id=playlist.id, entry_ids=new_order
+                    user_id=TEST_USER_ID, playlist_id=playlist.id, entry_ids=new_order
                 ),
                 uow,
             )
@@ -241,7 +245,7 @@ class TestReorderEntries:
             async with uow:
                 await ReorderPlaylistEntriesUseCase().execute(
                     ReorderPlaylistEntriesCommand(
-                        user_id="default",
+                        user_id=TEST_USER_ID,
                         playlist_id=playlist.id,
                         # Drops one id and injects a stranger → not a permutation.
                         entry_ids=[loaded.entries[0].id, uuid7()],

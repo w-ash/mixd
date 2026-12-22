@@ -132,8 +132,7 @@ class DBTrack(BaseEntity):
 
     # NOTE: pg_trgm GIN indexes (title, album, artists_text) and the JSONB GIN
     # index on artists are created only via Alembic migration 002_pg_opt — they
-    # require the pg_trgm extension and would fail with metadata.create_all()
-    # in test fixtures.
+    # require the pg_trgm extension, which the models cannot declare.
     __table_args__: tuple[SchemaItem, ...] = (
         # The one user-scoped identity key a canonical carries. Every other
         # external identifier lives in ``track_mappings``.
@@ -388,8 +387,8 @@ class DBTrackTag(BaseEntity):
     __tablename__: str = "track_tags"
 
     # NOTE: GIN trigram index on `tag` (ix_track_tags_tag_trgm) is created in
-    # migration c602c5a08631 only — it requires the pg_trgm extension and
-    # would fail with metadata.create_all() in test fixtures.
+    # migration c602c5a08631 only — it requires the pg_trgm extension,
+    # which the models cannot declare.
     __table_args__: tuple[SchemaItem, ...] = (
         UniqueConstraint(
             "user_id", "track_id", "tag", name="uq_track_tags_user_id_track_id_tag"

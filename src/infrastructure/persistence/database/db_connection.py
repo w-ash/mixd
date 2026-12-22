@@ -27,7 +27,6 @@ from sqlalchemy.pool import ConnectionPoolEntry
 
 from src.config import get_logger
 from src.config.telemetry import record_statement
-from src.infrastructure.persistence.database.models import DatabaseModel
 
 logger = get_logger(__name__)
 
@@ -269,29 +268,11 @@ async def get_session(rollback: bool = True) -> AsyncGenerator[AsyncSession]:
         await session.close()
 
 
-async def init_db() -> None:
-    """Initialize database schema.
-
-    Creates all tables if they don't exist.
-    This is a safe operation that won't affect existing data.
-    """
-    db_engine = get_engine()
-
-    try:
-        async with db_engine.begin() as conn:
-            await conn.run_sync(DatabaseModel.metadata.create_all)
-            logger.info("Database schema initialized")
-    except Exception as e:
-        logger.error(f"Database initialization failed: {e}")
-        raise
-
-
 __all__ = [
     "create_db_engine",
     "create_session_factory",
     "get_engine",
     "get_session",
     "get_session_factory",
-    "init_db",
     "reset_engine_cache",
 ]

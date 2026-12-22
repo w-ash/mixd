@@ -6,19 +6,26 @@ Modern test fixtures providing:
 - 2026 pytest async fixture patterns (asyncio_mode=auto)
 """
 
+from collections.abc import AsyncIterator, Iterator
 import os
 import sys
 from unittest.mock import patch
 
 from hypothesis import HealthCheck, settings
+import psycopg
 import pytest
 from pytest_asyncio import fixture as async_fixture
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from alembic import command
 from src.infrastructure.persistence.database.db_connection import (
-    init_db,
+    create_db_engine,
+    create_session_factory,
     reset_engine_cache,
 )
+from tests.fixtures.alembic_env import alembic_config
+from tests.fixtures.tenants import TEST_USER_ID, limit_to_app_role
 
 # Loaded only by mutation runs (`[tool.mutmut] pytest_add_cli_args`); the
 # scripts/mutmut_run.py docstring gives the reasons for each setting.
@@ -140,57 +147,83 @@ def _suppress_file_logging():
 
 
 @pytest.fixture(scope="session")
-def postgres_url():
-    """Spin up a PostgreSQL container for the test session.
+def owner_url() -> Iterator[str]:
+    """The table owner's URL for this worker's migrated PostgreSQL container.
 
-    Each pytest-xdist worker gets its own container, providing complete
-    isolation between parallel test workers. The container is automatically
-    cleaned up when the session ends.
+    One container per pytest-xdist worker, migrated once. The owner bypasses
+    the row-level security policies, so it is for seeding and for a test whose
+    subject is the ``WHERE user_id`` predicate that the policies would hide.
     """
     from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:17-alpine") as pg:
-        # testcontainers returns psycopg2:// URL; convert to psycopg3 driver
-        sync_url = pg.get_connection_url()
-        yield sync_url.replace("psycopg2://", "psycopg://")
+        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
+        with pytest.MonkeyPatch.context() as env:
+            env.setenv("DATABASE_URL", url)
+            command.upgrade(alembic_config(), "head")
+        with psycopg.connect(url.replace("+psycopg", "")) as conn:
+            conn.execute(
+                "CREATE ROLE mixd_app LOGIN PASSWORD 'mixd_app' IN ROLE mixd_readwrite"
+            )
+        yield url
 
 
-@async_fixture(scope="session", loop_scope="session")
-async def _init_test_schema(postgres_url: str):
-    """Create database schema once per session, shared by all tests."""
-    from src.infrastructure.persistence.database.live_rows import (
-        register_live_rows_filter,
+@pytest.fixture(scope="session")
+def postgres_url(owner_url: str) -> str:
+    """The app's URL: a login role that the row-level security policies apply to."""
+    return (
+        make_url(owner_url)
+        .set(username="mixd_app", password="mixd_app")
+        .render_as_string(hide_password=False)
     )
 
-    os.environ["DATABASE_URL"] = postgres_url
+
+@pytest.fixture(scope="session")
+def _session_hooks(postgres_url: str) -> None:
+    """Register what production registers with its first session factory.
+
+    The harness builds sessions directly off an engine. Without this, the
+    ``after_begin`` hook and the live-rows filter would apply only when an
+    earlier test on the worker had built a factory.
+    """
+    create_session_factory(create_db_engine(postgres_url))
+
+
+@pytest.fixture
+def app_database(
+    postgres_url: str,
+    owner_url: str,
+    _session_hooks: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """Point code that opens its own sessions at the worker's database.
+
+    The environment holds production's two URLs. Such code COMMITS, so a test
+    deletes its own rows.
+    """
+    monkeypatch.setenv("DATABASE_URL", postgres_url)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", owner_url)
     reset_engine_cache()
-    await init_db()
-    # Production registers the live-rows filter in ``create_session_factory``;
-    # the harness builds sessions directly off an engine, so register it here
-    # or every integration test would read superseded mappings production hides.
-    register_live_rows_filter()
     yield
     reset_engine_cache()
 
 
 @async_fixture(scope="session", loop_scope="session")
-async def _test_engine(postgres_url: str, _init_test_schema: None):
-    """Session-scoped engine shared by all tests.
+async def _test_engine(owner_url: str, _session_hooks: None):
+    """Session-scoped engine behind ``db_session``.
 
     Creating an engine allocates a connection pool — doing that per-test
     is wasteful. Tests get isolation from savepoint rollback, not from
     separate engines.
     """
-    engine = create_async_engine(postgres_url)
+    engine = create_async_engine(owner_url)
     yield engine
     await engine.dispose()
 
 
-@pytest.fixture
-async def db_session(
-    _test_engine,
-) -> AsyncSession:
-    """Isolated database session with per-test savepoint rollback.
+@async_fixture
+async def _owner_session(_test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """Isolated session as the table owner, with per-test savepoint rollback.
 
     Uses the nested transaction pattern for test isolation:
     1. Begin a transaction on the connection
@@ -220,6 +253,23 @@ async def db_session(
             if trans.is_active:
                 await trans.rollback()
             await session.close()
+
+
+@async_fixture
+async def db_session(
+    _owner_session: AsyncSession, request: pytest.FixtureRequest
+) -> AsyncSession:
+    """Isolated session as the app's role, limited to one user's rows.
+
+    The user is ``TEST_USER_ID``, or the one in ``@pytest.mark.acting_user``.
+    ``@pytest.mark.owner_role(reason)`` keeps the owner's rights instead. Inside
+    a test, ``as_owner`` and ``acting_as`` (``tests.fixtures.tenants``) change
+    who one block acts as, in the same transaction.
+    """
+    if request.node.get_closest_marker("owner_role") is None:
+        marker = request.node.get_closest_marker("acting_user")
+        limit_to_app_role(_owner_session, marker.args[0] if marker else TEST_USER_ID)
+    return _owner_session
 
 
 class TestDataTracker:

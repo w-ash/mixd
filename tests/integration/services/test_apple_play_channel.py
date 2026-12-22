@@ -17,11 +17,9 @@ its own user's rows instead of relying on savepoint rollback.
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.sync_target_runner import run_sync_target
 from src.application.use_cases.sync_likes import get_all_checkpoint_statuses
@@ -31,14 +29,13 @@ from src.infrastructure.connectors.apple_music.models import (
     AppleMusicSong,
     AppleMusicSongAttributes,
 )
-from src.infrastructure.persistence.database.db_connection import get_engine
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
     DBTrackPlay,
-    metadata,
 )
-from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from src.infrastructure.persistence.database.system_engine import get_system_session
+from tests.fixtures.db_seeds import commit_mapped_track, delete_user_rows
+from tests.fixtures.tenants import TEST_USER_ID
 
 pytestmark = pytest.mark.slow
 
@@ -62,42 +59,8 @@ def _page(*songs: AppleMusicSong) -> AppleMusicRecentlyPlayedResponse:
     return AppleMusicRecentlyPlayedResponse(data=list(songs), next=None)
 
 
-async def _seed_mapped_track(user_id: str) -> None:
-    """Persist (and commit) a canonical track pre-mapped to the Apple id.
-
-    A committed write on the global engine — the sync target's runs open
-    their own sessions and would never see rows pending in a test savepoint.
-    """
-    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
-        uow = get_unit_of_work(session)
-        track = await uow.get_track_repository().save_track(
-            make_track(
-                title="Achilles Last Stand",
-                artist="Led Zeppelin",
-                user_id=user_id,
-                duration_ms=625_000,
-                connector_track_identifiers={},
-            )
-        )
-        _ = await uow.get_connector_repository().map_track_to_connector(
-            track, "apple", _SONG_ID, "direct_import", 100
-        )
-        await session.commit()
-
-
-async def _delete_user_rows(user_id: str) -> None:
-    """Best-effort removal of every committed row this test's user produced."""
-    async with AsyncSession(get_engine()) as session:
-        for table in reversed(metadata.sorted_tables):
-            if "user_id" in table.columns:
-                _ = await session.execute(
-                    table.delete().where(table.c.user_id == user_id)
-                )
-        await session.commit()
-
-
 async def _ledger_rows(user_id: str) -> list[DBConnectorPlay]:
-    async with AsyncSession(get_engine()) as session:
+    async with get_system_session() as session:
         return list(
             (
                 await session.execute(
@@ -111,14 +74,10 @@ async def _ledger_rows(user_id: str) -> list[DBConnectorPlay]:
 
 class TestApplePlaysSyncTarget:
     async def test_two_polls_land_ledger_rows_and_a_visible_checkpoint(
-        self, db_session
+        self, app_database
     ):
-        # db_session is requested for its side effect: it boots the
-        # testcontainers database and points the process-global engine at it,
-        # which the sync target's own sessions ride on.
-        _ = db_session
-        user_id = f"TEST_apple_{uuid4().hex[:8]}"
-        await _seed_mapped_track(user_id)
+        user_id = TEST_USER_ID
+        await commit_mapped_track(user_id, "apple", _SONG_ID, duration_ms=625_000)
         try:
             recently_played = AsyncMock(
                 side_effect=[
@@ -161,7 +120,7 @@ class TestApplePlaysSyncTarget:
             assert row.resolved_track_id is not None
 
             # The projection turned the observation into one canonical play.
-            async with AsyncSession(get_engine()) as session:
+            async with get_system_session() as session:
                 plays = list(
                     (
                         await session.execute(
@@ -180,4 +139,4 @@ class TestApplePlaysSyncTarget:
             )
             assert apple.has_previous_sync is True
         finally:
-            await _delete_user_rows(user_id)
+            await delete_user_rows(user_id)

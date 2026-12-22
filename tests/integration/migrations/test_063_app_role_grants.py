@@ -5,10 +5,8 @@ The migrating role mirrors a hosted owner: ``BYPASSRLS``, but not a superuser.
 
 import asyncio
 from collections.abc import Iterator
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import psycopg
 from psycopg import errors, sql
 import pytest
@@ -18,8 +16,8 @@ from structlog.testing import capture_logs
 from alembic import command
 from src.infrastructure.persistence.database.db_connection import reset_engine_cache
 from src.infrastructure.persistence.database.rls_check import log_rls_enforcement
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "062_mb_url_rel_match_method"
 _HEAD = "063_app_role_grants"
 
@@ -48,12 +46,6 @@ def _as(url: URL, role: str) -> URL:
     return url.set(username=role, password="pw")
 
 
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
-
-
 def _add_track(conn: psycopg.Connection, user_id: str) -> None:
     conn.execute(
         "INSERT INTO tracks (id, user_id, title, artists, version, created_at, "
@@ -77,7 +69,7 @@ def test_a_member_of_the_group_runs_the_app_under_the_policies(
     monkeypatch.setenv(
         "MIGRATION_DATABASE_URL", owner_url.render_as_string(hide_password=False)
     )
-    cfg = _alembic_config()
+    cfg = alembic_config()
 
     command.upgrade(cfg, _HEAD)
 
@@ -120,7 +112,7 @@ def test_alembic_refuses_a_role_that_does_not_own_the_schema(
     """The policies hide every row from it, so a data migration would do nothing
     and still record itself as done."""
     owner_url, app_url = _as(admin_url, "owner"), _as(admin_url, "app_login")
-    cfg = _alembic_config()
+    cfg = alembic_config()
     monkeypatch.setenv("DATABASE_URL", owner_url.render_as_string(hide_password=False))
     command.upgrade(cfg, _HEAD)
     with _connect(owner_url) as owner:
@@ -142,7 +134,7 @@ def test_startup_log_tells_a_bypassing_role_from_an_enforcing_one(
 ) -> None:
     owner_url, app_url = _as(admin_url, "owner"), _as(admin_url, "app_login")
     monkeypatch.setenv("DATABASE_URL", owner_url.render_as_string(hide_password=False))
-    command.upgrade(_alembic_config(), _HEAD)
+    command.upgrade(alembic_config(), _HEAD)
     with _connect(owner_url) as owner:
         owner.execute(
             "CREATE ROLE app_login LOGIN PASSWORD 'pw' IN ROLE mixd_readwrite"

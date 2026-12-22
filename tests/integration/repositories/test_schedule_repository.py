@@ -4,17 +4,12 @@ Exercises real SQL behavior the unit suite can't reach: the per-user CRUD
 filters, the cross-tenant scheduler poll, the optimistic claim under genuine
 concurrency (two committed sessions on separate connections), and the FK
 cascade/SET-NULL semantics that protect run history.
-
-The CHECK constraints live only in migration 025 — ``init_db()`` builds the
-schema via ``metadata.create_all`` and does NOT exercise them — so these tests
-verify behavior the ORM models DO carry (FKs, partial-unique indexes), not the
-CHECKs (those are verified by a real migration run before tagging).
 """
 
 import asyncio
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4, uuid7
+from uuid import uuid7
 
 from attrs import evolve
 import pytest
@@ -33,6 +28,7 @@ from src.infrastructure.persistence.database.models import (
     DBWorkflowRun,
 )
 from src.infrastructure.persistence.repositories.schedule import ScheduleRepository
+from tests.fixtures.tenants import TEST_USER_ID, limit_to_app_role
 
 pytestmark = pytest.mark.integration
 
@@ -461,18 +457,20 @@ class TestConcurrentClaim:
     async def two_db_sessions(
         self, _test_engine
     ) -> AsyncGenerator[tuple[AsyncSession, AsyncSession]]:
-        """Two committed sessions on SEPARATE connections + TEST_%% cleanup.
+        """Two committed sessions on SEPARATE connections, and their cleanup.
 
         The claim race can't use the savepoint-isolated ``db_session`` — that
         keeps writes in one uncommitted transaction invisible to a second
         connection. Here both sessions commit real rows so the guarded UPDATE
-        races at the database; a ``finally`` deletes the TEST_-namespaced rows
-        the savepoint can't roll back.
+        races at the database; a ``finally`` deletes the rows the savepoint can't
+        roll back.
         """
         conn1 = await _test_engine.connect()
         conn2 = await _test_engine.connect()
         s1 = AsyncSession(bind=conn1, expire_on_commit=False, autoflush=False)
         s2 = AsyncSession(bind=conn2, expire_on_commit=False, autoflush=False)
+        limit_to_app_role(s1, TEST_USER_ID)
+        limit_to_app_role(s2, TEST_USER_ID)
         try:
             yield s1, s2
         finally:
@@ -482,7 +480,8 @@ class TestConcurrentClaim:
             await s2.close()
             async with _test_engine.begin() as cleanup:
                 await cleanup.execute(
-                    text("DELETE FROM schedules WHERE user_id LIKE 'TEST_%'")
+                    text("DELETE FROM schedules WHERE user_id = :user"),
+                    {"user": TEST_USER_ID},
                 )
             await conn1.close()
             await conn2.close()
@@ -491,7 +490,7 @@ class TestConcurrentClaim:
         self, two_db_sessions: tuple[AsyncSession, AsyncSession]
     ) -> None:
         s1, s2 = two_db_sessions
-        user = f"TEST_{uuid4().hex[:8]}"
+        user = TEST_USER_ID
 
         # Create + commit on s1 so both connections see the due row.
         repo1 = ScheduleRepository(s1)
@@ -590,21 +589,14 @@ class TestForeignKeyBehavior:
 
 
 class TestCheckConstraintMapping:
-    """CHECK constraints live only in migration 025 (not __table_args__), so the
-    create_all-built test DB lacks them. Apply the constraint the entity does NOT
-    guard (status) and verify the repo maps the resulting IntegrityError to
-    ScheduleInvariantError (→ 422) instead of leaking a raw 500."""
+    """CHECK constraints live only in migration 025 (not __table_args__). The
+    entity does NOT guard status, so the repo must map the resulting
+    IntegrityError to ScheduleInvariantError (→ 422) instead of leaking a raw
+    500."""
 
     async def test_check_violation_maps_to_invariant_error(
         self, db_session: AsyncSession
     ) -> None:
-        # Mirror migration 025's status CHECK onto the create_all schema.
-        await db_session.execute(
-            text(
-                "ALTER TABLE schedules ADD CONSTRAINT ck_schedules_valid_status "
-                "CHECK (status IN ('enabled', 'disabled'))"
-            )
-        )
         repo = ScheduleRepository(db_session)
         # status="paused" passes the domain entity (it doesn't range-check status)
         # but violates the DB CHECK — the exact defense-in-depth gap this maps.

@@ -26,6 +26,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 _FIRST = datetime(2024, 3, 9, 21, 4, 0, tzinfo=UTC)
 _MS = 187_000
@@ -104,7 +105,7 @@ class TestReimportDelta:
     """The audit's re-import delta check, as an executable guarantee."""
 
     async def test_reimport_same_source_is_zero_delta(self, db_session):
-        user_id = f"TEST_reimport_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(

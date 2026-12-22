@@ -8,6 +8,7 @@ on rows it already reaped and on an empty table.
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.operation_run_reaper import reap_dead_runs
@@ -16,6 +17,9 @@ from src.infrastructure.persistence.repositories.operation_run import (
     OperationRunRepository,
 )
 from tests.fixtures import make_operation_run
+from tests.fixtures.tenants import RUNS_AS_OWNER
+
+pytestmark = pytest.mark.owner_role(RUNS_AS_OWNER)
 
 
 def _stale_started_at() -> datetime:

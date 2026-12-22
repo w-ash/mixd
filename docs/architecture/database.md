@@ -231,6 +231,33 @@ postgresql+psycopg://mixd:mixd@localhost:5432/mixd
 - Proper async context management with automatic cleanup
 - `selectinload()` for all relationship loading (never lazy load)
 
+### Database Roles and Row-Level Security
+
+Tenant isolation has two layers. Each repository query names `user_id` in its `WHERE` clause, and that is the isolation. Row-level security (RLS) is the backstop for a query that forgets.
+
+| Role | Used by | Policies |
+|---|---|---|
+| App (`mixd_app`) | Every request, import, workflow and CLI command | Apply |
+| Owner | Migrations, cross-user scripts, and `application/system_runner.py`: the startup run reaper, the deploy busy gate and the admin reset | Bypassed |
+
+- **Policy**: 28 tables carry `user_isolation`, which compares `user_id` with `app.user_id`. The `after_begin` session hook (`user_context.py`) sets that value for each transaction, so it cannot leak through PgBouncer. `workflows` also shows rows without an owner, which are shared.
+- **No user set**: the hook then sets `default`, which is nobody's account on a hosted database. A read returns no rows and an insert is refused.
+- **Work across users**: `system_runner` turns `row_security` off, so a role that the policies filter gets an error and never a partial answer.
+- **Setup**: see [Database roles](../deployment.md#database-roles). Without the app role everything runs as the owner, and startup logs that RLS is not enforcing.
+
+These tables have no policy, on purpose:
+
+| Tables | Why |
+|---|---|
+| `connector_tracks`, `connector_artists`, `connector_track_artists`, `connector_playlists`, `artist_aliases` | Shared cache of what a service said. No row belongs to a user |
+| `playlist_tracks`, `workflow_versions`, `workflow_runs`, `workflow_run_nodes` | No `user_id` of their own. The parent row is checked first |
+| `schedules` | The scheduler polls every user's schedules |
+| `oauth_states`, `oauth_clients`, `oauth_authorization_requests`, `oauth_authorization_codes`, `oauth_refresh_tokens` | Read before the user is known. The secret in the request is the access control |
+| `pending_actions` | The store must tell "another user's action" from "expired" |
+| `chat_feedback` | Write-only from the app |
+
+`oauth_tokens`, which holds each user's service credentials, does have a policy.
+
 ### Hosted Database (Neon)
 
 Production deployment uses [Neon](https://neon.tech) managed PostgreSQL:

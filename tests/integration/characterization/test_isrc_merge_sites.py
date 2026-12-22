@@ -180,7 +180,7 @@ class TestEnrichmentResaveCreatesSingleCanonical:
 
         resolver = LastfmInwardResolver(lastfm_client=lastfm_client)
         result, _ = await resolver.resolve_to_canonical_tracks(
-            ["neon priest::orphaned"], uow, user_id="default"
+            ["neon priest::orphaned"], uow, user_id=TEST_USER_ID
         )
         resolved = result["neon priest::orphaned"]
 
@@ -278,7 +278,7 @@ class TestCrossDiscoveryReusesIsrcOwner:
             ),
         )
         result, _metrics = await resolver.resolve_to_canonical_tracks(
-            ["radiohead::creep"], uow, user_id="default"
+            ["radiohead::creep"], uow, user_id=TEST_USER_ID
         )
 
         resolved = result["radiohead::creep"]

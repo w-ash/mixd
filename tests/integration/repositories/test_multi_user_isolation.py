@@ -9,7 +9,6 @@ because testcontainers connects as a superuser.
 """
 
 from datetime import UTC, datetime
-import os
 from uuid import uuid7
 
 import pytest
@@ -18,12 +17,14 @@ from src.domain.entities.operations import SyncCheckpoint, TrackPlay
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.entities.workflow import Workflow
 from src.domain.exceptions import NotFoundError
-from src.infrastructure.persistence.database.db_connection import reset_engine_cache
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
 from tests.fixtures.factories import make_playlist, make_workflow_def
+from tests.fixtures.tenants import PREDICATE
+
+pytestmark = pytest.mark.owner_role(PREDICATE)
 
 USER_A = "isolation-user-a"
 USER_B = "isolation-user-b"
@@ -334,29 +335,10 @@ class TestStatsIsolation:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-async def standalone_db(postgres_url: str, _init_test_schema: None):
-    """Point the standalone ``get_session()`` path at the test container.
-
-    ``DatabaseTokenStorage`` opens its own short sessions, outside the
-    savepoint-wrapped ``db_session`` — the same posture as
-    ``test_token_storage.py``. Rows commit for real, so the test deletes its own.
-    """
-    original = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = postgres_url
-    reset_engine_cache()
-    try:
-        yield
-    finally:
-        reset_engine_cache()
-        if original is not None:
-            os.environ["DATABASE_URL"] = original
-
-
 class TestOAuthTokenIsolation:
     """OAuth tokens are per-user: ``load_token`` never reads another user's row."""
 
-    @pytest.mark.usefixtures("standalone_db")
+    @pytest.mark.usefixtures("app_database")
     async def test_load_token_scoped(self):
         storage = DatabaseTokenStorage()
         owner = f"{USER_A}-{uuid7()}"

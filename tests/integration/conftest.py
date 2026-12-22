@@ -542,11 +542,22 @@ def test_batch_id(test_data_tracker: Any) -> str:
 
 
 @pytest.fixture
-def test_user_id(test_data_tracker: Any) -> str:
-    """Modern test user ID fixture with automatic cleanup tracking.
+def test_user_id() -> str:
+    """The user that ``db_session`` acts as."""
+    return TEST_USER_ID
 
-    Generates a unique user ID and tracks it for cleanup.
+
+@pytest.fixture
+def migration_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """An empty throwaway Postgres for a test that runs the migrations itself.
+
+    ``alembic/env.py`` takes its URL from the environment, so the container's
+    URL is set there (shell precedence beats the dotenv stack).
     """
-    user_id = f"TEST_USER_{uuid4()}"
-    test_data_tracker.add_user(user_id)
-    return user_id
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:17-alpine") as pg:
+        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
+        monkeypatch.setenv("DATABASE_URL", url)
+        monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+        yield url

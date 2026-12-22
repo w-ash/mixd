@@ -11,14 +11,7 @@ re-scanned the same 30-day default window forever.
 The mock-UoW unit tests cannot see that: a mock accepts any key. These tests run
 the real repository against Postgres under a role that cannot bypass RLS.
 
-Two things the shared ``db_session`` fixture does NOT provide, both supplied here:
-- ``init_db()`` builds the schema with ``metadata.create_all``, which creates no
-  policies at all. The fixture below applies the 007 + 011 DDL verbatim.
-- The testcontainer's own role is a superuser, and superusers bypass RLS even
-  under FORCE. The fixture connects as a dedicated ``NOSUPERUSER NOBYPASSRLS``
-  role instead.
-
-``test_username_keyed_write_is_rejected_by_rls`` is the proof both took effect:
+``test_username_keyed_write_is_rejected_by_rls`` is the proof of that:
 it performs exactly the write the old code did and asserts Postgres refuses it.
 """
 
@@ -30,7 +23,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -42,49 +34,10 @@ from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.sync import SyncCheckpointRepository
 
-_RLS_ROLE = "rls_probe"
-_RLS_PASSWORD = "rls_probe_pw"
-_TABLE = "sync_checkpoints"
-# The window loop persists each window's plays before committing its cursor, so
-# the probe role needs the ledger too — the write under test is the checkpoint,
-# but it no longer happens alone.
-_LEDGER_TABLE = "connector_plays"
 _MIXD_USER = "mixd-user-rls-probe"
 _LASTFM_ACCOUNT = "lastfm_account_rls_probe"
 _DEFAULT_WINDOW_DAYS = 30
 
-# Mirrors alembic 007 (ENABLE + USING-only policy) and 011 (FORCE).
-_ENABLE_RLS = (
-    f"DROP POLICY IF EXISTS user_isolation ON {_TABLE}",
-    f"ALTER TABLE {_TABLE} ENABLE ROW LEVEL SECURITY",
-    f"ALTER TABLE {_TABLE} FORCE ROW LEVEL SECURITY",
-    (
-        f"CREATE POLICY user_isolation ON {_TABLE} "
-        f"FOR ALL USING (user_id = current_setting('app.user_id', TRUE))"
-    ),
-)
-_DISABLE_RLS = (
-    f"DROP POLICY IF EXISTS user_isolation ON {_TABLE}",
-    f"ALTER TABLE {_TABLE} NO FORCE ROW LEVEL SECURITY",
-    f"ALTER TABLE {_TABLE} DISABLE ROW LEVEL SECURITY",
-)
-_GRANT_ROLE = (
-    f"GRANT USAGE ON SCHEMA public TO {_RLS_ROLE}",
-    f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_TABLE} TO {_RLS_ROLE}",
-    f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_LEDGER_TABLE} TO {_RLS_ROLE}",
-)
-# The role outlives the fixture (dropping it would mean revoking every grant),
-# so creating it is idempotent.
-_CREATE_ROLE = f"""
-DO $$
-BEGIN
-    CREATE ROLE {_RLS_ROLE} LOGIN PASSWORD '{_RLS_PASSWORD}'
-        NOSUPERUSER NOBYPASSRLS;
-EXCEPTION WHEN duplicate_object THEN
-    NULL;
-END
-$$
-"""
 _DELETE_TEST_ROWS = (
     "DELETE FROM sync_checkpoints WHERE user_id = :uid",
     "DELETE FROM connector_plays WHERE user_id = :uid",
@@ -94,44 +47,24 @@ _DELETE_TEST_ROWS = (
 @async_fixture
 async def rls_sessions(
     postgres_url: str,
-    _init_test_schema: None,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """Session factory bound to a role that cannot bypass RLS on sync_checkpoints.
-
-    Deliberately not the shared ``db_session``: that one is a superuser on a
-    policy-free schema, where every assertion in this module would pass vacuously.
+    """The app's session factory, on the app's role.
 
     The factory is built by production ``create_session_factory``, so the real
     ``after_begin`` hook issues ``SET LOCAL app.user_id`` from the ``user_context``
-    contextvar — the same binding ``execute_use_case`` gives a request. That hook
-    is registered on the shared sync ``Session`` class, exactly as the application
-    registers it at startup, so it is left in place on teardown.
+    contextvar — the same binding ``execute_use_case`` gives a request.
     """
-    admin = create_async_engine(postgres_url)
-    async with admin.begin() as conn:
-        _ = await conn.execute(sa.text(_CREATE_ROLE))
-        for statement in (*_GRANT_ROLE, *_ENABLE_RLS):
-            _ = await conn.execute(sa.text(statement))
-
-    role_url = (
-        make_url(postgres_url)
-        .set(username=_RLS_ROLE, password=_RLS_PASSWORD)
-        .render_as_string(hide_password=False)
-    )
-    engine = create_async_engine(role_url)
-
+    engine = create_async_engine(postgres_url)
     try:
         yield create_session_factory(engine)
     finally:
+        # These tests COMMIT, so savepoint rollback cannot undo them.
+        with user_context(_MIXD_USER):
+            async with create_session_factory(engine)() as session:
+                for delete in _DELETE_TEST_ROWS:
+                    _ = await session.execute(sa.text(delete), {"uid": _MIXD_USER})
+                await session.commit()
         await engine.dispose()
-        # These tests COMMIT, so savepoint rollback cannot undo them: clean up as
-        # the superuser and restore the table for the rest of the worker's tests.
-        async with admin.begin() as conn:
-            for delete in _DELETE_TEST_ROWS:
-                _ = await conn.execute(sa.text(delete), {"uid": _MIXD_USER})
-            for statement in _DISABLE_RLS:
-                _ = await conn.execute(sa.text(statement))
-        await admin.dispose()
 
 
 class _RecordingImporter(LastfmPlayImporter):

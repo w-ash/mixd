@@ -32,6 +32,7 @@ from src.interface.api.services.progress import (
     get_operation_registry,
 )
 from src.interface.api.services.sse_operations import release_operation_slot
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 @pytest.fixture(autouse=True)
@@ -256,7 +257,7 @@ class TestImportEndpoints:
             await launched[0]()
 
         kwargs = use_case_mock.await_args.kwargs
-        assert kwargs["user_id"] == "default"
+        assert kwargs["user_id"] == TEST_USER_ID
         assert {key: kwargs[key] for key in expected} == expected
 
     async def test_import_lastfm_history_invalid_mode(self, client: httpx2.AsyncClient):
@@ -293,7 +294,7 @@ class TestLastfmUsernameResolution:
         storage = DatabaseTokenStorage()
         await storage.save_token(
             "lastfm",
-            "default",
+            TEST_USER_ID,
             StoredToken(session_key="sk-a", token_type="session", account_name="alice"),
         )
         await storage.save_token(
@@ -307,7 +308,7 @@ class TestLastfmUsernameResolution:
         importer = LastfmPlayImporter(token_storage=DatabaseTokenStorage())
 
         # Each mixd user resolves THEIR connected account — per-user scoping, no env.
-        assert await importer._resolve_username(None, "default") == "alice"
+        assert await importer._resolve_username(None, TEST_USER_ID) == "alice"
         assert await importer._resolve_username(None, "other_user") == "mallory"
 
     async def test_no_token_and_no_env_raises_clean_error(
@@ -626,7 +627,7 @@ class TestSpotifyHistoryQueueContract:
             files=_multipart([("a.json", b"[]"), ("b.json", b"[]")]),
         )
         assert posted.status_code == 200
-        queue = import_queue_mod.get_queue("default")
+        queue = import_queue_mod.get_queue(TEST_USER_ID)
         assert queue is not None
         assert all(entry.path.exists() for entry in queue.entries)
 

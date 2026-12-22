@@ -66,7 +66,7 @@ class TestRaiseOnSqlGuardFires:
         """
         wf = await WorkflowRepository(db_session).save_workflow(
             Workflow(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 definition=WorkflowDef(
                     id="t",
                     name="T",
@@ -152,7 +152,7 @@ class TestGuardDoesNotBreakProductionPaths:
         playlist_id, _ = await _make_playlist_with_track(db_session)
 
         playlist_repo = get_unit_of_work(db_session).get_playlist_repository()
-        deleted = await playlist_repo.delete_playlist(playlist_id, user_id="default")
+        deleted = await playlist_repo.delete_playlist(playlist_id, user_id=TEST_USER_ID)
         assert deleted is True
 
         db_session.expire_all()
@@ -183,7 +183,7 @@ class TestGuardDoesNotBreakProductionPaths:
         db_session.expire_all()
         playlist_repo = get_unit_of_work(db_session).get_playlist_repository()
         playlist = await playlist_repo.get_playlist_by_id(
-            playlist_id, user_id="default"
+            playlist_id, user_id=TEST_USER_ID
         )
 
         assert len(playlist.tracks) == 1

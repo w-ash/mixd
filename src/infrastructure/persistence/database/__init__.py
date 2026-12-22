@@ -10,25 +10,19 @@ This package provides the persistence foundation:
 
 Usage:
 ------
-1. Get a session:
    async with get_session() as session:
        result = await session.execute(select(DBTrack))
        tracks = result.scalars().all()
-
-2. Initialize database:
-    await init_db()  # Creates schema if needed
 """
 
 from src.infrastructure.persistence.database.db_connection import (
     get_engine,
     get_session,
     get_session_factory,
-    init_db,
 )
 
 __all__ = [
     "get_engine",
     "get_session",
     "get_session_factory",
-    "init_db",
 ]

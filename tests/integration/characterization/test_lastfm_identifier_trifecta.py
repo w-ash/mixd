@@ -65,7 +65,7 @@ class TestAllMintSchemesConvergeOnOneRow:
         lastfm_client.get_track_info_comprehensive.return_value = info
         resolver = LastfmInwardResolver(lastfm_client=lastfm_client)
         result, _ = await resolver.resolve_to_canonical_tracks(
-            ["neon priest::gold rush"], uow, user_id="default"
+            ["neon priest::gold rush"], uow, user_id=TEST_USER_ID
         )
         resolver_track = result["neon priest::gold rush"]
 
@@ -81,7 +81,7 @@ class TestAllMintSchemesConvergeOnOneRow:
             })
         )
         assert ct.connector_track_identifier == _COMPOSITE
-        await TrackResolutionService().ingest("lastfm", [ct], uow, user_id="default")
+        await TrackResolutionService().ingest("lastfm", [ct], uow, user_id=TEST_USER_ID)
 
         # Path (c) — cross-discovery's ListenBrainz reuse. Post-epic-3 this
         # returns a ReuseExisting *decision* and mints NO Last.fm row of its own
@@ -115,7 +115,12 @@ class TestAllMintSchemesConvergeOnOneRow:
             listenbrainz_lookup=lb_lookup,
         )
         discovered = await discover_one(
-            provider, resolver_track, "Neon Priest", "Gold Rush", uow, user_id="default"
+            provider,
+            resolver_track,
+            "Neon Priest",
+            "Gold Rush",
+            uow,
+            user_id=TEST_USER_ID,
         )
         # Reuse decision points at the existing Spotify canonical; no mint.
         assert isinstance(discovered, ReuseExisting)

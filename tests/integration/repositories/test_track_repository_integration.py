@@ -19,6 +19,7 @@ from src.infrastructure.persistence.repositories.track.core import (
     build_title_artist_probe,
 )
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID, as_owner
 
 
 class TestTrackRepositoryIntegration:
@@ -309,7 +310,7 @@ class TestFindTracksByTitleArtist:
         saved = await track_repo.save_track(track)
 
         result = await track_repo.find_tracks_by_title_artist(
-            [("Creep", "Radiohead")], user_id="default"
+            [("Creep", "Radiohead")], user_id=TEST_USER_ID
         )
         assert ("creep", "radiohead") in result
         assert result["creep", "radiohead"].id == saved.id
@@ -323,7 +324,7 @@ class TestFindTracksByTitleArtist:
             [
                 ("Nonexistent Song", "Unknown Artist"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert result == {}
 
@@ -332,7 +333,7 @@ class TestFindTracksByTitleArtist:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
 
-        result = await track_repo.find_tracks_by_title_artist([], user_id="default")
+        result = await track_repo.find_tracks_by_title_artist([], user_id=TEST_USER_ID)
         assert result == {}
 
     async def test_multiple_pairs_batch_lookup(self, db_session):
@@ -359,7 +360,7 @@ class TestFindTracksByTitleArtist:
                 ("Song B", "Artist B"),
                 ("Song C", "Artist C"),  # No match
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert len(result) == 2
@@ -388,7 +389,7 @@ class TestFindTracksByTitleArtist:
             [
                 ("Duplicate", "Same Artist"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert len(result) == 1
@@ -408,7 +409,7 @@ class TestFindTracksByTitleArtist:
 
         result = await track_repo.find_tracks_by_title_artist(
             [("Sunrise", "Aster"), ("Moonset (feat. Nova)", "Borea")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert result["sunrise", "aster"].id == with_paren.id
@@ -425,7 +426,7 @@ class TestFindTracksByTitleArtist:
 
         result = await track_repo.find_tracks_by_title_artist(
             [("Echo (Reprise)", "Cirrus"), ("Echo", "Cirrus")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         # First pair wins; the second finds nothing left to claim.
@@ -443,7 +444,9 @@ class TestFindTracksByTitleArtist:
         pairs = [(f"Filler {n}", f"Artist {n}") for n in range(199)]
         pairs.append(("Needle", "Haystack"))
 
-        result = await track_repo.find_tracks_by_title_artist(pairs, user_id="default")
+        result = await track_repo.find_tracks_by_title_artist(
+            pairs, user_id=TEST_USER_ID
+        )
 
         assert result["needle", "haystack"].id == saved.id
 
@@ -454,22 +457,24 @@ class TestFindTracksByTitleArtist:
         This is the growth term the v0.10.2.11 audit measured as a declining
         within-run resolution rate; a seq scan here is that regression.
         """
-        await db_session.execute(
-            text("""
-                INSERT INTO tracks (
-                    id, user_id, version, title, artists, title_normalized,
-                    artist_normalized, title_stripped, created_at, updated_at
-                )
-                SELECT
-                    gen_random_uuid(), 'default', 1,
-                    'Track ' || n, '[]'::jsonb,
-                    'track' || n, 'artist' || n, 'track' || n, now(), now()
-                FROM generate_series(1, 3000) AS n
-            """)
-        )
-        await db_session.execute(text("ANALYZE tracks"))
+        async with as_owner(db_session):  # only the owner can ANALYZE
+            await db_session.execute(
+                text("""
+                    INSERT INTO tracks (
+                        id, user_id, version, title, artists, title_normalized,
+                        artist_normalized, title_stripped, created_at, updated_at
+                    )
+                    SELECT
+                        gen_random_uuid(), :user_id, 1,
+                        'Track ' || n, '[]'::jsonb,
+                        'track' || n, 'artist' || n, 'track' || n, now(), now()
+                    FROM generate_series(1, 3000) AS n
+                """),
+                {"user_id": TEST_USER_ID},
+            )
+            await db_session.execute(text("ANALYZE tracks"))
 
-        stmt = build_title_artist_probe([("track42", "artist42")], user_id="default")
+        stmt = build_title_artist_probe([("track42", "artist42")], user_id=TEST_USER_ID)
         compiled = stmt.compile(
             dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
         )
@@ -499,7 +504,7 @@ class TestAliasArm:
 
         result = await track_repo.find_tracks_by_title_artist(
             [("Garden", "TEED"), ("Garden", "Totally Enormous Extinct Dinosaurs")],
-            user_id="default",
+            user_id=TEST_USER_ID,
             artist_equivalence=self.TEED_GROUP,
         )
 
@@ -521,7 +526,7 @@ class TestAliasArm:
 
         result = await track_repo.find_tracks_by_title_artist(
             [("Garden", "TEED")],
-            user_id="default",
+            user_id=TEST_USER_ID,
             artist_equivalence=self.TEED_GROUP,
         )
 
@@ -546,7 +551,7 @@ class TestNormalizedLookup:
             [
                 ("Les Fusees", "Bjork"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert ("les fusees", "bjork") in result
         assert result["les fusees", "bjork"].id == saved.id
@@ -566,7 +571,7 @@ class TestNormalizedLookup:
             [
                 ("Don't Stop Me Now", "Queen"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert ("don't stop me now", "queen") in result
         assert result["don't stop me now", "queen"].id == saved.id
@@ -583,7 +588,7 @@ class TestNormalizedLookup:
         )
 
         result = await track_repo.find_tracks_by_title_artist(
-            [("Hey Jude", "The Beatles")], user_id="default"
+            [("Hey Jude", "The Beatles")], user_id=TEST_USER_ID
         )
 
         assert result["hey jude", "the beatles"].id == saved.id
@@ -646,7 +651,7 @@ class TestFindTracksByISRC:
         saved = await track_repo.save_track(track)
 
         result = await track_repo.find_tracks_by_isrcs(
-            ["USRC17000001"], user_id="default"
+            ["USRC17000001"], user_id=TEST_USER_ID
         )
         assert "USRC17000001" in result
         assert result["USRC17000001"].id == saved.id
@@ -657,7 +662,7 @@ class TestFindTracksByISRC:
         track_repo = uow.get_track_repository()
 
         result = await track_repo.find_tracks_by_isrcs(
-            ["NONEXISTENT123"], user_id="default"
+            ["NONEXISTENT123"], user_id=TEST_USER_ID
         )
         assert result == {}
 
@@ -666,7 +671,7 @@ class TestFindTracksByISRC:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
 
-        result = await track_repo.find_tracks_by_isrcs([], user_id="default")
+        result = await track_repo.find_tracks_by_isrcs([], user_id=TEST_USER_ID)
         assert result == {}
 
 

@@ -159,21 +159,22 @@ DROP OWNED BY mixd_app;          -- it owns no table; this drops its grants
    ```sql
    GRANT mixd_readwrite TO mixd_app;
    ```
-4. As `mixd_app`, check that the policies apply. This must return `t`: †
+4. As the owner, run `scripts/sql/cross-tenant-track-references.sql`. Every count must be 0. Under the policies, merging a track would delete another user's rows that point at it; before, it moved them. †
+5. As `mixd_app`, check that the policies apply. This must return `t`: †
    ```sql
    SELECT row_security_active('tracks');
    ```
-5. Make sure no import is running, because the next step restarts the machine. `busy` must be `false`: †
+6. Make sure no import is running, because the next step restarts the machine. `busy` must be `false`: †
    ```bash
    curl -fsS "https://mixd.fly.dev/api/v1/health?busy=true"
    ```
-6. Set both secrets in one command, so that the app never has one without the other: †
+7. Set both secrets in one command, so that the app never has one without the other: †
    ```bash
    fly secrets set \
      MIGRATION_DATABASE_URL="<owner URL, direct host>" \
      DATABASE_URL="<mixd_app URL, pooled host>"
    ```
-7. Check that `fly logs` shows `Row-level security is enforcing`. Then sign in, open the library, and run an import. †
+8. Check that `fly logs` shows `Row-level security is enforcing`. Then sign in, open the library, and run an import. †
 
 **Roll back** by setting `DATABASE_URL` to the owner's pooled URL again. Do this first if you go back to an earlier release. The role and its grants can stay. †
 

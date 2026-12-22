@@ -10,6 +10,7 @@ import httpx2
 
 from src.application.runner import execute_use_case
 from tests.fixtures import make_connector_playlist
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _seed_cp() -> UUID:
@@ -32,7 +33,7 @@ async def _seed_cp() -> UUID:
             await uow.commit()
             return saved[0].id
 
-    return await execute_use_case(_do)
+    return await execute_use_case(_do, user_id=TEST_USER_ID)
 
 
 class TestCreateAssignment:

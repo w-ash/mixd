@@ -15,39 +15,20 @@ Marked ``slow``: spins a dedicated container and runs the whole chain.
 
 from datetime import UTC, datetime
 import json
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "044_track_mappings_supersession"
 _HEAD = "045_resolution_events"
 
 _NOW = datetime(2026, 7, 27, 12, 0, 0, tzinfo=UTC)
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _seed_entities(conn: sa.Connection) -> tuple[uuid.UUID, uuid.UUID]:
@@ -102,7 +83,7 @@ def _insert_negative(
 
 
 def test_045_upgrade_downgrade_upgrade(migration_db: str):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
     engine = sa.create_engine(migration_db.replace("+psycopg", "+psycopg"))
 
@@ -216,7 +197,7 @@ def test_045_new_tables_are_tenant_isolated(migration_db: str):
     connects as — so an un-``FORCE``d table has RLS that reads as on and does
     nothing (precedent: test_035_lastfm_identifier_fold).
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _HEAD)
     engine = sa.create_engine(migration_db)
 
@@ -251,7 +232,7 @@ def test_045_kind_and_candidate_must_agree(migration_db: str):
     kind split exists to prevent, so it is a constraint rather than a
     convention.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _HEAD)
     engine = sa.create_engine(migration_db)
 
@@ -281,7 +262,7 @@ def test_045_recorded_at_orders_events_inside_one_transaction(migration_db: str)
     transaction wrote would tie — and the suspect-streak window, which asks for
     events *after* the last success, would never truncate.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _HEAD)
     engine = sa.create_engine(migration_db)
 

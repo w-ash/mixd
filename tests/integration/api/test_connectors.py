@@ -27,14 +27,13 @@ from src.infrastructure.connectors._shared.token_storage import (
     get_token_storage,
 )
 from src.infrastructure.connectors.discovery import discover_connectors
-from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import DBConnectorPlaylist
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import user_context
-from src.interface.api.app import create_app
-from src.interface.api.deps import get_current_user_id
 from src.interface.api.rate_limit import InMemoryRateLimiter
 import src.interface.api.routes.connectors as connectors_route
-from tests.integration.api.conftest import _test_db_env
+from tests.fixtures.tenants import TEST_USER_ID
+from tests.integration.api.conftest import client_for
 
 
 class TestGetConnectors:
@@ -188,7 +187,7 @@ class TestDeleteTokenGate:
             response = await client.delete("/api/v1/connectors/fake_token_svc/token")
 
         assert response.status_code == 204
-        hook.assert_awaited_once_with("default")
+        hook.assert_awaited_once_with(TEST_USER_ID)
 
 
 class TestSpotifyPlaylistBrowse:
@@ -203,7 +202,7 @@ class TestSpotifyPlaylistBrowse:
         cache-first contract holds without the fixture having to stub a
         connector.
         """
-        async with get_session() as session:
+        async with get_system_session() as session:
             session.add(
                 DBConnectorPlaylist(
                     connector_name="spotify",
@@ -469,7 +468,7 @@ class TestDisconnectPreservesSiblingData:
         storage = get_token_storage()
         await storage.save_token(
             "spotify",
-            "default",
+            TEST_USER_ID,
             StoredToken(
                 access_token="tok",
                 refresh_token="ref",
@@ -481,12 +480,12 @@ class TestDisconnectPreservesSiblingData:
         # not to the user's whole credential set.
         await storage.save_token(
             "lastfm",
-            "default",
+            TEST_USER_ID,
             StoredToken(session_key="lastfm-session", account_name="lastfmuser"),
         )
 
         batch_id = "TEST_DISCONNECT_BATCH"
-        async with get_session() as session:
+        async with get_system_session() as session:
             uow = get_unit_of_work(session)
             saved_track = await uow.get_track_repository().save_track(
                 make_track(
@@ -496,7 +495,7 @@ class TestDisconnectPreservesSiblingData:
                 )
             )
             await uow.get_like_repository().save_track_likes_batch(
-                [(saved_track.id, "spotify", None)], user_id="default"
+                [(saved_track.id, "spotify", None)], user_id=TEST_USER_ID
             )
             await uow.get_connector_play_repository().bulk_insert_connector_plays([
                 ConnectorTrackPlay(
@@ -505,25 +504,25 @@ class TestDisconnectPreservesSiblingData:
                     track_name="TEST_Disconnect_Track",
                     played_at=datetime.now(UTC),
                     ms_played=None,
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     import_timestamp=datetime.now(UTC),
                     import_source="spotify_api",
                     import_batch_id=batch_id,
                 )
             ])
 
-        assert await storage.load_token("spotify", "default") is not None
+        assert await storage.load_token("spotify", TEST_USER_ID) is not None
 
         response = await client.delete("/api/v1/connectors/spotify/token")
         assert response.status_code == 204
 
-        assert await storage.load_token("spotify", "default") is None
+        assert await storage.load_token("spotify", TEST_USER_ID) is None
         # The sibling service's credential survives the spotify disconnect.
-        lastfm_token = await storage.load_token("lastfm", "default")
+        lastfm_token = await storage.load_token("lastfm", TEST_USER_ID)
         assert lastfm_token is not None
         assert lastfm_token.get("session_key") == "lastfm-session"
         # Cleanup: don't leak the seeded lastfm credential into other tests.
-        await storage.delete_token("lastfm", "default")
+        await storage.delete_token("lastfm", TEST_USER_ID)
 
         status_response = await client.get("/api/v1/connectors")
         spotify_status = next(
@@ -532,7 +531,7 @@ class TestDisconnectPreservesSiblingData:
         assert spotify_status["connected"] is False
         assert spotify_status["status"] == "disconnected"
 
-        async with get_session() as session:
+        async with get_system_session() as session:
             like_count = await session.scalar(
                 sa
                 .select(sa.func.count())
@@ -571,20 +570,12 @@ class TestConnectorToken:
 
     @pytest.fixture
     async def user_client(
-        self,
-        postgres_url: str,
-        _init_test_schema: None,
+        self, app_database: None
     ) -> AsyncGenerator[tuple[httpx2.AsyncClient, str]]:
         """Client acting as a fresh unique user, plus that user's id."""
-        with _test_db_env(postgres_url):
-            app = create_app()
-            uid = f"discogs-{uuid.uuid4().hex[:12]}"
-            app.dependency_overrides[get_current_user_id] = lambda: uid
-            transport = httpx2.ASGITransport(app=app)
-            async with httpx2.AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as c:
-                yield c, uid
+        uid = f"discogs-{uuid.uuid4().hex[:12]}"
+        async with client_for(uid) as c:
+            yield c, uid
 
     @pytest.fixture(autouse=True)
     def _fresh_limiter(self, monkeypatch: pytest.MonkeyPatch) -> None:

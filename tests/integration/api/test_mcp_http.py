@@ -26,7 +26,7 @@ from mcp_types import TextContent
 import pytest
 
 from src.config import settings
-from src.infrastructure.persistence.database.db_connection import get_session
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.interface.api.oauth.tokens import mint_access_token
 from src.interface.mcp.server import exposed_specs
 from tests.fixtures import seed_db_track
@@ -90,7 +90,7 @@ class TestToolSurface:
     async def test_read_tool_returns_request_users_rows_only(
         self, mcp_app: FastAPI
     ) -> None:
-        async with get_session() as session:
+        async with get_system_session() as session:
             await seed_db_track(session, title="Alpha Ray", user_id="user-a")
             await seed_db_track(session, title="Beta Ray", user_id="user-b")
 

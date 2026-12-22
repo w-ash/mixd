@@ -34,7 +34,7 @@ async def _create_track(
         artists=[ArtistCredit(credited_name=artist)],
         user_id=user_id,
     )
-    return await execute_use_case(lambda uow: _save_track(uow, track))
+    return await execute_use_case(lambda uow: _save_track(uow, track), user_id=user_id)
 
 
 async def _save_track(uow, track) -> UUID:

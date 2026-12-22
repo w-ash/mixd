@@ -1,8 +1,7 @@
 """The ``track_artists`` backfill statement, and the FK behavior it relies on.
 
 Migration 061 runs ``backfill_track_artists_sql()`` against production; this
-exercises the same string against the ``create_all`` schema, which is the only
-schema the integration suite ever builds. What matters here is the statement's
+exercises the same string over rows of its own. What matters here is the statement's
 semantics — positions, the null artist, convergence on a re-run — and the
 cascade rules the credit row depends on.
 """

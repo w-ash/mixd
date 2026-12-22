@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import DBChatFeedback
+from tests.fixtures.tenants import TEST_USER_ID
 
 _BODY = {
     "prompt": "build me a chill weekend playlist",
@@ -32,7 +33,7 @@ async def test_feedback_persists_with_full_context(client: httpx2.AsyncClient) -
                 select(DBChatFeedback).where(DBChatFeedback.id == feedback_id)
             )
         ).scalar_one()
-    assert row.user_id == "default"
+    assert row.user_id == TEST_USER_ID
     assert row.prompt == "build me a chill weekend playlist"
     assert row.generated_workflow_def == _BODY["generated_workflow_def"]
     assert row.signal == "negative"

@@ -1,6 +1,6 @@
 """CLI reads and scripts on a connection that the row-level policies do not limit.
 
-The test container's role is a superuser, like the owner URL of a deployment.
+These are for a deployment that has only the owner's URL.
 """
 
 from collections.abc import Iterator
@@ -20,13 +20,13 @@ from tests.fixtures.root_logging import root_logging_unchanged
 
 @pytest.fixture
 def owner(
-    postgres_url: str, _init_test_schema: None, monkeypatch: pytest.MonkeyPatch
+    owner_url: str, _session_hooks: None, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[psycopg.Connection]:
-    """Point the app at the container, and give the test its own connection."""
-    monkeypatch.setenv("DATABASE_URL", postgres_url)
+    """Point the app at the owner's URL, and give the test its own connection."""
+    monkeypatch.setenv("DATABASE_URL", owner_url)
     reset_engine_cache()
     with psycopg.connect(
-        postgres_url.replace("+psycopg", ""), autocommit=True
+        owner_url.replace("+psycopg", ""), autocommit=True
     ) as connection:
         yield connection
         connection.execute("TRUNCATE tracks, connector_tracks, workflows CASCADE")

@@ -15,6 +15,7 @@ from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 _PLAYED_AT = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
 
@@ -24,7 +25,7 @@ def _scrobble(
     played_at: datetime = _PLAYED_AT,
     ms_played: int | None = None,
     track_name: str = "TEST_WriteBackTrack",
-    user_id: str = "default",
+    user_id: str = TEST_USER_ID,
 ) -> ConnectorTrackPlay:
     return ConnectorTrackPlay(
         service="lastfm",
@@ -150,7 +151,7 @@ class TestBulkUpdateResolution:
         uow = get_unit_of_work(db_session)
         connector_repo = uow.get_connector_play_repository()
         track_repo = uow.get_track_repository()
-        user_id = f"TEST_user_{uuid4()}"
+        user_id = TEST_USER_ID
 
         saved_track = await track_repo.save_track(
             make_track(
@@ -198,7 +199,7 @@ class TestBulkUpdateResolution:
         uow = get_unit_of_work(db_session)
         connector_repo = uow.get_connector_play_repository()
 
-        play = _scrobble(track_name="TEST_TenancyTrack", user_id="TEST_user_x")
+        play = _scrobble(track_name="TEST_TenancyTrack", user_id=TEST_USER_ID)
         inserted, _ = await connector_repo.bulk_insert_connector_plays([play])
         assert inserted == 1
 
@@ -207,7 +208,7 @@ class TestBulkUpdateResolution:
                 sa.select(DBConnectorPlay).where(DBConnectorPlay.id == play.id)
             )
         ).scalar_one()
-        assert row.user_id == "TEST_user_x"
+        assert row.user_id == TEST_USER_ID
 
 
 class TestBulkUpdateExclusions:

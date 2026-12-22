@@ -9,12 +9,14 @@ wholesale, because a refresh must be able to drop a name MusicBrainz retired.
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
+import pytest
 from sqlalchemy import select
 
 from src.domain.entities.artist import Artist, ArtistAlias
 from src.infrastructure.persistence.database.models import DBArtistFavorite
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import FULL_NAME, TEED, make_connector_artist, seed_aliases
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _user() -> str:
@@ -46,7 +48,7 @@ class TestFavorites:
             uow.get_artist_repository(),
             uow.get_artist_favorite_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
 
         assert await favorites.favorite(artist.id, user_id=user_id) is True
@@ -65,7 +67,7 @@ class TestFavorites:
             uow.get_artist_repository(),
             uow.get_artist_favorite_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         await favorites.favorite(artist.id, user_id=user_id)
         first = await _favorited_at(db_session, user_id, artist.id)
@@ -80,7 +82,7 @@ class TestFavorites:
             uow.get_artist_repository(),
             uow.get_artist_favorite_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         kept = await _artist(artists, user_id, "Kept")
         plain = await _artist(artists, user_id, "Plain")
         await favorites.favorite(kept.id, user_id=user_id)
@@ -95,6 +97,7 @@ class TestFavorites:
         })
         assert await favorites.get_favorite_status_batch([], user_id=user_id) == set()
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_favorites_are_per_tenant(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, favorites = (

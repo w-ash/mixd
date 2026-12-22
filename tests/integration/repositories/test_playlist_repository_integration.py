@@ -11,6 +11,7 @@ from src.domain.exceptions import NotFoundError
 from src.infrastructure.persistence.database.models import DBPlaylist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID, make_playlist, make_track
+from tests.fixtures.tenants import PREDICATE
 
 
 class TestPlaylistRepositoryIntegration:
@@ -87,7 +88,7 @@ class TestPlaylistRepositoryIntegration:
         assert retrieved is not None
 
         delete_result = await playlist_repo.delete_playlist(
-            saved_playlist.id, user_id="default"
+            saved_playlist.id, user_id=TEST_USER_ID
         )
         assert delete_result is True
 
@@ -182,7 +183,9 @@ class TestPlaylistRepositoryIntegration:
         saved = await playlist_repo.save_playlist(playlist)
 
         # Production read path (explicit loader).
-        retrieved = await playlist_repo.get_playlist_by_id(saved.id, user_id="default")
+        retrieved = await playlist_repo.get_playlist_by_id(
+            saved.id, user_id=TEST_USER_ID
+        )
         assert len(retrieved.entries) == 2
         assert {e.track.title for e in retrieved.entries} == {
             saved_track1.title,
@@ -251,7 +254,9 @@ class TestPlaylistRepositoryIntegration:
         ):
             await playlist_repo.get_by_id(nonexistent_id)
 
-        delete_result = await playlist_repo.delete_playlist(uuid4(), user_id="default")
+        delete_result = await playlist_repo.delete_playlist(
+            uuid4(), user_id=TEST_USER_ID
+        )
         assert delete_result is False
 
         empty_name_playlist = Playlist.from_tracklist(
@@ -320,7 +325,7 @@ class TestPlaylistRepositoryIntegration:
         playlist_repo = uow.get_playlist_repository()
 
         spotify_id = f"spotify_{uuid4()}"
-        user_id = f"test-user-{uuid4()}"
+        user_id = TEST_USER_ID
         playlist_name = f"TEST_NaturalIdentity_{uuid4()}"
 
         first = Playlist.from_tracklist(
@@ -354,6 +359,7 @@ class TestPlaylistRepositoryIntegration:
         # Update path took effect (rename applied)
         assert second_saved.name == f"{playlist_name}_renamed"
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_save_playlist_isolates_users_with_same_connector_id(
         self, db_session
     ):
@@ -481,13 +487,14 @@ class TestIsOwnedBy:
         uow = get_unit_of_work(db_session)
         playlist_repo = uow.get_playlist_repository()
 
-        owner = f"owner-{uuid4()}"
+        owner = TEST_USER_ID
         saved = await playlist_repo.save_playlist(
             Playlist(name=f"TEST_Owned_{uuid4()}", user_id=owner)
         )
 
         assert await playlist_repo.is_owned_by(saved.id, user_id=owner) is True
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_false_for_other_user(self, db_session):
         """Another user's playlist reads the same as a missing one."""
         uow = get_unit_of_work(db_session)
@@ -507,7 +514,7 @@ class TestIsOwnedBy:
         uow = get_unit_of_work(db_session)
         playlist_repo = uow.get_playlist_repository()
 
-        assert await playlist_repo.is_owned_by(uuid7(), user_id="default") is False
+        assert await playlist_repo.is_owned_by(uuid7(), user_id=TEST_USER_ID) is False
 
 
 class TestPlaylistReadCredits:
@@ -525,7 +532,7 @@ class TestPlaylistReadCredits:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = f"credits-{uuid4()}"
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])

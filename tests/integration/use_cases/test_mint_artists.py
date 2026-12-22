@@ -14,8 +14,6 @@ The seed goes through the repository write path with no minter in it:
 artist ids on them.
 """
 
-from uuid import uuid7
-
 from sqlalchemy import func, select
 
 from src.application.use_cases.mint_artists import (
@@ -31,6 +29,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackArtist,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 # Every track credits this artist first, so the run has one artist to reuse
 # across the library and one to create per track.
@@ -95,7 +94,7 @@ class TestMintFromStoredCredits:
     async def test_seeded_library_mints_artists_mappings_and_credit_fills(
         self, db_session
     ):
-        user_id = f"mint-{uuid7()}"
+        user_id = TEST_USER_ID
         tracks = await seed_library(db_session, user_id, size=3)
 
         # The state the operation exists for: credits stored, nothing minted.
@@ -150,7 +149,7 @@ class TestMintFromStoredCredits:
         )
 
     async def test_second_run_is_zero_delta(self, db_session):
-        user_id = f"mint-{uuid7()}"
+        user_id = TEST_USER_ID
         _ = await seed_library(db_session, user_id, size=2)
         uow = get_unit_of_work(db_session)
 
@@ -179,7 +178,7 @@ class TestMintFromStoredCredits:
         )
 
     async def test_limit_stops_short_and_the_next_run_finishes(self, db_session):
-        user_id = f"mint-{uuid7()}"
+        user_id = TEST_USER_ID
         _ = await seed_library(db_session, user_id, size=4)
 
         capped = await MintArtistsUseCase().execute(
@@ -201,7 +200,7 @@ class TestMintFromStoredCredits:
         assert await count(db_session, DBArtist, DBArtist.user_id == user_id) == 5
 
     async def test_dry_run_writes_nothing(self, db_session):
-        user_id = f"mint-{uuid7()}"
+        user_id = TEST_USER_ID
         _ = await seed_library(db_session, user_id, size=2)
 
         result = await MintArtistsUseCase().execute(
@@ -216,7 +215,7 @@ class TestMintFromStoredCredits:
 
     async def test_a_library_with_no_payload_ids_is_skipped(self, db_session):
         """A credit with no service id is the enrichment pass's problem, not this one."""
-        user_id = f"mint-{uuid7()}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         saved = await uow.get_track_repository().save_tracks([
             Track(

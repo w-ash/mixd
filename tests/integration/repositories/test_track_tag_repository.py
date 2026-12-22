@@ -10,6 +10,7 @@ PostgreSQL.
 from datetime import UTC, datetime
 from uuid import uuid7
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.track.tags import TrackTagRepository
 from tests.fixtures import make_track_tag, seed_db_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, acting_as
 
 
 class TestAddTags:
@@ -30,7 +32,7 @@ class TestAddTags:
         repo = TrackTagRepository(db_session)
 
         result = await repo.add_tags(
-            [make_track_tag(track_id=track.id)], user_id="default"
+            [make_track_tag(track_id=track.id)], user_id=TEST_USER_ID
         )
 
         assert len(result) == 1
@@ -47,14 +49,14 @@ class TestAddTags:
                 make_track_tag(track_id=track.id, tag=t)
                 for t in ("mood:chill", "energy:high", "banger")
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert {t.tag for t in result} == {"mood:chill", "energy:high", "banger"}
 
     async def test_empty_batch_returns_empty(self, db_session: AsyncSession) -> None:
         repo = TrackTagRepository(db_session)
-        assert await repo.add_tags([], user_id="default") == []
+        assert await repo.add_tags([], user_id=TEST_USER_ID) == []
 
     async def test_batch_with_mix_of_new_and_existing(
         self, db_session: AsyncSession
@@ -65,7 +67,7 @@ class TestAddTags:
 
         await repo.add_tags(
             [make_track_tag(track_id=track.id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         result = await repo.add_tags(
@@ -73,7 +75,7 @@ class TestAddTags:
                 make_track_tag(track_id=track.id, tag="mood:chill"),
                 make_track_tag(track_id=track.id, tag="energy:high"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert {t.tag for t in result} == {"energy:high"}
@@ -84,7 +86,7 @@ class TestAddTags:
 
         result = await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="mood:chill") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert len(result) == 2
@@ -94,14 +96,16 @@ class TestAddTags:
         track = await seed_db_track(db_session)
         repo = TrackTagRepository(db_session)
 
-        alice = await repo.add_tags(
-            [make_track_tag(track_id=track.id, user_id="alice")],
-            user_id="alice",
-        )
-        bob = await repo.add_tags(
-            [make_track_tag(track_id=track.id, user_id="bob")],
-            user_id="bob",
-        )
+        async with acting_as(db_session, "alice"):
+            alice = await repo.add_tags(
+                [make_track_tag(track_id=track.id, user_id="alice")],
+                user_id="alice",
+            )
+        async with acting_as(db_session, "bob"):
+            bob = await repo.add_tags(
+                [make_track_tag(track_id=track.id, user_id="bob")],
+                user_id="bob",
+            )
 
         assert len(alice) == 1
         assert len(bob) == 1
@@ -113,24 +117,27 @@ class TestRemoveTags:
     async def test_remove_existing(self, db_session: AsyncSession) -> None:
         track = await seed_db_track(db_session)
         repo = TrackTagRepository(db_session)
-        await repo.add_tags([make_track_tag(track_id=track.id)], user_id="default")
+        await repo.add_tags([make_track_tag(track_id=track.id)], user_id=TEST_USER_ID)
 
-        removed = await repo.remove_tags([(track.id, "mood:chill")], user_id="default")
+        removed = await repo.remove_tags(
+            [(track.id, "mood:chill")], user_id=TEST_USER_ID
+        )
 
         assert removed == [(track.id, "mood:chill")]
-        assert await repo.get_tags([track.id], user_id="default") == {}
+        assert await repo.get_tags([track.id], user_id=TEST_USER_ID) == {}
 
     async def test_remove_nonexistent_returns_empty(
         self, db_session: AsyncSession
     ) -> None:
         repo = TrackTagRepository(db_session)
         assert (
-            await repo.remove_tags([(uuid7(), "mood:chill")], user_id="default") == []
+            await repo.remove_tags([(uuid7(), "mood:chill")], user_id=TEST_USER_ID)
+            == []
         )
 
     async def test_remove_empty_batch(self, db_session: AsyncSession) -> None:
         repo = TrackTagRepository(db_session)
-        assert await repo.remove_tags([], user_id="default") == []
+        assert await repo.remove_tags([], user_id=TEST_USER_ID) == []
 
     async def test_remove_partial_match(self, db_session: AsyncSession) -> None:
         """Only pairs that actually exist are returned."""
@@ -138,12 +145,12 @@ class TestRemoveTags:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=track.id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         removed = await repo.remove_tags(
             [(track.id, "mood:chill"), (track.id, "energy:high")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert removed == [(track.id, "mood:chill")]
@@ -160,10 +167,10 @@ class TestGetTags:
                 make_track_tag(track_id=track.id, tag="mood:chill"),
                 make_track_tag(track_id=track.id, tag="banger"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        result = await repo.get_tags([track.id], user_id="default")
+        result = await repo.get_tags([track.id], user_id=TEST_USER_ID)
 
         assert {t.tag for t in result[track.id]} == {"mood:chill", "banger"}
 
@@ -172,11 +179,11 @@ class TestGetTags:
         track = await seed_db_track(db_session)
         repo = TrackTagRepository(db_session)
 
-        assert await repo.get_tags([track.id], user_id="default") == {}
+        assert await repo.get_tags([track.id], user_id=TEST_USER_ID) == {}
 
     async def test_empty_input_returns_empty(self, db_session: AsyncSession) -> None:
         repo = TrackTagRepository(db_session)
-        assert await repo.get_tags([], user_id="default") == {}
+        assert await repo.get_tags([], user_id=TEST_USER_ID) == {}
 
 
 class TestEventsAndCascade:
@@ -189,7 +196,7 @@ class TestEventsAndCascade:
 
         events = [
             TagEvent(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 tag=f"mood:chill-{i}",
                 action="add",
@@ -198,14 +205,14 @@ class TestEventsAndCascade:
             )
             for i in range(3)
         ]
-        result = await repo.add_events(events, user_id="default")
+        result = await repo.add_events(events, user_id=TEST_USER_ID)
 
         assert len(result) == 3
         assert {e.action for e in result} == {"add"}
 
     async def test_empty_events_returns_empty(self, db_session: AsyncSession) -> None:
         repo = TrackTagRepository(db_session)
-        assert await repo.add_events([], user_id="default") == []
+        assert await repo.add_events([], user_id=TEST_USER_ID) == []
 
     async def test_cascade_removes_tags_and_events(
         self, db_session: AsyncSession
@@ -214,11 +221,11 @@ class TestEventsAndCascade:
         repo = TrackTagRepository(db_session)
         now = datetime.now(UTC)
 
-        await repo.add_tags([make_track_tag(track_id=track.id)], user_id="default")
+        await repo.add_tags([make_track_tag(track_id=track.id)], user_id=TEST_USER_ID)
         await repo.add_events(
             [
                 TagEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=track.id,
                     tag="mood:chill",
                     action="add",
@@ -226,17 +233,17 @@ class TestEventsAndCascade:
                     tagged_at=now,
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await db_session.delete(track)
         await db_session.flush()
 
-        assert await repo.get_tags([track.id], user_id="default") == {}
+        assert await repo.get_tags([track.id], user_id=TEST_USER_ID) == {}
         remaining_events = (
             await db_session.scalars(
                 select(DBTrackTagEvent).where(
-                    DBTrackTagEvent.user_id == "default",
+                    DBTrackTagEvent.user_id == TEST_USER_ID,
                     DBTrackTagEvent.tag == "mood:chill",
                 )
             )
@@ -255,14 +262,14 @@ class TestQueries:
 
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="mood:chill") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         await repo.add_tags(
             [make_track_tag(track_id=tracks[0].id, tag="banger")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        result = await repo.list_tags(user_id="default")
+        result = await repo.list_tags(user_id=TEST_USER_ID)
         result_by_tag = {tag: (count, last) for tag, count, last in result}
 
         assert result[0][0] == "mood:chill"
@@ -278,10 +285,10 @@ class TestQueries:
                 make_track_tag(track_id=track.id, tag="energy:high"),
                 make_track_tag(track_id=track.id, tag="banger"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        result = await repo.list_tags(user_id="default", query="mood")
+        result = await repo.list_tags(user_id=TEST_USER_ID, query="mood")
 
         assert [r[0] for r in result] == ["mood:chill"]
 
@@ -300,10 +307,10 @@ class TestQueries:
                 make_track_tag(track_id=track_a.id, tag="mood:chill", tagged_at=old),
                 make_track_tag(track_id=track_b.id, tag="mood:chill", tagged_at=recent),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        result = await repo.list_tags(user_id="default")
+        result = await repo.list_tags(user_id=TEST_USER_ID)
         last_used = {tag: last for tag, _, last in result}
         assert last_used["mood:chill"] == recent
 
@@ -316,11 +323,11 @@ class TestRenameTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="mood:chill") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         affected = await repo.rename_tag(
-            user_id="default", source="mood:chill", target="mood:ambient"
+            user_id=TEST_USER_ID, source="mood:chill", target="mood:ambient"
         )
 
         assert affected == 3
@@ -338,16 +345,16 @@ class TestRenameTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=track.id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         affected = await repo.rename_tag(
-            user_id="default", source="Mood:Chill", target="Mood:Ambient"
+            user_id=TEST_USER_ID, source="Mood:Chill", target="Mood:Ambient"
         )
 
         assert affected == 1
         rows = await db_session.scalars(
-            select(DBTrackTag).where(DBTrackTag.user_id == "default")
+            select(DBTrackTag).where(DBTrackTag.user_id == TEST_USER_ID)
         )
         rows_list = rows.all()
         assert len(rows_list) == 1
@@ -362,20 +369,22 @@ class TestRenameTag:
         # All 3 tracks have source; track[0] also has target already.
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="mood:chill") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         await repo.add_tags(
             [make_track_tag(track_id=tracks[0].id, tag="mood:ambient")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         affected = await repo.rename_tag(
-            user_id="default", source="mood:chill", target="mood:ambient"
+            user_id=TEST_USER_ID, source="mood:chill", target="mood:ambient"
         )
 
         assert affected == 3
         # Final state: each track has exactly one mood:ambient, no mood:chill.
-        rows_per_track = await repo.get_tags([t.id for t in tracks], user_id="default")
+        rows_per_track = await repo.get_tags(
+            [t.id for t in tracks], user_id=TEST_USER_ID
+        )
         for t in tracks:
             tag_set = {r.tag for r in rows_per_track[t.id]}
             assert tag_set == {"mood:ambient"}
@@ -387,16 +396,16 @@ class TestRenameTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="mood:chill") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await repo.rename_tag(
-            user_id="default", source="mood:chill", target="mood:ambient"
+            user_id=TEST_USER_ID, source="mood:chill", target="mood:ambient"
         )
 
         events = (
             await db_session.scalars(
-                select(DBTrackTagEvent).where(DBTrackTagEvent.user_id == "default")
+                select(DBTrackTagEvent).where(DBTrackTagEvent.user_id == TEST_USER_ID)
             )
         ).all()
         # 2 tracks × (1 remove for source + 1 add for target) = 4 events.
@@ -415,16 +424,16 @@ class TestRenameTag:
                 make_track_tag(track_id=track.id, tag="mood:chill"),
                 make_track_tag(track_id=track.id, tag="mood:ambient"),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await repo.rename_tag(
-            user_id="default", source="mood:chill", target="mood:ambient"
+            user_id=TEST_USER_ID, source="mood:chill", target="mood:ambient"
         )
 
         events = (
             await db_session.scalars(
-                select(DBTrackTagEvent).where(DBTrackTagEvent.user_id == "default")
+                select(DBTrackTagEvent).where(DBTrackTagEvent.user_id == TEST_USER_ID)
             )
         ).all()
         actions_by_tag = [(e.action, e.tag) for e in events]
@@ -436,7 +445,7 @@ class TestRenameTag:
     ) -> None:
         repo = TrackTagRepository(db_session)
         affected = await repo.rename_tag(
-            user_id="default", source="never:tagged", target="anywhere"
+            user_id=TEST_USER_ID, source="never:tagged", target="anywhere"
         )
         assert affected == 0
 
@@ -447,15 +456,16 @@ class TestRenameTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=track.id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         affected = await repo.rename_tag(
-            user_id="default", source="mood:chill", target="mood:chill"
+            user_id=TEST_USER_ID, source="mood:chill", target="mood:chill"
         )
 
         assert affected == 0
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_rename_isolated_per_user(self, db_session: AsyncSession) -> None:
         track = await seed_db_track(db_session, user_id="alice")
         repo = TrackTagRepository(db_session)
@@ -487,20 +497,20 @@ class TestMergeTags:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="context:gym") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         await repo.add_tags(
             [make_track_tag(track_id=tracks[0].id, tag="context:workout")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         affected = await repo.merge_tags(
-            user_id="default", source="context:gym", target="context:workout"
+            user_id=TEST_USER_ID, source="context:gym", target="context:workout"
         )
 
         assert affected == 3
         for t in tracks:
-            tags = await repo.get_tags([t.id], user_id="default")
+            tags = await repo.get_tags([t.id], user_id=TEST_USER_ID)
             assert {tag.tag for tag in tags[t.id]} == {"context:workout"}
 
 
@@ -514,19 +524,19 @@ class TestDeleteTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=t.id, tag="TODO:check") for t in tracks],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         await repo.add_tags(
             [make_track_tag(track_id=tracks[0].id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        affected = await repo.delete_tag(user_id="default", tag="TODO:check")
+        affected = await repo.delete_tag(user_id=TEST_USER_ID, tag="TODO:check")
 
         assert affected == 3
         remaining = (
             await db_session.scalars(
-                select(DBTrackTag).where(DBTrackTag.user_id == "default")
+                select(DBTrackTag).where(DBTrackTag.user_id == TEST_USER_ID)
             )
         ).all()
         assert {r.tag for r in remaining} == {"mood:chill"}
@@ -536,13 +546,13 @@ class TestDeleteTag:
         repo = TrackTagRepository(db_session)
         await repo.add_tags(
             [make_track_tag(track_id=track.id, tag="mood:chill")],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         # Seed an event row for this tag (typically written by add_tags callers).
         await repo.add_events(
             [
                 TagEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=track.id,
                     tag="mood:chill",
                     action="add",
@@ -550,16 +560,16 @@ class TestDeleteTag:
                     tagged_at=datetime.now(UTC),
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
-        await repo.delete_tag(user_id="default", tag="mood:chill")
+        await repo.delete_tag(user_id=TEST_USER_ID, tag="mood:chill")
 
         # Both the tag rows AND the event rows should be gone.
         remaining_events = (
             await db_session.scalars(
                 select(DBTrackTagEvent).where(
-                    DBTrackTagEvent.user_id == "default",
+                    DBTrackTagEvent.user_id == TEST_USER_ID,
                     DBTrackTagEvent.tag == "mood:chill",
                 )
             )
@@ -568,9 +578,10 @@ class TestDeleteTag:
 
     async def test_delete_no_op_on_missing_tag(self, db_session: AsyncSession) -> None:
         repo = TrackTagRepository(db_session)
-        affected = await repo.delete_tag(user_id="default", tag="never:tagged")
+        affected = await repo.delete_tag(user_id=TEST_USER_ID, tag="never:tagged")
         assert affected == 0
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_delete_isolated_per_user(self, db_session: AsyncSession) -> None:
         track = await seed_db_track(db_session, user_id="alice")
         repo = TrackTagRepository(db_session)

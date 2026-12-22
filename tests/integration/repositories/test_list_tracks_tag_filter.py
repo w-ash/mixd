@@ -5,18 +5,20 @@ is that "and" mode must use GROUP BY + HAVING COUNT(DISTINCT) so the
 subquery returns only tracks carrying EVERY listed tag.
 """
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.persistence.database.models import DBTrack
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.tags import TrackTagRepository
 from tests.fixtures import make_track_tag
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 async def _seed_track_with_tags(
     session: AsyncSession,
     *tags: str,
-    user_id: str = "default",
+    user_id: str = TEST_USER_ID,
 ) -> DBTrack:
     track = DBTrack(
         title=f"Track-{tags[0] if tags else 'none'}",
@@ -42,7 +44,7 @@ class TestTagFilter:
 
         repo = TrackRepository(db_session)
         page = await repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             tags=["mood:chill", "mood:hype"],
             tag_mode="or",
         )
@@ -59,7 +61,7 @@ class TestTagFilter:
 
         repo = TrackRepository(db_session)
         page = await repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             tags=["mood:chill", "energy:low"],
             tag_mode="and",
         )
@@ -72,7 +74,7 @@ class TestTagFilter:
 
         repo = TrackRepository(db_session)
         page = await repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             tags=["mood:chill"],
             tag_mode="and",
         )
@@ -89,7 +91,7 @@ class TestNamespaceFilter:
         _energy = await _seed_track_with_tags(db_session, "energy:high")
 
         repo = TrackRepository(db_session)
-        page = await repo.list_tracks(user_id="default", namespace="mood")
+        page = await repo.list_tracks(user_id=TEST_USER_ID, namespace="mood")
 
         ids = {t.id for t in page["tracks"]}
         assert ids == {chill.id, hype.id}
@@ -101,12 +103,13 @@ class TestNamespaceFilter:
         _banger = await _seed_track_with_tags(db_session, "banger")
 
         repo = TrackRepository(db_session)
-        page = await repo.list_tracks(user_id="default", namespace="mood")
+        page = await repo.list_tracks(user_id=TEST_USER_ID, namespace="mood")
 
         assert page["tracks"] == []
 
 
 class TestMultiUserIsolation:
+    @pytest.mark.owner_role(PREDICATE)
     async def test_tag_filter_scoped_to_user(self, db_session: AsyncSession) -> None:
         alice_track = await _seed_track_with_tags(
             db_session, "mood:chill", user_id="alice"

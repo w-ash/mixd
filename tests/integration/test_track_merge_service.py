@@ -37,6 +37,7 @@ from src.infrastructure.persistence.repositories.track.preferences import (
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.infrastructure.services.track_merge_service import TrackMergeService
 from tests.fixtures import TEST_USER_ID, make_track
+from tests.fixtures.tenants import PREDICATE, as_owner
 
 
 class TestTrackMergeServiceIntegration:
@@ -277,19 +278,19 @@ class TestTrackMergePreferences:
         await repo.set_preferences(
             [
                 TrackPreference(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=loser.id,
                     state="star",
                     source="manual",
                     preferred_at=now,
                 )
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await self._merge(db_session, winner.id, loser.id)
 
-        fetched = await repo.get_preferences([winner.id], user_id="default")
+        fetched = await repo.get_preferences([winner.id], user_id=TEST_USER_ID)
         assert fetched[winner.id].state == "star"
 
     @pytest.mark.parametrize(
@@ -344,26 +345,26 @@ class TestTrackMergePreferences:
         await repo.set_preferences(
             [
                 TrackPreference(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=winner.id,
                     state=winner_state,  # type: ignore[arg-type]
                     source=winner_source,
                     preferred_at=now,  # type: ignore[arg-type]
                 ),
                 TrackPreference(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=loser.id,
                     state=loser_state,  # type: ignore[arg-type]
                     source=loser_source,
                     preferred_at=now,  # type: ignore[arg-type]
                 ),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await self._merge(db_session, winner.id, loser.id)
 
-        fetched = await repo.get_preferences([winner.id], user_id="default")
+        fetched = await repo.get_preferences([winner.id], user_id=TEST_USER_ID)
         assert fetched[winner.id].state == expected_state
         assert fetched[winner.id].source == expected_source
 
@@ -378,7 +379,7 @@ class TestTrackMergePreferences:
         await repo.add_events(
             [
                 PreferenceEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=loser.id,
                     old_state=None,
                     new_state="yah",
@@ -386,7 +387,7 @@ class TestTrackMergePreferences:
                     preferred_at=now,
                 ),
                 PreferenceEvent(
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     track_id=loser.id,
                     old_state="yah",
                     new_state="star",
@@ -394,7 +395,7 @@ class TestTrackMergePreferences:
                     preferred_at=now,
                 ),
             ],
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         await self._merge(db_session, winner.id, loser.id)
@@ -414,6 +415,7 @@ class TestTrackMergePreferences:
         events = result.scalars().all()
         assert len(events) == 2
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_different_users_no_conflict(
         self, db_session: AsyncSession, test_data_tracker
     ):
@@ -493,7 +495,7 @@ class TestMergePreservesMappingHistory:
         # merge reads both tracks first, and a read meeting a live mapping
         # with no primary fails the suite (MissingPrimaryMappingWarning).
         return {
-            "user_id": "default",
+            "user_id": TEST_USER_ID,
             "track_id": track_id,
             "connector_track_id": ct_id,
             "connector_name": connector,
@@ -534,15 +536,16 @@ class TestMergePreservesMappingHistory:
             ])
         ).created[0]
 
-        _ = await db_session.execute(
-            text("DROP INDEX uq_track_mappings_live_connector")
-        )
+        async with as_owner(db_session):
+            _ = await db_session.execute(
+                text("DROP INDEX uq_track_mappings_live_connector")
+            )
         now = datetime.now(UTC)
         loser_mapping = uuid7()
         db_session.add(
             DBTrackMapping(
                 id=loser_mapping,
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=loser.id,
                 connector_track_id=ct.id,
                 connector_name="lastfm",
@@ -628,7 +631,7 @@ class TestMergePreservesMappingHistory:
             await TrackMergeService().merge_tracks(winner.id, loser.id, uow)
 
         chain = await TrackConnectorRepository(db_session).get_supersession_chain(
-            loser_mapping, user_id="default"
+            loser_mapping, user_id=TEST_USER_ID
         )
         assert [link.id for link in chain] == [loser_mapping, winner_mapping]
 
@@ -716,7 +719,7 @@ class TestMergeSourceIsUnambiguous:
         track_id,
         ct_id,
         *,
-        user_id: str = "default",
+        user_id: str = TEST_USER_ID,
         is_primary: bool = True,
     ) -> DBTrackMapping:
         now = datetime.now(UTC)
@@ -759,9 +762,10 @@ class TestMergeSourceIsUnambiguous:
         # The loser's duplicate live row on shared_ct is the pre-044 shape the
         # index now forbids, so stand it down for this transaction (the
         # savepoint fixture rolls the DDL back with everything else).
-        _ = await db_session.execute(
-            text("DROP INDEX uq_track_mappings_live_connector")
-        )
+        async with as_owner(db_session):
+            _ = await db_session.execute(
+                text("DROP INDEX uq_track_mappings_live_connector")
+            )
         db_session.add(self._raw_mapping(loser_mapping, loser.id, shared_ct.id))
         await db_session.flush()
 
@@ -783,6 +787,7 @@ class TestMergeSourceIsUnambiguous:
         assert len(live_on_shared) == 1, "one live mapping per connector track"
         assert winner_other in rows, "the unrelated winner mapping is untouched"
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_a_merge_never_pairs_mappings_across_tenants(
         self, db_session: AsyncSession, test_data_tracker
     ):
@@ -892,7 +897,7 @@ class TestMergePreservesTheLedger:
         session: AsyncSession,
         track_id: UUID,
         *,
-        user_id: str = "default",
+        user_id: str = TEST_USER_ID,
         played_at: datetime = _LEDGER_AT,
         resolved_at: datetime = _LEDGER_AT,
     ) -> DBConnectorPlay:
@@ -1051,6 +1056,7 @@ class TestMergePreservesTheLedger:
             )
         ).scalar_one() == resolved_at
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_observations_move_rather_than_die(
         self, db_session: AsyncSession, test_data_tracker
     ):
@@ -1091,7 +1097,7 @@ class TestMergeKeepsCanonicalHistoryReplayable:
     async def test_a_rebuild_after_a_merge_reproduces_the_same_history(
         self, db_session: AsyncSession
     ):
-        user_id = f"TEST_merge_replay_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         winner = await track_repo.save_track(

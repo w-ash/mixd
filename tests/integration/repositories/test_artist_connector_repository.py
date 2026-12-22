@@ -8,6 +8,7 @@ election, and an event recorded as ``entity_kind='artist'``.
 
 from uuid import uuid7
 
+import pytest
 from sqlalchemy import select
 
 from src.domain.entities.artist import Artist, ConnectorArtist
@@ -19,6 +20,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_artist
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _user() -> str:
@@ -156,7 +158,7 @@ class TestLookupsThroughMappings:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         stored = await connectors.bulk_upsert_connector_artists(
             "spotify", [make_connector_artist("sp-1", name="Caribou")]
@@ -171,6 +173,7 @@ class TestLookupsThroughMappings:
 
         assert by_row_id[stored["sp-1"].id].id == artist.id
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_mapping_is_never_followed(self, db_session):
         uow = get_unit_of_work(db_session)
         artists, connectors = (
@@ -199,7 +202,7 @@ class TestLookupsThroughMappings:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         stored = await connectors.bulk_upsert_connector_artists(
             "musicbrainz",
@@ -237,7 +240,7 @@ class TestMappingMechanism:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         other = await _artist(artists, user_id, "Daphni")
         stored = await connectors.bulk_upsert_connector_artists(
@@ -274,7 +277,7 @@ class TestMappingMechanism:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         stored = await connectors.bulk_upsert_connector_artists(
             "spotify",
@@ -306,7 +309,7 @@ class TestMappingMechanism:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         artist = await _artist(artists, user_id)
         stored = await connectors.bulk_upsert_connector_artists(
             "spotify", [make_connector_artist("sp-1")]

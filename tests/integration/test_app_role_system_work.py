@@ -6,16 +6,12 @@ that the policies apply to; ``owner`` bypasses them.
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import httpx2
 import psycopg
 import pytest
-from sqlalchemy.engine import URL, make_url
 
-from alembic import command
 from src.config.settings import settings
 from src.infrastructure.persistence.database.db_connection import reset_engine_cache
 from src.interface.api.app import _reap_dead_operation_runs, create_app
@@ -23,23 +19,16 @@ from src.interface.cli.admin_commands import _truncate_all
 from src.interface.cli.app import _check_user_has_data
 from src.interface.cli.completions import complete_workflow_id
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
-pytestmark = pytest.mark.slow
-
 
 class Deployment:
-    """One migrated database, reached through the URLs a test chooses."""
+    """The worker's database, reached through the URLs a test chooses."""
 
-    def __init__(self, owner: URL, monkeypatch: pytest.MonkeyPatch) -> None:
-        self._urls = {
-            "owner": owner.render_as_string(hide_password=False),
-            "app": owner.set(username="app_login", password="pw").render_as_string(
-                hide_password=False
-            ),
-        }
+    def __init__(self, urls: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+        self._urls = urls
         self._monkeypatch = monkeypatch
-        self.owner = psycopg.connect(self._urls["owner"], autocommit=True)
+        self.owner = psycopg.connect(
+            urls["owner"].replace("+psycopg", ""), autocommit=True
+        )
 
     def use(self, *, database_url: str, owner_url: str | None = None) -> None:
         self._monkeypatch.setenv("DATABASE_URL", self._urls[database_url])
@@ -77,32 +66,11 @@ class Deployment:
         )
 
 
-@pytest.fixture(scope="module")
-def migrated_db() -> Iterator[URL]:
-    from testcontainers.community.postgres import PostgresContainer
-
-    with (
-        PostgresContainer("postgres:17-alpine") as pg,
-        pytest.MonkeyPatch.context() as patch,
-    ):
-        url = make_url(pg.get_connection_url()).set(drivername="postgresql")
-        plain = url.render_as_string(hide_password=False)
-        patch.setenv("DATABASE_URL", plain)
-        cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-        cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-        command.upgrade(cfg, "head")
-        with psycopg.connect(plain) as conn:
-            conn.execute(
-                "CREATE ROLE app_login LOGIN PASSWORD 'pw' IN ROLE mixd_readwrite"
-            )
-        yield url
-
-
 @pytest.fixture
 def deployment(
-    migrated_db: URL, monkeypatch: pytest.MonkeyPatch
+    owner_url: str, postgres_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Deployment]:
-    deployment = Deployment(migrated_db, monkeypatch)
+    deployment = Deployment({"owner": owner_url, "app": postgres_url}, monkeypatch)
     yield deployment
     deployment.owner.execute("TRUNCATE operation_runs, tracks, workflows CASCADE")
     deployment.owner.close()

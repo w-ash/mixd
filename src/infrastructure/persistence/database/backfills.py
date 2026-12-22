@@ -1,9 +1,9 @@
 """Set-based backfills whose SQL the test suite runs directly.
 
-Integration tests build their schema with ``metadata.create_all`` and never run
-the Alembic chain, so a backfill written inline in a migration is untestable.
-Each statement lives here as a string the migration executes and the tests
-exercise against the ORM-built schema.
+Integration tests start from a migrated, empty database, so a backfill written
+inline in a migration is untestable: it ran before there were rows. Each
+statement lives here as a string that the migration executes and the tests run
+again over rows of their own.
 """
 
 

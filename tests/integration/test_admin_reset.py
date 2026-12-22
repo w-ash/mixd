@@ -7,6 +7,7 @@ users table (not in our schema).
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import func, select, table as sa_table
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,9 @@ from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import RUNS_AS_OWNER
+
+pytestmark = pytest.mark.owner_role(RUNS_AS_OWNER)
 
 
 async def test_truncate_removes_all_data_tables(db_session: AsyncSession):
@@ -42,19 +46,19 @@ async def test_truncate_removes_all_data_tables(db_session: AsyncSession):
     await repo.set_preferences(
         [
             TrackPreference(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 state="star",
                 source="manual",
                 preferred_at=now,
             )
         ],
-        user_id="default",
+        user_id=TEST_USER_ID,
     )
     await repo.add_events(
         [
             PreferenceEvent(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 old_state=None,
                 new_state="star",
@@ -62,7 +66,7 @@ async def test_truncate_removes_all_data_tables(db_session: AsyncSession):
                 preferred_at=now,
             )
         ],
-        user_id="default",
+        user_id=TEST_USER_ID,
     )
     await db_session.commit()
 
@@ -88,7 +92,7 @@ async def test_truncate_preserves_oauth_tokens(db_session: AsyncSession):
     re-authorise Spotify after is a reset they will not run.
     """
     token = DBOAuthToken(
-        user_id="default",
+        user_id=TEST_USER_ID,
         service="spotify",
         token_type="oauth2",
         access_token="preserve_me",

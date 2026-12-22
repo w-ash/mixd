@@ -68,7 +68,7 @@ class TestImportIdempotency:
         all_plays = await plays_repo.find_plays_in_window(
             datetime(2023, 2, 10, tzinfo=UTC),
             datetime(2023, 2, 11, tzinfo=UTC),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         # ON CONFLICT DO NOTHING: the first batch's insert claims the row; the
@@ -122,7 +122,7 @@ class TestNullMsPlayedIdempotency:
         all_plays = await plays_repo.find_plays_in_window(
             datetime(2024, 11, 5, tzinfo=UTC),
             datetime(2024, 11, 6, tzinfo=UTC),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert len(all_plays) == 1
 
@@ -141,7 +141,7 @@ class TestNullMsPlayedIdempotency:
         all_plays = await plays_repo.find_plays_in_window(
             datetime(2024, 11, 5, tzinfo=UTC),
             datetime(2024, 11, 6, tzinfo=UTC),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
         assert len(all_plays) == 2
 

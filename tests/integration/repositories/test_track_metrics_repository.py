@@ -10,6 +10,7 @@ landing on the row the mapper reads back.
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from src.domain.entities.track import ArtistCredit, Track, TrackMetric
 from src.infrastructure.persistence.database.models import DBTrackMetric
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
 
 async def _insert_track(db_session: AsyncSession, user_id: str) -> Track:
@@ -69,6 +71,7 @@ class TestSaveTrackMetrics:
         )
         assert cached == {track.id: 42.0}
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_rows_are_tenanted_per_entity(self, db_session: AsyncSession) -> None:
         """A batch spanning tenants writes each row under its own entity's tenant."""
         uow = get_unit_of_work(db_session)

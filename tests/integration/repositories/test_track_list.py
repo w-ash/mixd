@@ -72,7 +72,7 @@ class TestListTracksBasic:
     async def test_empty_database_returns_empty(self, db_session: AsyncSession) -> None:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID)
 
         assert page["tracks"] == []
         assert page["total"] == 0
@@ -86,7 +86,7 @@ class TestListTracksBasic:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", limit=2, offset=0)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, limit=2, offset=0)
 
         assert page["total"] == 3
         assert len(page["tracks"]) == 2
@@ -99,7 +99,7 @@ class TestListTracksBasic:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         page = await track_repo.list_tracks(
-            user_id="default", sort_by="title_asc", limit=2, offset=1
+            user_id=TEST_USER_ID, sort_by="title_asc", limit=2, offset=1
         )
 
         assert page["total"] == 3
@@ -118,7 +118,7 @@ class TestListTracksSearch:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", query="Creep")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, query="Creep")
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Creep"
@@ -129,7 +129,7 @@ class TestListTracksSearch:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", query="Radiohead")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, query="Radiohead")
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Creep"
@@ -140,7 +140,7 @@ class TestListTracksSearch:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", query="Pablo")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, query="Pablo")
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Creep"
@@ -150,7 +150,7 @@ class TestListTracksSearch:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", query="radiohead")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, query="radiohead")
 
         assert page["total"] == 1
 
@@ -165,7 +165,7 @@ class TestListTracksFilters:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", liked=True)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, liked=True)
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Liked Song"
@@ -177,7 +177,7 @@ class TestListTracksFilters:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", liked=False)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, liked=False)
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Not Liked"
@@ -221,7 +221,7 @@ class TestListTracksFilters:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", connector="spotify")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, connector="spotify")
 
         assert page["total"] == 1
         assert page["tracks"][0].title == "Spotify Track"
@@ -262,7 +262,7 @@ class TestListTracksSorting:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", sort_by=sort_by)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, sort_by=sort_by)
 
         assert [t.title for t in page["tracks"]] == expected_order
 
@@ -278,7 +278,7 @@ class TestListTracksPaginationBoundary:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default", offset=100, limit=50)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, offset=100, limit=50)
 
         assert page["total"] == 1
         assert page["tracks"] == []
@@ -299,7 +299,7 @@ class TestListTracksLikedIds:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID)
 
         assert id1 in page["liked_track_ids"]
         assert id2 in page["liked_track_ids"]
@@ -312,7 +312,7 @@ class TestListTracksLikedIds:
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id="default")
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID)
 
         assert page["liked_track_ids"] == set()
 
@@ -330,7 +330,7 @@ class TestListTracksCombinedFilters:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         page = await track_repo.list_tracks(
-            user_id="default", query="Radiohead", liked=True
+            user_id=TEST_USER_ID, query="Radiohead", liked=True
         )
 
         assert page["total"] == 1
@@ -350,14 +350,14 @@ class TestListTracksKeysetPagination:
         track_repo = uow.get_track_repository()
 
         p1 = await track_repo.list_tracks(
-            user_id="default", sort_by="title_desc", limit=2
+            user_id=TEST_USER_ID, sort_by="title_desc", limit=2
         )
         assert [t.title for t in p1["tracks"]] == ["Gamma", "Beta"]
         assert p1["next_page_key"] is not None
 
         sort_val, last_id = p1["next_page_key"]
         p2 = await track_repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             sort_by="title_desc",
             limit=2,
             after_value=sort_val,
@@ -376,14 +376,14 @@ class TestListTracksKeysetPagination:
         track_repo = uow.get_track_repository()
 
         p1 = await track_repo.list_tracks(
-            user_id="default", sort_by="duration_asc", limit=2
+            user_id=TEST_USER_ID, sort_by="duration_asc", limit=2
         )
         assert [t.title for t in p1["tracks"]] == ["Short", "Medium"]
         assert p1["next_page_key"] is not None
 
         sort_val, last_id = p1["next_page_key"]
         p2 = await track_repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             sort_by="duration_asc",
             limit=2,
             after_value=sort_val,
@@ -405,14 +405,14 @@ class TestListTracksKeysetPagination:
         track_repo = uow.get_track_repository()
 
         p1 = await track_repo.list_tracks(
-            user_id="default", sort_by="title_asc", limit=2
+            user_id=TEST_USER_ID, sort_by="title_asc", limit=2
         )
         assert [t.title for t in p1["tracks"]] == ["Alpha", "Beta"]
         assert p1["next_page_key"] is not None
 
         sort_val, last_id = p1["next_page_key"]
         p2 = await track_repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             sort_by="title_asc",
             limit=2,
             after_value=sort_val,
@@ -423,7 +423,7 @@ class TestListTracksKeysetPagination:
 
         # The same holds on offset paging: the exactly-full final page is last.
         by_offset = await track_repo.list_tracks(
-            user_id="default", sort_by="title_asc", limit=2, offset=2
+            user_id=TEST_USER_ID, sort_by="title_asc", limit=2, offset=2
         )
         assert [t.title for t in by_offset["tracks"]] == ["Delta", "Gamma"]
         assert by_offset["next_page_key"] is None
@@ -440,7 +440,7 @@ class TestListTracksKeysetPagination:
 
         # Search "Rock" — should match 3 tracks
         p1 = await track_repo.list_tracks(
-            user_id="default", query="Rock", sort_by="title_asc", limit=2
+            user_id=TEST_USER_ID, query="Rock", sort_by="title_asc", limit=2
         )
         assert p1["total"] == 3
         assert [t.title for t in p1["tracks"]] == ["Alpha Rock", "Beta Rock"]
@@ -448,7 +448,7 @@ class TestListTracksKeysetPagination:
 
         sort_val, last_id = p1["next_page_key"]
         p2 = await track_repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             query="Rock",
             sort_by="title_asc",
             limit=2,
@@ -469,14 +469,14 @@ class TestListTracksKeysetPagination:
         track_repo = uow.get_track_repository()
 
         p1 = await track_repo.list_tracks(
-            user_id="default", sort_by="title_asc", limit=1
+            user_id=TEST_USER_ID, sort_by="title_asc", limit=1
         )
         assert p1["next_page_key"] is not None
         sort_val, last_id = p1["next_page_key"]
 
         # Pass both offset=999 and keyset — keyset should win
         p2 = await track_repo.list_tracks(
-            user_id="default",
+            user_id=TEST_USER_ID,
             sort_by="title_asc",
             limit=2,
             offset=999,
@@ -495,7 +495,7 @@ class TestListTracksKeysetPagination:
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
 
-        page = await track_repo.list_tracks(user_id="default", include_total=False)
+        page = await track_repo.list_tracks(user_id=TEST_USER_ID, include_total=False)
         assert page["total"] is None
         assert len(page["tracks"]) == 2
 
@@ -527,7 +527,7 @@ class TestListTracksPlaySortsAndFilters:
         await self._seed_played_library(db_session)
         repo = get_unit_of_work(db_session).get_track_repository()
 
-        page = await repo.list_tracks(user_id="default")
+        page = await repo.list_tracks(user_id=TEST_USER_ID)
         titles = [t.title for t in page["tracks"]]
         assert titles[:3] == ["Recent", "Middle", "Old"]
         assert set(titles[3:]) == {"Never A", "Never B"}
@@ -536,7 +536,7 @@ class TestListTracksPlaySortsAndFilters:
         await self._seed_played_library(db_session)
         repo = get_unit_of_work(db_session).get_track_repository()
 
-        page = await repo.list_tracks(user_id="default", sort_by="plays_desc")
+        page = await repo.list_tracks(user_id=TEST_USER_ID, sort_by="plays_desc")
         assert [t.title for t in page["tracks"]][:3] == ["Middle", "Old", "Recent"]
 
     async def test_keyset_walk_crosses_null_boundary_gapless(
@@ -551,7 +551,7 @@ class TestListTracksPlaySortsAndFilters:
         after_id = None
         for _ in range(10):
             page = await repo.list_tracks(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 sort_by="last_played_desc",
                 limit=2,
                 after_value=after_value,
@@ -579,7 +579,7 @@ class TestListTracksPlaySortsAndFilters:
         after_id = None
         for _ in range(6):
             page = await repo.list_tracks(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 sort_by="last_played_desc",
                 limit=1,
                 after_value=after_value,
@@ -600,23 +600,23 @@ class TestListTracksPlaySortsAndFilters:
         repo = get_unit_of_work(db_session).get_track_repository()
 
         min_plays = await repo.list_tracks(
-            user_id="default", play_filters=PlayFilters(min_plays=10)
+            user_id=TEST_USER_ID, play_filters=PlayFilters(min_plays=10)
         )
         assert {t.title for t in min_plays["tracks"]} == {"Middle", "Old"}
 
         never = await repo.list_tracks(
-            user_id="default", play_filters=PlayFilters(never_played=True)
+            user_id=TEST_USER_ID, play_filters=PlayFilters(never_played=True)
         )
         assert {t.title for t in never["tracks"]} == {"Never A", "Never B"}
 
         recent = await repo.list_tracks(
-            user_id="default", play_filters=PlayFilters(played_within=7)
+            user_id=TEST_USER_ID, play_filters=PlayFilters(played_within=7)
         )
         assert {t.title for t in recent["tracks"]} == {"Recent"}
 
         # Rediscovery bucket: has plays, none within 2 years; never-played excluded.
         forgotten = await repo.list_tracks(
-            user_id="default", play_filters=PlayFilters(not_played_within=730)
+            user_id=TEST_USER_ID, play_filters=PlayFilters(not_played_within=730)
         )
         assert {t.title for t in forgotten["tracks"]} == {"Old"}
 
@@ -627,14 +627,14 @@ class TestListTracksPlaySortsAndFilters:
         page = (
             await get_unit_of_work(db_session)
             .get_track_repository()
-            .list_tracks(user_id="default")
+            .list_tracks(user_id=TEST_USER_ID)
         )
         middle_id = next(t.id for t in page["tracks"] if t.title == "Middle")
         await _like_track(db_session, middle_id)
 
         repo = get_unit_of_work(db_session).get_track_repository()
         result = await repo.list_tracks(
-            user_id="default", play_filters=PlayFilters(min_plays=10), liked=True
+            user_id=TEST_USER_ID, play_filters=PlayFilters(min_plays=10), liked=True
         )
         assert {t.title for t in result["tracks"]} == {"Middle"}
 
@@ -644,7 +644,7 @@ class TestListTracksPlaySortsAndFilters:
         await self._seed_played_library(db_session)
         repo = get_unit_of_work(db_session).get_track_repository()
 
-        page = await repo.list_tracks(user_id="default", sort_by="plays_desc")
+        page = await repo.list_tracks(user_id=TEST_USER_ID, sort_by="plays_desc")
         top = page["tracks"][0]
         assert top.play_count == 50
         assert top.last_played_at is not None

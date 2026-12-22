@@ -22,6 +22,7 @@ from src.application.chat.protocols import (
 )
 from src.interface.api.rate_limit import InMemoryRateLimiter
 import src.interface.api.routes.chat as chat_route
+from tests.fixtures.tenants import TEST_USER_ID
 
 type _Turn = tuple[list[LLMStreamEvent], LLMResponse]
 
@@ -430,7 +431,7 @@ async def test_confirming_run_workflow_streams_operation_started(
     )
     assert confirm.status_code == 200
 
-    assert calls == [(UUID(workflow_id), "default")]
+    assert calls == [(UUID(workflow_id), TEST_USER_ID)]
     confirm_events = _parse_sse(confirm.text)
     launched = next(
         e

@@ -21,25 +21,21 @@ import asyncio
 import json
 from pathlib import Path
 import time
-from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import SSEConstants
-from src.infrastructure.persistence.database.db_connection import get_engine
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
     DBPlaySource,
     DBTrackPlay,
-    metadata,
 )
-from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.interface.api.services import import_queue
 from src.interface.api.services.background import _background_tasks
 from src.interface.api.services.import_queue import QueueEntry, start_queue
-from tests.fixtures import make_track
+from tests.fixtures.db_seeds import commit_mapped_track, delete_user_rows
+from tests.fixtures.tenants import TEST_USER_ID
 
 _SPOTIFY_ID = "2374M0fQpWi3dLnB54qaLX"
 _TRACK_URI = f"spotify:track:{_SPOTIFY_ID}"
@@ -72,42 +68,6 @@ def _write_export(directory: Path, name: str) -> Path:
         encoding="utf-8",
     )
     return file_path
-
-
-async def _seed_mapped_track(user_id: str) -> None:
-    """Persist (and commit) a canonical track pre-mapped to the export's id.
-
-    A committed write on the global engine — the queue's runs open their own
-    sessions and would never see rows pending inside a test savepoint.
-    """
-    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
-        uow = get_unit_of_work(session)
-        track = await uow.get_track_repository().save_track(
-            make_track(
-                title="Achilles Last Stand",
-                artist="Led Zeppelin",
-                user_id=user_id,
-                # The play resolver's duration filter needs the canonical
-                # duration; without it every play is skipped as unverifiable.
-                duration_ms=214_000,
-                connector_track_identifiers={},
-            )
-        )
-        _ = await uow.get_connector_repository().map_track_to_connector(
-            track, "spotify", _SPOTIFY_ID, "direct_import", 100
-        )
-        await session.commit()
-
-
-async def _delete_user_rows(user_id: str) -> None:
-    """Best-effort removal of every committed row this test's user produced."""
-    async with AsyncSession(get_engine()) as session:
-        for table in reversed(metadata.sorted_tables):
-            if "user_id" in table.columns:
-                _ = await session.execute(
-                    table.delete().where(table.c.user_id == user_id)
-                )
-        await session.commit()
 
 
 async def _drain_queue_pass(user_id: str, tmpdir: Path, export: Path) -> None:
@@ -162,7 +122,7 @@ async def _state(db_session, user_id: str):
 
 class TestQueueReimportZeroDelta:
     @pytest.fixture(autouse=True)
-    def _queue_environment(self, monkeypatch):
+    def _queue_environment(self, app_database, monkeypatch):
         """Zero the SSE grace window (each pass would otherwise idle 30s per
         file) and leave no queue registration or slot token behind."""
         monkeypatch.setattr(SSEConstants, "GRACE_PERIOD_SECONDS", 0)
@@ -174,8 +134,8 @@ class TestQueueReimportZeroDelta:
         import_queue._queues.clear()
 
     async def test_requeueing_the_same_file_is_zero_delta(self, db_session, tmp_path):
-        user_id = f"TEST_queue_reimport_{uuid4().hex[:8]}"
-        await _seed_mapped_track(user_id)
+        user_id = TEST_USER_ID
+        await commit_mapped_track(user_id, "spotify", _SPOTIFY_ID, duration_ms=214_000)
         try:
             first_dir = tmp_path / "pass-1"
             first_dir.mkdir()
@@ -201,4 +161,4 @@ class TestQueueReimportZeroDelta:
             assert plays_second == plays_first
             assert sources_second == sources_first
         finally:
-            await _delete_user_rows(user_id)
+            await delete_user_rows(user_id)

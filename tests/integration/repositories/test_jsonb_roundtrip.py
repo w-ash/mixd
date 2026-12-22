@@ -36,6 +36,7 @@ from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.persistence.database.models import DBUserSettings
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 async def _persist_and_reload(
@@ -50,7 +51,7 @@ async def _persist_and_reload(
     """
     unique = str(uuid4())[:8]
     row = DBUserSettings(
-        user_id=f"test_{unique}",
+        user_id=TEST_USER_ID,
         key=f"test_{unique}",
         settings=payload,
     )

@@ -33,12 +33,13 @@ from src.infrastructure.connectors.apple_music.models import AppleMusicStorefron
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
+from tests.fixtures.tenants import TEST_USER_ID
 
 TEAM_ID = "TEAMID9999"
 KEY_ID = "KEYID99999"
 # ``get_current_user_id`` falls back to DEFAULT_USER_ID when auth is disabled,
 # which is the test-app configuration.
-TEST_USER = "default"
+TEST_USER = TEST_USER_ID
 MUT_TTL_SECONDS = timedelta(days=182).total_seconds()
 
 CONFIG_URL = "/api/v1/connectors/apple_music/musickit-config"

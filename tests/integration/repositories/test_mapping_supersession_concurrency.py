@@ -24,7 +24,12 @@ from uuid import UUID, uuid4
 import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from src.infrastructure.persistence.database.db_connection import create_session_factory
 from src.infrastructure.persistence.database.models import (
@@ -32,6 +37,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.track.connector import (
     TrackMappingRepository,
 )
@@ -44,15 +50,16 @@ _USER = "concurrency-probe"
 @async_fixture
 async def concurrent_sessions(
     postgres_url: str,
-    _init_test_schema: None,
+    _test_engine: AsyncEngine,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """A factory whose sessions really do run in separate transactions."""
     engine = create_async_engine(postgres_url)
     try:
-        yield create_session_factory(engine)
+        with user_context(_USER):
+            yield create_session_factory(engine)
     finally:
         # These sessions COMMIT, so nothing rolls their rows back for us.
-        async with engine.begin() as conn:
+        async with _test_engine.begin() as conn:
             _ = await conn.execute(
                 sa.text("DELETE FROM track_mappings WHERE user_id = :uid"),
                 {"uid": _USER},

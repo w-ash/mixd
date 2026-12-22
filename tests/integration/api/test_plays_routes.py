@@ -28,7 +28,7 @@ async def _seed_track_with_plays(offsets_minutes: list[int]) -> UUID:
             plays = [
                 TrackPlay(
                     track_id=track.id,
-                    user_id="default",
+                    user_id=TEST_USER_ID,
                     played_at=_BASE + timedelta(minutes=offset),
                     service="spotify",
                 )
@@ -38,7 +38,7 @@ async def _seed_track_with_plays(offsets_minutes: list[int]) -> UUID:
             await uow.commit()
             return track.id
 
-    return await execute_use_case(_save)
+    return await execute_use_case(_save, user_id=TEST_USER_ID)
 
 
 class TestListPlaysEndpoint:

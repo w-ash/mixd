@@ -17,6 +17,7 @@ from src.infrastructure.persistence.repositories.track.mapper import (
     MissingPrimaryMappingWarning,
 )
 from tests.fixtures import seed_db_connector_track, seed_db_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 class TestDisplayAndPromotionAgreeOnTie:
@@ -47,7 +48,7 @@ class TestDisplayAndPromotionAgreeOnTie:
         mapping_by_ct: dict[str, DBTrackMapping] = {}
         for ct in (ct_b, ct_a):
             mapping = DBTrackMapping(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 track_id=track.id,
                 connector_track_id=ct.id,
                 connector_name="spotify",
@@ -70,7 +71,7 @@ class TestDisplayAndPromotionAgreeOnTie:
         # tie-break — and says so, because a read never repairs the vacancy.
         with pytest.warns(MissingPrimaryMappingWarning):
             displayed = await uow.get_track_repository().get_track_by_id(
-                track.id, user_id="default"
+                track.id, user_id=TEST_USER_ID
             )
         display_ident = displayed.connector_track_identifiers["spotify"]
         primaries_after_read = (

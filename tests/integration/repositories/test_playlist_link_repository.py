@@ -17,12 +17,13 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
 
 async def _setup_playlist_with_link(
     db_session,
     *,
-    user_id: str = "default",
+    user_id: str = TEST_USER_ID,
     connector_name: str = "spotify",
 ) -> tuple[UUID, UUID, UUID]:
     """Create a playlist + connector playlist + mapping, return (playlist_id, cp_id, mapping_id)."""
@@ -299,18 +300,23 @@ class TestListByUserConnector:
     """list_by_user_connector scopes links to (user_id, connector_name)."""
 
     async def test_returns_links_for_user(self, db_session):
-        _, _, first_id = await _setup_playlist_with_link(db_session, user_id="alice")
-        _, _, second_id = await _setup_playlist_with_link(db_session, user_id="alice")
+        _, _, first_id = await _setup_playlist_with_link(
+            db_session, user_id=TEST_USER_ID
+        )
+        _, _, second_id = await _setup_playlist_with_link(
+            db_session, user_id=TEST_USER_ID
+        )
 
         uow = get_unit_of_work(db_session)
         link_repo = uow.get_playlist_link_repository()
 
-        links = await link_repo.list_by_user_connector("alice", "spotify")
+        links = await link_repo.list_by_user_connector(TEST_USER_ID, "spotify")
 
         assert {link.id for link in links} == {first_id, second_id}
         for link in links:
             assert link.connector_name == "spotify"
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_excludes_other_users(self, db_session):
         _, _, alice_id = await _setup_playlist_with_link(db_session, user_id="alice")
         _, _, bob_id = await _setup_playlist_with_link(db_session, user_id="bob")
@@ -326,16 +332,16 @@ class TestListByUserConnector:
 
     async def test_excludes_other_connectors(self, db_session):
         _, _, sp_id = await _setup_playlist_with_link(
-            db_session, user_id="alice", connector_name="spotify"
+            db_session, user_id=TEST_USER_ID, connector_name="spotify"
         )
         _, _, lf_id = await _setup_playlist_with_link(
-            db_session, user_id="alice", connector_name="lastfm"
+            db_session, user_id=TEST_USER_ID, connector_name="lastfm"
         )
 
         uow = get_unit_of_work(db_session)
         link_repo = uow.get_playlist_link_repository()
 
-        spotify_links = await link_repo.list_by_user_connector("alice", "spotify")
+        spotify_links = await link_repo.list_by_user_connector(TEST_USER_ID, "spotify")
         ids = {link.id for link in spotify_links}
 
         assert sp_id in ids

@@ -2,49 +2,29 @@
 
 Drives the real Alembic chain against a throwaway Postgres container because
 everything 044 does lives in SQL the integration harness cannot reach: the
-harness builds its schema with ``metadata.create_all``, so the pre-pass DML
-(duplicate collapse + FM4d denorm repair, both in an ``autocommit_block``) and
-the constraint swap from a full unique to a live-scoped partial unique never
-run there.
+harness migrates an empty database, so the pre-pass DML (duplicate collapse +
+FM4d denorm repair, both in an ``autocommit_block``) and the constraint swap from
+a full unique to a live-scoped partial unique never meet a row there.
 
 Marked ``slow``: spins a dedicated container and runs the chain to 043 first.
 """
 
 from datetime import UTC, datetime
 import json
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "043_adaptive_polling"
 _HEAD = "044_track_mappings_supersession"
 
 _NOW = datetime(2026, 7, 27, 12, 0, 0, tzinfo=UTC)
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _insert_track(
@@ -116,7 +96,7 @@ def _insert_mapping(
 
 
 def test_044_repairs_then_moves_uniqueness_to_live_rows(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)
@@ -256,7 +236,7 @@ def test_044_re_forces_a_bracket_a_previous_run_leaked(migration_db):
     is what makes it invisible. Re-asserting FORCE at the top of ``upgrade``
     costs nothing on a healthy database and is the only thing that heals this.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
     engine = sa.create_engine(migration_db)
 

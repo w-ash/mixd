@@ -24,8 +24,9 @@ from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
 from src.interface.api.middleware import register_exception_handlers
+from tests.fixtures.tenants import TEST_USER_ID
 
-TEST_USER = "default"
+TEST_USER = TEST_USER_ID
 
 _EXCHANGE = "src.interface.api.routes.auth.tidal_exchange_code"
 

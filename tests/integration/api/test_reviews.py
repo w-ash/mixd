@@ -20,9 +20,9 @@ async def _seed_review(client: httpx2.AsyncClient) -> UUID:
     Returns the review ID (UUID).
     """
     # Access the app's database directly for seeding
-    from src.infrastructure.persistence.database.db_connection import get_session
+    from src.infrastructure.persistence.database.system_engine import get_system_session
 
-    async with get_session() as session:
+    async with get_system_session() as session:
         now = datetime.now(UTC)
         track_id = uuid7()
         ct_id = uuid7()

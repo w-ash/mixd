@@ -10,6 +10,7 @@ canonical back into the owner.
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
+import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,7 +76,7 @@ class TestInwardResolverSuspectIsrcRouting:
 
         resolver = _remaster_resolver()
         result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["sp_remaster_001"], uow, user_id="default"
+            ["sp_remaster_001"], uow, user_id=TEST_USER_ID
         )
 
         assert metrics.created == 1
@@ -94,6 +95,7 @@ class TestInwardResolverSuspectIsrcRouting:
         # The engine's own suspect check fired with real durations.
         assert row.confidence_evidence["isrc_suspect"] is True
 
+    @pytest.mark.acting_user("alice")
     async def test_queues_review_for_non_default_user(self, db_session: AsyncSession):
         """The review is persisted under the REAL owner, not the server_default
         'default' user_id — otherwise it is invisible to that user's pending
@@ -125,7 +127,7 @@ class TestInwardResolverSuspectIsrcRouting:
         owner = await _seed_isrc_owner(uow)
 
         _ = await _remaster_resolver().resolve_to_canonical_tracks(
-            ["sp_remaster_001"], uow, user_id="default"
+            ["sp_remaster_001"], uow, user_id=TEST_USER_ID
         )
         await db_session.execute(
             update(DBMatchReview)
@@ -136,7 +138,7 @@ class TestInwardResolverSuspectIsrcRouting:
 
         # The next import resolves the id at the mapping lookup; no new review.
         result, metrics = await _remaster_resolver().resolve_to_canonical_tracks(
-            ["sp_remaster_001"], uow, user_id="default"
+            ["sp_remaster_001"], uow, user_id=TEST_USER_ID
         )
 
         assert metrics.existing == 1
@@ -177,7 +179,7 @@ class TestIngestSuspectIsrcRouting:
         owner = await _seed_isrc_owner(uow)
 
         imported = await TrackResolutionService().ingest(
-            "spotify", [_remaster_connector_track()], uow, user_id="default"
+            "spotify", [_remaster_connector_track()], uow, user_id=TEST_USER_ID
         )
 
         # A distinct canonical without the contested ISRC — owner untouched.
@@ -208,7 +210,7 @@ class TestIngestSuspectIsrcRouting:
         owner = await _seed_isrc_owner(uow)
 
         _ = await TrackResolutionService().ingest(
-            "spotify", [_remaster_connector_track()], uow, user_id="default"
+            "spotify", [_remaster_connector_track()], uow, user_id=TEST_USER_ID
         )
         await db_session.execute(
             update(DBMatchReview)
@@ -219,7 +221,7 @@ class TestIngestSuspectIsrcRouting:
 
         # Weekly re-sync: the mapping fast path resolves the track; no new review.
         _ = await TrackResolutionService().ingest(
-            "spotify", [_remaster_connector_track()], uow, user_id="default"
+            "spotify", [_remaster_connector_track()], uow, user_id=TEST_USER_ID
         )
         statuses = (
             (
@@ -243,7 +245,7 @@ class TestReviewAcceptMergesDeferredCanonical:
         owner = await _seed_isrc_owner(uow)
 
         imported = await TrackResolutionService().ingest(
-            "spotify", [_remaster_connector_track()], uow, user_id="default"
+            "spotify", [_remaster_connector_track()], uow, user_id=TEST_USER_ID
         )
         deferred = imported[0]
         review_id = (
@@ -254,7 +256,7 @@ class TestReviewAcceptMergesDeferredCanonical:
 
         result = await ResolveMatchReviewUseCase().execute(
             ResolveMatchReviewCommand(
-                user_id="default", review_id=review_id, action="accept"
+                user_id=TEST_USER_ID, review_id=review_id, action="accept"
             ),
             uow,
         )

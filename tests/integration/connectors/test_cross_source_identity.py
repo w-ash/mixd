@@ -71,7 +71,7 @@ class TestSpotifyThenLastfm:
             spotify_result,
             spotify_metrics,
         ) = await spotify_resolver.resolve_to_canonical_tracks(
-            ["sp_001", "sp_002", "sp_003"], uow, user_id="default"
+            ["sp_001", "sp_002", "sp_003"], uow, user_id=TEST_USER_ID
         )
 
         assert spotify_metrics.created == 3
@@ -104,7 +104,7 @@ class TestSpotifyThenLastfm:
                 "band::different song",  # No match — genuinely different
             ],
             uow,
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         # 2 tracks reused from Spotify, 1 new
@@ -204,7 +204,7 @@ class TestLastfmThenSpotify:
         # Mapping Lookup: no existing Spotify mappings
         # Track Creation: ISRC dedup should catch both
         result, metrics = await spotify_resolver.resolve_to_canonical_tracks(
-            ["sp_new_creep", "sp_new_eiirp"], uow, user_id="default"
+            ["sp_new_creep", "sp_new_eiirp"], uow, user_id=TEST_USER_ID
         )
 
         # Both should reuse existing Last.fm canonicals (not create duplicates)
@@ -218,7 +218,7 @@ class TestLastfmThenSpotify:
                     ("spotify", "sp_new_creep"),
                     ("spotify", "sp_new_eiirp"),
                 ],
-                user_id="default",
+                user_id=TEST_USER_ID,
             )
         )
         assert len(spotify_mappings) == 2
@@ -282,7 +282,7 @@ class TestMixedResolutionPaths:
                 "band c::brand new track",  # Track Creation: create new
             ],
             uow,
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert len(result) == 3

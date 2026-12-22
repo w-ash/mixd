@@ -24,8 +24,9 @@ from src.infrastructure.persistence.database.models import (
 from src.infrastructure.persistence.repositories.track.connector import (
     TrackConnectorRepository,
 )
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
-_USER = "default"
+_USER = TEST_USER_ID
 _OTHER_USER = "someone-else"
 
 
@@ -217,6 +218,7 @@ class TestWhatItLeavesAlone:
         assert repaired == []
         assert await _primary_mapping_ids(db_session, track_id) == {incumbent}
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_vacancy(
         self, db_session: AsyncSession, connector_repo: TrackConnectorRepository
     ) -> None:

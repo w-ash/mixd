@@ -9,8 +9,11 @@ the per-track service sets, and the source-minus-target anti-join.
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
+import pytest
+
 from src.domain.entities.track import ArtistCredit, Track
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _new_track(user_id: str) -> Track:
@@ -31,7 +34,7 @@ class TestLikeUnlikeRoundTrip:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"rt-user-{uuid7()}"
+        user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
 
         before = datetime.now(UTC)
@@ -58,7 +61,7 @@ class TestLikeUnlikeRoundTrip:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"rt-user-{uuid7()}"
+        user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
         liked_at = datetime(2024, 1, 1, tzinfo=UTC)
 
@@ -73,6 +76,7 @@ class TestLikeUnlikeRoundTrip:
         assert len(likes) == 1
         assert likes[0].liked_at == liked_at
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_delete_ignores_missing_rows_and_other_users(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
@@ -108,7 +112,7 @@ class TestGetLikedStatusBatch:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"status-user-{uuid7()}"
+        user_id = TEST_USER_ID
         liked = await track_repo.save_track(_new_track(user_id))
         unliked = await track_repo.save_track(_new_track(user_id))
         await like_repo.save_track_likes_batch(
@@ -131,7 +135,7 @@ class TestGetUnsyncedLikes:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"unsync-user-{uuid7()}"
+        user_id = TEST_USER_ID
         synced = await track_repo.save_track(_new_track(user_id))
         pending = await track_repo.save_track(_new_track(user_id))
         await like_repo.save_track_likes_batch(
@@ -152,7 +156,7 @@ class TestGetUnsyncedLikes:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"unsync-user-{uuid7()}"
+        user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
         await like_repo.save_track_likes_batch(
             [(track.id, "mixd", None)], user_id=user_id
@@ -166,6 +170,7 @@ class TestGetUnsyncedLikes:
             == []
         )
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_other_users_target_rows_do_not_count(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
@@ -194,7 +199,7 @@ class TestCountLikedTracksByService:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"count-user-{uuid7()}"
+        user_id = TEST_USER_ID
         first = await track_repo.save_track(_new_track(user_id))
         second = await track_repo.save_track(_new_track(user_id))
 
@@ -219,7 +224,7 @@ class TestCountLikedTracksByService:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"count-user-{uuid7()}"
+        user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
         await like_repo.save_track_likes_batch(
             [(track.id, "spotify", None)], user_id=user_id
@@ -237,7 +242,7 @@ class TestCountLikedTracksByService:
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
 
-        user_id = f"count-user-{uuid7()}"
+        user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
         await like_repo.save_track_likes_batch(
             [(track.id, "spotify", None)], user_id=user_id
@@ -251,6 +256,7 @@ class TestCountLikedTracksByService:
         ) == {"spotify": 0}
         assert await like_repo.count_liked_tracks("spotify", user_id=user_id) == 0
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
@@ -273,5 +279,6 @@ class TestCountLikedTracksByService:
         like_repo = uow.get_like_repository()
 
         assert (
-            await like_repo.count_liked_tracks_by_service([], user_id="default") == {}
+            await like_repo.count_liked_tracks_by_service([], user_id=TEST_USER_ID)
+            == {}
         )

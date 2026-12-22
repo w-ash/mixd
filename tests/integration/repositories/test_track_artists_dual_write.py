@@ -15,6 +15,7 @@ import re
 from uuid import UUID, uuid7
 
 from attrs import evolve
+import pytest
 from sqlalchemy import select
 
 from src.domain.entities.artist import Artist
@@ -22,6 +23,7 @@ from src.domain.entities.track import ArtistCredit, Track
 from src.infrastructure.persistence.database.models import DBTrack, DBTrackArtist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.mapper import CREDIT_LOADER
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _user() -> str:
@@ -51,7 +53,7 @@ async def _credits(
 class TestSaveWritesCredits:
     async def test_save_tracks_writes_one_row_per_credit_in_order(self, db_session):
         track_repo = get_unit_of_work(db_session).get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
 
         (saved,) = await track_repo.save_tracks([
             _track(
@@ -68,7 +70,7 @@ class TestSaveWritesCredits:
 
     async def test_save_track_update_branch_rewrites_the_credits(self, db_session):
         track_repo = get_unit_of_work(db_session).get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (saved,) = await track_repo.save_tracks([
             _track(user_id, ArtistCredit(credited_name="Caribou"))
         ])
@@ -90,7 +92,7 @@ class TestSaveWritesCredits:
 
     async def test_fewer_credits_shrink_the_rows(self, db_session):
         track_repo = get_unit_of_work(db_session).get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (saved,) = await track_repo.save_tracks([
             _track(
                 user_id,
@@ -116,7 +118,7 @@ class TestSaveReturnsTheWrittenCredits:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -142,7 +144,7 @@ class TestSaveReturnsTheWrittenCredits:
         # (a loaded playlist entry, say) keeps its old credit rows in the
         # identity map. The save must return the rows it wrote, not those.
         track_repo = get_unit_of_work(db_session).get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (saved,) = await track_repo.save_tracks([
             _track(user_id, ArtistCredit(credited_name="Caribou"))
         ])
@@ -181,7 +183,7 @@ class TestAssignedIdsSurviveARewrite:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -206,7 +208,7 @@ class TestAssignedIdsSurviveARewrite:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -233,7 +235,7 @@ class TestAssignedIdsSurviveARewrite:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -264,7 +266,7 @@ class TestAssignedIdsSurviveARewrite:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -286,7 +288,7 @@ class TestSetCreditArtistIds:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         resolved, proposed = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id),
             Artist(name="Koushik", user_id=user_id),
@@ -317,6 +319,7 @@ class TestSetCreditArtistIds:
             == 0
         )
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_credit_is_never_filled(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo, artist_repo = (
@@ -358,7 +361,7 @@ class TestReaders:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -403,7 +406,7 @@ class TestReaders:
             uow.get_artist_repository(),
             uow.get_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         spotify_id = f"sp_{uuid7().hex}"
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
@@ -439,7 +442,7 @@ class TestReaders:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
@@ -464,7 +467,7 @@ class TestReaders:
             uow.get_track_repository(),
             uow.get_artist_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])

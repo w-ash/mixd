@@ -24,7 +24,7 @@ Drop either one and stranded rows can never be healed by a re-upload.
 
 import json
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -154,7 +154,7 @@ class TestReuploadRecovery:
         Phase 1 plus its commit, then nothing — exactly the durable state a
         process killed before any write-back leaves behind.
         """
-        user_id = f"TEST_reupload_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
         track = await uow.get_track_repository().save_track(
             make_track(

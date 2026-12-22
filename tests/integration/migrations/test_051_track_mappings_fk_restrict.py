@@ -27,16 +27,14 @@ Marked ``slow``: spins a dedicated container and runs the chain to 050 first.
 
 from datetime import UTC, datetime
 import json
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "050_play_exclusion_reason"
 _HEAD = "051_track_mappings_fk_restrict"
 
@@ -44,23 +42,6 @@ _NOW = datetime(2026, 8, 9, 12, 0, 0, tzinfo=UTC)
 _USER = "default"
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _insert_track(conn: sa.Connection, tid: uuid.UUID, title: str) -> None:
@@ -154,7 +135,7 @@ def _delete_actions(engine: sa.Engine) -> dict[str, str]:
 
 
 def test_051_refuses_deletes_that_would_erase_mapping_history(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)

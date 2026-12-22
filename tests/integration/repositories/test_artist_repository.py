@@ -10,10 +10,13 @@ production.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
+import pytest
+
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit, Track
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_artist
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _user() -> str:
@@ -44,7 +47,7 @@ class TestSaveAndGet:
         self, db_session
     ):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         wanted = [
             Artist(name="Caribou", user_id=user_id, mbid="mb-1", kind="person"),
             Artist(name="Jungle", user_id=user_id),
@@ -61,6 +64,7 @@ class TestSaveAndGet:
         assert saved[0].created_at is not None
         assert before <= saved[0].created_at <= after
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_get_by_id_is_scoped_to_the_owner(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
         user_id, other = _user(), _user()
@@ -79,7 +83,7 @@ class TestSaveAndGet:
 class TestListingSorts:
     async def test_name_sorts_both_directions(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         await _save_artists(repo, user_id, "Caribou", "Aphex Twin", "Bonobo")
 
         ascending = await repo.list_artists(user_id=user_id, sort_by="name_asc")
@@ -102,7 +106,7 @@ class TestListingSorts:
     ):
         uow = get_unit_of_work(db_session)
         repo, track_repo = uow.get_artist_repository(), uow.get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         few, many, none = await _save_artists(repo, user_id, "Few", "Many", "None")
         await _credit_tracks(track_repo, user_id, few, 1)
         await _credit_tracks(track_repo, user_id, many, 3)
@@ -121,7 +125,7 @@ class TestListingSorts:
             uow.get_artist_repository(),
             uow.get_artist_favorite_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         first, second, never = await _save_artists(
             repo, user_id, "First", "Second", "Never"
         )
@@ -140,7 +144,7 @@ class TestTrackCountAggregate:
     async def test_a_track_count_page_reads_the_credits_in_one_statement(
         self, real_artist_repository, real_track_repository, captured_sql
     ):
-        user_id = _user()
+        user_id = TEST_USER_ID
         few, many = await _save_artists(real_artist_repository, user_id, "Few", "Many")
         await _credit_tracks(real_track_repository, user_id, few, 1)
         await _credit_tracks(real_track_repository, user_id, many, 2)
@@ -155,7 +159,7 @@ class TestTrackCountAggregate:
     async def test_an_artist_credited_twice_on_one_track_counts_it_once(
         self, real_artist_repository, real_track_repository
     ):
-        user_id = _user()
+        user_id = TEST_USER_ID
         two, twice, _zero = await _save_artists(
             real_artist_repository, user_id, "Two", "Twice", "Zero"
         )
@@ -192,7 +196,7 @@ class TestTrackCountAggregate:
 class TestListingFilters:
     async def test_query_matches_a_substring_case_insensitively(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         await _save_artists(repo, user_id, "Totally Enormous Extinct Dinosaurs", "TEED")
 
         page = await repo.list_artists(user_id=user_id, query="enormous")
@@ -208,7 +212,7 @@ class TestListingFilters:
             uow.get_artist_repository(),
             uow.get_artist_favorite_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         kept, dropped = await _save_artists(repo, user_id, "Kept", "Dropped")
         await favorites.favorite(kept.id, user_id=user_id)
 
@@ -223,7 +227,7 @@ class TestListingFilters:
             uow.get_artist_repository(),
             uow.get_artist_connector_repository(),
         )
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await _save_artists(repo, user_id, "Mapped")
         stored = await connectors.bulk_upsert_connector_artists(
             "spotify",
@@ -248,7 +252,7 @@ class TestListingFilters:
 class TestListingPaging:
     async def test_keyset_paging_walks_the_whole_list_once(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         await _save_artists(repo, user_id, "A", "B", "C", "D", "E")
 
         seen: list[str] = []
@@ -271,7 +275,7 @@ class TestListingPaging:
 
     async def test_an_exactly_full_last_page_emits_no_next_key(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         await _save_artists(repo, user_id, "A", "B", "C", "D")
 
         first = await repo.list_artists(user_id=user_id, limit=2)
@@ -289,7 +293,7 @@ class TestListingPaging:
     async def test_track_count_cursor_carries_the_computed_value(self, db_session):
         uow = get_unit_of_work(db_session)
         repo, track_repo = uow.get_artist_repository(), uow.get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         many, few = await _save_artists(repo, user_id, "Many", "Few")
         await _credit_tracks(track_repo, user_id, many, 2)
         await _credit_tracks(track_repo, user_id, few, 1)
@@ -310,7 +314,7 @@ class TestListingPaging:
 
     async def test_include_total_false_skips_the_count(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         await _save_artists(repo, user_id, "A")
 
         page = await repo.list_artists(user_id=user_id, include_total=False)
@@ -322,7 +326,7 @@ class TestListingPaging:
 class TestEnrichmentQueue:
     async def test_artists_without_an_mbid_are_queued_oldest_first(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         anchored, older = await _save_artists(repo, user_id, "Anchored", "Older")
         (newer,) = await _save_artists(repo, user_id, "Newer")
         await repo.set_identity(
@@ -335,7 +339,7 @@ class TestEnrichmentQueue:
 
     async def test_older_than_widens_the_queue_to_stale_anchors(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (anchored,) = await _save_artists(repo, user_id, "Anchored")
         await repo.set_identity(anchored.id, user_id=user_id, mbid="mb", kind=None)
 
@@ -349,7 +353,7 @@ class TestEnrichmentQueue:
     async def test_touch_sends_an_artist_to_the_back_of_the_queue(self, db_session):
         """Touch is the "seen, nothing found" mark: the next run tries others first."""
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (seen,) = await _save_artists(repo, user_id, "Seen")
         (waiting,) = await _save_artists(repo, user_id, "Waiting")
 
@@ -363,7 +367,7 @@ class TestCredits:
     async def test_counts_read_the_credit_rows(self, db_session):
         uow = get_unit_of_work(db_session)
         repo, track_repo = uow.get_artist_repository(), uow.get_track_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await _save_artists(repo, user_id, "Counted")
         await _credit_tracks(track_repo, user_id, artist, 2)
 
@@ -373,6 +377,7 @@ class TestCredits:
 
 
 class TestTenantIsolation:
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_artists_are_never_listed_or_counted(
         self, db_session
     ):

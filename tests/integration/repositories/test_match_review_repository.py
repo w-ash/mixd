@@ -152,7 +152,7 @@ class TestListPendingReviews:
         )
         await repo.update_review_status(accepted.id, ReviewStatus.ACCEPTED)
 
-        reviews, total = await repo.list_pending_reviews(user_id="default")
+        reviews, total = await repo.list_pending_reviews(user_id=TEST_USER_ID)
         assert total == 1
         assert len(reviews) == 1
         assert reviews[0].track_id == track_id
@@ -176,13 +176,13 @@ class TestListPendingReviews:
             )
 
         reviews, total = await repo.list_pending_reviews(
-            user_id="default", limit=2, offset=0
+            user_id=TEST_USER_ID, limit=2, offset=0
         )
         assert total == 3
         assert len(reviews) == 2
 
         reviews2, total2 = await repo.list_pending_reviews(
-            user_id="default", limit=2, offset=2
+            user_id=TEST_USER_ID, limit=2, offset=2
         )
         assert total2 == 3
         assert len(reviews2) == 1
@@ -210,7 +210,7 @@ class TestListPendingReviews:
         assert ct is not None
         uid = ct.connector_track_identifier.removeprefix("sp_ct_")
 
-        reviews, _ = await repo.list_pending_reviews(user_id="default")
+        reviews, _ = await repo.list_pending_reviews(user_id=TEST_USER_ID)
         (review,) = reviews
         # Display fields come from the connector track, not the canonical one.
         assert review.connector_track_title == f"Spotify Track {uid}"
@@ -269,7 +269,7 @@ class TestCountPending:
         await repo.update_review_status(created[0].id, ReviewStatus.ACCEPTED)
         await repo.update_review_status(created[1].id, ReviewStatus.REJECTED)
 
-        assert await repo.count_pending(user_id="default") == 1
+        assert await repo.count_pending(user_id=TEST_USER_ID) == 1
 
 
 class TestResolvedReviewsDoNotResurrect:
@@ -296,7 +296,7 @@ class TestResolvedReviewsDoNotResurrect:
             user_id=TEST_USER_ID,
         )
         await repo.create_reviews_batch([review])
-        existing = (await repo.list_pending_reviews(user_id="default"))[0][0]
+        existing = (await repo.list_pending_reviews(user_id=TEST_USER_ID))[0][0]
         rejected = await repo.update_review_status(existing.id, ReviewStatus.REJECTED)
         assert rejected.reviewed_at is not None
 
@@ -338,7 +338,7 @@ class TestResolvedReviewsDoNotResurrect:
         ])
 
         assert len(written) == 1
-        rows, _ = await repo.list_pending_reviews(user_id="default")
+        rows, _ = await repo.list_pending_reviews(user_id=TEST_USER_ID)
         current = next(row for row in rows if row.connector_track_id == ct_id)
         assert current.confidence == 81
         assert current.match_method == "isrc"
@@ -408,7 +408,7 @@ class TestOneBadRowDoesNotPoisonTheTransaction:
         )
         # Still usable: the proof the failure stayed inside its savepoint
         # rather than aborting the transaction this repository was called in.
-        assert await repo.count_pending(user_id="default") == 1
+        assert await repo.count_pending(user_id=TEST_USER_ID) == 1
 
 
 class TestExistingReviewKeys:

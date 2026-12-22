@@ -1,9 +1,7 @@
 """End-to-end test for migrations 060 (artist tables) and 061 (credit backfill).
 
-``metadata.create_all`` builds the post-061 schema straight from the ORM and
-never runs this DDL, so the tables, the RLS policies and the backfill are only
-proven by driving the real chain against a throwaway container, the way 059
-does.
+The integration harness migrates an empty database, so the backfill is only
+proven by driving the chain with rows in place, the way 059 does.
 
 Four things matter. The backfill must expand ``tracks.artists`` into one
 credit row per name, keeping the JSON order as ``position``. The Various
@@ -20,10 +18,8 @@ Marked ``slow``: spins a dedicated container and runs the chain to 059 first.
 
 from datetime import UTC, datetime
 import json
-from pathlib import Path
 import uuid
 
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
@@ -33,8 +29,8 @@ from src.infrastructure.persistence.database.backfills import (
     backfill_connector_track_artists_sql,
     backfill_track_artists_sql,
 )
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "059_identity_lives_in_mappings"
 _TABLES = "060_artist_tables"
 _HEAD = "061_backfill_track_artists"
@@ -43,23 +39,6 @@ _NOW = datetime(2026, 9, 19, 12, 0, 0, tzinfo=UTC)
 _USER = "default"
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _seed_track(conn: sa.Connection, title: str, names: list[str]) -> uuid.UUID:
@@ -201,7 +180,7 @@ _SPOTIFY_DUMP = {
 
 
 def test_060_061_build_the_tables_and_expand_the_credits(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)
@@ -286,7 +265,7 @@ def test_060_061_build_the_tables_and_expand_the_credits(migration_db):
 
 
 def test_rerunning_the_backfill_converges(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)
@@ -321,7 +300,7 @@ def test_rerunning_the_backfill_converges(migration_db):
 
 
 def test_the_pair_round_trips(migration_db):
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
 
     engine = sa.create_engine(migration_db)

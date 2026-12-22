@@ -17,6 +17,7 @@ from src.application.use_cases.create_canonical_playlist import (
 )
 from src.domain.entities.playlist import ConnectorPlaylist, ConnectorPlaylistItem
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 class TestSpotifyAddedAtPreservation:
@@ -114,7 +115,7 @@ class TestSpotifyAddedAtPreservation:
 
         create_use_case = CreateCanonicalPlaylistUseCase(metric_config=MagicMock())
         create_command = CreateCanonicalPlaylistCommand(
-            user_id="default",
+            user_id=TEST_USER_ID,
             name="Canonical Test Playlist",
             tracklist=TrackList(),
             connector_playlist=connector_playlist,

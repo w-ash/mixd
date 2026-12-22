@@ -14,6 +14,7 @@ apart, exercised end to end against real SQL.
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +32,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.tenants import PREDICATE
 
 ORIGINAL_ISRC = "GBEXH1900012"
 REMASTER_ISRC = "USA2B2056087"
@@ -91,7 +93,7 @@ async def _seed_original(
             )
         ],
         uow,
-        user_id="default",
+        user_id=TEST_USER_ID,
     )
     return tracks[0]
 
@@ -115,7 +117,7 @@ class TestIngestReusesAnExistingCanonical:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id == original.id
@@ -134,7 +136,7 @@ class TestIngestReusesAnExistingCanonical:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].connector_track_identifiers["spotify"] == "sp_remaster"
@@ -148,7 +150,7 @@ class TestIngestReusesAnExistingCanonical:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         methods = (
@@ -175,7 +177,7 @@ class TestIngestReusesAnExistingCanonical:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         primaries = (
@@ -203,7 +205,7 @@ class TestIngestReusesAnExistingCanonical:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         primaries = (
@@ -233,7 +235,7 @@ class TestIngestStillCreatesWhenItShould:
             "spotify",
             [_connector_track("sp_other", duration_ms=138_213, isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id != original.id
@@ -258,7 +260,7 @@ class TestIngestStillCreatesWhenItShould:
                 )
             ],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id != original.id
@@ -272,11 +274,12 @@ class TestIngestStillCreatesWhenItShould:
             "spotify",
             [_connector_track("sp_remaster", isrc=REMASTER_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id != original.id
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_users_canonical_is_never_reused(
         self, db_session: AsyncSession
     ):
@@ -311,7 +314,7 @@ class TestTwinsInsideOneBatch:
                 _connector_track("sp_remaster", isrc=REMASTER_ISRC),
             ],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id == imported[1].id
@@ -343,7 +346,7 @@ class TestTwinsInsideOneBatch:
                 _connector_track("sp_edit", duration_ms=216_000, isrc=REMASTER_ISRC),
             ],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id != imported[1].id
@@ -364,7 +367,7 @@ class TestIsrcEvidenceStillDecidesFirst:
             # Same ISRC as the owner, 15s longer — suspect.
             [_connector_track("sp_remaster", duration_ms=215_000, isrc=ORIGINAL_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id != owner.id
@@ -387,7 +390,7 @@ class TestIsrcEvidenceStillDecidesFirst:
             "spotify",
             [_connector_track("sp_same_isrc", isrc=ORIGINAL_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id == owner.id
@@ -476,7 +479,7 @@ class TestAlreadyMappedTracksAreUntouched:
             "spotify",
             [_connector_track("sp_original", isrc=ORIGINAL_ISRC)],
             get_unit_of_work(db_session),
-            user_id="default",
+            user_id=TEST_USER_ID,
         )
 
         assert imported[0].id == original.id

@@ -165,10 +165,18 @@ def _workflow_run(
 def _schedule(conn: Conn, *, user_id: str, workflow_id: UUID | None = None) -> UUID:
     schedule_id = uuid4()
     conn.execute(
-        "INSERT INTO schedules (id, user_id, workflow_id, hour, minute, next_run_at,"
-        " status, created_at, updated_at)"
-        " VALUES (%s, %s, %s, 3, 0, %s, 'disabled', %s, %s)",
-        (schedule_id, user_id, workflow_id, _OLD, _OLD, _OLD),
+        "INSERT INTO schedules (id, user_id, workflow_id, sync_target, hour, minute,"
+        " next_run_at, status, created_at, updated_at)"
+        " VALUES (%s, %s, %s, %s, 3, 0, %s, 'disabled', %s, %s)",
+        (
+            schedule_id,
+            user_id,
+            workflow_id,
+            None if workflow_id else "lastfm:plays",
+            _OLD,
+            _OLD,
+            _OLD,
+        ),
     )
     return schedule_id
 
@@ -598,7 +606,7 @@ class TestLiveness:
     ):
         schedule_id = _schedule(conn, user_id=_TENANT)
         conn.execute(
-            "UPDATE schedules SET status = 'active' WHERE id = %s", (schedule_id,)
+            "UPDATE schedules SET status = 'enabled' WHERE id = %s", (schedule_id,)
         )
 
         blockers, _ = check_liveness(conn, schema, predicates, _TENANT, tables, 14)

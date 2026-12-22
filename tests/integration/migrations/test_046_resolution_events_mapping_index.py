@@ -15,15 +15,12 @@ would leave a rolled-back deploy on a schema neither release ever shipped.
 Marked ``slow``: spins a dedicated container and runs the whole chain.
 """
 
-from pathlib import Path
-
-from alembic.config import Config
 import pytest
 import sqlalchemy as sa
 
 from alembic import command
+from tests.fixtures.alembic_env import alembic_config
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PRE = "045_resolution_events"
 # Shorter than the migration's file name: ``alembic_version.version_num`` is
 # VARCHAR(32), and a longer id fails only after the DDL has already run.
@@ -34,23 +31,6 @@ _MAPPING_INDEX = "ix_resolution_events_mapping"
 _MATCHER_INDEX = "ix_resolution_events_matcher_version"
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.fixture
-def migration_db(monkeypatch: pytest.MonkeyPatch):
-    """A throwaway Postgres whose schema is owned by Alembic, not ``create_all``."""
-    from testcontainers.community.postgres import PostgresContainer
-
-    with PostgresContainer("postgres:17-alpine") as pg:
-        url = pg.get_connection_url().replace("psycopg2://", "psycopg://")
-        monkeypatch.setenv("DATABASE_URL", url)
-        yield url
-
-
-def _alembic_config() -> Config:
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-    return cfg
 
 
 def _event_indexes(conn: sa.Connection) -> dict[str, str]:
@@ -76,7 +56,7 @@ def test_upgrade_creates_partial_mapping_index_and_drops_matcher_version(
     has to keep the partial predicate, or the write it was meant to cheapen is
     paid on every event again.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _PRE)
     engine = sa.create_engine(migration_db)
 
@@ -105,7 +85,7 @@ def test_downgrade_restores_matcher_version_index(migration_db: str):
     verbatim; asserting the whole tail of the statement is what catches a
     downgrade that recreated *an* index by that name rather than *the* index.
     """
-    cfg = _alembic_config()
+    cfg = alembic_config()
     command.upgrade(cfg, _HEAD)
     engine = sa.create_engine(migration_db)
 

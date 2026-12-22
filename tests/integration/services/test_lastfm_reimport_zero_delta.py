@@ -27,6 +27,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 _FIRST = datetime(2024, 3, 9, 21, 4, 0, tzinfo=UTC)
 
@@ -120,7 +121,7 @@ class TestLastfmReimportDelta:
     """First import creates through the bulk path; re-import is zero-delta."""
 
     async def test_reimport_same_span_is_zero_delta(self, db_session):
-        user_id = f"TEST_lastfm_reimport_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         uow = get_unit_of_work(db_session)
 
         first_client = _mock_client()

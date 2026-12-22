@@ -24,6 +24,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackMapping,
 )
 from tests.fixtures import FULL_NAME, TEED, make_track, seed_aliases
+from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _scrobble(user_id: str, track_name: str = "Garden") -> ConnectorTrackPlay:
@@ -61,7 +62,7 @@ class TestAliasAwareImport:
         groups records the reuse as an artist disagreement; an alias hit is an
         exact artist agreement.
         """
-        user_id = f"TEST_alias_import_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         await seed_aliases(real_unit_of_work, TEED, FULL_NAME)
         canonical = await real_track_repository.save_track(
             make_track(title="Garden", artist=FULL_NAME, user_id=user_id)
@@ -120,7 +121,7 @@ class TestAliasAwareImport:
         that skips the alias groups records that mapping as an artist
         disagreement while the reuse step records an agreement.
         """
-        user_id = f"TEST_alias_import_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         await seed_aliases(real_unit_of_work, TEED, FULL_NAME)
         _ = await real_track_repository.save_track(
             make_track(title="Garden", artist=FULL_NAME, user_id=user_id)
@@ -178,7 +179,7 @@ class TestAliasAwareImport:
         canonical. Groups read from resolver state are empty here, and the
         mapping records an artist disagreement for a cached alias.
         """
-        user_id = f"TEST_alias_import_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         await seed_aliases(real_unit_of_work, TEED, FULL_NAME)
         client = _unanswering_client()
         client.get_track_correction.return_value = ("Rouge", FULL_NAME)
@@ -212,7 +213,7 @@ class TestAliasAwareImport:
         UK band's track at artist similarity 1.0. The spelling names neither
         band, so the scrobble mints its own canonical.
         """
-        user_id = f"TEST_alias_import_{uuid4().hex[:8]}"
+        user_id = TEST_USER_ID
         await seed_aliases(
             real_unit_of_work,
             "Nirvana",

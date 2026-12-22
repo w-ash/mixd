@@ -6,6 +6,7 @@ from src.domain.entities.operations import TrackPlay
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.plays import TrackPlayRepository
 from tests.fixtures import make_track
+from tests.fixtures.tenants import TEST_USER_ID
 
 _BASE = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
@@ -22,7 +23,7 @@ async def _seed_plays(db_session, track_id, offsets_minutes, service="spotify"):
     plays = [
         TrackPlay(
             track_id=track_id,
-            user_id="default",
+            user_id=TEST_USER_ID,
             played_at=_BASE + timedelta(minutes=offset),
             service=service,
         )
@@ -38,7 +39,7 @@ class TestListPlayEvents:
         await _seed_plays(db_session, track.id, [0, 10, 20, 30, 40])
         repo = TrackPlayRepository(db_session)
 
-        page1, key1 = await repo.list_play_events(user_id="default", limit=2)
+        page1, key1 = await repo.list_play_events(user_id=TEST_USER_ID, limit=2)
         assert [p.played_at for p in page1] == [
             _BASE + timedelta(minutes=40),
             _BASE + timedelta(minutes=30),
@@ -46,7 +47,7 @@ class TestListPlayEvents:
         assert key1 == (page1[-1].played_at, page1[-1].id)
 
         page2, key2 = await repo.list_play_events(
-            user_id="default", before=key1, limit=2
+            user_id=TEST_USER_ID, before=key1, limit=2
         )
         assert [p.played_at for p in page2] == [
             _BASE + timedelta(minutes=20),
@@ -54,7 +55,7 @@ class TestListPlayEvents:
         ]
 
         page3, key3 = await repo.list_play_events(
-            user_id="default", before=key2, limit=2
+            user_id=TEST_USER_ID, before=key2, limit=2
         )
         assert len(page3) == 1
         assert key3 is None
@@ -64,12 +65,12 @@ class TestListPlayEvents:
         await _seed_plays(db_session, track.id, [0, 10, 20, 30])
         repo = TrackPlayRepository(db_session)
 
-        page1, key1 = await repo.list_play_events(user_id="default", limit=2)
+        page1, key1 = await repo.list_play_events(user_id=TEST_USER_ID, limit=2)
         assert len(page1) == 2
         assert key1 is not None
 
         page2, key2 = await repo.list_play_events(
-            user_id="default", before=key1, limit=2
+            user_id=TEST_USER_ID, before=key1, limit=2
         )
         assert [p.played_at for p in page2] == [
             _BASE + timedelta(minutes=10),
@@ -82,12 +83,14 @@ class TestListPlayEvents:
         await _seed_plays(db_session, track.id, [0, 10, 20, 30])
         repo = TrackPlayRepository(db_session)
 
-        page1, key1 = await repo.list_play_events(user_id="default", limit=2)
+        page1, key1 = await repo.list_play_events(user_id=TEST_USER_ID, limit=2)
         # A poll lands newer plays mid-walk; the cursor must not re-serve or
         # skip older rows.
         await _seed_plays(db_session, track.id, [50, 60])
 
-        page2, _ = await repo.list_play_events(user_id="default", before=key1, limit=2)
+        page2, _ = await repo.list_play_events(
+            user_id=TEST_USER_ID, before=key1, limit=2
+        )
         assert [p.played_at for p in page2] == [
             _BASE + timedelta(minutes=10),
             _BASE,
@@ -104,12 +107,12 @@ class TestListPlayEvents:
         repo = TrackPlayRepository(db_session)
 
         by_track, _ = await repo.list_play_events(
-            user_id="default", track_id=track_a.id
+            user_id=TEST_USER_ID, track_id=track_a.id
         )
         assert len(by_track) == 3
 
         narrowed, _ = await repo.list_play_events(
-            user_id="default",
+            user_id=TEST_USER_ID,
             track_id=track_a.id,
             service="spotify",
             since=_BASE + timedelta(minutes=5),
@@ -126,7 +129,7 @@ class TestPlayHistogram:
         await _seed_plays(db_session, track.id, [0, 60, 120, 2 * day_minutes + 30])
         repo = TrackPlayRepository(db_session)
 
-        bins = await repo.get_play_histogram(user_id="default", bucket="day")
+        bins = await repo.get_play_histogram(user_id=TEST_USER_ID, bucket="day")
 
         assert [(b.date().isoformat(), c) for b, c in bins] == [
             ("2026-06-01", 3),
@@ -140,7 +143,7 @@ class TestPlayHistogram:
         repo = TrackPlayRepository(db_session)
 
         bins = await repo.get_play_histogram(
-            user_id="default", bucket="day", service="lastfm"
+            user_id=TEST_USER_ID, bucket="day", service="lastfm"
         )
 
         assert [(b.date().isoformat(), c) for b, c in bins] == [("2026-06-01", 1)]

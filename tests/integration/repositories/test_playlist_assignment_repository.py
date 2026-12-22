@@ -18,9 +18,10 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures.tenants import TEST_USER_ID
 
 
-async def _setup_connector_playlist(db_session, *, user_id: str = "default") -> UUID:
+async def _setup_connector_playlist(db_session, *, user_id: str = TEST_USER_ID) -> UUID:
     """Create a bare DBConnectorPlaylist (no canonical Playlist, no link)."""
     uid = uuid4().hex[:8]
     db_cp = DBConnectorPlaylist(
@@ -43,7 +44,7 @@ async def _setup_connector_playlist(db_session, *, user_id: str = "default") -> 
     return db_cp.id
 
 
-async def _create_track(db_session, *, user_id: str = "default") -> UUID:
+async def _create_track(db_session, *, user_id: str = TEST_USER_ID) -> UUID:
     uid = uuid4().hex[:8]
     track = DBTrack(title=f"T {uid}", user_id=user_id, artists=[])
     db_session.add(track)
@@ -61,13 +62,13 @@ class TestCreateAssignments:
         uow = get_unit_of_work(db_session)
         async with uow:
             assignment = PlaylistAssignment.create(
-                user_id="default",
+                user_id=TEST_USER_ID,
                 connector_playlist_id=cp_id,
                 action_type="add_tag",
                 raw_action_value="mood:chill",
             )
             repo = uow.get_playlist_assignment_repository()
-            created = await repo.create_assignments([assignment], user_id="default")
+            created = await repo.create_assignments([assignment], user_id=TEST_USER_ID)
             await uow.commit()
 
         assert len(created) == 1
@@ -77,13 +78,13 @@ class TestCreateAssignments:
         cp_id = await _setup_connector_playlist(db_session)
 
         a1 = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="set_preference",
             raw_action_value="star",
         )
         a2 = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="set_preference",
             raw_action_value="star",
@@ -92,11 +93,11 @@ class TestCreateAssignments:
         uow = get_unit_of_work(db_session)
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            first = await repo.create_assignments([a1], user_id="default")
+            first = await repo.create_assignments([a1], user_id=TEST_USER_ID)
             await uow.commit()
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            second = await repo.create_assignments([a2], user_id="default")
+            second = await repo.create_assignments([a2], user_id=TEST_USER_ID)
             await uow.commit()
 
         assert len(first) == 1
@@ -107,13 +108,13 @@ class TestCreateAssignments:
         cp_id = await _setup_connector_playlist(db_session)
 
         preference_assignment = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="set_preference",
             raw_action_value="star",
         )
         tag_assignment = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="add_tag",
             raw_action_value="context:workout",
@@ -123,12 +124,12 @@ class TestCreateAssignments:
         async with uow:
             repo = uow.get_playlist_assignment_repository()
             created = await repo.create_assignments(
-                [preference_assignment, tag_assignment], user_id="default"
+                [preference_assignment, tag_assignment], user_id=TEST_USER_ID
             )
             await uow.commit()
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            listed = await repo.list_for_connector_playlist(cp_id, user_id="default")
+            listed = await repo.list_for_connector_playlist(cp_id, user_id=TEST_USER_ID)
 
         assert len(created) == 2
         assert len(listed) == 2
@@ -141,7 +142,7 @@ class TestCascadeDelete:
         cp_id = await _setup_connector_playlist(db_session)
 
         assignment = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="add_tag",
             raw_action_value="mood:chill",
@@ -149,7 +150,7 @@ class TestCascadeDelete:
         uow = get_unit_of_work(db_session)
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            await repo.create_assignments([assignment], user_id="default")
+            await repo.create_assignments([assignment], user_id=TEST_USER_ID)
             await uow.commit()
 
         async with uow:
@@ -159,7 +160,7 @@ class TestCascadeDelete:
 
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            remaining = await repo.list_for_user(user_id="default")
+            remaining = await repo.list_for_user(user_id=TEST_USER_ID)
         assert all(a.connector_playlist_id != cp_id for a in remaining)
 
 
@@ -168,7 +169,7 @@ class TestDeleteAssignment:
         cp_id = await _setup_connector_playlist(db_session)
 
         assignment = PlaylistAssignment.create(
-            user_id="default",
+            user_id=TEST_USER_ID,
             connector_playlist_id=cp_id,
             action_type="add_tag",
             raw_action_value="mood:chill",
@@ -176,23 +177,25 @@ class TestDeleteAssignment:
         uow = get_unit_of_work(db_session)
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            await repo.create_assignments([assignment], user_id="default")
+            await repo.create_assignments([assignment], user_id=TEST_USER_ID)
             await uow.commit()
 
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            removed = await repo.delete_assignment(assignment.id, user_id="default")
+            removed = await repo.delete_assignment(assignment.id, user_id=TEST_USER_ID)
             await uow.commit()
         assert removed is True
 
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            remaining = await repo.list_for_connector_playlist(cp_id, user_id="default")
+            remaining = await repo.list_for_connector_playlist(
+                cp_id, user_id=TEST_USER_ID
+            )
         assert all(a.id != assignment.id for a in remaining)
 
     async def test_delete_missing_returns_false(self, db_session):
         uow = get_unit_of_work(db_session)
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            removed = await repo.delete_assignment(uuid4(), user_id="default")
+            removed = await repo.delete_assignment(uuid4(), user_id=TEST_USER_ID)
         assert removed is False
