@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from src.domain.exceptions import TrackStillReferencedError
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
 from src.infrastructure.persistence.database.models import (
@@ -36,7 +37,7 @@ from src.infrastructure.persistence.repositories.track.core import (
     TrackRepository,
 )
 from tests.fixtures import TEST_USER_ID
-from tests.fixtures.tenants import PREDICATE
+from tests.fixtures.tenants import as_owner
 
 _USER = TEST_USER_ID
 
@@ -967,26 +968,18 @@ class TestCascadeCannotOutliveTheLog:
         assert len(caught.value.mapping_ids) == 2
         assert len(await _track_rows(db_session, track_id)) == 2
 
-    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_mapping_is_guarded_too(
-        self,
-        db_session: AsyncSession,
-        mapping_repo: TrackMappingRepository,
-        track_repo: TrackRepository,
+        self, db_session: AsyncSession, track_repo: TrackRepository
     ):
-        """The FK cascade ignores ``user_id``, so the guard must not honour it.
-
-        PDR-002 records the Neon owner role as BYPASSRLS, so a tenant-scoped
-        guard would not merely mis-count — it would wave through exactly the
-        rows the deleting tenant has no standing to destroy.
-        """
+        """The policies hide the row from the guard, so the constraint speaks."""
         track_id = await _make_track(db_session)
         ct_id = await _make_connector_track(db_session)
-        await mapping_repo.assert_mappings([
-            {**_row(track_id, ct_id), "user_id": "someone-else"}
-        ])
+        async with as_owner(db_session):
+            _ = await TrackMappingRepository(db_session).assert_mappings([
+                {**_row(track_id, ct_id), "user_id": "someone-else"}
+            ])
 
-        with pytest.raises(MappingHistoryLossError):
+        with pytest.raises(TrackStillReferencedError):
             await track_repo.hard_delete_track(track_id)
 
     async def test_a_track_with_no_mappings_still_deletes(

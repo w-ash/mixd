@@ -253,7 +253,7 @@ class TestMergeRefusals:
             assert len(pair.refusals) == 1, column
 
     def test_every_reason_is_reported_not_just_the_first(self):
-        pair = _pair(unsafe_track_tags=1, left_track_likes=2, clash_play_dedup=1)
+        pair = _pair(unsafe_match_reviews=1, left_track_likes=2, clash_play_dedup=1)
 
         assert len(pair.refusals) == 3
 

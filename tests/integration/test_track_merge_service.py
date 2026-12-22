@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid7
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import column, select, table as sql_table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.play_projection_service import PlayProjectionService
@@ -14,7 +14,8 @@ from src.application.use_cases.rebuild_play_history import (
 )
 from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.preference import PreferenceEvent, TrackPreference
-from src.domain.exceptions import NotFoundError
+from src.domain.entities.tag import TagEvent
+from src.domain.exceptions import NotFoundError, TrackStillReferencedError
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
@@ -24,7 +25,12 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackLike,
     DBTrackMapping,
+    DBTrackMetric,
     DBTrackPlay,
+    DBTrackPreference,
+    DBTrackPreferenceEvent,
+    DBTrackTag,
+    DBTrackTagEvent,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.connector import (
@@ -34,10 +40,12 @@ from src.infrastructure.persistence.repositories.track.connector import (
 from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
+from src.infrastructure.persistence.repositories.track.tags import TrackTagRepository
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.infrastructure.services.track_merge_service import TrackMergeService
-from tests.fixtures import TEST_USER_ID, make_track
-from tests.fixtures.tenants import PREDICATE, as_owner
+from tests.fixtures import TEST_USER_ID, make_track, make_track_tag
+from tests.fixtures.db_seeds import seed_db_connector_track, seed_db_track
+from tests.fixtures.tenants import as_owner
 
 
 class TestTrackMergeServiceIntegration:
@@ -415,47 +423,6 @@ class TestTrackMergePreferences:
         events = result.scalars().all()
         assert len(events) == 2
 
-    @pytest.mark.owner_role(PREDICATE)
-    async def test_different_users_no_conflict(
-        self, db_session: AsyncSession, test_data_tracker
-    ):
-        """Preferences for different users never conflict — both survive on winner."""
-        winner, loser = await self._make_pair(db_session, test_data_tracker)
-        repo = TrackPreferenceRepository(db_session)
-        now = datetime.now(UTC)
-
-        await repo.set_preferences(
-            [
-                TrackPreference(
-                    user_id="alice",
-                    track_id=winner.id,
-                    state="star",
-                    source="manual",
-                    preferred_at=now,
-                )
-            ],
-            user_id="alice",
-        )
-        await repo.set_preferences(
-            [
-                TrackPreference(
-                    user_id="bob",
-                    track_id=loser.id,
-                    state="nah",
-                    source="manual",
-                    preferred_at=now,
-                )
-            ],
-            user_id="bob",
-        )
-
-        await self._merge(db_session, winner.id, loser.id)
-
-        alice = await repo.get_preferences([winner.id], user_id="alice")
-        bob = await repo.get_preferences([winner.id], user_id="bob")
-        assert alice[winner.id].state == "star"
-        assert bob[winner.id].state == "nah"
-
 
 class TestMergePreservesMappingHistory:
     """A merge is an assertion about identity; it may not destroy the evidence."""
@@ -787,41 +754,6 @@ class TestMergeSourceIsUnambiguous:
         assert len(live_on_shared) == 1, "one live mapping per connector track"
         assert winner_other in rows, "the unrelated winner mapping is untouched"
 
-    @pytest.mark.owner_role(PREDICATE)
-    async def test_a_merge_never_pairs_mappings_across_tenants(
-        self, db_session: AsyncSession, test_data_tracker
-    ):
-        """Two tenants' rows joined on connector_name alone before the fix.
-
-        RLS does not backstop this: PDR-002 records a verified probe showing
-        the Neon owner role has BYPASSRLS, so ``FORCE ROW LEVEL SECURITY`` is
-        skipped and the join predicate is the isolation. A cross-tenant pair
-        would stamp one tenant's ``superseded_by_id`` with another's mapping
-        id and emit an edge whose successor the owner can never read.
-        """
-        winner = await self._track(db_session, "Winner", test_data_tracker)
-        loser = await self._track(db_session, "Loser", test_data_tracker)
-        shared_ct = await self._connector_track(db_session, "lastfm")
-
-        alice_mapping, bob_mapping = uuid7(), uuid7()
-        db_session.add_all([
-            self._raw_mapping(alice_mapping, winner.id, shared_ct.id, user_id="alice"),
-            self._raw_mapping(bob_mapping, loser.id, shared_ct.id, user_id="bob"),
-        ])
-        await db_session.flush()
-
-        uow = DatabaseUnitOfWork(db_session)
-        async with uow:
-            await TrackMergeService().merge_tracks(winner.id, loser.id, uow)
-
-        rows = {row.id: row for row in await self._all_mappings(db_session, winner.id)}
-        moved = rows[bob_mapping]
-        assert moved.superseded_at is None, (
-            "bob's mapping does not conflict with alice's — different tenants"
-        )
-        assert moved.superseded_by_id is None
-        assert moved.user_id == "bob", "the row keeps its own owner"
-
     async def test_the_merge_does_not_depose_an_existing_primary(
         self, db_session: AsyncSession, test_data_tracker
     ):
@@ -1056,33 +988,6 @@ class TestMergePreservesTheLedger:
             )
         ).scalar_one() == resolved_at
 
-    @pytest.mark.owner_role(PREDICATE)
-    async def test_another_tenants_observations_move_rather_than_die(
-        self, db_session: AsyncSession, test_data_tracker
-    ):
-        """Unscoped, like every other arm of ``move_references_to_track``.
-
-        The cascade this arm prevents is unscoped, so a ``user_id`` predicate
-        would leave a second tenant's observations behind to be deleted — the
-        same data loss on the rows least likely to be noticed. The arm that
-        moves their canonical plays is unscoped for the same reason; scoping
-        only this one would split a tenant's history across the ledger and the
-        projection derived from it.
-        """
-        winner, loser = await self._pair(db_session, test_data_tracker)
-        theirs = await self._observation(db_session, loser.id, user_id="TEST_other")
-
-        await self._merge(db_session, winner.id, loser.id)
-
-        row = (
-            await db_session.execute(
-                select(
-                    DBConnectorPlay.resolved_track_id, DBConnectorPlay.user_id
-                ).where(DBConnectorPlay.id == theirs.id)
-            )
-        ).one()
-        assert row == (winner.id, "TEST_other"), "moved, and still their row"
-
 
 class TestMergeKeepsCanonicalHistoryReplayable:
     """The consequence the ledger exists for, end to end.
@@ -1167,3 +1072,169 @@ class TestMergeKeepsCanonicalHistoryReplayable:
             "the rebuild re-derived the same play, now on the winner — the "
             "history did not shrink"
         )
+
+
+def _another_users_row(table: str, track_id: UUID, connector_track_id: UUID) -> object:
+    """A row that ``someone-else`` owns and that points at ``track_id``."""
+    now = datetime.now(UTC)
+    owned = {"user_id": "someone-else"}
+    match table:
+        case "track_plays":
+            return DBTrackPlay(
+                track_id=track_id, service="spotify", played_at=now, **owned
+            )
+        case "connector_plays":
+            return DBConnectorPlay(
+                connector_name="lastfm",
+                connector_track_identifier="theirs",
+                played_at=now,
+                raw_metadata={},
+                resolved_track_id=track_id,
+                resolved_at=now,
+                **owned,
+            )
+        case "track_likes":
+            return DBTrackLike(track_id=track_id, service="spotify", **owned)
+        case "track_preferences":
+            return DBTrackPreference(
+                track_id=track_id,
+                state="star",
+                source="manual",
+                preferred_at=now,
+                **owned,
+            )
+        case "track_preference_events":
+            return DBTrackPreferenceEvent(
+                track_id=track_id,
+                new_state="star",
+                source="manual",
+                preferred_at=now,
+                **owned,
+            )
+        case "track_metrics":
+            return DBTrackMetric(
+                track_id=track_id,
+                connector_name="lastfm",
+                metric_type="playcount",
+                value=1.0,
+                collected_at=now,
+                **owned,
+            )
+        case "track_tags":
+            return DBTrackTag(
+                track_id=track_id,
+                tag="gym",
+                value="gym",
+                source="manual",
+                tagged_at=now,
+                **owned,
+            )
+        case "track_tag_events":
+            return DBTrackTagEvent(
+                track_id=track_id,
+                tag="gym",
+                action="add",
+                source="manual",
+                tagged_at=now,
+                **owned,
+            )
+        case "track_mappings":
+            return DBTrackMapping(
+                track_id=track_id,
+                connector_track_id=connector_track_id,
+                connector_name="spotify",
+                match_method="direct",
+                confidence=90,
+                is_primary=True,
+                **owned,
+            )
+        case _:
+            raise AssertionError(table)
+
+
+class TestMergeRefusesToTakeAnotherUsersRows:
+    """The policies hide another user's rows from a merge, but a foreign key
+    acts on them. A cascade would delete them without a word."""
+
+    @pytest.mark.parametrize(
+        "table",
+        [
+            "track_plays",
+            "connector_plays",
+            "track_likes",
+            "track_preferences",
+            "track_preference_events",
+            "track_metrics",
+            "track_tags",
+            "track_tag_events",
+            "track_mappings",
+        ],
+    )
+    async def test_the_merge_fails_and_changes_nothing(
+        self, db_session: AsyncSession, table: str
+    ) -> None:
+        winner = await seed_db_track(db_session, title="Winner")
+        loser = await seed_db_track(db_session, title="Loser")
+        connector_track = await seed_db_connector_track(db_session)
+        db_session.add(
+            DBTrackLike(track_id=loser.id, service="lastfm", user_id=TEST_USER_ID)
+        )
+        async with as_owner(db_session):
+            db_session.add(_another_users_row(table, loser.id, connector_track.id))
+
+        with pytest.raises(TrackStillReferencedError, match="Nothing was changed"):
+            async with db_session.begin_nested():
+                await TrackMergeService().merge_tracks(
+                    winner.id, loser.id, DatabaseUnitOfWork(db_session)
+                )
+
+        references = "resolved_track_id" if table == "connector_plays" else "track_id"
+        async with as_owner(db_session):
+            theirs = await db_session.execute(
+                select(column(references))
+                .select_from(sql_table(table))
+                .where(column("user_id") == "someone-else")
+            )
+            mine = await db_session.execute(select(DBTrackLike.track_id))
+            assert theirs.scalars().all() == [loser.id]
+            assert set(mine.scalars()) == {loser.id}
+
+
+class TestMergeKeepsTags:
+    """The losing track's tags are the user's work, like its likes."""
+
+    async def test_tags_move_without_duplicates_and_events_follow(
+        self, db_session: AsyncSession
+    ) -> None:
+        winner = await seed_db_track(db_session, title="Winner")
+        loser = await seed_db_track(db_session, title="Loser")
+        tags = TrackTagRepository(db_session)
+        for track, tag in [(winner, "gym"), (loser, "gym"), (loser, "summer")]:
+            added = await tags.add_tags(
+                [make_track_tag(track_id=track.id, tag=tag)], user_id=TEST_USER_ID
+            )
+            assert len(added) == 1
+        await tags.add_events(
+            [
+                TagEvent(
+                    user_id=TEST_USER_ID,
+                    track_id=loser.id,
+                    tag="summer",
+                    action="add",
+                    source="manual",
+                    tagged_at=datetime.now(UTC),
+                )
+            ],
+            user_id=TEST_USER_ID,
+        )
+
+        await TrackMergeService().merge_tracks(
+            winner.id, loser.id, DatabaseUnitOfWork(db_session)
+        )
+
+        kept = await tags.get_tags([winner.id], user_id=TEST_USER_ID)
+        assert sorted(t.tag for t in kept[winner.id]) == ["gym", "summer"]
+        events = await db_session.execute(
+            select(DBTrackTagEvent.track_id, DBTrackTagEvent.tag)
+        )
+        assert events.all() == [(winner.id, "summer")]

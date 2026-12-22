@@ -268,7 +268,7 @@ class DBTrackMetric(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     connector_name: Mapped[str] = mapped_column(String(32))
     metric_type: Mapped[str] = mapped_column(String(32))
@@ -302,7 +302,7 @@ class DBTrackLike(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     service: Mapped[str] = mapped_column(String(32))  # 'spotify', 'lastfm', 'mixd'
     liked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -332,7 +332,7 @@ class DBTrackPreference(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     state: Mapped[str] = mapped_column(String(16))  # hmm, nah, yah, star
     source: Mapped[str] = mapped_column(
@@ -364,7 +364,7 @@ class DBTrackPreferenceEvent(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     old_state: Mapped[str | None] = mapped_column(String(16))
     new_state: Mapped[str | None] = mapped_column(String(16))
@@ -400,7 +400,7 @@ class DBTrackTag(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     tag: Mapped[str] = mapped_column(String(64))
     namespace: Mapped[str | None] = mapped_column(String(32))
@@ -432,7 +432,7 @@ class DBTrackTagEvent(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     tag: Mapped[str] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(8))  # add, remove

@@ -5,8 +5,8 @@ log-likelihood ratios there, which has no bounds: an exact artist alone adds
 6.2. The database refused those rows, and the repository drops a refused row, so
 most match reviews never reached the user's queue.
 
-The downgrade adds the old check as ``NOT VALID``, because the rows stored since
-do not satisfy it.
+The downgrade does not restore the check. Even ``NOT VALID``, it would refuse
+every new review and every change to a stored one.
 
 Revision ID: 064_unbounded_match_weight
 Revises: 063_app_role_grants
@@ -27,13 +27,8 @@ _CHECK = "ck_match_reviews_chk_review_match_weight_range"
 
 
 def upgrade() -> None:
-    op.drop_constraint(op.f(_CHECK), "match_reviews", type_="check")
+    op.drop_constraint(op.f(_CHECK), "match_reviews", type_="check", if_exists=True)
 
 
 def downgrade() -> None:
-    op.create_check_constraint(
-        op.f(_CHECK),
-        "match_reviews",
-        "match_weight >= 0.0 AND match_weight <= 1.0",
-        postgresql_not_valid=True,
-    )
+    """Leave the column without bounds (see the module docstring)."""

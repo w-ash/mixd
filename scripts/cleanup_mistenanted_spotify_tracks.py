@@ -104,7 +104,7 @@ from datetime import UTC, datetime
 from itertools import batched
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import Column, Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 import typer
 
@@ -126,6 +126,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
     DBTrackPreference,
     DBTrackTag,
+    metadata,
 )
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import (
@@ -531,6 +532,17 @@ async def external_supersession_referrers(
     return sorted(referrers)
 
 
+def _restricting_columns() -> list[Column[object]]:
+    """The keys to ``tracks`` that refuse a delete, except the mappings' own."""
+    return [
+        key.parent
+        for table in metadata.sorted_tables
+        if table is not DBTrackMapping.__table__
+        for key in table.foreign_keys
+        if key.column.table is DBTrack.__table__ and key.ondelete == "RESTRICT"
+    ]
+
+
 async def delete_mappings_and_tracks(
     session: AsyncSession,
     track_ids: Sequence[UUID],
@@ -551,8 +563,10 @@ async def delete_mappings_and_tracks(
        made deliberate and consented to; see the module docstring.
     3. DELETE the tracks, with the tenant and window predicates repeated so
        even a stale id list cannot reach outside the enumerated population.
-       Everything else still cascades (``track_plays`` → ``play_sources``,
-       ``track_metrics``, ``match_reviews``, ``resolution_negatives``).
+       The rows whose key is RESTRICT (migration 065: plays, likes, metrics,
+       preferences, tags) go first, by the same ids. Callers must have refused
+       on another tenant's rows. ``match_reviews``, ``resolution_negatives``
+       and the credits still cascade.
     """
     mappings_deleted = 0
     tracks_deleted = 0
@@ -571,6 +585,8 @@ async def delete_mappings_and_tracks(
         )
         mappings_deleted += result.rowcount
     for batch in batched(track_ids, BATCH_SIZE, strict=False):
+        for column in _restricting_columns():
+            _ = await session.execute(delete(column.table).where(column.in_(batch)))
         result = await session.execute(
             delete(DBTrack).where(
                 DBTrack.user_id == MISTENANTED_TENANT,

@@ -351,7 +351,11 @@ class TestTheCascadeBlastRefusal:
         assert find_cascade_blast(conn, predicates, _TENANT, tables) == []
 
     async def test_a_foreign_play_on_the_tenants_track_is_refused(
-        self, conn: Conn, predicates: Predicates, tables: tuple[str, ...]
+        self,
+        conn: Conn,
+        schema: Schema,
+        predicates: Predicates,
+        tables: tuple[str, ...],
     ):
         """The original C3 population: another tenant's plays on this one's track."""
         track_id = _track(conn, user_id=_TENANT)
@@ -361,7 +365,7 @@ class TestTheCascadeBlastRefusal:
             (uuid4(), _OTHER, track_id, _OLD, _OLD, _OLD),
         )
 
-        blockers = find_cascade_blast(conn, predicates, _TENANT, tables)
+        blockers = find_blocking_references(conn, schema, predicates, _TENANT, tables)
 
         assert any("track_plays" in b.detail for b in blockers)
 

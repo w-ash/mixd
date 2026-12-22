@@ -8,6 +8,8 @@ from uuid import UUID, uuid7
 
 import httpx2
 
+from src.infrastructure.persistence.database.models import DBTrackLike
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from tests.fixtures import TEST_USER_ID
 
 
@@ -202,6 +204,37 @@ class TestMergeTrackEndpoint:
 
         response = await client.get(f"/api/v1/tracks/{loser_id}")
         assert response.status_code == 404
+
+    async def test_a_track_another_user_references_returns_409(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        winner_id = await _create_track(client, "Winner")
+        loser_id = await _create_track(client, "Loser")
+        async with get_system_session() as session:
+            session.add(
+                DBTrackLike(track_id=loser_id, service="spotify", user_id="other")
+            )
+
+        response = await client.post(
+            f"/api/v1/tracks/{winner_id}/merge", json={"loser_id": str(loser_id)}
+        )
+
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "TRACK_STILL_REFERENCED"
+        assert (await client.get(f"/api/v1/tracks/{loser_id}")).status_code == 200
+
+    async def test_merge_returns_the_losers_tags(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        winner_id = await _create_track(client, "Winner")
+        loser_id = await _create_track(client, "Loser")
+        await client.post(f"/api/v1/tracks/{loser_id}/tags", json={"tag": "gym"})
+
+        response = await client.post(
+            f"/api/v1/tracks/{winner_id}/merge", json={"loser_id": str(loser_id)}
+        )
+
+        assert response.json()["tags"] == ["gym"]
 
     async def test_self_merge_returns_400(self, client: httpx2.AsyncClient) -> None:
         track_id = await _create_track(client, "Solo")

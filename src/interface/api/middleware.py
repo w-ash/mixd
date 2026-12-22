@@ -49,6 +49,7 @@ from src.domain.exceptions import (
     SpotifyQuotaExhaustedError,
     TidalAuthRequiredError,
     ToolExecutionError,
+    TrackStillReferencedError,
     WorkflowAlreadyRunningError,
 )
 from src.interface.api.error_codes import CHAT_ERROR_CODES
@@ -370,6 +371,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         InvalidApiKeyError,
         _simple_handler(InvalidApiKeyError, 400, "INVALID_API_KEY"),
+    )
+    app.add_exception_handler(
+        TrackStillReferencedError,
+        _simple_handler(TrackStillReferencedError, 409, "TRACK_STILL_REFERENCED"),
     )
     app.add_exception_handler(ConfirmationRequiredError, confirmation_required_handler)
     app.add_exception_handler(WorkflowAlreadyRunningError, workflow_running_handler)

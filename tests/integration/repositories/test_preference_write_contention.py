@@ -31,6 +31,11 @@ from src.application.use_cases.set_track_preferences import (
     SetTrackPreferencesUseCase,
 )
 from src.infrastructure.persistence.database.db_connection import create_session_factory
+from src.infrastructure.persistence.database.models import (
+    DBTrack,
+    DBTrackPreference,
+    DBTrackPreferenceEvent,
+)
 from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.preferences import (
@@ -55,11 +60,10 @@ async def concurrent_sessions(
         with user_context(_USER):
             yield create_session_factory(engine)
     finally:
-        # These sessions COMMIT. The delete cascades to preferences and events.
+        # These sessions COMMIT, so nothing rolls their rows back.
         async with _test_engine.begin() as conn:
-            _ = await conn.execute(
-                sa.text("DELETE FROM tracks WHERE user_id = :uid"), {"uid": _USER}
-            )
+            for model in (DBTrackPreferenceEvent, DBTrackPreference, DBTrack):
+                _ = await conn.execute(sa.delete(model).where(model.user_id == _USER))
         await engine.dispose()
 
 

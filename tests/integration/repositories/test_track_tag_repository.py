@@ -11,11 +11,13 @@ from datetime import UTC, datetime
 from uuid import uuid7
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.tag import TagEvent
 from src.infrastructure.persistence.database.models import (
+    DBTrack,
     DBTrackTag,
     DBTrackTagEvent,
 )
@@ -186,7 +188,7 @@ class TestGetTags:
         assert await repo.get_tags([], user_id=TEST_USER_ID) == {}
 
 
-class TestEventsAndCascade:
+class TestEventsAndTrackDelete:
     """Append-only event log and ON DELETE CASCADE behavior."""
 
     async def test_add_events_bulk(self, db_session: AsyncSession) -> None:
@@ -214,7 +216,7 @@ class TestEventsAndCascade:
         repo = TrackTagRepository(db_session)
         assert await repo.add_events([], user_id=TEST_USER_ID) == []
 
-    async def test_cascade_removes_tags_and_events(
+    async def test_a_track_with_a_tag_cannot_be_deleted(
         self, db_session: AsyncSession
     ) -> None:
         track = await seed_db_track(db_session)
@@ -236,19 +238,12 @@ class TestEventsAndCascade:
             user_id=TEST_USER_ID,
         )
 
-        await db_session.delete(track)
-        await db_session.flush()
+        with pytest.raises(IntegrityError, match="still referenced"):
+            async with db_session.begin_nested():
+                await db_session.execute(delete(DBTrack).where(DBTrack.id == track.id))
 
-        assert await repo.get_tags([track.id], user_id=TEST_USER_ID) == {}
-        remaining_events = (
-            await db_session.scalars(
-                select(DBTrackTagEvent).where(
-                    DBTrackTagEvent.user_id == TEST_USER_ID,
-                    DBTrackTagEvent.tag == "mood:chill",
-                )
-            )
-        ).all()
-        assert remaining_events == []
+        tags = await repo.get_tags([track.id], user_id=TEST_USER_ID)
+        assert [tag.tag for tag in tags[track.id]] == ["mood:chill"]
 
 
 class TestQueries:

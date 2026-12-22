@@ -62,7 +62,7 @@ class DBTrackPlay(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
+        PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
     service: Mapped[str] = mapped_column(String(32))  # 'spotify', 'lastfm', 'mixd'
     played_at: Mapped[datetime] = mapped_column(
@@ -121,7 +121,7 @@ class DBConnectorPlay(BaseEntity):
     # Resolution tracking (nullable until resolved)
     resolved_track_id: Mapped[UuidType | None] = mapped_column(
         PgUuidCol(as_uuid=True),
-        ForeignKey("tracks.id", ondelete="CASCADE"),
+        ForeignKey("tracks.id", ondelete="RESTRICT"),
     )
     resolved_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

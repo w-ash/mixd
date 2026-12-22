@@ -103,18 +103,13 @@ Verified against the repository, not assumed. ``merge_tracks`` calls
 live and retired), ``merge_metrics_to_track`` (``track_metrics``), then
 ``hard_delete_track``.
 
-``connector_plays`` is in that list as of v0.10.3: its ``resolved_track_id`` FK
-is ON DELETE CASCADE, so a merge that left the ledger behind deleted every
-observation resolved to the loser — and ``play_sources`` followed through its
-own CASCADE on ``connector_play_id``. This script used to re-point them itself
-before calling the service; the service does it now, so that workaround is
-gone rather than duplicated.
+``move_references_to_track`` also moves ``track_tags`` and
+``track_tag_events``.
 
-It also moves none of ``match_reviews``, ``resolution_negatives``,
-``track_tags``, ``track_tag_events`` or ``playlist_assignment_members`` — all
-CASCADE. Rather than invent semantics for them, a pair with any such row is
-refused. And ``move_references_to_track`` is *not* user-scoped: another tenant's
-plays, likes or preferences on the loser would be moved onto this user's track
+It moves none of ``match_reviews``, ``resolution_negatives`` or
+``playlist_assignment_members`` — all CASCADE. Rather than invent semantics for
+them, a pair with any such row is refused. And ``move_references_to_track`` is *not* user-scoped: another tenant's
+plays, likes, preferences or tags on the loser would be moved onto this user's track
 and left owned by that tenant, so a pair with any of those is refused too.
 
 ``resolution_events`` naming the loser survive the delete (referenced by value,
@@ -405,10 +400,6 @@ SELECT
       AS unsafe_match_reviews,
     (SELECT count(*) FROM resolution_negatives rn
       WHERE rn.candidate_track_id = c.id) AS unsafe_resolution_negatives,
-    (SELECT count(*) FROM track_tags tt WHERE tt.track_id = c.id)
-      AS unsafe_track_tags,
-    (SELECT count(*) FROM track_tag_events tte WHERE tte.track_id = c.id)
-      AS unsafe_track_tag_events,
     (SELECT count(*) FROM playlist_assignment_members pam
       WHERE pam.track_id = c.id) AS unsafe_playlist_assignment_members,
     -- Behavioural rows on the loser that belong to somebody else: the merge
@@ -423,6 +414,10 @@ SELECT
     (SELECT count(*) FROM track_preferences tp2
       WHERE tp2.track_id = c.id AND tp2.user_id <> :user)
       AS left_track_preferences,
+    (SELECT count(*) FROM track_tags tt
+      WHERE tt.track_id = c.id AND tt.user_id <> :user)
+    + (SELECT count(*) FROM track_tag_events tte
+      WHERE tte.track_id = c.id AND tte.user_id <> :user) AS left_track_tags,
     (SELECT count(*) FROM playlist_tracks pt
        JOIN playlists pl ON pl.id = pt.playlist_id
       WHERE pt.track_id = c.id AND pl.user_id <> :user) AS left_playlist_tracks,
@@ -526,9 +521,6 @@ SELECT
       AS match_reviews,
     (SELECT count(*) FROM resolution_negatives WHERE candidate_track_id = :loser)
       AS resolution_negatives,
-    (SELECT count(*) FROM track_tags WHERE track_id = :loser) AS track_tags,
-    (SELECT count(*) FROM track_tag_events WHERE track_id = :loser)
-      AS track_tag_events,
     (SELECT count(*) FROM playlist_assignment_members WHERE track_id = :loser)
       AS playlist_assignment_members
 """
@@ -801,11 +793,6 @@ _UNSAFE_REASONS: tuple[tuple[str, str], ...] = (
             "CASCADE-deleted with it, taking the cannot-link decision"
         ),
     ),
-    ("unsafe_track_tags", "track_tags on the loser — CASCADE-deleted with it"),
-    (
-        "unsafe_track_tag_events",
-        "track_tag_events on the loser — CASCADE-deleted with it",
-    ),
     (
         "unsafe_playlist_assignment_members",
         "playlist_assignment_members on the loser — CASCADE-deleted with it",
@@ -843,6 +830,13 @@ _LEFT_REASONS: tuple[tuple[str, str], ...] = (
         (
             "track_preferences on the loser owned by another tenant — the "
             "merge would move them onto this user's track"
+        ),
+    ),
+    (
+        "left_track_tags",
+        (
+            "track_tags or their events on the loser owned by another tenant — "
+            "the merge would move them onto this user's track"
         ),
     ),
     (
@@ -1178,8 +1172,8 @@ async def assert_pair_still_valid(session: AsyncSession, pair: MergePair) -> Non
 async def assert_nothing_will_cascade(session: AsyncSession, pair: MergePair) -> None:
     """Refuse unless every table the merge does not move is empty on the loser.
 
-    ``hard_delete_track`` is a real DELETE and every FK below it is CASCADE, so
-    a row still here at this point is a row the merge destroys silently. The
+    ``hard_delete_track`` is a real DELETE, so a row whose key is CASCADE is
+    destroyed silently. The
     ledger is not among them — ``move_references_to_track`` moves
     ``connector_plays`` onto the winner before the delete, so those rows are
     expected to still be present here and are not counted.

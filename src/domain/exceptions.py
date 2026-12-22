@@ -75,6 +75,22 @@ class TracklistInvariantError(DomainError):
     """Raised when a tracklist violates workflow invariants."""
 
 
+class TrackStillReferencedError(DomainError):
+    """Raised when a track cannot be deleted because rows still point at it.
+
+    The usual cause is a merge whose losing track another user's plays, likes
+    or tags also use. Those rows are not the merging user's to move, and a
+    delete would take them.
+    """
+
+    def __init__(self, track_id: UUID) -> None:
+        super().__init__(
+            f"Track {track_id} is also used by another library on this server, "
+            "so it cannot be merged away. Nothing was changed."
+        )
+        self.track_id = track_id
+
+
 class OptimisticLockError(DomainError):
     """Raised when a concurrent modification is detected (stale version)."""
 

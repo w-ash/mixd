@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import (
     UUID as PGUUID,
     insert as pg_insert,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.interfaces import ORMOption
 
@@ -39,13 +40,20 @@ from src.domain.entities import Track
 from src.domain.entities.preference import PREFERENCE_ORDER
 from src.domain.entities.sourced_metadata import SOURCE_PRIORITY
 from src.domain.entities.track_mapping import SupersessionReason
-from src.domain.exceptions import DomainError, OptimisticLockError
+from src.domain.exceptions import (
+    DomainError,
+    OptimisticLockError,
+    TrackStillReferencedError,
+)
 from src.domain.matching import normalize_for_comparison, strip_parentheticals
 from src.domain.matching.artist_equivalence import (
     EMPTY_EQUIVALENCE,
     ArtistEquivalence,
 )
-from src.domain.repositories.errors import IdentityKeyClaimedError
+from src.domain.repositories.errors import (
+    IdentityKeyClaimedError,
+    postgres_sqlstate,
+)
 from src.domain.repositories.resolution import SupersessionEdge
 from src.domain.repositories.track import (
     DEFAULT_TRACK_SORT,
@@ -201,14 +209,8 @@ moved_plays AS (
     RETURNING id
 ),
 -- The ledger observations the canonical plays above are a projection of.
--- Moved for the same reason as every other arm, plus one they do not have:
--- ``connector_plays.resolved_track_id`` is ON DELETE CASCADE, so a row left
--- behind is not stranded by the merge, it is *destroyed* by it — and
--- ``play_sources`` follows through its own CASCADE on ``connector_play_id``,
--- taking the membership edges with it. That is the one loss a rebuild cannot
--- repair: v0.10.0 made canonical history a replayable projection of this
--- table, so deleting rows here means ``mixd plays rebuild`` reproduces a
--- smaller history, silently and with no error.
+-- v0.10.0 made canonical history a replayable projection of this table, so a
+-- row lost here is the one loss a rebuild cannot repair.
 --
 -- No conflict arm, because a collision is unreachable:
 -- ``uq_connector_plays_deduplication`` is (user_id, connector_name,
@@ -221,13 +223,9 @@ moved_plays AS (
 -- decision was made; a merge revises *what* the row resolved to, not when.
 -- Restamping it would date every observation's reconciliation to the merge.
 --
--- Unscoped by tenant, like every arm here: the cascade this arm exists to
--- prevent is unscoped, so a ``user_id`` predicate would leave another
--- tenant's observations behind to be deleted — the same data loss, on the
--- rows least likely to be noticed. Moving beats destroying, and
--- ``moved_plays`` above already moves that tenant's canonical plays; scoping
--- only this arm would split one tenant's history across the ledger and the
--- projection derived from it.
+-- Unscoped by tenant, like every arm here. The policies already limit it to
+-- the merging user's rows, and a row that they hide makes the delete that
+-- follows fail (migration 065) instead of taking the row.
 moved_connector_plays AS (
     UPDATE connector_plays SET resolved_track_id = :to_id, updated_at = :now
     WHERE resolved_track_id = :from_id
@@ -315,6 +313,32 @@ moved_preference_events AS (
     SET track_id = :to_id, updated_at = :now
     WHERE track_id = :from_id
     RETURNING id
+),
+-- A tag on both tracks for the same user: the winner keeps its row
+tag_conflicts AS (
+    SELECT loser.id AS loser_id
+    FROM track_tags loser
+    JOIN track_tags winner
+      ON loser.tag = winner.tag AND loser.user_id = winner.user_id
+    WHERE loser.track_id = :from_id AND winner.track_id = :to_id
+),
+deleted_conflict_tags AS (
+    DELETE FROM track_tags
+    WHERE id IN (SELECT loser_id FROM tag_conflicts)
+    RETURNING id
+),
+moved_tags AS (
+    UPDATE track_tags
+    SET track_id = :to_id, updated_at = :now
+    WHERE track_id = :from_id
+      AND id NOT IN (SELECT loser_id FROM tag_conflicts)
+    RETURNING id
+),
+moved_tag_events AS (
+    UPDATE track_tag_events
+    SET track_id = :to_id, updated_at = :now
+    WHERE track_id = :from_id
+    RETURNING id
 )
 SELECT
     (SELECT count(*) FROM moved_playlist_tracks) AS playlist_tracks_moved,
@@ -324,7 +348,10 @@ SELECT
     (SELECT count(*) FROM moved_likes) AS likes_moved,
     (SELECT count(*) FROM deleted_conflict_prefs) AS pref_conflicts_resolved,
     (SELECT count(*) FROM moved_prefs) AS prefs_moved,
-    (SELECT count(*) FROM moved_preference_events) AS preference_events_moved
+    (SELECT count(*) FROM moved_preference_events) AS preference_events_moved,
+    (SELECT count(*) FROM deleted_conflict_tags) AS tag_conflicts_resolved,
+    (SELECT count(*) FROM moved_tags) AS tags_moved,
+    (SELECT count(*) FROM moved_tag_events) AS tag_events_moved
 """
 
 
@@ -352,6 +379,9 @@ class _MoveReferenceCounts(NamedTuple):
     pref_conflicts_resolved: int
     prefs_moved: int
     preference_events_moved: int
+    tag_conflicts_resolved: int
+    tags_moved: int
+    tag_events_moved: int
 
 
 class _MergeMappingRow(NamedTuple):
@@ -374,6 +404,11 @@ class _MergeMetricCounts(NamedTuple):
 
     conflicts_resolved: int
     metrics_moved: int
+
+
+# PostgreSQL 17 reports a RESTRICT refusal as foreign_key_violation, 18 as
+# restrict_violation.
+_STILL_REFERENCED_SQLSTATES: Final = frozenset({"23503", "23001"})
 
 
 class MappingHistoryLossError(DomainError):
@@ -1189,15 +1224,13 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         """Move all foreign key references from one track to another.
 
         Single CTE chain: moves playlist tracks, plays, connector plays, likes,
-        and preferences (with conflict resolution). Preference events are moved
-        unconditionally — the append-only log preserves history from both
-        tracks.
+        preferences and tags (with conflict resolution). Preference and tag
+        events are moved unconditionally — the append-only logs preserve
+        history from both tracks.
 
-        ``connector_plays`` is the arm that must not be forgotten: its FK is ON
-        DELETE CASCADE, so a ledger row left on the loser is deleted by the
-        merge rather than merely stranded, and the canonical history stops
-        being replayable. See the arm's own comment for why it needs no
-        conflict resolution, leaves ``resolved_at`` alone, and is unscoped.
+        A row left on the loser makes ``hard_delete_track`` fail. See the
+        ``connector_plays`` arm's own comment for why it needs no conflict
+        resolution, leaves ``resolved_at`` alone, and is unscoped.
 
         ``track_artists`` is deliberately *not* an arm: credits describe the
         record, and the winner already carries its own at its own positions.
@@ -1220,7 +1253,10 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             f"likes_moved={counts.likes_moved}, "
             f"pref_conflicts={counts.pref_conflicts_resolved}, "
             f"prefs_moved={counts.prefs_moved}, "
-            f"preference_events_moved={counts.preference_events_moved})"
+            f"preference_events_moved={counts.preference_events_moved}, "
+            f"tag_conflicts={counts.tag_conflicts_resolved}, "
+            f"tags_moved={counts.tags_moved}, "
+            f"tag_events_moved={counts.tag_events_moved})"
         )
 
     @db_operation("merge_mappings_to_track")
@@ -1544,21 +1580,28 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
         Raises:
             MappingHistoryLossError: When mappings would be cascade-deleted.
+            TrackStillReferencedError: When a row that this role cannot see
+                still points at the track. Foreign keys ignore the row-level
+                security policies.
         """
         stranded = await self._mappings_on_track(track_id)
         if stranded:
             raise MappingHistoryLossError(track_id, stranded)
-        await self.session.execute(delete(DBTrack).where(DBTrack.id == track_id))
+        try:
+            await self.session.execute(delete(DBTrack).where(DBTrack.id == track_id))
+        except IntegrityError as error:
+            if postgres_sqlstate(error) in _STILL_REFERENCED_SQLSTATES:
+                raise TrackStillReferencedError(track_id) from error
+            raise
         logger.debug(f"Hard deleted track: {track_id}")
 
     async def _mappings_on_track(self, track_id: UUID) -> list[UUID]:
         """Every mapping id a delete of this track would cascade away.
 
-        Deliberately unscoped by tenant and ``include_superseded``: the cascade
-        the FK performs is neither user-scoped nor live-scoped, so a guard that
-        saw less than the cascade does would wave through the rows most worth
-        keeping — another tenant's mapping on the same track, or the retired
-        row an event already names.
+        Deliberately unscoped by tenant and ``include_superseded``: the foreign
+        key is neither user-scoped nor live-scoped, so the guard asks about
+        every row that this role can see, the retired ones that an event names
+        included. The constraint refuses the ones it cannot see.
         """
         result = await self.session.execute(
             select(DBTrackMapping.id)

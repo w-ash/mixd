@@ -11,11 +11,12 @@ from uuid import uuid7
 
 from attrs import evolve
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import delete, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.preference import PreferenceEvent
-from src.infrastructure.persistence.database.models import DBTrackPreferenceEvent
+from src.infrastructure.persistence.database.models import DBTrack
 from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
@@ -195,10 +196,10 @@ class TestRemovePreferences:
         assert removed == 0
 
 
-class TestCascadeDelete:
-    """ON DELETE CASCADE: deleting a track removes its preferences and events."""
+class TestTrackDelete:
+    """ON DELETE RESTRICT: a preference is the user's work, so it blocks the delete."""
 
-    async def test_cascade_removes_preference_and_events(
+    async def test_a_track_with_a_preference_cannot_be_deleted(
         self, db_session: AsyncSession
     ) -> None:
         track = await seed_db_track(db_session)
@@ -229,20 +230,12 @@ class TestCascadeDelete:
             user_id=TEST_USER_ID,
         )
 
-        await db_session.delete(track)
-        await db_session.flush()
+        with pytest.raises(IntegrityError, match="still referenced"):
+            async with db_session.begin_nested():
+                await db_session.execute(delete(DBTrack).where(DBTrack.id == track.id))
 
         fetched = await repo.get_preferences([track.id], user_id=TEST_USER_ID)
-        assert fetched == {}
-        remaining_events = (
-            await db_session.scalars(
-                select(DBTrackPreferenceEvent).where(
-                    DBTrackPreferenceEvent.user_id == TEST_USER_ID,
-                    DBTrackPreferenceEvent.new_state == "star",
-                )
-            )
-        ).all()
-        assert remaining_events == []
+        assert fetched[track.id].state == "star"
 
 
 class TestCountByState:
