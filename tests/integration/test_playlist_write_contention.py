@@ -33,7 +33,7 @@ from src.application.use_cases.update_canonical_playlist import (
     UpdateCanonicalPlaylistUseCase,
 )
 from src.domain.entities.playlist import Playlist, PlaylistEntry
-from src.domain.entities.track import Track
+from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.persistence.database.db_connection import create_session_factory
@@ -208,3 +208,33 @@ async def test_an_order_that_names_a_removed_track_is_refused(
     )
 
     assert await _load(concurrent_sessions, playlist) == ("Old name", "CB")
+
+
+async def test_a_workflow_append_keeps_a_removal_and_a_move(
+    concurrent_sessions: Sessions,
+):
+    playlist, extra = await _seed(concurrent_sessions)
+
+    async def _append_d(uow: UnitOfWorkProtocol, playlist: Playlist) -> None:
+        # Workflows and syncs read the playlist first, in the same session.
+        _ = await uow.get_playlist_repository().get_playlist_by_id(
+            playlist.id, user_id=_USER
+        )
+        _ = await UpdateCanonicalPlaylistUseCase(
+            metric_config=make_mock_metric_config()
+        ).execute(
+            UpdateCanonicalPlaylistCommand(
+                user_id=_USER,
+                playlist_id=str(playlist.id),
+                new_tracklist=TrackList(tracks=[extra]),
+                append_mode=True,
+            ),
+            uow,
+        )
+
+    async with asyncio.timeout(30):
+        await _overlap(
+            concurrent_sessions, playlist, first=_drop_a_and_swap, second=_append_d
+        )
+
+    assert await _load(concurrent_sessions, playlist) == ("Old name", "CBD")

@@ -180,6 +180,17 @@ class UpdateCanonicalPlaylistUseCase:
         )
         processed_playlist = await self._resolve_target(command, current_playlist, uow)
 
+        # A save writes the complete list, so the playlist is locked and read again:
+        # an edit made since the first read would be lost. Step 1 can resolve many
+        # tracks, so the lock waits until here.
+        has_new_entries = (
+            bool(command.new_tracklist.tracks) or command.connector_playlist is not None
+        )
+        if has_new_entries and not command.dry_run:
+            current_playlist = await uow.get_playlist_repository().get_playlist_by_id(
+                current_playlist.id, user_id=command.user_id, for_update=True
+            )
+
         # Step 2: Handle metadata updates (name/description)
         if (
             command.playlist_name is not None
@@ -190,9 +201,7 @@ class UpdateCanonicalPlaylistUseCase:
             )
 
         # Short-circuit: metadata-only update (no tracks, no connector playlist)
-        has_tracks = bool(command.new_tracklist.tracks)
-        has_connector = command.connector_playlist is not None
-        if not has_tracks and not has_connector:
+        if not has_new_entries:
             if commit and not command.dry_run:
                 await uow.commit()
             return UpdateCanonicalPlaylistResult(
@@ -350,8 +359,8 @@ class UpdateCanonicalPlaylistUseCase:
     ) -> Playlist:
         """Write the name and the description that the command gives.
 
-        Writes nothing else: the entries were loaded without a lock, and saving
-        them would undo an edit made since.
+        Writes nothing else: a change of only these loads the entries without a
+        lock, and saving them would undo an edit made since.
         """
         logger.info("Updating playlist metadata", playlist_id=current_playlist.id)
         await uow.get_playlist_repository().update_details(

@@ -739,7 +739,8 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
         Args:
             playlist_id: Internal database ID.
             user_id: Owner's user ID for ownership verification.
-            for_update: Lock the playlist until the transaction ends.
+            for_update: Lock the playlist until the transaction ends, and read it
+                anew if this session has read it before.
 
         Returns:
             Complete playlist entity with tracks and mappings.
@@ -754,7 +755,11 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
             _ = await self.session.execute(
                 owned.with_only_columns(DBPlaylist.id).with_for_update()
             )
-        stmt = self.with_playlist_relationships(owned)
+        # Without ``populate_existing``, rows that the session holds keep their old
+        # values.
+        stmt = self.with_playlist_relationships(owned).execution_options(
+            populate_existing=for_update
+        )
 
         # Execute query using the base repository method
         db_model = await self.execute_select_one(stmt)
