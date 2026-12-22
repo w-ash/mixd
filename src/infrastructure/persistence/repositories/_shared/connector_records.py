@@ -103,8 +103,7 @@ class ConnectorRecordRepository[
         now = datetime.now(UTC)
         rows: list[dict[str, object]] = []
         for record in sorted(records, key=self._identifier_of):
-            values = cast("dict[str, object]", vars(self.mapper.to_db(record)))
-            row = {name: values[name] for name in values if name in self.table.c}
+            row = self._column_values(record)
             rows.append(
                 row
                 | {

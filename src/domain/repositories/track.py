@@ -301,6 +301,7 @@ class TrackRepositoryProtocol(Protocol):
         liked: bool | None = None,
         connector: str | None = None,
         artist_id: UUID | None = None,
+        album_id: UUID | None = None,
         preference: str | None = None,
         tags: Sequence[str] | None = None,
         tag_mode: Literal["and", "or"] = "and",
@@ -326,6 +327,7 @@ class TrackRepositoryProtocol(Protocol):
             connector: Filter by connector mapping presence.
             artist_id: Filter to tracks carrying any credit resolved to this
                 canonical artist — the artist detail page's track table.
+            album_id: Filter to the tracks of this canonical album.
             tags: Filter to tracks carrying the given tag(s). When set,
                 ``tag_mode`` picks intersection ("and") or union ("or") semantics.
             tag_mode: Combine multi-tag filters. ``"and"`` returns tracks

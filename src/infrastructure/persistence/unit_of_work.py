@@ -15,6 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.repositories.admin import AdminRepositoryProtocol
+from src.domain.repositories.album import (
+    AlbumConnectorRepositoryProtocol,
+    AlbumRepositoryProtocol,
+)
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
@@ -67,6 +71,10 @@ from src.domain.repositories.workflow import (
     WorkflowVersionRepositoryProtocol,
 )
 from src.infrastructure.persistence.artist_minting import artist_minter
+from src.infrastructure.persistence.repositories.album.connector import (
+    AlbumConnectorRepository,
+)
+from src.infrastructure.persistence.repositories.album.core import AlbumRepository
 from src.infrastructure.persistence.repositories.artist.aliases import (
     ArtistAliasRepository,
 )
@@ -237,6 +245,14 @@ class DatabaseUnitOfWork:
     def get_artist_minter(self) -> ArtistMinterProtocol:
         """Get the import-path artist minting walk over this unit of work."""
         return artist_minter(self)
+
+    def get_album_repository(self) -> AlbumRepositoryProtocol:
+        """Get canonical album repository using this unit of work's transaction."""
+        return AlbumRepository(self._session)
+
+    def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
+        """Get the connector-album cache and album mapping seam."""
+        return AlbumConnectorRepository(self._session)
 
     def get_checkpoint_repository(self) -> CheckpointRepositoryProtocol:
         """Get checkpoint repository using this unit of work's transaction."""

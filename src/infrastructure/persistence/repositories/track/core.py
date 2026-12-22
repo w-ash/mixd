@@ -873,6 +873,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         liked: bool | None = None,
         connector: str | None = None,
         artist_id: UUID | None = None,
+        album_id: UUID | None = None,
         preference: str | None = None,
         tags: Sequence[str] | None = None,
         tag_mode: Literal["and", "or"] = "and",
@@ -901,6 +902,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             liked=liked,
             connector=connector,
             artist_id=artist_id,
+            album_id=album_id,
             preference=preference,
             tags=tags,
             tag_mode=tag_mode,
@@ -980,6 +982,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         liked: bool | None,
         connector: str | None,
         artist_id: UUID | None,
+        album_id: UUID | None,
         preference: str | None,
         tags: Sequence[str] | None,
         tag_mode: Literal["and", "or"],
@@ -988,8 +991,9 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
     ) -> list[ColumnElement[bool]]:
         """Build the WHERE conditions for list_tracks — always user-scoped.
 
-        Every filter except the free-text ``query`` (a pg_trgm-accelerated ILIKE
-        across title/album/artist) is a correlated ``id IN (subquery)`` term. The
+        The free-text ``query`` is a pg_trgm-accelerated ILIKE across
+        title/album/artist. The album and play filters read the track's own
+        columns. Every other filter is a correlated ``id IN (subquery)`` term. The
         ``tag_mode="and"`` branch keeps its distinct-count HAVING trick so a track
         must carry every listed tag; ``"or"`` matches any.
         """
@@ -1041,6 +1045,9 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                 .distinct()
             )
             conditions.append(DBTrack.id.in_(credit_subq))
+
+        if album_id:
+            conditions.append(DBTrack.album_id == album_id)
 
         if preference:
             pref_subq = select(DBTrackPreference.track_id).where(

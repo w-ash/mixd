@@ -32,6 +32,9 @@ from src.domain.matching.text_normalization import (
     strip_parentheticals,
 )
 from src.infrastructure.persistence.database.models import DBTrack, DBTrackArtist
+from src.infrastructure.persistence.repositories._shared.credits import (
+    read_canonical_credits,
+)
 
 
 def extract_db_artist_names(artists: JsonDict) -> list[str]:
@@ -89,15 +92,7 @@ def db_artist_credits(db_model: DBTrack) -> list[ArtistCredit]:
     """
     rows = db_model.loaded_list(DBTrack.artist_credits, DBTrackArtist)
     if rows:
-        return [
-            ArtistCredit(
-                credited_name=row.credited_name,
-                artist_id=row.artist_id,
-                join_phrase=row.join_phrase,
-                role=row.role,
-            )
-            for row in rows
-        ]
+        return read_canonical_credits(rows)
     return [
         ArtistCredit(credited_name=name)
         for name in extract_db_artist_names(db_model.artists)

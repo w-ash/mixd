@@ -8,6 +8,10 @@ from typing import Protocol, Self
 
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.repositories.admin import AdminRepositoryProtocol
+from src.domain.repositories.album import (
+    AlbumConnectorRepositoryProtocol,
+    AlbumRepositoryProtocol,
+)
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
@@ -141,6 +145,14 @@ class UnitOfWorkProtocol(Protocol):
         A provider port, not a repository: the enrichment operation asks it
         for scored statements about an artist and decides what to store.
         """
+        ...
+
+    def get_album_repository(self) -> AlbumRepositoryProtocol:
+        """Get canonical album repository using this unit of work's transaction."""
+        ...
+
+    def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
+        """Get the connector-album cache and album mapping seam."""
         ...
 
     def get_checkpoint_repository(self) -> CheckpointRepositoryProtocol:

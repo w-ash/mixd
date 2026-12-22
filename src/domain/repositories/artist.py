@@ -111,9 +111,7 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def delete_artists(
-        self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[None]:
+    def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
         """Delete a batch of canonical artists. Their mappings and favorites go too."""
         ...
 
@@ -147,8 +145,8 @@ class ArtistRepositoryProtocol(Protocol):
     ) -> Awaitable[list[Artist]]:
         """Artists with no MBID, or whose identity is older than ``older_than``.
 
-        Ordered oldest-first (NULLS FIRST) so a trickle-scheduled enrichment
-        pass always takes the least recently touched rows.
+        Ordered oldest-first so a trickle-scheduled enrichment pass always
+        takes the least recently touched rows.
         """
         ...
 
@@ -162,7 +160,7 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def touch(self, artist_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
         """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark."""
         ...
 

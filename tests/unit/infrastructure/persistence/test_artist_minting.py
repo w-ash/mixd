@@ -265,9 +265,7 @@ class TestMinting:
 
         artists = uow.get_artist_repository()
         refused, minted = artists.save_artists.await_args.args[0]
-        artists.delete_artists.assert_awaited_once_with(
-            [refused.id], user_id=TEST_USER_ID
-        )
+        artists.discard.assert_awaited_once_with([refused.id], user_id=TEST_USER_ID)
         assert uow.get_track_repository().set_credit_artist_ids.await_args.args[0] == [
             (canonical.id, 0, holder_id),
             (canonical.id, 1, minted.id),

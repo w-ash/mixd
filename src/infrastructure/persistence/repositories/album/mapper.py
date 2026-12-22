@@ -1,18 +1,26 @@
 """Album mappers: pure functions of the loaded row, no session, no writes."""
 
 from collections.abc import Sequence
-from typing import cast, override
+from typing import Final, cast, override
 
 from attrs import define
+from sqlalchemy import ColumnElement, cast as sa_cast, func
+from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
-from src.domain.entities import ArtistCredit, ensure_utc
+from src.domain.entities import ensure_utc
 from src.domain.entities.album import (
     Album,
     AlbumMapping,
     ConnectorAlbum,
     is_album_type,
+)
+from src.domain.entities.shared import (
+    JsonDict,
+    json_int,
+    json_mappings,
+    json_str,
 )
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
@@ -20,10 +28,33 @@ from src.infrastructure.persistence.database.models import (
     DBAlbumMapping,
     DBConnectorAlbum,
 )
+from src.infrastructure.persistence.repositories._shared.credits import (
+    read_canonical_credits,
+)
 from src.infrastructure.persistence.repositories.mappers import (
     BaseModelMapper,
     mapping_vocabulary,
 )
+
+# Connector albums whose payload states cover art: the SQL side of ``cover_url``.
+STATES_COVER: Final[ColumnElement[bool]] = func.jsonb_path_exists(
+    DBConnectorAlbum.raw_metadata, sa_cast("$.images[*].url", JSONPATH)
+)
+
+
+def cover_url(raw_metadata: JsonDict) -> str | None:
+    """The largest cover image an album payload states, or None.
+
+    A payload lists its images as ``{"url", "width", "height"}`` objects. An
+    image with no stated width ranks last.
+    """
+    largest_first = sorted(
+        json_mappings(raw_metadata.get("images")),
+        key=lambda image: json_int(image.get("width")),
+        reverse=True,
+    )
+    urls = (json_str(image.get("url")) for image in largest_first)
+    return next((url for url in urls if url), None)
 
 
 @define(frozen=True, slots=True)
@@ -42,15 +73,9 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
         return Album(
             title=db_model.title,
             user_id=db_model.user_id,
-            artists=[
-                ArtistCredit(
-                    credited_name=row.credited_name,
-                    artist_id=row.artist_id,
-                    join_phrase=row.join_phrase,
-                    role=row.role,
-                )
-                for row in db_model.loaded_list(DBAlbum.artist_credits, DBAlbumArtist)
-            ],
+            artists=read_canonical_credits(
+                db_model.loaded_list(DBAlbum.artist_credits, DBAlbumArtist)
+            ),
             is_various=db_model.is_various,
             release_date=ensure_utc(db_model.release_date),
             album_type=(

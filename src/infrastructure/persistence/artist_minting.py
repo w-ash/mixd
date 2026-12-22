@@ -40,9 +40,7 @@ class ArtistMintingPort:
 
     async def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
         """Delete artists whose claim was refused."""
-        await self.uow.get_artist_repository().delete_artists(
-            entity_ids, user_id=user_id
-        )
+        await self.uow.get_artist_repository().discard(entity_ids, user_id=user_id)
 
     async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
         """Move ``updated_at`` on the reused artists."""

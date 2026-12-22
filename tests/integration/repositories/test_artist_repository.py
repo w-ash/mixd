@@ -451,3 +451,15 @@ class TestTenantIsolation:
         assert await repo.count_tracks_by_artist([their_artist.id], user_id=mine) == {
             their_artist.id: 0
         }
+
+    async def test_another_tenant_cannot_touch_or_discard_an_artist(self, db_session):
+        repo = get_unit_of_work(db_session).get_artist_repository()
+        owner, stranger = _user(), _user()
+        (older,) = await _save_artists(repo, owner, "Older")
+        (newer,) = await _save_artists(repo, owner, "Newer")
+
+        await repo.touch([older.id], user_id=stranger)
+        await repo.discard([older.id], user_id=stranger)
+
+        queued = await repo.list_needing_enrichment(user_id=owner)
+        assert [a.id for a in queued] == [older.id, newer.id]

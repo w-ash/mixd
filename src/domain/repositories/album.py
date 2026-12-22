@@ -1,0 +1,241 @@
+"""Album repository protocols: canonical albums and their connector records.
+
+The canonical row, its credits and its tracks are one protocol. The
+connector-side record and its mappings are the generic connector-record seam.
+"""
+
+from collections.abc import Awaitable, Mapping, Sequence
+from datetime import datetime
+from typing import Final, Literal, Protocol, TypedDict, TypeIs
+from uuid import UUID
+
+from attrs import define
+
+from src.domain.entities.album import Album, AlbumType, ConnectorAlbum
+from src.domain.entities.shared import SortKey
+from src.domain.entities.track import Track
+from src.domain.repositories.connector_record import (
+    ConnectorRecordRepositoryProtocol,
+)
+from src.domain.repositories.keyset import KeysetSort, sorts
+
+type AlbumSortBy = Literal[
+    "title_asc",
+    "title_desc",
+    "release_date_desc",
+    "track_count_desc",
+    "track_count_asc",
+]
+
+DEFAULT_ALBUM_SORT: Final[AlbumSortBy] = "title_asc"
+
+# The one album sort registry: the repository orders and seeks by it, the
+# cursor codec encodes by it. ``sorts`` stamps each entry's wire key.
+ALBUM_SORTS: Final[Mapping[AlbumSortBy, KeysetSort]] = sorts(
+    {
+        "title_asc": KeysetSort("title", "asc"),
+        "title_desc": KeysetSort("title", "desc"),
+        "release_date_desc": KeysetSort(
+            "release_date", "desc", nullable=True, is_datetime=True
+        ),
+        # A count is never NULL, and an album with no tracks counts zero.
+        "track_count_desc": KeysetSort("track_count", "desc", computed=True),
+        "track_count_asc": KeysetSort("track_count", "asc", computed=True),
+    },
+    # Tracks sort by title too, and artists by track count.
+    scope="album_",
+)
+
+
+def is_album_sort(value: str) -> TypeIs[AlbumSortBy]:
+    """Narrow a request-supplied sort key to a declared one."""
+    return value in ALBUM_SORTS
+
+
+class AlbumListingPage(TypedDict):
+    """Result shape for paginated album listing queries.
+
+    The side maps are batched over the page's ids, never one query per row.
+    """
+
+    albums: list[Album]
+    total: int | None  # None when the count was skipped (cursor pages)
+    track_counts: dict[UUID, int]
+    connector_names: dict[UUID, list[str]]
+    # An album whose services state no cover has no key.
+    cover_urls: dict[UUID, str]
+    # The last row's (sort value, id); None on the last page.
+    next_page_key: tuple[object, UUID] | None
+
+
+@define(frozen=True, slots=True)
+class AlbumTrack:
+    """One track of an album, at its position there.
+
+    Both numbers are None for a track whose services state no position.
+    """
+
+    track: Track
+    disc_number: int | None
+    track_number: int | None
+
+
+@define(frozen=True, slots=True)
+class AlbumIdentity:
+    """What MusicBrainz says one canonical album is."""
+
+    album_id: UUID
+    release_group_mbid: str
+    album_type: AlbumType | None
+    secondary_types: frozenset[str]
+    release_date: datetime | None
+
+
+class AlbumRepositoryProtocol(Protocol):
+    """Repository interface for canonical album persistence.
+
+    On every read for display, a credit with no stored ``artist_id`` takes the
+    one its evidence agrees on: the credit of the same name on the album's
+    tracks, or on a mapped service edition. Evidence that names two artists
+    names neither. A name that the album credits twice has no evidence.
+    """
+
+    def get_album_by_id(
+        self, album_id: UUID, *, user_id: str
+    ) -> Awaitable[Album | None]:
+        """Get one album, scoped to the user. None when absent or another tenant's."""
+        ...
+
+    def get_album_tracks(
+        self, album_id: UUID, *, user_id: str
+    ) -> Awaitable[list[AlbumTrack]]:
+        """The album's tracks in disc and track order, each one time.
+
+        A track's position is its place on one edition: of the primary
+        editions, the one that places the most of these tracks. A track not on
+        it takes the position its own primary mapping states. A track with no
+        position comes last, by title. Empty when the album is absent or another tenant's.
+        """
+        ...
+
+    def get_cover_urls(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, str]]:
+        """The cover art of a batch, from the services' own records.
+
+        A primary edition's cover wins. An album with no cover has no key.
+        """
+        ...
+
+    def count_tracks_by_album(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, int]]:
+        """Count the tracks of each album in one grouped query."""
+        ...
+
+    def list_albums(
+        self,
+        *,
+        user_id: str,
+        query: str | None = None,
+        artist_id: UUID | None = None,
+        sort_by: AlbumSortBy = DEFAULT_ALBUM_SORT,
+        limit: int = 50,
+        offset: int = 0,
+        after_value: SortKey | None = None,
+        after_id: UUID | None = None,
+        include_total: bool = True,
+    ) -> Awaitable[AlbumListingPage]:
+        """List albums with search, artist filter, sorting and pagination.
+
+        Keyset paging engages when ``after_id`` is given and falls back to
+        OFFSET otherwise. ``query`` is a substring match on the title and on
+        each credited artist name. ``artist_id`` keeps the albums credited to
+        that artist.
+        """
+        ...
+
+    def list_needing_enrichment(
+        self,
+        *,
+        user_id: str,
+        older_than: datetime | None = None,
+        fill_from: str | None = None,
+        limit: int = 100,
+    ) -> Awaitable[list[Album]]:
+        """Albums with no release group, or last touched before ``older_than``.
+
+        ``fill_from`` names a service, and adds the albums mapped to it that
+        lack what its album payload states: a cover, a track's position, or an
+        artist link. Least recently touched first.
+        """
+        ...
+
+    def save_albums(self, albums: Sequence[Album]) -> Awaitable[None]:
+        """Insert a batch of new canonical albums and their credits.
+
+        One statement per table. The domain mints ``Album.id``, so the caller
+        already holds what this writes.
+        """
+        ...
+
+    def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Delete a batch of canonical albums. Their credits and mappings go too.
+
+        Their tracks stay, on no album.
+        """
+        ...
+
+    def set_identity(
+        self, identities: Sequence[AlbumIdentity], *, user_id: str
+    ) -> Awaitable[None]:
+        """Write the release group and what it states, touching ``updated_at``.
+
+        The statement replaces the stored type and secondary types. One
+        without a date keeps the stored date.
+        """
+        ...
+
+    def link_credit_artists(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[int]:
+        """Store the artist that each unlinked credit's evidence agrees on.
+
+        Returns how many credits were linked. A linked credit is left alone.
+        """
+        ...
+
+    def set_track_albums(
+        self,
+        placements: Mapping[UUID, UUID],
+        *,
+        user_id: str,
+        replace: bool = False,
+    ) -> Awaitable[int]:
+        """Put each track (key) on its album (value), and return how many moved.
+
+        Only a track with no album is placed, unless ``replace`` is set.
+        """
+        ...
+
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark."""
+        ...
+
+
+type AlbumConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
+    ConnectorAlbum, Album
+]
+
+
+__all__ = [
+    "ALBUM_SORTS",
+    "DEFAULT_ALBUM_SORT",
+    "AlbumConnectorRepositoryProtocol",
+    "AlbumIdentity",
+    "AlbumListingPage",
+    "AlbumRepositoryProtocol",
+    "AlbumSortBy",
+    "AlbumTrack",
+    "is_album_sort",
+]

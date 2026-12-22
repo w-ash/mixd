@@ -28,6 +28,7 @@ from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
+from src.domain.repositories.album import AlbumRepositoryProtocol
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
@@ -323,6 +324,34 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     repo.count_tracks_by_artist.return_value = overrides.pop(
         "count_tracks_by_artist", {}
     )
+    for k, v in overrides.items():
+        setattr(repo, k, v)
+    return repo
+
+
+def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
+    """Build a mock of :class:`AlbumRepositoryProtocol`."""
+    repo = protocol_mock(AlbumRepositoryProtocol)
+    repo.get_album_by_id.return_value = overrides.pop("get_album_by_id", None)
+    repo.get_album_tracks.return_value = overrides.pop("get_album_tracks", [])
+    repo.get_cover_urls.return_value = overrides.pop("get_cover_urls", {})
+    repo.count_tracks_by_album.return_value = overrides.pop("count_tracks_by_album", {})
+    repo.list_albums.return_value = overrides.pop(
+        "list_albums",
+        {
+            "albums": [],
+            "total": 0,
+            "track_counts": {},
+            "connector_names": {},
+            "cover_urls": {},
+            "next_page_key": None,
+        },
+    )
+    repo.list_needing_enrichment.return_value = overrides.pop(
+        "list_needing_enrichment", []
+    )
+    repo.link_credit_artists.return_value = overrides.pop("link_credit_artists", 0)
+    repo.set_track_albums.return_value = overrides.pop("set_track_albums", 0)
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -773,6 +802,14 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
     uow.get_artist_enrichment_provider = MagicMock(
         return_value=repo_overrides.get(
             "artist_enrichment_provider", make_mock_artist_enrichment_provider()
+        )
+    )
+    uow.get_album_repository = MagicMock(
+        return_value=repo_overrides.get("album_repo", make_mock_album_repo())
+    )
+    uow.get_album_connector_repository = MagicMock(
+        return_value=repo_overrides.get(
+            "album_connector_repo", make_mock_connector_record_repo()
         )
     )
     uow.get_metrics_repository = MagicMock(

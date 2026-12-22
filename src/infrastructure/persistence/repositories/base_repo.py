@@ -832,6 +832,12 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
             )
         return entities
 
+    def _column_values(self, entity: TDomainModel) -> dict[str, object]:
+        """The column values that the mapper's ``to_db`` sets for ``entity``."""
+        columns = self.model_class.__table__.c
+        values = cast("dict[str, object]", vars(self.mapper.to_db(entity)))
+        return {name: value for name, value in values.items() if name in columns}
+
     def _add_timestamps(self, entities: list[dict[str, object]]) -> None:
         """Add created_at / updated_at to entities missing them.
 

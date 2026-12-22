@@ -41,6 +41,12 @@ class KeysetSort:
         return self.direction == "desc"
 
 
-def sorts[K: str](entries: Mapping[K, KeysetSort]) -> Mapping[K, KeysetSort]:
-    """A sort registry whose every entry carries the name it is declared under."""
-    return {name: evolve(sort, key=name) for name, sort in entries.items()}
+def sorts[K: str](
+    entries: Mapping[K, KeysetSort], *, scope: str = ""
+) -> Mapping[K, KeysetSort]:
+    """A sort registry whose every entry's key is the name it is declared under.
+
+    ``scope`` goes in front of the name, for a registry that shares names with
+    another: a cursor is refused under any sort but its own.
+    """
+    return {name: evolve(sort, key=f"{scope}{name}") for name, sort in entries.items()}

@@ -1,4 +1,4 @@
-"""The one writer of the four artist-credit tables.
+"""The one writer of the four artist-credit tables, and the canonical reader.
 
 ``track_artists`` and ``album_artists`` hold canonical credits;
 ``connector_track_artists`` and ``connector_album_artists`` hold what a service
@@ -29,9 +29,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
+from src.infrastructure.persistence.database.models import DBAlbumArtist, DBTrackArtist
 
 # Written once, on insert.
 _INSERT_ONLY = frozenset({"id", "position", "created_at"})
+
+
+def read_canonical_credits(
+    rows: Sequence[DBTrackArtist | DBAlbumArtist],
+) -> list[ArtistCredit]:
+    """The credits of one owner's loaded rows, in the order given."""
+    return [
+        ArtistCredit(
+            credited_name=row.credited_name,
+            artist_id=row.artist_id,
+            join_phrase=row.join_phrase,
+            role=row.role,
+        )
+        for row in rows
+    ]
 
 
 async def write_canonical_credits(

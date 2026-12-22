@@ -1,0 +1,609 @@
+"""Canonical album persistence: save, look up, list, place tracks, enrich.
+
+The listing, its paging and its track counts are the shared
+:class:`CanonicalRepository`. An album's tracks are the ``tracks`` rows that
+name it; their order is an edition fact and is read from ``connector_tracks``.
+"""
+
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID
+
+from attrs import evolve
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    String,
+    Subquery,
+    Text,
+    and_,
+    cast as sa_cast,
+    column as sa_column,
+    exists,
+    false,
+    func,
+    or_,
+    select,
+    union,
+    update,
+    values as sa_values,
+)
+from sqlalchemy.dialects.postgresql import (
+    ARRAY,
+    UUID as PGUUID,
+    distinct_on,
+    insert as pg_insert,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from src.domain.entities.album import Album
+from src.domain.entities.shared import SortKey
+from src.domain.repositories.album import (
+    ALBUM_SORTS,
+    DEFAULT_ALBUM_SORT,
+    AlbumIdentity,
+    AlbumListingPage,
+    AlbumSortBy,
+    AlbumTrack,
+)
+from src.infrastructure.persistence.database.live_rows import live_only
+from src.infrastructure.persistence.database.models import (
+    DBAlbum,
+    DBAlbumArtist,
+    DBAlbumMapping,
+    DBArtistMapping,
+    DBConnectorAlbum,
+    DBConnectorAlbumArtist,
+    DBConnectorTrack,
+    DBTrack,
+    DBTrackArtist,
+    DBTrackMapping,
+)
+from src.infrastructure.persistence.repositories._shared.canonical import (
+    CanonicalRepository,
+)
+from src.infrastructure.persistence.repositories._shared.credits import (
+    write_canonical_credits,
+)
+from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
+from src.infrastructure.persistence.repositories.album.connector import (
+    ALBUM_MAPPING_SHAPE,
+)
+from src.infrastructure.persistence.repositories.album.mapper import (
+    STATES_COVER,
+    AlbumMapper,
+    cover_url,
+)
+from src.infrastructure.persistence.repositories.base_repo import rows_affected
+from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.track.mapper import (
+    CREDIT_LOADER,
+    TrackMapper,
+)
+
+
+def _track_counts_subquery(user_id: str) -> Subquery:
+    """Tracks per album, as ``(owner_id, n)`` rows.
+
+    ``ix_tracks_user_album`` holds both columns this reads.
+    """
+    return (
+        select(DBTrack.album_id.label("owner_id"), func.count().label("n"))
+        .where(DBTrack.user_id == user_id, DBTrack.album_id.is_not(None))
+        .group_by(DBTrack.album_id)
+        .subquery()
+    )
+
+
+def _evidenced_artists(
+    user_id: str, album_ids: Sequence[UUID] | None = None
+) -> Subquery:
+    """The artist of each unlinked album credit, one row per credit.
+
+    The columns are ``credit_id``, ``album_id``, ``position`` and ``artist_id``.
+
+    The evidence is a credit of the same name that is linked: on one of the
+    album's tracks, or on a service edition mapped to the album. A credit
+    whose evidence names two artists has no row, and neither has one whose
+    name the album credits twice, because the evidence is only a name.
+    """
+    namesake = aliased(DBAlbumArtist)
+    unlinked = [
+        DBAlbumArtist.user_id == user_id,
+        DBAlbumArtist.artist_id.is_(None),
+        ~exists().where(
+            namesake.album_id == DBAlbumArtist.album_id,
+            namesake.credited_name == DBAlbumArtist.credited_name,
+            namesake.id != DBAlbumArtist.id,
+        ),
+    ]
+    if album_ids is not None:
+        unlinked.append(DBAlbumArtist.album_id.in_(album_ids))
+    credit = (
+        DBAlbumArtist.id.label("credit_id"),
+        DBAlbumArtist.album_id,
+        DBAlbumArtist.position,
+    )
+    # ``UNION`` drops duplicates, so a group's rows are its distinct artists.
+    stated = union(
+        select(*credit, DBTrackArtist.artist_id)
+        .join(
+            DBTrack,
+            and_(
+                DBTrack.album_id == DBAlbumArtist.album_id, DBTrack.user_id == user_id
+            ),
+        )
+        .join(
+            DBTrackArtist,
+            and_(
+                DBTrackArtist.track_id == DBTrack.id,
+                DBTrackArtist.user_id == user_id,
+                DBTrackArtist.credited_name == DBAlbumArtist.credited_name,
+            ),
+        )
+        .where(*unlinked, DBTrackArtist.artist_id.is_not(None)),
+        select(*credit, DBArtistMapping.artist_id)
+        .join(
+            DBAlbumMapping,
+            and_(
+                DBAlbumMapping.album_id == DBAlbumArtist.album_id,
+                DBAlbumMapping.user_id == user_id,
+            ),
+        )
+        .join(
+            DBConnectorAlbumArtist,
+            and_(
+                DBConnectorAlbumArtist.connector_album_id
+                == DBAlbumMapping.connector_album_id,
+                DBConnectorAlbumArtist.credited_name == DBAlbumArtist.credited_name,
+            ),
+        )
+        .join(
+            DBArtistMapping,
+            and_(
+                DBArtistMapping.connector_artist_id
+                == DBConnectorAlbumArtist.connector_artist_id,
+                DBArtistMapping.user_id == user_id,
+            ),
+        )
+        .where(*unlinked),
+    ).subquery()
+    keys = (stated.c.credit_id, stated.c.album_id, stated.c.position)
+    return (
+        select(
+            *keys,
+            func.any_value(stated.c.artist_id, type_=PGUUID(as_uuid=True)).label(
+                "artist_id"
+            ),
+        )
+        .group_by(*keys)
+        .having(func.count() == 1)
+        .subquery()
+    )
+
+
+def _lacks_payload_facts(connector: str, user_id: str) -> ColumnElement[bool]:
+    """Albums mapped to ``connector`` that lack what its album payload states."""
+    mapped = select(DBAlbumMapping.album_id).where(
+        DBAlbumMapping.user_id == user_id, DBAlbumMapping.connector_name == connector
+    )
+    covered = (
+        select(DBAlbumMapping.album_id)
+        .join(
+            DBConnectorAlbum, DBConnectorAlbum.id == DBAlbumMapping.connector_album_id
+        )
+        .where(DBAlbumMapping.user_id == user_id, STATES_COVER)
+    )
+    with_unplaced_track = (
+        select(DBTrack.album_id)
+        .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
+        .join(
+            DBConnectorTrack, DBConnectorTrack.id == DBTrackMapping.connector_track_id
+        )
+        .where(
+            DBTrack.user_id == user_id,
+            DBTrack.album_id.is_not(None),
+            DBTrackMapping.user_id == user_id,
+            DBTrackMapping.connector_name == connector,
+            # A dead id's row never gets a position, and is never primary.
+            DBTrackMapping.is_primary,
+            live_only(DBTrackMapping),
+            DBConnectorTrack.track_number.is_(None),
+        )
+    )
+    with_unlinked_credit = select(DBAlbumArtist.album_id).where(
+        DBAlbumArtist.user_id == user_id, DBAlbumArtist.artist_id.is_(None)
+    )
+    return and_(
+        DBAlbum.id.in_(mapped),
+        or_(
+            DBAlbum.id.not_in(covered),
+            DBAlbum.id.in_(with_unplaced_track),
+            DBAlbum.id.in_(with_unlinked_credit),
+        ),
+    )
+
+
+class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
+    """Repository for canonical album operations."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        """Initialize repository with session and mapper."""
+        super().__init__(
+            session,
+            model_class=DBAlbum,
+            mapper=AlbumMapper(),
+            mapping_columns=MappingColumns.of(
+                DBAlbumMapping.__table__.c, ALBUM_MAPPING_SHAPE
+            ),
+            track_counts=_track_counts_subquery,
+        )
+
+    # ── reads ────────────────────────────────────────────────────────
+
+    @db_operation("get_album_by_id")
+    async def get_album_by_id(self, album_id: UUID, *, user_id: str) -> Album | None:
+        """Get one album, scoped to the user."""
+        album = await self._find_owned(album_id, user_id=user_id)
+        if album is None:
+            return None
+        (resolved,) = await self._with_credit_artists([album], user_id=user_id)
+        return resolved
+
+    async def _with_credit_artists(
+        self, albums: Sequence[Album], *, user_id: str
+    ) -> list[Album]:
+        """The albums, with each unlinked credit given its evidenced artist."""
+        unlinked = [
+            album.id
+            for album in albums
+            if any(credit.artist_id is None for credit in album.artists)
+        ]
+        if not unlinked:
+            return list(albums)
+        evidence = _evidenced_artists(user_id, unlinked)
+        rows = await self.session.execute(
+            select(
+                cast("ColumnElement[UUID]", evidence.c.album_id),
+                cast("ColumnElement[int]", evidence.c.position),
+                cast("ColumnElement[UUID]", evidence.c.artist_id),
+            )
+        )
+        found = {(album_id, position): artist for album_id, position, artist in rows}
+        return [
+            evolve(
+                album,
+                artists=[
+                    evolve(
+                        credit,
+                        artist_id=credit.artist_id or found.get((album.id, position)),
+                    )
+                    for position, credit in enumerate(album.artists)
+                ],
+            )
+            for album in albums
+        ]
+
+    @db_operation("get_album_tracks")
+    async def get_album_tracks(
+        self, album_id: UUID, *, user_id: str
+    ) -> list[AlbumTrack]:
+        """The album's tracks in disc and track order, each one time."""
+        # Every position a service states for the album's tracks.
+        stated = (
+            select(
+                DBTrackMapping.track_id,
+                DBTrackMapping.is_primary,
+                DBTrackMapping.connector_name,
+                DBConnectorTrack.connector_album_id,
+                DBConnectorTrack.disc_number,
+                DBConnectorTrack.track_number,
+                # NULL for a record that is on no edition of this album.
+                DBAlbumMapping.is_primary.label("on_primary_edition"),
+            )
+            .join(
+                DBConnectorTrack,
+                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
+            )
+            .join(DBTrack, DBTrack.id == DBTrackMapping.track_id)
+            .outerjoin(
+                DBAlbumMapping,
+                and_(
+                    DBAlbumMapping.connector_album_id
+                    == DBConnectorTrack.connector_album_id,
+                    DBAlbumMapping.album_id == album_id,
+                    DBAlbumMapping.user_id == user_id,
+                ),
+            )
+            .where(
+                DBTrackMapping.user_id == user_id,
+                live_only(DBTrackMapping),
+                DBTrack.album_id == album_id,
+                DBTrack.user_id == user_id,
+                DBConnectorTrack.track_number.is_not(None),
+            )
+            .cte("stated")
+        )
+        edition = (
+            select(stated.c.connector_album_id)
+            .where(stated.c.on_primary_edition)
+            .group_by(stated.c.connector_album_id)
+            .order_by(
+                func.count(stated.c.track_id.distinct()).desc(),
+                stated.c.connector_album_id,
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
+        on_edition = func.coalesce(stated.c.connector_album_id == edition, false())
+        placed = (
+            select(stated.c.track_id, stated.c.disc_number, stated.c.track_number)
+            .where(or_(on_edition, stated.c.is_primary))
+            .ext(distinct_on(stated.c.track_id))
+            .order_by(
+                stated.c.track_id,
+                on_edition.desc(),
+                stated.c.on_primary_edition.is_(None),
+                stated.c.is_primary.desc(),
+                stated.c.connector_name,
+                stated.c.disc_number,
+                stated.c.track_number,
+            )
+            .subquery()
+        )
+        mapper = TrackMapper()
+        disc_number = cast("ColumnElement[int | None]", placed.c.disc_number)
+        track_number = cast("ColumnElement[int | None]", placed.c.track_number)
+        rows = await self.session.execute(
+            select(DBTrack, disc_number, track_number)
+            .outerjoin(placed, placed.c.track_id == DBTrack.id)
+            .where(DBTrack.album_id == album_id, DBTrack.user_id == user_id)
+            .order_by(
+                track_number.is_(None),
+                # A one-disc payload can leave the disc out.
+                func.coalesce(disc_number, 1),
+                track_number,
+                DBTrack.title,
+                DBTrack.id,
+            )
+            .options(*mapper.get_default_relationships(), CREDIT_LOADER)
+        )
+        return [
+            AlbumTrack(await mapper.to_domain(track), disc, number)
+            for track, disc, number in rows
+        ]
+
+    @db_operation("get_cover_urls")
+    async def get_cover_urls(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, str]:
+        """The cover art of a batch, a primary edition's first."""
+        if not album_ids:
+            return {}
+        rows = await self.session.execute(
+            select(DBAlbumMapping.album_id, DBConnectorAlbum.raw_metadata)
+            .join(
+                DBConnectorAlbum,
+                DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
+            )
+            .where(
+                DBAlbumMapping.album_id.in_(album_ids),
+                DBAlbumMapping.user_id == user_id,
+                STATES_COVER,
+            )
+            .order_by(DBAlbumMapping.is_primary.desc(), DBAlbumMapping.id)
+        )
+        covers: dict[UUID, str] = {}
+        for album_id, raw_metadata in rows:
+            if (url := cover_url(raw_metadata)) is not None:
+                _ = covers.setdefault(album_id, url)
+        return covers
+
+    @db_operation("count_tracks_by_album")
+    async def count_tracks_by_album(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, int]:
+        """Count the tracks of each album in one grouped query."""
+        return await self._count_tracks(album_ids, user_id=user_id)
+
+    @db_operation("list_needing_enrichment")
+    async def list_needing_enrichment(
+        self,
+        *,
+        user_id: str,
+        older_than: datetime | None = None,
+        fill_from: str | None = None,
+        limit: int = 100,
+    ) -> list[Album]:
+        """Albums with no release group, stale ones, and ones ``fill_from`` can fill."""
+        due: list[ColumnElement[bool]] = [DBAlbum.release_group_mbid.is_(None)]
+        if older_than is not None:
+            due.append(DBAlbum.updated_at < older_than)
+        if fill_from is not None:
+            due.append(_lacks_payload_facts(fill_from, user_id))
+        return await self._least_recently_touched(
+            or_(*due), user_id=user_id, limit=limit
+        )
+
+    # ── listing ──────────────────────────────────────────────────────
+
+    @db_operation("list_albums")
+    async def list_albums(
+        self,
+        *,
+        user_id: str,
+        query: str | None = None,
+        artist_id: UUID | None = None,
+        sort_by: AlbumSortBy = DEFAULT_ALBUM_SORT,
+        limit: int = 50,
+        offset: int = 0,
+        after_value: SortKey | None = None,
+        after_id: UUID | None = None,
+        include_total: bool = True,
+    ) -> AlbumListingPage:
+        """List albums with search, artist filter, sorting and pagination."""
+        page = await self._fetch_listing(
+            self._build_list_filters(user_id=user_id, query=query, artist_id=artist_id),
+            user_id=user_id,
+            sort=ALBUM_SORTS[sort_by],
+            limit=limit,
+            offset=offset,
+            after_value=after_value,
+            after_id=after_id,
+            include_total=include_total,
+        )
+        album_ids = [album.id for album in page.entities]
+        return AlbumListingPage(
+            albums=await self._with_credit_artists(page.entities, user_id=user_id),
+            total=page.total,
+            track_counts=page.track_counts,
+            connector_names=await self._connector_names(album_ids, user_id=user_id),
+            cover_urls=await self.get_cover_urls(album_ids, user_id=user_id),
+            next_page_key=page.next_page_key,
+        )
+
+    def _build_list_filters(
+        self, *, user_id: str, query: str | None, artist_id: UUID | None
+    ) -> list[ColumnElement[bool]]:
+        """WHERE conditions for :meth:`list_albums`, tenant scope aside."""
+        conditions: list[ColumnElement[bool]] = []
+        if query:
+            pattern = f"%{query}%"
+            conditions.append(
+                or_(
+                    DBAlbum.title.ilike(pattern),
+                    DBAlbum.id.in_(
+                        select(DBAlbumArtist.album_id).where(
+                            DBAlbumArtist.user_id == user_id,
+                            DBAlbumArtist.credited_name.ilike(pattern),
+                        )
+                    ),
+                )
+            )
+        if artist_id:
+            evidence = _evidenced_artists(user_id)
+            conditions.append(
+                or_(
+                    DBAlbum.id.in_(
+                        select(DBAlbumArtist.album_id).where(
+                            DBAlbumArtist.user_id == user_id,
+                            DBAlbumArtist.artist_id == artist_id,
+                        )
+                    ),
+                    DBAlbum.id.in_(
+                        select(evidence.c.album_id).where(
+                            evidence.c.artist_id == artist_id
+                        )
+                    ),
+                )
+            )
+        return conditions
+
+    # ── writes ───────────────────────────────────────────────────────
+
+    @db_operation("save_albums")
+    async def save_albums(self, albums: Sequence[Album]) -> None:
+        """Insert a batch of new canonical albums, then their credits."""
+        if not albums:
+            return
+        _ = await self.session.execute(
+            pg_insert(DBAlbum).values(self._new_rows(albums))
+        )
+        await write_canonical_credits(
+            self.session,
+            DBAlbumArtist.album_id,
+            {album.id: (album.user_id, album.artists) for album in albums},
+        )
+
+    @db_operation("set_identity")
+    async def set_identity(
+        self, identities: Sequence[AlbumIdentity], *, user_id: str
+    ) -> None:
+        """Write the release group and what it states, touching ``updated_at``."""
+        if not identities:
+            return
+        stated = sa_values(
+            sa_column("album_id", PGUUID(as_uuid=True)),
+            sa_column("release_group_mbid", String()),
+            sa_column("album_type", String()),
+            sa_column("secondary_types", ARRAY(Text())),
+            sa_column("release_date", DateTime(timezone=True)),
+            name="identity_values",
+        ).data([
+            (
+                identity.album_id,
+                identity.release_group_mbid,
+                identity.album_type,
+                sorted(identity.secondary_types),
+                identity.release_date,
+            )
+            for identity in identities
+        ])
+        _ = await self.session.execute(
+            update(DBAlbum)
+            .where(DBAlbum.id == stated.c.album_id, DBAlbum.user_id == user_id)
+            .values(
+                release_group_mbid=stated.c.release_group_mbid,
+                album_type=stated.c.album_type,
+                secondary_types=stated.c.secondary_types,
+                release_date=func.coalesce(
+                    # A batch with no dates gives ``VALUES`` an untyped NULL column.
+                    sa_cast(stated.c.release_date, DateTime(timezone=True)),
+                    DBAlbum.release_date,
+                ),
+                updated_at=datetime.now(UTC),
+            )
+        )
+
+    @db_operation("link_credit_artists")
+    async def link_credit_artists(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> int:
+        """Store the artist that each unlinked credit's evidence agrees on."""
+        if not album_ids:
+            return 0
+        evidence = _evidenced_artists(user_id, album_ids)
+        result = await self.session.execute(
+            update(DBAlbumArtist)
+            .where(
+                DBAlbumArtist.id == evidence.c.credit_id,
+                # Read again on the locked row: another transaction can link
+                # the credit while this one waits for it.
+                DBAlbumArtist.artist_id.is_(None),
+            )
+            .values(artist_id=evidence.c.artist_id, updated_at=datetime.now(UTC))
+        )
+        return rows_affected(result)
+
+    @db_operation("set_track_albums")
+    async def set_track_albums(
+        self,
+        placements: Mapping[UUID, UUID],
+        *,
+        user_id: str,
+        replace: bool = False,
+    ) -> int:
+        """Put each track on its album; both must belong to the user."""
+        if not placements:
+            return 0
+        placed = sa_values(
+            sa_column("track_id", PGUUID(as_uuid=True)),
+            sa_column("album_id", PGUUID(as_uuid=True)),
+            name="track_placements",
+        ).data(list(placements.items()))
+        stmt = (
+            update(DBTrack)
+            .where(
+                DBTrack.id == placed.c.track_id,
+                DBTrack.user_id == user_id,
+                DBAlbum.id == placed.c.album_id,
+                DBAlbum.user_id == user_id,
+                DBTrack.album_id.is_distinct_from(placed.c.album_id)
+                if replace
+                else DBTrack.album_id.is_(None),
+            )
+            .values(album_id=placed.c.album_id, updated_at=datetime.now(UTC))
+        )
+        return rows_affected(await self.session.execute(stmt))
