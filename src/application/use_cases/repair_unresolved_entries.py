@@ -47,7 +47,7 @@ class RepairUnresolvedEntriesUseCase:
             playlist_repo = uow.get_playlist_repository()
             # Raises NotFoundError if the playlist is missing or not owned.
             playlist = await playlist_repo.get_playlist_by_id(
-                command.playlist_id, user_id=command.user_id
+                command.playlist_id, user_id=command.user_id, for_update=True
             )
 
             unresolved = playlist.unresolved_entries

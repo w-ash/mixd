@@ -85,6 +85,21 @@ describe("InlineTextEdit", () => {
     expect(saves).toEqual([]);
   });
 
+  it("keeps Escape to itself, so a panel behind it stays open", async () => {
+    const { user } = setup();
+    const escaped: boolean[] = [];
+    const listen = (event: KeyboardEvent) => {
+      if (event.key === "Escape") escaped.push(event.defaultPrevented);
+    };
+    window.addEventListener("keydown", listen);
+
+    await user.click(await text("Late Night Drive"));
+    await user.type(field(), "{Escape}");
+    window.removeEventListener("keydown", listen);
+
+    expect(escaped).toEqual([true]);
+  });
+
   it("saves nothing when the text did not change", async () => {
     const { user, saves } = setup();
 

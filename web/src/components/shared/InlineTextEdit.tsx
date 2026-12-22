@@ -113,7 +113,10 @@ export function InlineTextEdit({
       event.preventDefault();
       void save();
     }
-    if (event.key === "Escape" && !isSaving) close();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (!isSaving) close();
+    }
   }
 
   if (!edit) {

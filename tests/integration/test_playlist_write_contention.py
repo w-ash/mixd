@@ -28,18 +28,30 @@ from src.application.use_cases.reorder_playlist_entries import (
     ReorderPlaylistEntriesCommand,
     ReorderPlaylistEntriesUseCase,
 )
+from src.application.use_cases.repair_unresolved_entries import (
+    RepairUnresolvedEntriesCommand,
+    RepairUnresolvedEntriesUseCase,
+)
 from src.application.use_cases.update_canonical_playlist import (
     UpdateCanonicalPlaylistCommand,
     UpdateCanonicalPlaylistUseCase,
 )
-from src.domain.entities.playlist import Playlist, PlaylistEntry
+from src.domain.entities.playlist import ConnectorTrackRef, Playlist, PlaylistEntry
 from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.persistence.database.db_connection import create_session_factory
-from src.infrastructure.persistence.database.models import DBPlaylist, DBTrack
+from src.infrastructure.persistence.database.models import (
+    DBConnectorTrack,
+    DBPlaylist,
+    DBTrack,
+    DBTrackMapping,
+)
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.playlist.core import PlaylistRepository
+from src.infrastructure.persistence.repositories.track.connector import (
+    TrackConnectorRepository,
+)
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from tests.fixtures import make_mock_metric_config, make_track
 from tests.fixtures.contention import wait_until_blocked_by
@@ -47,6 +59,7 @@ from tests.fixtures.contention import wait_until_blocked_by
 pytestmark = pytest.mark.slow
 
 _USER = "playlist-contention-probe"
+_SERVICE_ID = "repair-contention-probe"
 
 type Sessions = async_sessionmaker[AsyncSession]
 type Edit = Callable[[UnitOfWorkProtocol, Playlist], Awaitable[object]]
@@ -66,8 +79,13 @@ async def concurrent_sessions(
         yield create_session_factory(engine)
     finally:
         async with engine.begin() as conn:
-            for model in (DBPlaylist, DBTrack):
+            for model in (DBPlaylist, DBTrackMapping, DBTrack):
                 _ = await conn.execute(sa.delete(model).where(model.user_id == _USER))
+            _ = await conn.execute(
+                sa.delete(DBConnectorTrack).where(
+                    DBConnectorTrack.connector_track_identifier == _SERVICE_ID
+                )
+            )
         await engine.dispose()
 
 
@@ -185,6 +203,40 @@ async def test_an_added_track_keeps_a_removal_and_a_move(
     await _overlap(concurrent_sessions, playlist, first=_drop_a_and_swap, second=_add_d)
 
     assert await _load(concurrent_sessions, playlist) == ("Old name", "CBD")
+
+
+async def test_a_repair_keeps_a_removal(concurrent_sessions: Sessions):
+    playlist, extra = await _seed(concurrent_sessions)
+    async with concurrent_sessions() as session:
+        _ = await TrackConnectorRepository(session).map_track_to_connector(
+            extra, "spotify", _SERVICE_ID, "direct", 100
+        )
+        unresolved = PlaylistEntry(
+            track=None,
+            connector_track_ref=ConnectorTrackRef(
+                connector_name="spotify",
+                connector_track_identifier=_SERVICE_ID,
+                title="D",
+            ),
+        )
+        playlist = await PlaylistRepository(session).save_playlist(
+            playlist.with_entries([*playlist.entries, unresolved])
+        )
+        await session.commit()
+
+    async def _drop_a(uow: UnitOfWorkProtocol, playlist: Playlist) -> None:
+        _ = await uow.get_playlist_repository().save_playlist(
+            playlist.with_entries(playlist.entries[1:])
+        )
+
+    async def _repair(uow: UnitOfWorkProtocol, playlist: Playlist) -> None:
+        _ = await RepairUnresolvedEntriesUseCase().execute(
+            RepairUnresolvedEntriesCommand(user_id=_USER, playlist_id=playlist.id), uow
+        )
+
+    await _overlap(concurrent_sessions, playlist, first=_drop_a, second=_repair)
+
+    assert await _load(concurrent_sessions, playlist) == ("Old name", "BCD")
 
 
 async def test_an_order_that_names_a_removed_track_is_refused(
