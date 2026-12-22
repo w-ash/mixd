@@ -1,7 +1,7 @@
 """Long-running operation tools (Epic 3) — propose half only.
 
 These tools start background operations (imports, playlist sync, bulk
-assignment apply, workflow runs, artist enrichment). Launching an operation is interface-layer work
+assignment apply, workflow runs, enrichment). Launching an operation is interface-layer work
 (``launch_sse_operation`` needs the operation registry, progress broker, and
 background dispatch), so these tools carry no application-layer ``executor``;
 they are ``launches_operation`` writes. Confirmation runs them through the
@@ -18,7 +18,7 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``import_data`` — ``{operation, source, limit?, username?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
-- ``enrich_artists`` — ``{operation, limit?, refresh_older_than_days}``
+- ``enrich_artists``, ``enrich_albums`` — ``{operation, limit?, refresh_older_than_days}``
 - ``mint_artists`` — ``{operation, limit?, dry_run}``
 """
 
@@ -391,49 +391,73 @@ async def handle_rebuild_play_history(
     )
 
 
-# --- enrich_artists ---------------------------------------------------------
+# --- enrich_artists, enrich_albums -------------------------------------------
 
-ENRICH_ARTISTS_INPUT_SCHEMA: JsonDict = {
-    "type": "object",
-    "properties": {
-        "limit": {
-            "type": "integer",
-            "description": "Cap how many artists are processed (1-10000). Omit for all.",
+
+def _enrich_input_schema(noun: str) -> JsonDict:
+    return {
+        "type": "object",
+        "properties": {
+            "limit": {
+                "type": "integer",
+                "description": (
+                    f"Cap how many {noun}s are processed (1-10000). Omit for all."
+                ),
+            },
+            "refresh_older_than_days": {
+                "type": "integer",
+                "description": (
+                    f"Also re-check {noun}s whose identity was last resolved more "
+                    "than N days ago (default 30)."
+                ),
+            },
         },
-        "refresh_older_than_days": {
-            "type": "integer",
-            "description": (
-                "Also re-check artists whose identity was last resolved more "
-                "than N days ago (default 30)."
-            ),
-        },
-    },
-    "additionalProperties": False,
-}
+        "additionalProperties": False,
+    }
 
 
-async def handle_enrich_artists(
-    tool_input: Mapping[str, JsonValue], ctx: ToolContext
+async def _propose_enrichment(
+    noun: str, adds: str, tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     # 0 is the "no cap" sentinel -> None (enrich all); a real cap is 1-10000.
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=10000)
     refresh_days = opt_int(
         tool_input, "refresh_older_than_days", default=30, minimum=0, maximum=3650
     )
-    scope = f"{limit:,} artist{plural(limit)}" if limit else "every artist"
+    scope = f"{limit:,} {noun}{plural(limit)}" if limit else f"every {noun}"
+    operation = f"enrich_{noun}s"
     details: JsonDict = {
-        "operation": "enrich_artists",
+        "operation": operation,
         "limit": limit or None,
         "refresh_older_than_days": refresh_days,
-        "changes": ["It adds other names and links to your services"],
+        "changes": [f"It adds {adds}"],
     }
     return await propose_action(
         ctx,
-        "enrich_artists",
+        operation,
         tool_input,
         f"Look up {scope} on MusicBrainz",
         details,
-        label="Look up artists",
+        label=f"Look up {noun}s",
+    )
+
+
+async def handle_enrich_artists(
+    tool_input: Mapping[str, JsonValue], ctx: ToolContext
+) -> JsonValue:
+    return await _propose_enrichment(
+        "artist", "other names and links to your services", tool_input, ctx
+    )
+
+
+async def handle_enrich_albums(
+    tool_input: Mapping[str, JsonValue], ctx: ToolContext
+) -> JsonValue:
+    return await _propose_enrichment(
+        "album",
+        "covers, track order and links to your services",
+        tool_input,
+        ctx,
     )
 
 
@@ -573,9 +597,24 @@ SPECS: list[dict[str, object]] = [
             "pages and cross-service matching work. Pass a limit to do a slice "
             "first. It runs in the background with progress."
         ),
-        "input_schema": ENRICH_ARTISTS_INPUT_SCHEMA,
+        "input_schema": _enrich_input_schema("artist"),
         "dispatch": handle_enrich_artists,
         "use_cases": ("EnrichArtistsUseCase",),
+        "kind": "write",
+        "launches_operation": True,
+    },
+    {
+        "name": "enrich_albums",
+        "description": (
+            "Call this to resolve the user's albums against MusicBrainz and "
+            "complete them from Spotify — filling in release groups, album "
+            "types, cover art and track order so album pages are complete. "
+            "Pass a limit to do a slice first. It runs in the background with "
+            "progress."
+        ),
+        "input_schema": _enrich_input_schema("album"),
+        "dispatch": handle_enrich_albums,
+        "use_cases": ("EnrichAlbumsUseCase",),
         "kind": "write",
         "launches_operation": True,
     },

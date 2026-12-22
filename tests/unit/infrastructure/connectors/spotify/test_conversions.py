@@ -12,13 +12,16 @@ from typing import ClassVar
 import pytest
 
 from src.domain.entities import ConnectorArtistCredit
+from src.domain.matching.album_enrichment import TrackPosition
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
+    spotify_album_payload,
     spotify_playlist_track_dump,
 )
 from src.infrastructure.connectors.spotify.models import (
     SpotifyAlbum,
     SpotifyArtist,
+    SpotifyFullAlbum,
     SpotifyTrack,
 )
 from tests.fixtures import make_spotify_track
@@ -159,3 +162,33 @@ class TestAlbumPlacement:
         ct = convert_spotify_track_to_connector(self.PAYLOAD)
 
         assert "images" not in ct.album_metadata
+
+
+class TestAlbumPayload:
+    def test_it_is_filed_under_the_requested_id_without_its_track_list(self):
+        album = SpotifyFullAlbum.model_validate({
+            "id": "new-id",
+            "name": "Swim (Deluxe)",
+            "artists": [{"id": "ar1", "name": "Caribou"}],
+            "images": [{"url": "https://img/1", "width": 640, "height": 640}],
+            "external_ids": {"upc": "0880319463921"},
+            "tracks": {
+                "items": [
+                    {"id": "t1", "disc_number": 1, "track_number": 1},
+                    # A local or removed track has no id to place.
+                    {"id": None, "disc_number": 1, "track_number": 2},
+                ]
+            },
+        })
+
+        payload = spotify_album_payload("old-id", album)
+
+        assert payload.record.connector_album_identifier == "old-id"
+        assert payload.record.title == "Swim (Deluxe)"
+        assert payload.record.barcode == "880319463921"
+        assert payload.record.artists == (
+            ConnectorArtistCredit("Caribou", connector_artist_identifier="ar1"),
+        )
+        assert payload.record.raw_metadata["images"][0]["url"] == "https://img/1"
+        assert "tracks" not in payload.record.raw_metadata
+        assert payload.positions == (TrackPosition("t1", 1, 1),)

@@ -157,7 +157,9 @@ def _primary_credit(artist_credit: Sequence[MusicBrainzArtistCredit]) -> str | N
     return first.name or (first.artist.name if first.artist else "") or None
 
 
-def convert_release_group(group: MusicBrainzReleaseGroup) -> ReleaseGroup:
+def convert_release_group(
+    group: MusicBrainzReleaseGroup, *, edition_titles: tuple[str, ...] = ()
+) -> ReleaseGroup:
     """A release group as the domain sees it."""
     primary_type = group.primary_type
     return ReleaseGroup(
@@ -169,6 +171,10 @@ def convert_release_group(group: MusicBrainzReleaseGroup) -> ReleaseGroup:
         else None,
         secondary_types=frozenset(name.lower() for name in group.secondary_types),
         first_release_date=_first_release_date(group.first_release_date),
+        edition_titles=edition_titles,
+        urls=tuple(
+            relation.url.resource for relation in group.relations if relation.url
+        ),
     )
 
 

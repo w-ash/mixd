@@ -10,6 +10,7 @@ export type OperationRunSummarySchemaTouchedItem = typeof OperationRunSummarySch
 
 
 export const OperationRunSummarySchemaTouchedItem = {
+  albums: 'albums',
   artists: 'artists',
   assistant: 'assistant',
   checkpoints: 'checkpoints',

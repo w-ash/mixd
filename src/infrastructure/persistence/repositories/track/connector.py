@@ -25,11 +25,18 @@ from sqlalchemy import (
     ColumnElement,
     Integer,
     Numeric,
+    String,
     case,
+    cast as sa_cast,
+    column as sa_column,
     func,
+    or_,
     select,
     text,
+    update,
+    values as sa_values,
 )
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
@@ -43,6 +50,7 @@ from src.domain.entities import (
     Track,
     TrackMapping,
 )
+from src.domain.entities.album import album_placement
 from src.domain.entities.artist import ConnectorArtist
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track_mapping import (
@@ -51,6 +59,7 @@ from src.domain.entities.track_mapping import (
     SupersessionReason,
 )
 from src.domain.exceptions import NotFoundError
+from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.repositories.connector import (
     ConnectorMappingSpec,
     FullMappingInfo,
@@ -103,7 +112,10 @@ from src.infrastructure.persistence.repositories.album.connector import (
 from src.infrastructure.persistence.repositories.artist.connector import (
     ArtistConnectorRepository,
 )
-from src.infrastructure.persistence.repositories.base_repo import BaseRepository
+from src.infrastructure.persistence.repositories.base_repo import (
+    BaseRepository,
+    rows_affected,
+)
 from src.infrastructure.persistence.repositories.mappers import (
     BaseModelMapper,
     mapping_vocabulary,
@@ -856,6 +868,33 @@ class TrackConnectorRepository:
             and (record := connector_album_record(connector, write.album))
         }
         artist_ids = await self._ensure_credited_artists(writes, albums.values())
+        album_ids = await self._upsert_connector_albums(albums, artist_ids)
+        stored = [
+            evolve(ct, artists=writes[_key_of(ct)].credits)
+            for ct in await self.connector_repo.bulk_upsert(
+                [
+                    writes[key].row
+                    | _placement_columns(key[0], writes[key].album, album_ids)
+                    for key in sorted(writes)
+                ],
+                lookup_keys=["connector_name", "connector_track_identifier"],
+                keep_when_null=_PLACEMENT_COLUMNS,
+            )
+        ]
+        await write_connector_credits(
+            self.session,
+            DBConnectorTrackArtist.connector_track_id,
+            {ct.id: (ct.connector_name, ct.artists) for ct in stored},
+            artist_ids,
+        )
+        return stored
+
+    async def _upsert_connector_albums(
+        self,
+        albums: Mapping[tuple[str, str], ConnectorAlbum],
+        artist_ids: Mapping[tuple[str, str], UUID],
+    ) -> dict[tuple[str, str], UUID]:
+        """Store the services' own album records and credits; return the row ids."""
         album_ids = {
             (connector, identifier): row.id
             for connector, records in _by_connector(albums).items()
@@ -876,25 +915,7 @@ class TrackConnectorRepository:
             },
             artist_ids,
         )
-        stored = [
-            evolve(ct, artists=writes[_key_of(ct)].credits)
-            for ct in await self.connector_repo.bulk_upsert(
-                [
-                    writes[key].row
-                    | _placement_columns(key[0], writes[key].album, album_ids)
-                    for key in sorted(writes)
-                ],
-                lookup_keys=["connector_name", "connector_track_identifier"],
-                keep_when_null=_PLACEMENT_COLUMNS,
-            )
-        ]
-        await write_connector_credits(
-            self.session,
-            DBConnectorTrackArtist.connector_track_id,
-            {ct.id: (ct.connector_name, ct.artists) for ct in stored},
-            artist_ids,
-        )
-        return stored
+        return album_ids
 
     async def _ensure_credited_artists(
         self, writes: ConnectorTrackWrites, albums: Iterable[ConnectorAlbum]
@@ -1093,19 +1114,94 @@ class TrackConnectorRepository:
                     last_updated=now,
                 ),
                 track.artists,
-                ConnectorAlbumPlacement(
-                    album_identifier=track.album_identifier,
-                    title=track.album,
-                    artists=track.album_artists,
-                    raw_metadata=track.album_metadata,
-                    disc_number=track.disc_number,
-                    track_number=track.track_number,
-                ),
+                album_placement(track),
             )
             for track in tracks
         }
         stored = await self._upsert_connector_tracks(writes)
         return {ct.connector_track_identifier: ct for ct in stored}
+
+    @db_operation("store_album_payloads")
+    async def store_album_payloads(
+        self, connector: str, payloads: Sequence[AlbumPayload]
+    ) -> int:
+        """Store a service's full albums, their credits, and their track positions."""
+        albums = {
+            (connector, payload.record.connector_album_identifier): payload.record
+            for payload in payloads
+        }
+        artist_ids = await self._ensure_credited_artists({}, albums.values())
+        album_ids = await self._upsert_connector_albums(albums, artist_ids)
+        return await self._fill_track_positions(
+            connector,
+            {
+                album_ids[
+                    connector, payload.record.connector_album_identifier
+                ]: payload.positions
+                for payload in payloads
+            },
+        )
+
+    async def _fill_track_positions(
+        self, connector: str, positions: Mapping[UUID, Sequence[TrackPosition]]
+    ) -> int:
+        """Place the service's stored tracks that have no position."""
+        rows = {
+            position.connector_track_identifier: (
+                position.connector_track_identifier,
+                record_id,
+                position.disc_number,
+                position.track_number,
+            )
+            for record_id, listed in positions.items()
+            for position in listed
+        }
+        if not rows:
+            return 0
+        stated = sa_values(
+            sa_column("identifier", String()),
+            sa_column("connector_album_id", PGUUID(as_uuid=True)),
+            sa_column("disc_number", Integer()),
+            sa_column("track_number", Integer()),
+            name="stated_positions",
+        ).data(list(rows.values()))
+        # The table is global, so the rows are locked in the order that every
+        # other batch takes them.
+        unplaced = (
+            select(
+                DBConnectorTrack.id,
+                stated.c.connector_album_id,
+                sa_cast(stated.c.disc_number, Integer()).label("disc_number"),
+                stated.c.track_number,
+            )
+            .join(
+                stated,
+                DBConnectorTrack.connector_track_identifier == stated.c.identifier,
+            )
+            .where(
+                DBConnectorTrack.connector_name == connector,
+                DBConnectorTrack.track_number.is_(None),
+                or_(
+                    DBConnectorTrack.connector_album_id.is_(None),
+                    DBConnectorTrack.connector_album_id == stated.c.connector_album_id,
+                ),
+            )
+            .order_by(DBConnectorTrack.connector_track_identifier.collate("C"))
+            .with_for_update(of=DBConnectorTrack)
+            .cte("unplaced")
+        )
+        result = await self.session.execute(
+            update(DBConnectorTrack)
+            .where(DBConnectorTrack.id == unplaced.c.id)
+            .values(
+                connector_album_id=unplaced.c.connector_album_id,
+                disc_number=unplaced.c.disc_number,
+                track_number=unplaced.c.track_number,
+                updated_at=datetime.now(UTC),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return rows_affected(result)
 
     async def touch_last_seen(
         self, connector: str, connector_track_ids: Sequence[UUID], *, user_id: str

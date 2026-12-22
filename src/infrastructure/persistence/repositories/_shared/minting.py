@@ -110,9 +110,7 @@ class Minter[
                 }
         if owners:
             await records.touch_last_seen(connector, list(owners), user_id=user_id)
-        linked = await self.port.link(
-            intake, canonicals, owner_ids, stored, user_id=user_id
-        )
+        linked = await self.port.link(intake, canonicals, owner_ids, user_id=user_id)
         return MintSummary(
             created=len(writes.entities) - len(refused),
             reused=len(writes.reused) + len(refused),

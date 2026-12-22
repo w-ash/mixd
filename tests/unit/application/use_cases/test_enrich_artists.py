@@ -33,7 +33,7 @@ from tests.fixtures import (
     make_mock_connector_record_repo,
     make_mock_uow,
 )
-from tests.fixtures.mocks import make_mock_artist_enrichment_provider
+from tests.fixtures.mocks import make_mock_artist_enrichment_provider, record_calls
 
 MBID = "8b1f0f7f-0000-4000-8000-000000000001"
 
@@ -423,27 +423,20 @@ class TestWindowWrites:
         )
         timeline: list[str] = []
 
-        def track(mock: AsyncMock, event: str) -> None:
-            inner = mock.side_effect
-
-            async def _tracked(*args, **kwargs):
-                timeline.append(event)
-                return await inner(*args, **kwargs) if inner else mock.return_value
-
-            mock.side_effect = _tracked
-
-        track(provider.search_artist, "provider")
-        track(provider.lookup_artist, "provider")
-        for write in (
+        record_calls(
+            timeline, "provider", provider.search_artist, provider.lookup_artist
+        )
+        record_calls(
+            timeline,
+            "write",
             connector_repo.upsert_records,
             connector_repo.ensure_records,
             connector_repo.claim_mappings,
             alias_repo.replace_aliases,
             artist_repo.touch,
             artist_repo.set_identity,
-        ):
-            track(write, "write")
-        track(uow.commit_batch, "commit")
+        )
+        record_calls(timeline, "commit", uow.commit_batch)
 
         _ = await EnrichArtistsUseCase().execute(command(), uow)
 

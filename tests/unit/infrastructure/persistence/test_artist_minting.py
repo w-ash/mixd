@@ -29,7 +29,7 @@ CONFIG = create_matching_config()
 
 
 async def _mint(connector: str, payloads: list[ConnectorTrack], uow, canonicals):
-    """Mint the payloads the way ``ArtistResolutionService.ingest`` sources them."""
+    """Mint the credits of a batch of payloads."""
     return await artist_minter(uow).mint(
         connector,
         [ArtistCreditSource(p.connector_track_identifier, p.artists) for p in payloads],

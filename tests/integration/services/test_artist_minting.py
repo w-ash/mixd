@@ -24,10 +24,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
-from src.domain.matching.artist_resolution import ArtistCreditSource
-from src.infrastructure.connectors._shared.inward_track_resolver import (
-    mint_credit_artists,
-)
+from src.domain.matching.album_resolution import AlbumSource
 from src.infrastructure.connectors.lastfm.conversions import LastFMTrackInfo
 from src.infrastructure.connectors.lastfm.inward_resolver import LastfmInwardResolver
 from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
@@ -424,16 +421,16 @@ class TestFullyLinkedCanonicals:
         )
         captured_sql.clear()
 
-        await mint_credit_artists(
+        await get_unit_of_work(db_session).mint_canonicals(
             "tidal",
             [
-                ArtistCreditSource(
+                AlbumSource(
                     "td-h1",
+                    None,
                     _tidal_track("td-h1", "Odessa", ("Caribou", "td-h1")).artists,
                 )
             ],
             {"td-h1": linked},
-            get_unit_of_work(db_session),
             user_id=user_id,
             config=create_matching_config(),
         )

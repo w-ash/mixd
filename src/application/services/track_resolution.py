@@ -13,10 +13,11 @@ from uuid import UUID
 
 from attrs import Factory, define, evolve
 
-from src.application.services.artist_resolution import ArtistResolutionService
 from src.config import create_matching_config, get_logger
 from src.domain.entities import ArtistCredit, ConnectorTrack, Track
+from src.domain.entities.album import album_placement
 from src.domain.entities.match_review import MatchReview
+from src.domain.matching.album_resolution import AlbumSource
 from src.domain.matching.canonical_resolution import (
     Described,
     Outcome,
@@ -93,9 +94,6 @@ class TrackResolutionService:
     """
 
     evaluator_config: MatchingConfig = Factory(create_matching_config)
-    # The artist minter that follows every mapping write: the payloads'
-    # own artist ids become canonical artists and fill the credits.
-    artists: ArtistResolutionService = Factory(ArtistResolutionService)
 
     async def ingest(
         self,
@@ -156,7 +154,7 @@ class TrackResolutionService:
         if not pending:
             # Still worth a minting pass: a re-encountered track heals the
             # credits an earlier import (or the backfill) left without ids.
-            await self._mint_artists(
+            await self._mint_canonicals(
                 connector, payloads, resolved, uow, user_id=user_id
             )
             return [resolved[t.connector_track_identifier] for t in tracks]
@@ -272,11 +270,11 @@ class TrackResolutionService:
 
         # Over every payload, resolved and pending alike: the mapping write
         # above is the one seam all of them pass through.
-        await self._mint_artists(connector, payloads, resolved, uow, user_id=user_id)
+        await self._mint_canonicals(connector, payloads, resolved, uow, user_id=user_id)
 
         return [resolved[t.connector_track_identifier] for t in tracks]
 
-    async def _mint_artists(
+    async def _mint_canonicals(
         self,
         connector: str,
         payloads: Mapping[str, ConnectorTrack],
@@ -285,44 +283,17 @@ class TrackResolutionService:
         *,
         user_id: str,
     ) -> None:
-        """Mint canonical artists from the ids the payloads carry.
-
-        Under its own savepoint and best effort: the tracks just resolved
-        are the import, and an artist-side failure must not cost them, so
-        it is logged and the batch goes on. Transient contention still
-        propagates — the caller's retry policy owns that. A batch with
-        nothing to mint never opens the savepoint.
-        """
-        tracks = list(payloads.values())
-        if not self.artists.needs_pass(connector, tracks, uow, canonicals=resolved):
-            return
-        try:
-            async with uow.savepoint():
-                summary = await self.artists.ingest(
-                    connector,
-                    tracks,
-                    uow,
-                    user_id=user_id,
-                    canonicals=resolved,
-                )
-        except Exception as error:
-            if is_transient_contention(error):
-                raise
-            logger.error(
-                f"Artist minting failed for {len(payloads)} {connector} payloads",
-                connector=connector,
-                track_count=len(payloads),
-                exc_info=error,
-            )
-            return
-        if not summary.empty:
-            logger.info(
-                "artists_minted",
-                connector=connector,
-                created=summary.created,
-                reused=summary.reused,
-                credits_assigned=summary.linked,
-            )
+        """Mint the canonical artists and albums that the payloads name by id."""
+        await uow.mint_canonicals(
+            connector,
+            [
+                AlbumSource(key, album_placement(track), track.artists)
+                for key, track in payloads.items()
+            ],
+            resolved,
+            user_id=user_id,
+            config=self.evaluator_config,
+        )
 
     async def ingest_isolating(
         self,

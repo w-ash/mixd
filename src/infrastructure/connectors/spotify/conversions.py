@@ -24,12 +24,16 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
+from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.shared import JsonDict, JsonValue
+from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
+from src.infrastructure.connectors._shared.barcode import normalize_barcode
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors._shared.release_date import parse_release_date
 from src.infrastructure.connectors.spotify.models import (
     SpotifyAlbum,
     SpotifyArtist,
+    SpotifyFullAlbum,
     SpotifyPlaylist,
     SpotifyTrack,
 )
@@ -64,11 +68,36 @@ def spotify_artist_credits(
 
 
 def spotify_album_dump(album: SpotifyAlbum) -> JsonDict:
-    """What the payload states about an album, cover art included."""
-    dump: JsonDict = album.model_dump(exclude_unset=True)
+    """What the payload states about an album, cover art included.
+
+    A full album's track list stays out: it is stored as track positions.
+    """
+    dump: JsonDict = album.model_dump(exclude_unset=True, exclude={"tracks"})
     if album.images:
         dump["images"] = [dict(image) for image in album.images]
     return dump
+
+
+def spotify_album_payload(identifier: str, album: SpotifyFullAlbum) -> AlbumPayload:
+    """A full album object as the enrichment run stores it.
+
+    ``identifier`` is the id the album was asked for by.
+    """
+    return AlbumPayload(
+        record=ConnectorAlbum(
+            connector_name="spotify",
+            connector_album_identifier=identifier,
+            title=album.name,
+            artists=spotify_artist_credits(album.artists),
+            barcode=normalize_barcode(album.external_ids.upc),
+            raw_metadata=spotify_album_dump(album),
+        ),
+        positions=tuple(
+            TrackPosition(track.id, track.disc_number, track.track_number)
+            for track in album.tracks.items
+            if track.id and track.track_number is not None
+        ),
+    )
 
 
 def spotify_playlist_track_dump(track: SpotifyTrack) -> JsonDict:

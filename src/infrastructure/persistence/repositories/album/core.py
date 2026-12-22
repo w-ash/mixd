@@ -23,9 +23,11 @@ from sqlalchemy import (
     exists,
     false,
     func,
+    null,
     or_,
     select,
     union,
+    union_all,
     update,
     values as sa_values,
 )
@@ -43,6 +45,7 @@ from src.domain.entities.shared import SortKey
 from src.domain.repositories.album import (
     ALBUM_SORTS,
     DEFAULT_ALBUM_SORT,
+    AlbumEdition,
     AlbumIdentity,
     AlbumListingPage,
     AlbumSortBy,
@@ -74,6 +77,7 @@ from src.infrastructure.persistence.repositories.album.connector import (
 from src.infrastructure.persistence.repositories.album.mapper import (
     STATES_COVER,
     AlbumMapper,
+    ConnectorAlbumMapper,
     cover_url,
 )
 from src.infrastructure.persistence.repositories.base_repo import rows_affected
@@ -407,6 +411,52 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
     ) -> dict[UUID, int]:
         """Count the tracks of each album in one grouped query."""
         return await self._count_tracks(album_ids, user_id=user_id)
+
+    @db_operation("find_editions")
+    async def find_editions(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, list[AlbumEdition]]:
+        """The service albums that a batch is on, the most tracks first."""
+        if not album_ids:
+            return {}
+        held = union_all(
+            select(DBTrack.album_id, DBConnectorTrack.connector_album_id, DBTrack.id)
+            .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
+            .join(
+                DBConnectorTrack,
+                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
+            )
+            .where(
+                DBTrack.album_id.in_(album_ids),
+                DBTrack.user_id == user_id,
+                DBTrackMapping.user_id == user_id,
+                live_only(DBTrackMapping),
+            ),
+            select(
+                DBAlbumMapping.album_id,
+                DBAlbumMapping.connector_album_id,
+                sa_cast(null(), PGUUID(as_uuid=True)),
+            ).where(
+                DBAlbumMapping.album_id.in_(album_ids),
+                DBAlbumMapping.user_id == user_id,
+            ),
+        ).subquery()
+        tracks = func.count(held.c.id.distinct())
+        rows = await self.session.execute(
+            select(
+                cast("ColumnElement[UUID]", held.c.album_id), DBConnectorAlbum, tracks
+            )
+            .join(DBConnectorAlbum, DBConnectorAlbum.id == held.c.connector_album_id)
+            .group_by(held.c.album_id, DBConnectorAlbum.id)
+            .order_by(tracks.desc(), DBConnectorAlbum.id)
+        )
+        mapper = ConnectorAlbumMapper()
+        editions: dict[UUID, list[AlbumEdition]] = {}
+        for album_id, record, count in rows:
+            editions.setdefault(album_id, []).append(
+                AlbumEdition(await mapper.to_domain(record), count)
+            )
+        return editions
 
     @db_operation("list_needing_enrichment")
     async def list_needing_enrichment(

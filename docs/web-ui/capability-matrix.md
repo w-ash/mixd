@@ -10,7 +10,7 @@ internal plumbing). This table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**98 capabilities: 86 covered, 12 excluded.**
+**99 capabilities: 87 covered, 12 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ internal plumbing). This table is generated from
 | DeleteTagUseCase | manage_tags | covered | — |
 | DeleteWorkflowUseCase | manage_workflow | covered | — |
 | DuplicateWorkflowUseCase | manage_workflow | covered | — |
+| EnrichAlbumsUseCase | enrich_albums | covered | — |
 | EnrichArtistsUseCase | enrich_artists | covered | — |
 | FavoriteArtistUseCase | favorite_artist | covered | — |
 | GetArtistDetailUseCase | query_library | covered | — |
@@ -159,6 +160,7 @@ chat-only for now — the latter pending the gated Tasks-extension epic.
 | import_data | write | chat-only (pending Tasks) | Call this to import listening data from a connector — Last.fm play history, Spotify likes, or the ~50 most recent Spotify plays (use that one for today's listening). |
 | rebuild_play_history | write | chat-only (pending Tasks) | Call this to re-derive the user's entire canonical play history from the imported observation ledger — converging duplicates and refreshing merged fields. |
 | enrich_artists | write | chat-only (pending Tasks) | Call this to resolve the user's artists against MusicBrainz — filling in MBIDs, alternate names and per-service links so artist pages and cross-service matching work. |
+| enrich_albums | write | chat-only (pending Tasks) | Call this to resolve the user's albums against MusicBrainz and complete them from Spotify — filling in release groups, album types, cover art and track order so album pages are complete. |
 | mint_artists | write | chat-only (pending Tasks) | Call this when the user's artist list is empty or missing artists even though their tracks have credits — it mints canonical artists from the service artist ids already stored against the library, which is what a library imported before v0.12.1 needs. |
 | get_discogs_snapshot | read | exposed | Call this to see the user's Discogs record collection as Discogs reports it: the total number of collected releases and the most recently added items (title, artist credits, year, physical formats, date added). |
 | get_tidal_snapshot | read | exposed | Call this to see the user's Tidal favorites as Tidal reports them: the total number of favorited tracks and the most recently added ones (title, artists, date favorited). |

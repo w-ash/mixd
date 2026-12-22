@@ -22,6 +22,7 @@ from .shared import JsonDict, JsonValue
 from .track import (
     ArtistCredit,
     ConnectorArtistCredit,
+    ConnectorTrack,
     validate_artist_credits,
     validate_connector_credits,
 )
@@ -137,3 +138,15 @@ class ConnectorAlbumPlacement:
     raw_metadata: Mapping[str, JsonValue]
     disc_number: int | None
     track_number: int | None
+
+
+def album_placement(track: ConnectorTrack) -> ConnectorAlbumPlacement:
+    """Where a connector track sits on its service's album."""
+    return ConnectorAlbumPlacement(
+        album_identifier=track.album_identifier,
+        title=track.album,
+        artists=track.album_artists,
+        raw_metadata=track.album_metadata,
+        disc_number=track.disc_number,
+        track_number=track.track_number,
+    )

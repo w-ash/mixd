@@ -34,8 +34,8 @@ from src.infrastructure.connectors._shared.successor_resolution import (
 )
 from tests.fixtures import (
     attach_artist_alias_repo,
-    attach_artist_minter,
     attach_match_review_repo,
+    attach_minting,
     attach_resolution_recorder,
     make_track,
 )
@@ -693,7 +693,7 @@ def _pipeline_uow():
     uow = MagicMock()
     recorder = attach_resolution_recorder(uow)
     review_repo = attach_match_review_repo(uow)
-    _ = attach_artist_minter(uow)
+    _ = attach_minting(uow)
 
     track_repo = AsyncMock()
     track_repo.find_tracks_by_isrcs.return_value = {}

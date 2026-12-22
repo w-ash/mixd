@@ -10,7 +10,7 @@ from uuid import UUID
 from attrs import define
 
 from src.domain.entities import Track
-from src.domain.entities.artist import Artist, ConnectorArtist
+from src.domain.entities.artist import Artist
 from src.domain.matching.artist_resolution import (
     ArtistCreditSource,
     ArtistIntake,
@@ -51,12 +51,10 @@ class ArtistMintingPort:
         intake: ArtistIntake,
         canonicals: Mapping[str, Track],
         owner_ids: Mapping[str, UUID],
-        stored: Mapping[str, ConnectorArtist],
         *,
         user_id: str,
     ) -> int:
         """Fill ``track_artists.artist_id`` on the credits that name the artists."""
-        del stored
         links = credit_links(intake, canonicals, owner_ids)
         if not links:
             return 0

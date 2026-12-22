@@ -1,0 +1,354 @@
+"""Identify canonical albums against MusicBrainz, and fill in what they lack.
+
+An import mints an album from a track payload, which states no release group,
+no barcode, and for an older library no cover or track position. This run is
+the slow half. ``enrichment_run`` owns the loop. This module supplies the album
+recipe.
+
+**Identify.** A track matched by its ISRC stores the MusicBrainz release it is
+on. When several of the album's tracks are on one that has the album's title,
+one lookup states its release group. Otherwise the album is searched by title and artist. Either way, a group
+counts only when its title and primary credit agree exactly with the album's.
+
+**Fill.** Every album in a window that has a Spotify id gets its cover, its
+barcode, its tracks' positions, and links for its credits, identified or not.
+A Spotify fault costs only that.
+
+A release group is a reference, not a key: two canonical albums may share one.
+Both keep the identity, and only the first may map it.
+"""
+
+from collections.abc import Awaitable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import ClassVar
+from uuid import UUID
+
+from attrs import define, field
+
+from src.application.connector_protocols import AlbumPayloadConnector
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_album_payload_connector,
+)
+from src.application.use_cases._shared.enrichment_run import (
+    MUSICBRAINZ,
+    Identified,
+    MappingClaim,
+    run_enrichment,
+)
+from src.config.constants import BusinessLimits
+from src.domain.entities.album import Album, ConnectorAlbum
+from src.domain.entities.operations import OperationResult
+from src.domain.entities.playlist import SPOTIFY_CONNECTOR
+from src.domain.entities.progress import ProgressEmitter
+from src.domain.entities.resolution_event import EntityKind
+from src.domain.matching.album_enrichment import (
+    AlbumEnrichmentProviderProtocol,
+    AlbumPayload,
+    Release,
+    ReleaseGroup,
+)
+from src.domain.matching.album_resolution import (
+    agreeing_release_groups,
+    describe_album,
+    titles_agree,
+    work_title,
+)
+from src.domain.matching.levelled_confidence import calculate_album_confidence
+from src.domain.matching.types import AlbumEvidence
+from src.domain.repositories.album import (
+    AlbumConnectorRepositoryProtocol,
+    AlbumEdition,
+    AlbumIdentity,
+    AlbumRepositoryProtocol,
+)
+from src.domain.repositories.connector import ConnectorRepositoryProtocol
+from src.domain.repositories.uow import UnitOfWorkProtocol
+
+
+@define(frozen=True, slots=True)
+class EnrichAlbumsCommand:
+    """Selectors for one album-enrichment pass."""
+
+    user_id: str
+    limit: int | None = None
+    refresh_older_than_days: int = 30
+    dry_run: bool = False
+
+
+@define(frozen=True, slots=True)
+class EnrichAlbumsResult:
+    """Enrichment outcome. Every count rides in ``result.summary_metrics``."""
+
+    result: OperationResult
+
+
+@define(slots=True)
+class EnrichAlbumsUseCase:
+    """Resolve canonical albums to MusicBrainz and complete them from Spotify."""
+
+    async def execute(
+        self,
+        command: EnrichAlbumsCommand,
+        uow: UnitOfWorkProtocol,
+        progress_emitter: ProgressEmitter | None = None,
+    ) -> EnrichAlbumsResult:
+        """Run one enrichment pass over the albums due for it."""
+        async with uow:
+            recipe = _AlbumRecipe(
+                provider=uow.get_album_enrichment_provider(),
+                uow=uow,
+                albums=uow.get_album_repository(),
+                connectors=uow.get_album_connector_repository(),
+                tracks=uow.get_connector_repository(),
+            )
+            result = await run_enrichment(
+                recipe,
+                uow,
+                user_id=command.user_id,
+                limit=command.limit,
+                older_than=datetime.now(UTC)
+                - timedelta(days=command.refresh_older_than_days),
+                dry_run=command.dry_run,
+                progress_emitter=progress_emitter,
+            )
+        for key, count, label in (
+            ("editions_read", recipe.editions_read, "Spotify Editions Read"),
+            ("tracks_placed", recipe.tracks_placed, "Track Positions Filled"),
+        ):
+            result.summary_metrics.add(key, count, label, significance=2)
+        return EnrichAlbumsResult(result=result)
+
+
+@define(slots=True)
+class _AlbumRecipe:
+    """The album half of an enrichment run."""
+
+    kind: ClassVar[EntityKind] = "album"
+
+    provider: AlbumEnrichmentProviderProtocol
+    uow: UnitOfWorkProtocol
+    albums: AlbumRepositoryProtocol
+    connectors: AlbumConnectorRepositoryProtocol
+    tracks: ConnectorRepositoryProtocol
+    editions_read: int = 0
+    tracks_placed: int = 0
+    # The service albums each candidate is on, read with the candidates.
+    _editions: Mapping[UUID, Sequence[AlbumEdition]] = field(
+        init=False, factory=dict[UUID, Sequence[AlbumEdition]]
+    )
+    # The stored release that led to an album's release group.
+    _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
+    # What Spotify said about the window in progress.
+    _payloads: Sequence[AlbumPayload] = field(init=False, default=())
+
+    async def candidates(
+        self, *, user_id: str, older_than: datetime, limit: int
+    ) -> Sequence[Album]:
+        due = await self.albums.list_needing_enrichment(
+            user_id=user_id,
+            older_than=older_than,
+            fill_from=SPOTIFY_CONNECTOR,
+            limit=limit,
+        )
+        self._editions = await self.albums.find_editions(
+            [album.id for album in due], user_id=user_id
+        )
+        return due
+
+    def label(self, entity: Album) -> str:
+        return entity.title
+
+    def mbid_of(self, entity: Album) -> str | None:
+        return entity.release_group_mbid
+
+    async def search(self, entity: Album) -> Sequence[ReleaseGroup]:
+        """The group of the release its tracks are on, else the search hits."""
+        described = describe_album(entity)
+        if described.primary_artist is None:
+            return ()
+        if (stored := self._stored_release(entity)) is not None:
+            release = await self.provider.lookup_release(stored)
+            if release and agreeing_release_groups(described, [release.group]):
+                self._releases[entity.id] = release
+                return (release.group,)
+        return await self.provider.search_release_groups(
+            work_title(entity.title), described.primary_artist
+        )
+
+    def lookup(self, mbid: str) -> Awaitable[ReleaseGroup | None]:
+        return self.provider.lookup_release_group(mbid)
+
+    def anchor_evidence(self) -> AlbumEvidence:
+        return calculate_album_confidence("release_group")
+
+    def agree(self, entity: Album, hit: ReleaseGroup) -> AlbumEvidence | None:
+        """Evidence when the group's title and primary credit are the album's."""
+        if not agreeing_release_groups(describe_album(entity), [hit]):
+            return None
+        return calculate_album_confidence(
+            "release_group" if entity.id in self._releases else "stripped_title"
+        )
+
+    async def complete(self, window: Sequence[Album]) -> Sequence[str]:
+        """Read the window's Spotify albums. An album can be on several."""
+        self._payloads = ()
+        identifiers = [
+            edition.record.connector_album_identifier
+            for album in window
+            for edition in self._editions.get(album.id, ())
+            if edition.record.connector_name == SPOTIFY_CONNECTOR
+        ]
+        if not identifiers:
+            return ()
+        source: AlbumPayloadConnector = resolve_album_payload_connector(
+            SPOTIFY_CONNECTOR, self.uow
+        )
+        payloads = await source.get_album_payloads(identifiers)
+        self._payloads = list(payloads.found.values())
+        self.editions_read += len(payloads.found)
+        if not payloads.unanswered:
+            return ()
+        return [f"Spotify did not answer for {len(payloads.unanswered)} album(s)"]
+
+    def preview(self, identified: Sequence[Identified[Album, ReleaseGroup]]) -> int:
+        """Every identified album claims its release group."""
+        return len(identified)
+
+    async def write(
+        self,
+        identified: Sequence[Identified[Album, ReleaseGroup]],
+        unresolved: Sequence[UUID],
+        *,
+        user_id: str,
+    ) -> list[MappingClaim[Album]]:
+        """Write the service records, the positions, then the albums themselves.
+
+        The global tables go first, then the albums, then their credits: the
+        order that an import takes them in.
+        """
+        groups = await self._write_release_groups(identified)
+        if self._payloads:
+            self.tracks_placed += await self.tracks.store_album_payloads(
+                SPOTIFY_CONNECTOR, self._payloads
+            )
+        await self.albums.set_identity(
+            [
+                AlbumIdentity(
+                    album_id=found.entity.id,
+                    release_group_mbid=found.lookup.mbid,
+                    album_type=found.lookup.album_type,
+                    secondary_types=found.lookup.secondary_types,
+                    release_date=found.lookup.first_release_date,
+                )
+                for found in identified
+            ],
+            user_id=user_id,
+        )
+        await self.albums.touch(unresolved, user_id=user_id)
+        window = [*(found.entity.id for found in identified), *unresolved]
+        _ = await self.albums.link_credit_artists(window, user_id=user_id)
+        return [
+            MappingClaim(
+                entity=found.entity,
+                service=MUSICBRAINZ,
+                identifier=found.lookup.mbid,
+                record_id=groups[found.lookup.mbid].id,
+                match_method="mbid",
+                evidence=found.evidence,
+            )
+            for found in identified
+        ]
+
+    def _stored_release(self, album: Album) -> str | None:
+        """The MusicBrainz release of this title that most of its tracks are on.
+
+        The match path stores one of the releases a recording is on, which can
+        be a compilation. Its title says so before a request is spent. It can
+        also be the title track's single, which has the album's own title, so
+        one track is not enough to tell the two apart: the search is, because
+        it returns both and ties.
+        """
+        return next(
+            (
+                edition.record.connector_album_identifier
+                for edition in self._editions.get(album.id, ())
+                if edition.record.connector_name == MUSICBRAINZ
+                and edition.tracks > 1
+                and titles_agree(edition.record.title, album.title)
+            ),
+            None,
+        )
+
+    async def _write_release_groups(
+        self, identified: Sequence[Identified[Album, ReleaseGroup]]
+    ) -> dict[str, ConnectorAlbum]:
+        """Store the groups, and say which group each release they came from is in."""
+        if not identified:
+            return {}
+        groups = await self.connectors.upsert_records(
+            MUSICBRAINZ, [_release_group_record(found.lookup) for found in identified]
+        )
+        releases = [
+            _release_record(self._releases[found.entity.id])
+            for found in identified
+            if found.entity.id in self._releases
+        ]
+        if releases:
+            _ = await self.connectors.ensure_records(MUSICBRAINZ, releases)
+        return groups
+
+
+def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
+    """The ``connector_albums`` row for a release group.
+
+    ``urls`` holds the group's pages elsewhere, its Discogs master among them.
+    """
+    return ConnectorAlbum(
+        connector_name=MUSICBRAINZ,
+        connector_album_identifier=group.mbid,
+        title=group.title,
+        artists=(),
+        raw_metadata={
+            "album_type": group.album_type,
+            "secondary_types": sorted(group.secondary_types),
+            "urls": list(group.urls),
+        },
+    )
+
+
+def _release_record(release: Release) -> ConnectorAlbum:
+    """The ``connector_albums`` row for a release, filed under its group."""
+    return ConnectorAlbum(
+        connector_name=MUSICBRAINZ,
+        connector_album_identifier=release.mbid,
+        title=release.title,
+        artists=(),
+        family_identifier=release.group.mbid,
+        barcode=release.barcode,
+    )
+
+
+async def run_enrich_albums(
+    *,
+    user_id: str,
+    limit: int | None = None,
+    refresh_older_than_days: int = 30,
+    dry_run: bool = False,
+    progress_emitter: ProgressEmitter | None = None,
+) -> EnrichAlbumsResult:
+    """Convenience wrapper mirroring ``run_enrich_artists`` for CLI, API and chat."""
+    from src.application.runner import execute_use_case
+
+    command = EnrichAlbumsCommand(
+        user_id=user_id,
+        limit=limit,
+        refresh_older_than_days=refresh_older_than_days,
+        dry_run=dry_run,
+    )
+    return await execute_use_case(
+        lambda uow: EnrichAlbumsUseCase().execute(
+            command, uow, progress_emitter=progress_emitter
+        ),
+        user_id=user_id,
+        statement_timeout=BusinessLimits.BULK_IMPORT_STATEMENT_TIMEOUT,
+    )

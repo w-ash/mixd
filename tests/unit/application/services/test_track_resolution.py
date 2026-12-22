@@ -7,14 +7,13 @@ with what — against ``make_mock_uow``.
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import UUID, uuid7
+from uuid import UUID
 
 from attrs import evolve
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.config import create_matching_config
 from src.domain.entities import (
-    ArtistCredit,
     ConnectorArtistCredit,
     ConnectorTrack,
     Track,
@@ -140,45 +139,30 @@ class TestAlreadyMapped:
         uow.get_track_repository().save_tracks.assert_not_awaited()
         connector_repo.map_tracks_to_connectors.assert_not_awaited()
 
-    async def test_fully_linked_credits_skip_the_artist_heal(self):
-        # Every credit already carries an artist id: nothing to assign, so
-        # a no-op batch never opens the savepoint or touches an artist seam.
-        linked = ArtistCredit(credited_name="Bonobo", artist_id=uuid7())
-        canonical = make_track(title="Ibrik", artists=[linked], version=1)
+    async def test_every_payload_goes_to_the_minters_with_its_canonical(self):
+        # A re-encountered track heals what an earlier import left unlinked.
+        canonical = make_track(title="Ibrik", artist="Bonobo", version=1)
         uow = _uow(existing={(CONNECTOR, "sp_1"): canonical})
+        known = evolve(_payload("sp_1"), album="Animal Magic", album_identifier="al_1")
+        fresh = _payload("sp_2")
 
         _ = await _service().ingest(
-            CONNECTOR, [_payload("sp_1")], uow, user_id=TEST_USER_ID
+            CONNECTOR, [known, fresh], uow, user_id=TEST_USER_ID
         )
 
-        uow.get_artist_minter().mint.assert_not_awaited()
-        uow.get_artist_connector_repository().find_records.assert_not_awaited()
-        uow.savepoint.assert_not_called()
-
-    async def test_an_unlinked_credit_keeps_the_heal(self):
-        canonical = make_track(
-            title="Ibrik",
-            artists=[
-                ArtistCredit(credited_name="Bonobo", artist_id=uuid7()),
-                ArtistCredit(credited_name="Kiara"),
-            ],
-            version=1,
-        )
-        uow = _uow(existing={(CONNECTOR, "sp_1"): canonical})
-        uow.get_artist_minter().needs_pass.return_value = True
-
-        _ = await _service().ingest(
-            CONNECTOR, [_payload("sp_1")], uow, user_id=TEST_USER_ID
-        )
-
-        mint = uow.get_artist_minter().mint
-        mint.assert_awaited_once()
-        connector, sources, canonicals = mint.await_args.args
+        uow.mint_canonicals.assert_awaited_once()
+        connector, payloads, canonicals = uow.mint_canonicals.await_args.args
         assert connector == CONNECTOR
-        assert [source.key for source in sources] == ["sp_1"]
-        # The re-encountered canonical is what the minter fills credits on.
+        assert [
+            (p.key, p.placement.album_identifier, p.placement.title, p.track_artists)
+            for p in payloads
+        ] == [
+            ("sp_1", "al_1", "Animal Magic", known.artists),
+            ("sp_2", None, None, fresh.artists),
+        ]
         assert canonicals["sp_1"].id == canonical.id
-        assert mint.await_args.kwargs["user_id"] == TEST_USER_ID
+        assert set(canonicals) == {"sp_1", "sp_2"}
+        assert uow.mint_canonicals.await_args.kwargs["user_id"] == TEST_USER_ID
 
     async def test_the_lock_is_taken_before_any_probe(self):
         uow = _uow()

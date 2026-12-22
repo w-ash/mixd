@@ -3,10 +3,15 @@
 Split from the former monolithic ``interfaces.py``.
 """
 
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol, Self
 
+from src.domain.entities.track import Track
+from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
+from src.domain.matching.album_resolution import AlbumSource
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
+from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.admin import AdminRepositoryProtocol
 from src.domain.repositories.album import (
     AlbumConnectorRepositoryProtocol,
@@ -153,6 +158,27 @@ class UnitOfWorkProtocol(Protocol):
 
     def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
         """Get the connector-album cache and album mapping seam."""
+        ...
+
+    async def mint_canonicals(
+        self,
+        connector: str,
+        payloads: Sequence[AlbumSource],
+        canonicals: Mapping[str, Track],
+        *,
+        user_id: str,
+        config: MatchingConfig,
+    ) -> None:
+        """Mint the artists and albums that a batch of payloads names by id.
+
+        An import calls it after its mapping write. ``canonicals`` maps each
+        payload's key to the track it resolved to. A failure is logged and
+        costs the import nothing, except transient contention, which raises.
+        """
+        ...
+
+    def get_album_enrichment_provider(self) -> AlbumEnrichmentProviderProtocol:
+        """Get the source of album identity."""
         ...
 
     def get_checkpoint_repository(self) -> CheckpointRepositoryProtocol:

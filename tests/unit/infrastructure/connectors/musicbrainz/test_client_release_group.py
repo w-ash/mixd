@@ -11,6 +11,9 @@ import httpx2
 import pytest
 
 from src.infrastructure.connectors._shared import rate_limiting
+from src.infrastructure.connectors.musicbrainz.album_enrichment import (
+    MusicBrainzAlbumEnrichmentProvider,
+)
 from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
 from src.infrastructure.connectors.musicbrainz.conversions import convert_release_group
 from tests.fixtures.connector_transport import recording_client
@@ -161,6 +164,24 @@ class TestGetReleaseGroup:
         assert "https://www.discogs.com/master/13814" in [
             relation.url.resource for relation in group.relations if relation.url
         ]
+
+    async def test_a_release_states_the_group_it_is_an_edition_of(self, serve: Serve):
+        client, requests = serve(_live("release_lookup"))
+        provider = MusicBrainzAlbumEnrichmentProvider(client)
+
+        release = await provider.lookup_release("eccae410-7577-4daa-b602-92d305828331")
+
+        (request,) = requests
+        assert request.url.path == "/ws/2/release/eccae410-7577-4daa-b602-92d305828331"
+        assert set(request.url.params["inc"].split("+")) == {
+            "artist-credits",
+            "release-groups",
+        }
+        assert release is not None
+        assert release.barcode == "720642442524"
+        assert release.group.mbid == NEVERMIND_MBID
+        assert release.group.primary_credit == "Nirvana"
+        assert release.group.edition_titles == ("Nevermind",)
 
     async def test_a_body_without_an_id_is_no_release_group(self, serve: Serve):
         client, _ = serve({"error": "Not Found"})

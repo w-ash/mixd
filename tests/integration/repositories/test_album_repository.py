@@ -21,6 +21,7 @@ from src.domain.entities import (
     ConnectorArtistCredit,
     Track,
 )
+from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -837,3 +838,109 @@ class TestTenantIsolation:
         await stranger.map_artist(artist, credit.connector_artist_identifier)
 
         assert await library.credit_artists(album) == [None]
+
+
+class TestEditions:
+    async def test_the_edition_with_the_most_tracks_comes_first(self, library):
+        album = await library.album("Swim")
+        one, two, three = await library.tracks(album, "Odessa", "Sun", "Kaili")
+        release, compilation = f"rel-{uuid7()}", f"comp-{uuid7()}"
+        await library.place(one, compilation, 1, 9, connector="musicbrainz")
+        await library.place(two, release, 1, 1, connector="musicbrainz")
+        await library.place(three, release, 1, 2, connector="musicbrainz")
+        # Mapped, and no track of the album is on it.
+        mapped = await library.edition(album)
+
+        editions = await library.albums.find_editions(
+            [album.id], user_id=library.user_id
+        )
+
+        assert [
+            (edition.record.connector_album_identifier, edition.tracks)
+            for edition in editions[album.id]
+        ] == [(release, 2), (compilation, 1), (mapped, 0)]
+
+    async def test_another_users_album_has_none(self, library, stranger):
+        album = await library.album("Swim")
+        _ = await library.edition(album)
+
+        assert (
+            await library.albums.find_editions([album.id], user_id=stranger.user_id)
+            == {}
+        )
+
+
+class TestStoreAlbumPayloads:
+    async def _place(
+        self,
+        library,
+        edition: str,
+        *positions: TrackPosition,
+        credits: tuple[ConnectorArtistCredit, ...] = (),
+    ) -> int:
+        payload = AlbumPayload(
+            ConnectorAlbum("spotify", edition, "Swim", artists=credits), positions
+        )
+        return await library.uow.get_connector_repository().store_album_payloads(
+            "spotify", [payload]
+        )
+
+    async def _service_id(self, library, track: Track) -> str:
+        mappings = (
+            await library.uow.get_connector_repository().get_full_mappings_for_track(
+                track.id, user_id=library.user_id
+            )
+        )
+        return mappings[0]["connector_track_id"]
+
+    async def test_a_track_with_no_position_takes_the_stated_one(self, library):
+        album = await library.album("Swim")
+        edition = await library.edition(album)
+        first, second = await library.tracks(album, "Odessa", "Sun")
+        await library.place(first, edition, None, None)
+        await library.place(second, edition, 1, 7)
+
+        placed = await self._place(
+            library,
+            edition,
+            TrackPosition(await self._service_id(library, first), None, 1),
+            # A stored position is the import's, and stays.
+            TrackPosition(await self._service_id(library, second), 1, 2),
+            TrackPosition("not-in-any-library", 1, 3),
+        )
+
+        assert placed == 1
+        assert await library.track_order(album) == [
+            ("Odessa", None, 1),
+            ("Sun", 1, 7),
+        ]
+
+    async def test_a_track_on_another_album_record_is_not_moved(self, library):
+        album = await library.album("Swim")
+        edition, single = await library.edition(album), await library.edition(album)
+        (track,) = await library.tracks(album, "Odessa")
+        await library.place(track, single, None, None)
+
+        placed = await self._place(
+            library,
+            edition,
+            TrackPosition(await self._service_id(library, track), 1, 1),
+        )
+
+        assert placed == 0
+
+    async def test_the_payloads_credits_are_evidence_for_the_albums_artist(
+        self, library
+    ):
+        """An older library's track credits carry no service artist id."""
+        artist = await library.artist("Radiohead")
+        service_id = f"ar-{uuid7()}"
+        album = await library.album("Swim")
+        edition = await library.edition(album)
+
+        _ = await self._place(
+            library, edition, credits=(ConnectorArtistCredit("Radiohead", service_id),)
+        )
+
+        await library.map_artist(artist, service_id)
+        assert await library.credit_artists(album) == [artist.id]

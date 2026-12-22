@@ -301,6 +301,32 @@ class TestImportData:
             await chat_operations.launch_chat_operation(action, _USER)
 
 
+class TestEnrichment:
+    @pytest.mark.parametrize(
+        ("tool", "launcher"),
+        [
+            ("enrich_artists", "launch_artist_enrichment"),
+            ("enrich_albums", "launch_album_enrichment"),
+        ],
+    )
+    async def test_each_tool_starts_its_own_run_with_the_stored_selectors(
+        self, tool: str, launcher: str
+    ) -> None:
+        launch = AsyncMock(
+            return_value=OperationStartedResponse(operation_id="op-1", run_id="run-1")
+        )
+        # 0 means "every one, however fresh", not "the default".
+        action = _action(tool, {"limit": 5, "refresh_older_than_days": 0})
+
+        with patch.object(chat_operations, launcher, launch):
+            envelope = await chat_operations.launch_chat_operation(action, _USER)
+
+        launch.assert_awaited_once_with(
+            user_id=_USER, limit=5, refresh_older_than_days=0, initiated_by="assistant"
+        )
+        assert envelope["operation_id"] == "op-1"
+
+
 class TestRebuildPlayHistory:
     async def test_threads_dry_run_and_unwraps_operation_result(self) -> None:
         inner = OperationResult(

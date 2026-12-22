@@ -6,14 +6,18 @@ handling transaction management and repository creation using a shared database 
 
 # Legitimate Any: SQLAlchemy column types, JSON fields
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Final, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.connector import ConnectorDescriptor
+from src.domain.entities.track import Track
+from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
+from src.domain.matching.album_resolution import AlbumSource
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
+from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.admin import AdminRepositoryProtocol
 from src.domain.repositories.album import (
     AlbumConnectorRepositoryProtocol,
@@ -70,7 +74,15 @@ from src.domain.repositories.workflow import (
     WorkflowRunRepositoryProtocol,
     WorkflowVersionRepositoryProtocol,
 )
+from src.infrastructure.connectors.musicbrainz.album_enrichment import (
+    MusicBrainzAlbumEnrichmentProvider,
+)
+from src.infrastructure.connectors.musicbrainz.artist_enrichment import (
+    MusicBrainzArtistEnrichmentProvider,
+)
+from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
 from src.infrastructure.persistence.artist_minting import artist_minter
+from src.infrastructure.persistence.minting import mint_canonicals
 from src.infrastructure.persistence.repositories.album.connector import (
     AlbumConnectorRepository,
 )
@@ -111,10 +123,10 @@ from src.infrastructure.services.track_identity_service_impl import (
     TrackIdentityServiceImpl,
 )
 
-# Cache slot for the MusicBrainz client the artist-enrichment provider wraps.
+# Cache slot for the MusicBrainz client the enrichment providers wrap.
 # It lives beside the connectors so ``__aexit__`` closes it: a per-call client
-# would restart the 1 req/s pacing window on every artist.
-_ARTIST_ENRICHMENT_CLIENT_KEY: Final = "musicbrainz_artist_enrichment"
+# would restart the 1 req/s pacing window on every entity.
+_MUSICBRAINZ_CLIENT_KEY: Final = "musicbrainz_client"
 
 
 class DatabaseUnitOfWork:
@@ -253,6 +265,20 @@ class DatabaseUnitOfWork:
     def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
         """Get the connector-album cache and album mapping seam."""
         return AlbumConnectorRepository(self._session)
+
+    async def mint_canonicals(
+        self,
+        connector: str,
+        payloads: Sequence[AlbumSource],
+        canonicals: Mapping[str, Track],
+        *,
+        user_id: str,
+        config: MatchingConfig,
+    ) -> None:
+        """Mint the artists and albums that a batch of payloads names by id."""
+        await mint_canonicals(
+            self, connector, payloads, canonicals, user_id=user_id, config=config
+        )
 
     def get_checkpoint_repository(self) -> CheckpointRepositoryProtocol:
         """Get checkpoint repository using this unit of work's transaction."""
@@ -450,26 +476,26 @@ class DatabaseUnitOfWork:
 
         return TokenStorageGrantProvider(get_token_storage())
 
-    def get_artist_enrichment_provider(self) -> ArtistEnrichmentProviderProtocol:
-        """Get MusicBrainz as the source of artist aliases and external ids.
+    def _musicbrainz_client(self) -> MusicBrainzAPIClient:
+        """The one MusicBrainz client of this unit of work.
 
-        The client is cached on the unit of work and closed by ``__aexit__``
-        with the connectors: it owns an httpx2 pool and the 1 req/s pacing
-        window, both of which have to survive a whole enrichment run rather
-        than be rebuilt per artist.
+        Cached, and closed by ``__aexit__`` with the connectors: it owns an
+        httpx2 pool and the 1 req/s pacing window, both of which have to
+        survive a whole enrichment run rather than be rebuilt per entity.
         """
-        from src.infrastructure.connectors.musicbrainz.artist_enrichment import (
-            MusicBrainzArtistEnrichmentProvider,
-        )
-        from src.infrastructure.connectors.musicbrainz.client import (
-            MusicBrainzAPIClient,
-        )
-
-        client = self._connector_cache.get(_ARTIST_ENRICHMENT_CLIENT_KEY)
+        client = self._connector_cache.get(_MUSICBRAINZ_CLIENT_KEY)
         if not isinstance(client, MusicBrainzAPIClient):
             client = MusicBrainzAPIClient()
-            self._connector_cache[_ARTIST_ENRICHMENT_CLIENT_KEY] = client
-        return MusicBrainzArtistEnrichmentProvider(client=client)
+            self._connector_cache[_MUSICBRAINZ_CLIENT_KEY] = client
+        return client
+
+    def get_artist_enrichment_provider(self) -> ArtistEnrichmentProviderProtocol:
+        """Get MusicBrainz as the source of artist aliases and external ids."""
+        return MusicBrainzArtistEnrichmentProvider(client=self._musicbrainz_client())
+
+    def get_album_enrichment_provider(self) -> AlbumEnrichmentProviderProtocol:
+        """Get MusicBrainz as the source of album identity."""
+        return MusicBrainzAlbumEnrichmentProvider(client=self._musicbrainz_client())
 
     def get_play_import_provider(self) -> PlayImportProvider:
         """Get the per-service importer/resolver lookup for play history."""

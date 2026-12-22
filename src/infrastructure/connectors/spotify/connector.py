@@ -6,7 +6,7 @@ single public interface while the internal implementation is split across
 SpotifyAPIClient, SpotifyOperations, and conversion utilities.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import cast, override
 from uuid import UUID
 
@@ -21,6 +21,7 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.entities.shared import JsonValue
+from src.domain.matching.album_enrichment import AlbumPayloads
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
 from src.domain.repositories.track import TrackRepositoryProtocol
 from src.infrastructure.connectors.base import BaseAPIConnector
@@ -29,6 +30,7 @@ from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
 )
+from src.infrastructure.connectors.spotify.conversions import spotify_album_payload
 from src.infrastructure.connectors.spotify.error_classifier import (
     SpotifyErrorClassifier,
 )
@@ -151,6 +153,18 @@ class SpotifyConnector(BaseAPIConnector):
         separately — see :class:`SpotifyTracksFetch`.
         """
         return await self._operations.get_tracks_by_ids(track_ids)
+
+    async def get_album_payloads(self, identifiers: Sequence[str]) -> AlbumPayloads:
+        """Read full album objects, 20 ids a request."""
+        fetch = await self._client.get_albums_batched(identifiers)
+        return AlbumPayloads(
+            found={
+                identifier: spotify_album_payload(identifier, album)
+                for identifier, album in fetch.found.items()
+                if album.name
+            },
+            unanswered=fetch.unanswered,
+        )
 
     async def search_by_isrc(self, isrc: str) -> SpotifyTrack | None:
         """Search for a track using ISRC identifier."""

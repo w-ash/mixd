@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.application.use_cases.get_artist_detail import GetArtistDetailResult
 from src.application.use_cases.list_artists import ListArtistsResult
 from src.domain.entities.artist import Artist, ArtistKind
-from src.interface.api.schemas.common import PaginatedResponse
+from src.interface.api.schemas.common import EnrichmentRequest, PaginatedResponse
 
 
 class ArtistSummarySchema(BaseModel):
@@ -80,11 +80,8 @@ class FavoriteArtistResponse(BaseModel):
     changed: bool
 
 
-class EnrichArtistsRequest(BaseModel):
+class EnrichArtistsRequest(EnrichmentRequest):
     """Body for ``POST /artists/enrich``."""
-
-    limit: int | None = Field(default=None, ge=1, le=10_000)
-    refresh_older_than_days: int = Field(default=30, ge=0, le=3650)
 
 
 class MintArtistsRequest(BaseModel):

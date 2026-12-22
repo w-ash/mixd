@@ -45,8 +45,8 @@ from tests.fixtures.factories import (
 )
 from tests.fixtures.mocks import (
     attach_artist_alias_repo,
-    attach_artist_minter,
     attach_match_review_repo,
+    attach_minting,
     attach_resolution_recorder,
     fake_run_async,
     make_mock_album_repo,
@@ -86,8 +86,8 @@ __all__ = [
     "TEST_USER_ID",
     "InMemoryPendingActionStore",
     "attach_artist_alias_repo",
-    "attach_artist_minter",
     "attach_match_review_repo",
+    "attach_minting",
     "attach_resolution_recorder",
     "discover_one",
     "fake_run_async",

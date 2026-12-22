@@ -26,6 +26,7 @@ from src.infrastructure.connectors.spotify.play_resolver import (
 from tests.fixtures import (
     TEST_USER_ID,
     attach_artist_alias_repo,
+    attach_minting,
     attach_resolution_recorder,
 )
 from tests.fixtures.factories import make_spotify_track, make_track
@@ -84,6 +85,14 @@ def _make_connector_play(
     )
 
 
+def _make_uow() -> MagicMock:
+    """A UoW whose recorder and minting step can be awaited."""
+    uow = MagicMock()
+    _ = attach_resolution_recorder(uow)
+    _ = attach_minting(uow)
+    return uow
+
+
 def _resolver_and_uow(duration_ms: int = 300000):
     """Resolver + mock UoW whose one canonical track runs ``duration_ms``.
 
@@ -91,8 +100,7 @@ def _resolver_and_uow(duration_ms: int = 300000):
     against, so it is the only thing the callers vary.
     """
     resolver = SpotifyConnectorPlayResolver(spotify_connector=MagicMock())
-    uow = MagicMock()
-    attach_resolution_recorder(uow)
+    uow = _make_uow()
     connector_repo = AsyncMock()
     connector_repo.find_tracks_by_connectors.return_value = {
         ("spotify", "4iV5W9uYEdYUVa79Axb7Rh"): make_track(duration_ms=duration_ms),
@@ -156,8 +164,7 @@ class TestResolverEmptyInput:
 
     async def test_empty_plays_returns_empty_result(self):
         resolver = SpotifyConnectorPlayResolver(spotify_connector=MagicMock())
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
 
         outcome = await resolver.resolve_connector_plays([], uow, user_id="test-user")
         plays, metrics = outcome.track_plays, outcome.metrics
@@ -404,9 +411,8 @@ class TestResolverContextKeys:
         connector = MagicMock()
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {
             ("spotify", "4iV5W9uYEdYUVa79Axb7Rh"): make_track(duration_ms=300000),
@@ -445,9 +451,8 @@ class TestResolverContextKeys:
         connector = MagicMock()
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {
             ("spotify", "4iV5W9uYEdYUVa79Axb7Rh"): make_track(duration_ms=300000),
@@ -472,8 +477,7 @@ class TestResolverTrackResolution:
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
         canonical = make_track(id=42)
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {
             ("spotify", "4iV5W9uYEdYUVa79Axb7Rh"): canonical,
@@ -501,9 +505,8 @@ class TestResolverTrackResolution:
         )
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         _ = attach_artist_alias_repo(uow)
         # No existing mappings
         connector_repo = AsyncMock()
@@ -536,9 +539,8 @@ class TestResolverTrackResolution:
         )  # No metadata found
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         _ = attach_artist_alias_repo(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {}
@@ -577,8 +579,7 @@ class TestResolverTrackResolution:
             )
             for n in range(3)
         ]
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
 
         outcome = await resolver.resolve_connector_plays(
             plays, uow, user_id="test-user"
@@ -613,8 +614,7 @@ class TestResolverTrackResolution:
             _make_connector_play(track_uri="invalid:uri:format"),
             _make_connector_play(track_uri="invalid:uri:format", incognito=True),
         ]
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
 
         metrics = (
             await resolver.resolve_connector_plays(plays, uow, user_id="test-user")
@@ -795,9 +795,8 @@ class TestFallbackHintsIntegration:
         connector.search_track.return_value = []
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         _ = attach_artist_alias_repo(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {}
@@ -838,9 +837,8 @@ class TestFallbackHintsIntegration:
 
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         _ = attach_artist_alias_repo(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {}
@@ -884,9 +882,8 @@ class TestRedirectResolvedPlays:
 
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
-        uow = MagicMock()
+        uow = _make_uow()
 
-        attach_resolution_recorder(uow)
         _ = attach_artist_alias_repo(uow)
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {}
@@ -914,8 +911,7 @@ class TestResolverMetrics:
 
     async def test_metrics_include_all_expected_keys(self):
         resolver = SpotifyConnectorPlayResolver(spotify_connector=MagicMock())
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
 
         outcome = await resolver.resolve_connector_plays([], uow, user_id="test-user")
         _, metrics = outcome.track_plays, outcome.metrics
@@ -973,8 +969,7 @@ class TestResolverMetrics:
         No canonical was looked at, so none can have been reused.
         """
         resolver = SpotifyConnectorPlayResolver(spotify_connector=MagicMock())
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
         plays = [_make_connector_play(track_uri=uri) for uri in track_uris]
 
         outcome = await resolver.resolve_connector_plays(
@@ -991,8 +986,7 @@ class TestResolverMetrics:
         resolver = SpotifyConnectorPlayResolver(spotify_connector=connector)
 
         canonical = make_track(id=1, duration_ms=300000)
-        uow = MagicMock()
-        attach_resolution_recorder(uow)
+        uow = _make_uow()
         connector_repo = AsyncMock()
         connector_repo.find_tracks_by_connectors.return_value = {
             ("spotify", "4iV5W9uYEdYUVa79Axb7Rh"): canonical,

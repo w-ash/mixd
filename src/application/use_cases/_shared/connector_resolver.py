@@ -8,6 +8,7 @@ guarantee that the service actually offers the operation.
 """
 
 from src.application.connector_protocols import (
+    AlbumPayloadConnector,
     DiscogsCollectionConnector,
     LikedTrackConnector,
     LoveTrackConnector,
@@ -107,6 +108,23 @@ def resolve_tidal_favorites_connector(
     connector = uow.get_service_connector_provider().get_connector("tidal")
     if not isinstance(connector, TidalFavoritesConnector):
         raise TypeError("Connector 'tidal' does not support favorites reads")
+    return connector
+
+
+def resolve_album_payload_connector(
+    service: str, uow: UnitOfWorkProtocol
+) -> AlbumPayloadConnector:
+    """Resolve a connector typed for full album reads.
+
+    No registry capability covers this: it serves the enrichment run and is
+    not an operation a user picks, so the protocol check stands alone.
+
+    Raises:
+        TypeError: If the connector doesn't read full albums.
+    """
+    connector = uow.get_service_connector_provider().get_connector(service)
+    if not isinstance(connector, AlbumPayloadConnector):
+        raise TypeError(f"Connector '{service}' does not read full albums")
     return connector
 
 

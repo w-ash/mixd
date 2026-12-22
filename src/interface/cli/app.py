@@ -165,6 +165,7 @@ def _register_commands() -> None:
     # Import command modules here to avoid circular imports
     from src.interface.cli import (
         admin_commands,
+        album_commands,
         artist_commands,
         assistant_commands,
         connector_commands,
@@ -225,6 +226,13 @@ def _register_commands() -> None:
         name="sync",
         help="Schedule recurring background data syncs",
         rich_help_panel="🔄 Track Data Sync",
+    )
+
+    app.add_typer(
+        album_commands.app,
+        name="albums",
+        help="Enrich the albums in your library",
+        rich_help_panel="🎵 Track Operations",
     )
 
     app.add_typer(

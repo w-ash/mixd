@@ -93,15 +93,13 @@ class MintingPort[Intake, Record, Entity](Protocol):
         intake: Intake,
         canonicals: Mapping[str, Track],
         owner_ids: Mapping[str, UUID],
-        stored: Mapping[str, Record],
         *,
         user_id: str,
     ) -> Awaitable[int]:
         """Point the canonicals at their entities, and return the rows filled.
 
-        ``owner_ids`` and ``stored`` map each connector identifier to its
-        canonical entity and to its connector record. A link already set is
-        never moved.
+        ``owner_ids`` maps each connector identifier to its canonical entity.
+        A link already set is never moved.
         """
         ...
 

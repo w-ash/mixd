@@ -26,6 +26,7 @@ from src.application.connector_protocols import PlaylistConnector
 from src.domain.entities import SyncCheckpoint
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.progress import ProgressEmitter
+from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
 from src.domain.repositories.album import AlbumRepositoryProtocol
@@ -233,6 +234,7 @@ def make_mock_connector_repo(**overrides) -> NonCallableMagicMock:
         "upsert_connector_tracks", {}
     )
     repo.touch_last_seen.return_value = overrides.pop("touch_last_seen", None)
+    repo.store_album_payloads.return_value = overrides.pop("store_album_payloads", 0)
     repo.map_track_to_connector.return_value = overrides.pop(
         "map_track_to_connector", None
     )
@@ -335,6 +337,7 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
     repo.get_album_by_id.return_value = overrides.pop("get_album_by_id", None)
     repo.get_album_tracks.return_value = overrides.pop("get_album_tracks", [])
     repo.get_cover_urls.return_value = overrides.pop("get_cover_urls", {})
+    repo.find_editions.return_value = overrides.pop("find_editions", {})
     repo.count_tracks_by_album.return_value = overrides.pop("count_tracks_by_album", {})
     repo.list_albums.return_value = overrides.pop(
         "list_albums",
@@ -413,6 +416,21 @@ def make_mock_artist_minter(**overrides) -> NonCallableMagicMock:
     for k, v in overrides.items():
         setattr(minter, k, v)
     return minter
+
+
+def make_mock_album_enrichment_provider(**overrides) -> NonCallableMagicMock:
+    """Build a mock of :class:`AlbumEnrichmentProviderProtocol`."""
+    provider = protocol_mock(AlbumEnrichmentProviderProtocol)
+    provider.search_release_groups.return_value = overrides.pop(
+        "search_release_groups", []
+    )
+    provider.lookup_release_group.return_value = overrides.pop(
+        "lookup_release_group", None
+    )
+    provider.lookup_release.return_value = overrides.pop("lookup_release", None)
+    for k, v in overrides.items():
+        setattr(provider, k, v)
+    return provider
 
 
 def make_mock_artist_enrichment_provider(**overrides) -> NonCallableMagicMock:
@@ -714,15 +732,30 @@ def attach_artist_alias_repo(uow: MagicMock) -> NonCallableMagicMock:
     return repo
 
 
-def attach_artist_minter(uow: MagicMock) -> NonCallableMagicMock:
-    """Wire an artist minter that finds nothing to mint onto a hand-rolled UoW mock.
+def record_calls(timeline: list[str], event: str, *mocks: AsyncMock) -> None:
+    """Append ``event`` to ``timeline`` at each call, and answer as before."""
 
-    Every persist path asks the minter whether its chunk needs a pass; a bare
-    MagicMock says yes and then cannot be awaited.
+    def _wrap(mock: AsyncMock) -> None:
+        inner = mock.side_effect
+
+        async def _recorded(*args, **kwargs):
+            timeline.append(event)
+            return await inner(*args, **kwargs) if inner else mock.return_value
+
+        mock.side_effect = _recorded
+
+    for mock in mocks:
+        _wrap(mock)
+
+
+def attach_minting(uow: MagicMock) -> AsyncMock:
+    """Wire the import's minting step onto a hand-rolled UoW mock.
+
+    Every persist path awaits it after its mapping write, and a bare MagicMock
+    cannot be awaited.
     """
-    minter = make_mock_artist_minter()
-    uow.get_artist_minter.return_value = minter
-    return minter
+    uow.mint_canonicals = AsyncMock(return_value=None)
+    return uow.mint_canonicals
 
 
 def attach_match_review_repo(uow: MagicMock) -> NonCallableMagicMock:
@@ -806,6 +839,12 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
     )
     uow.get_album_repository = MagicMock(
         return_value=repo_overrides.get("album_repo", make_mock_album_repo())
+    )
+    _ = attach_minting(uow)
+    uow.get_album_enrichment_provider = MagicMock(
+        return_value=repo_overrides.get(
+            "album_enrichment_provider", make_mock_album_enrichment_provider()
+        )
     )
     uow.get_album_connector_repository = MagicMock(
         return_value=repo_overrides.get(

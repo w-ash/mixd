@@ -6,14 +6,14 @@ supplies what differs per entity: the queries, what counts as agreement, and
 the rows a window writes.
 
 No provider call is awaited between a window's first write and its commit. The
-lookups of a window are all held in memory, then written and committed
+answers of a window are all held in memory, then written and committed
 together, so the run locks no row while it waits on MusicBrainz. An
 interruption loses only the current window, and those entities are still due on
 the next run.
 
 A name search never decides anything on its own. A hit counts only when the
 recipe says it agrees exactly, and exactly one hit may agree. A tie leaves the
-entity unidentified.
+entity unidentified, and is counted.
 """
 
 from collections.abc import Awaitable, Sequence
@@ -151,24 +151,33 @@ class EnrichmentRecipe[
         """The evidence when a hit's spelling is exactly the entity's, else None."""
         ...
 
+    def complete(self, window: Sequence[Entity]) -> Awaitable[Sequence[str]]:
+        """Read what else a window needs, from any provider, identified or not.
+
+        Awaited once a window, after its last lookup and before any write. It
+        holds what it read for :meth:`write`, and returns the faults to report.
+        """
+        ...
+
     def preview(self, identified: Sequence[Identified[Entity, Lookup]]) -> int:
         """Count what :meth:`write` would do. Returns the mappings it would claim."""
         ...
 
     def write(
-        self, identified: Sequence[Identified[Entity, Lookup]], *, user_id: str
+        self,
+        identified: Sequence[Identified[Entity, Lookup]],
+        unresolved: Sequence[UUID],
+        *,
+        user_id: str,
     ) -> Awaitable[Sequence[MappingClaim[Entity]]]:
-        """Write what a window identified and return the mappings to claim.
+        """Write what a window learned and return the mappings to claim.
 
         One statement per table (one per service for connector records), the
         global tables first and in the same order on every run, so that two
         users' runs cannot deadlock. It makes no provider call, and it moves
-        each entity's ``updated_at``, as :meth:`touch` does for the rest.
+        every entity's ``updated_at``: that sends the ``unresolved`` ones, which
+        MusicBrainz did not identify, to the back of the queue too.
         """
-        ...
-
-    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Send the entities a window could not identify to the back of the queue."""
         ...
 
 
@@ -180,6 +189,7 @@ class _Tally:
     identified: int = 0
     mappings: int = 0
     unresolved: int = 0
+    ambiguous: int = 0
     shared_mbid: int = 0
     issues: list[JsonDict] = field(factory=list)
 
@@ -268,10 +278,27 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                         )
                     )
 
+                await self._complete(window)
                 if self.dry_run:
                     self.tally.mappings += self.recipe.preview(identified)
                 else:
                     await self._flush(identified, unresolved)
+
+    async def _complete(self, window: Sequence[Entity]) -> None:
+        """Let the recipe finish a window. A fault costs only what it would add."""
+        kind = self.recipe.kind
+        try:
+            faults = await self.recipe.complete(window)
+        except Exception as error:
+            logger.warning(
+                "Window completion failed",
+                kind=kind,
+                entities=len(window),
+                exc_info=True,
+            )
+            faults = [f"{type(error).__name__}: {error}"]
+        for fault in faults:
+            self._record_issue(f"{len(window)} {kind}s", fault)
 
     async def _identify(self, entity: Entity) -> Identified[Entity, Lookup] | None:
         """The MusicBrainz statement to act on, or ``None``.
@@ -299,7 +326,9 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                 entity_id=str(entity.id),
                 exc_info=True,
             )
-            self._record_issue(entity, f"{type(error).__name__}: {error}")
+            self._record_issue(
+                self.recipe.label(entity), f"{type(error).__name__}: {error}"
+            )
             return None
 
         chosen = self._choose_hit(entity, hits)
@@ -326,7 +355,8 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         if not agreeing:
             return None
         if len(agreeing) > 1:
-            logger.debug(
+            self.tally.ambiguous += 1
+            logger.info(
                 "Ambiguous search — leaving unidentified",
                 kind=self.recipe.kind,
                 name=self.recipe.label(entity),
@@ -362,12 +392,14 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                 exc_info=True,
             )
             self._record_issue(
-                entity, f"lookup after search: {type(error).__name__}: {error}"
+                self.recipe.label(entity),
+                f"lookup after search: {type(error).__name__}: {error}",
             )
             return hit
         if full is None:
             self._record_issue(
-                entity, f"lookup after search did not resolve {hit.mbid}"
+                self.recipe.label(entity),
+                f"lookup after search did not resolve {hit.mbid}",
             )
             return hit
         return full
@@ -376,11 +408,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         self, identified: Sequence[Identified[Entity, Lookup]], unresolved: list[UUID]
     ) -> None:
         """Write one window, claim its mappings, and commit."""
-        claims: Sequence[MappingClaim[Entity]] = ()
-        if identified:
-            claims = await self.recipe.write(identified, user_id=self.user_id)
-        if unresolved:
-            await self.recipe.touch(unresolved, user_id=self.user_id)
+        claims = await self.recipe.write(identified, unresolved, user_id=self.user_id)
         if claims:
             await self._claim_mappings(claims)
         await commit_batch(self.uow)
@@ -419,16 +447,13 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             if claim.service == MUSICBRAINZ:
                 self.tally.shared_mbid += 1
             self._record_issue(
-                claim.entity,
+                self.recipe.label(claim.entity),
                 f"{claim.service} id {claim.identifier} already maps to "
                 f"{self.recipe.label(holders[claim.record_id])} — mapping left as is",
             )
 
-    def _record_issue(self, entity: Entity, reason: str) -> None:
-        self.tally.issues.append({
-            self.recipe.kind: self.recipe.label(entity),
-            "reason": reason[:300],
-        })
+    def _record_issue(self, subject: str, reason: str) -> None:
+        self.tally.issues.append({self.recipe.kind: subject, "reason": reason[:300]})
 
 
 def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> OperationResult:
@@ -451,15 +476,20 @@ def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> Operatio
     metrics.add("resolved", tally.identified, f"{noun}s Identified", significance=1)
     metrics.add("mappings_seeded", tally.mappings, "Mappings Seeded", significance=3)
     metrics.add("unresolved", tally.unresolved, "Unresolved", significance=4)
+    # The unresolved entities that more than one MusicBrainz record matches.
+    if tally.ambiguous:
+        metrics.add(
+            "ambiguous", tally.ambiguous, "Ambiguous (Several Matches)", significance=5
+        )
     # Only when it happened: two canonical entities on one MBID is rare enough
     # that a permanent zero row would be noise in every summary.
     if tally.shared_mbid:
         metrics.add(
-            "shared_mbid", tally.shared_mbid, "Shared MBID (not mapped)", significance=5
+            "shared_mbid", tally.shared_mbid, "Shared MBID (not mapped)", significance=6
         )
     if tally.issues:
         kept: list[JsonValue] = [dict(issue) for issue in tally.issues[:_MAX_ISSUES]]
-        metrics.add("errors", len(tally.issues), "Errors", significance=6)
+        metrics.add("errors", len(tally.issues), "Errors", significance=7)
         result.metadata[RESOLUTION_FAILURES_KEY] = kept
         result.metadata[RESOLUTION_FAILURES_TRUNCATED_KEY] = len(tally.issues) - len(
             kept

@@ -19,8 +19,8 @@ from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
 from src.infrastructure.connectors.tidal.inward_resolver import TidalInwardResolver
 from tests.fixtures import (
-    attach_artist_minter,
     attach_match_review_repo,
+    attach_minting,
     attach_resolution_recorder,
     make_tidal_track_document,
     make_track,
@@ -32,7 +32,7 @@ def _make_uow():
     uow = MagicMock()
     recorder = attach_resolution_recorder(uow)
     _ = attach_match_review_repo(uow)
-    _ = attach_artist_minter(uow)
+    _ = attach_minting(uow)
 
     track_repo = AsyncMock()
     track_repo.find_tracks_by_isrcs.return_value = {}

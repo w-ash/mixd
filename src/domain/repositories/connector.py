@@ -24,6 +24,7 @@ from src.domain.entities.playlist import (
 )
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track_mapping import MappingOrigin, MatchMethod
+from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.canonical_resolution import ResolutionEvidence
 from src.domain.repositories.mapping import (
     ElectionMode,
@@ -345,6 +346,16 @@ class ConnectorRepositoryProtocol(Protocol):
         """Stamp ``last_seen_at`` on the live mappings of re-encountered payloads.
 
         Freshness only — confidence and origin are never touched.
+        """
+        ...
+
+    def store_album_payloads(
+        self, connector: str, payloads: Sequence[AlbumPayload]
+    ) -> Awaitable[int]:
+        """Store a service's full albums, their credits, and their track positions.
+
+        A position fills only a stored track that has none, and never moves one
+        that is on another album record. Returns how many tracks were placed.
         """
         ...
 

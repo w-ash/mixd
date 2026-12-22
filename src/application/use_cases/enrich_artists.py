@@ -183,6 +183,11 @@ class _ArtistRecipe:
                 )
         return None
 
+    async def complete(self, window: Sequence[Artist]) -> Sequence[str]:
+        """Nothing: one MusicBrainz lookup states all that an artist needs."""
+        del window
+        return ()
+
     def preview(self, identified: Sequence[Identified[Artist, ArtistLookup]]) -> int:
         """Count the aliases and mappings the lookups state."""
         lookups = [found.lookup for found in identified]
@@ -190,7 +195,11 @@ class _ArtistRecipe:
         return sum(1 + len(lookup.url_rels) for lookup in lookups)
 
     async def write(
-        self, identified: Sequence[Identified[Artist, ArtistLookup]], *, user_id: str
+        self,
+        identified: Sequence[Identified[Artist, ArtistLookup]],
+        unresolved: Sequence[UUID],
+        *,
+        user_id: str,
     ) -> list[MappingClaim[Artist]]:
         """Write connector records, aliases, then the artists themselves.
 
@@ -198,6 +207,10 @@ class _ArtistRecipe:
         share, and holding a MusicBrainz record's row is what serializes the
         replacement of its aliases.
         """
+        if unresolved:
+            await self.artists.touch(unresolved, user_id=user_id)
+        if not identified:
+            return []
         records = await self._write_records(identified)
 
         # Two artists may share an MBID, so aliases are keyed by the record.
@@ -222,9 +235,6 @@ class _ArtistRecipe:
             user_id=user_id,
         )
         return [claim for found in identified for claim in self._claims(found, records)]
-
-    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        return self.artists.touch(entity_ids, user_id=user_id)
 
     async def _write_records(
         self, identified: Sequence[Identified[Artist, ArtistLookup]]

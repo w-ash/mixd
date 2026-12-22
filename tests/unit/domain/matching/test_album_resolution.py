@@ -9,6 +9,7 @@ import subprocess
 import sys
 from uuid import UUID, uuid7
 
+from attrs import evolve
 import pytest
 
 from src.config import create_matching_config
@@ -141,6 +142,12 @@ def _group(
     )
 
 
+def _edition_of(mbid: str, group_title: str, edition_title: str) -> ReleaseGroup:
+    return evolve(
+        _group(mbid, group_title, "Radiohead"), edition_titles=(edition_title,)
+    )
+
+
 def _described(title: str, *artists: str) -> AlbumDescription:
     return AlbumDescription(
         title=title, artists=tuple(ArtistCredit(credited_name=a) for a in artists)
@@ -266,6 +273,16 @@ class TestReleaseGroupAgreement:
         group = _group("rg-1", "Swim", "Caribou")
 
         assert _agreeing(_described("Swim EP", "Caribou"), group) == []
+
+    def test_an_editions_own_title_names_its_group(self) -> None:
+        """OKNOTOK is a release of OK Computer, not a work of its own."""
+        described = _described("OK Computer OKNOTOK 1997 2017", "Radiohead")
+
+        assert _agreeing(
+            described,
+            _edition_of("rg-okc", "OK Computer", "OK Computer OKNOTOK 1997 2017"),
+        ) == ["rg-okc"]
+        assert _agreeing(described, _edition_of("rg-1", "Now 38", "Now 38")) == []
 
     def test_an_album_with_no_single_artist_never_agrees(self) -> None:
         assert (
@@ -421,10 +438,13 @@ class TestAlbumWrites:
         assert row["match_method"] == "direct"
         assert row["confidence"] >= 85
         assert row["confidence_evidence"]["level"] == "connector_id"
-        assert album_links(intake, canonicals, writes.owner_ids) == [
-            (UUID(int=1), album.id),
-            (UUID(int=2), album.id),
-        ]
+        links = album_links(intake, canonicals, writes.owner_ids)
+        # Listed by track id, whatever the order of the payloads.
+        assert list(links) == [UUID(int=1), UUID(int=2)]
+        assert links == {
+            UUID(int=1): album.id,
+            UUID(int=2): album.id,
+        }
         assert intake.credits == {"al-1": nirvana}
 
     def test_a_held_id_reuses_its_album_whatever_the_title_says(self) -> None:
@@ -463,7 +483,7 @@ class TestAlbumWrites:
         writes = _writes(intake, {})
 
         assert writes.entities == ()
-        assert album_links(intake, {"t1": make_track()}, writes.owner_ids) == []
+        assert album_links(intake, {"t1": make_track()}, writes.owner_ids) == {}
 
 
 class TestAlbumCredits:

@@ -147,17 +147,26 @@ _VERSION_WORDS: Final[Mapping[str, re.Pattern[str]]] = {
 }
 
 
-def _work_title(title: str) -> str:
-    """The comparable title, without its edition and its format."""
-    work = strip_edition_qualifiers(title)
-    return _comparable(strip_edition_qualifiers(_FORMAT_ENDING.sub("", work)))
+def work_title(title: str) -> str:
+    """The title without its edition and its format, for a search or a comparison.
+
+    >>> work_title("Swim (Deluxe Edition) - Single")
+    'Swim'
+    """
+    without_format = _FORMAT_ENDING.sub("", strip_edition_qualifiers(title))
+    return strip_edition_qualifiers(without_format)
+
+
+def titles_agree(one: str, other: str) -> bool:
+    """Whether two titles name one work, once both are normalized."""
+    return _comparable(work_title(one)) == _comparable(work_title(other))
 
 
 def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> bool:
     """Whether the title and the primary credit both name the release group.
 
-    Both sides lose their edition qualifiers and are normalized, and nothing
-    is fuzzy. A live or remix group agrees only when the album's title says
+    Nothing is fuzzy. A title of one of the editions that led to the group
+    agrees too. A live or remix group agrees only when the album's title says
     that it is one. An album with no single artist never agrees, because
     compilations share titles.
     """
@@ -170,7 +179,10 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
         for kind, words in _VERSION_WORDS.items()
     ):
         return False
-    return _work_title(description.title) == _work_title(group.title)
+    return any(
+        titles_agree(description.title, title)
+        for title in (group.title, *group.edition_titles)
+    )
 
 
 def agreeing_release_groups(
@@ -212,13 +224,14 @@ class AlbumResolutionRules(ServiceIdRules[AlbumDescription, Album]):
 class AlbumSource:
     """Where one connector payload places its track.
 
-    ``key`` is the payload's track identifier. ``track_artists`` are the
+    ``key`` is the payload's track identifier. ``placement`` is None when the
+    caller holds no album statement. ``track_artists`` are the
     track's own credits, which stand in when the service states no album
     credit (Apple, Tidal).
     """
 
     key: str
-    placement: ConnectorAlbumPlacement
+    placement: ConnectorAlbumPlacement | None
     track_artists: tuple[ConnectorArtistCredit, ...] = field(converter=tuple)
 
 
@@ -330,7 +343,7 @@ class AlbumMintingPlan:
         claims: dict[UUID, AlbumClaim] = {}
         for source in sources:
             placement = source.placement
-            if not placement.album_identifier or not placement.title:
+            if not (placement and placement.album_identifier and placement.title):
                 continue
             _ = claims.setdefault(
                 canonicals[source.key].id,
@@ -393,14 +406,16 @@ def album_links(
     intake: AlbumIntake,
     canonicals: Mapping[str, Track],
     owner_ids: Mapping[str, UUID],
-) -> list[tuple[UUID, UUID]]:
-    """The ``(track, album)`` fills a batch's claims earn.
+) -> dict[UUID, UUID]:
+    """The album (value) that a batch's claims earn each track (key).
 
     Ordered by track, so two batches that fill the same tracks lock them in
     one order.
     """
-    return sorted(
-        (canonicals[claim.key].id, owner_ids[claim.identifier])
-        for claim in intake.claims
-        if claim.identifier in owner_ids
+    return dict(
+        sorted(
+            (canonicals[claim.key].id, owner_ids[claim.identifier])
+            for claim in intake.claims
+            if claim.identifier in owner_ids
+        )
     )

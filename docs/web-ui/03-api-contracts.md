@@ -947,6 +947,15 @@ POST   /artists/enrich
 - **Note**: Resolves artist identity against MusicBrainz. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
 
 ```
+POST   /albums/enrich
+       { limit?: int, refresh_older_than_days?: int = 30 }
+       → { operation_id, run_id, ... }   (long operation → SSE)
+```
+- **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
+- **Status**: ✅ Implemented (v0.12.2)
+- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. The terminal frame's `touched` carries `albums` + `operation-runs`.
+
+```
 POST   /artists/mint
        { limit?: int, dry_run?: bool = false }
        → { operation_id, run_id, ... }   (long operation → SSE)

@@ -28,7 +28,7 @@ from src.config import create_evaluation_service, get_logger
 from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
 from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track_mapping import MatchMethod
-from src.domain.matching.artist_resolution import ArtistCreditSource
+from src.domain.matching.album_resolution import AlbumSource
 from src.domain.matching.canonical_resolution import (
     Described,
     Outcome,
@@ -45,7 +45,6 @@ from src.domain.matching.canonical_resolution import (
     track_name_key,
     undecided_name_pairs,
 )
-from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.recording_identity import RecordingDescription, identity_key
 from src.domain.matching.types import evidence_number, final_score_of
@@ -714,52 +713,6 @@ def _leader_of(reuse: Reuse[str, Track]) -> str:
     return reuse.leader
 
 
-async def mint_credit_artists(
-    connector: str,
-    sources: Sequence[ArtistCreditSource],
-    canonicals: Mapping[str, Track],
-    uow: UnitOfWorkProtocol,
-    *,
-    user_id: str,
-    config: MatchingConfig,
-) -> None:
-    """Mint canonical artists from the ids the payloads carry, after the mapping write.
-
-    The walk is the unit of work's artist minter — the same one the
-    application ``ArtistResolutionService`` delegates to. Best effort under
-    its own savepoint: the tracks just resolved are the import, and an
-    artist-side failure must not cost them, so it is logged and the chunk
-    goes on. Transient contention still propagates. A batch that names no
-    connector artist, or whose canonicals have every credit linked, never
-    opens the savepoint.
-    """
-    minter = uow.get_artist_minter()
-    if not minter.needs_pass(connector, sources, canonicals):
-        return
-    try:
-        async with uow.savepoint():
-            summary = await minter.mint(
-                connector, sources, canonicals, user_id=user_id, config=config
-            )
-    except Exception as error:
-        if is_transient_contention(error):
-            raise
-        logger.error(
-            f"Artist minting failed for {len(sources)} {connector} payloads",
-            connector=connector,
-            track_count=len(sources),
-            exc_info=error,
-        )
-        return
-    if summary.created or summary.linked:
-        logger.info(
-            "artists_minted",
-            connector=connector,
-            created=summary.created,
-            credits_assigned=summary.linked,
-        )
-
-
 class LeaderNotPersistedError(LookupError):
     """A write's leader was rolled back, so there is no row for it to depend on.
 
@@ -1217,14 +1170,17 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         # Every write, held ones included: a re-encountered track heals the
         # credits an earlier pass left without ids. The payload's own credits
         # carry the ids; the canonical's line-up need not match them.
-        await mint_credit_artists(
+        await uow.mint_canonicals(
             self.connector_name,
             [
-                ArtistCreditSource(write.requested_id, self._connector_credits(write))
+                AlbumSource(
+                    write.requested_id,
+                    self._album_placement(write),
+                    self._connector_credits(write),
+                )
                 for write in writes
             ],
             canonicals,
-            uow,
             user_id=user_id,
             config=self._rules.config,
         )

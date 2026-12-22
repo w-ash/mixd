@@ -34,6 +34,7 @@ from src.infrastructure.connectors.base import BaseAPIClient
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtist,
     MusicBrainzRecording,
+    MusicBrainzRelease,
     MusicBrainzReleaseGroup,
 )
 
@@ -289,6 +290,21 @@ class MusicBrainzAPIClient(BaseAPIClient):
             f"/release-group/{mbid}",
             "artist-credits+releases+url-rels",
             MusicBrainzReleaseGroup,
+        )
+
+    async def get_release(self, mbid: str) -> MusicBrainzRelease | None:
+        """Get one release by MBID with the release group it belongs to."""
+        return await self._api_call(
+            "musicbrainz_get_release", self._get_release_impl, mbid
+        )
+
+    async def _get_release_impl(self, mbid: str) -> MusicBrainzRelease | None:
+        """Look up /release/{mbid} with ``inc=release-groups``."""
+        if not mbid:
+            return None
+
+        return await self._lookup(
+            f"/release/{mbid}", "artist-credits+release-groups", MusicBrainzRelease
         )
 
     # ── Shared request shapes ────────────────────────────────────────────

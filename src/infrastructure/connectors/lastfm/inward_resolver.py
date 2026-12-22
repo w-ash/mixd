@@ -58,7 +58,7 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.entities.track_mapping import MatchMethod
-from src.domain.matching.artist_resolution import ArtistCreditSource
+from src.domain.matching.album_resolution import AlbumSource
 from src.domain.matching.canonical_resolution import TrackResolutionRules
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.protocols import (
@@ -79,7 +79,6 @@ from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
     ReuseMetadata,
-    mint_credit_artists,
     persist_bulk_with_item_fallback,
 )
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
@@ -539,10 +538,10 @@ class LastfmInwardResolver(InwardTrackResolver):
         _ = await uow.get_connector_repository().map_tracks_to_connectors(
             self._mapping_batch(writes, canonicals)
         )
-        await self._mint_artists(writes, canonicals, uow, user_id=user_id)
+        await self._mint_canonicals(writes, canonicals, uow, user_id=user_id)
         return canonicals
 
-    async def _mint_artists(
+    async def _mint_canonicals(
         self,
         writes: Sequence[_LastfmResolvedWrite],
         canonicals: Mapping[str, Track],
@@ -550,25 +549,27 @@ class LastfmInwardResolver(InwardTrackResolver):
         *,
         user_id: str,
     ) -> None:
-        """The artists this chunk owes, after its mapping write.
+        """The artists and albums this chunk owes, after its mapping write.
 
         Last.fm's artist identifier is the name string: the mapping write
         cached its connector rows, and nothing is minted from them (a name
         is capped evidence, never identity). A cross-discovered Spotify
-        mapping carries real artist ids on its credits and mints like any
-        Spotify payload.
+        mapping carries real ids and mints like any Spotify payload.
         """
-        spotify_sources = [
-            ArtistCreditSource(write.identifier, write.spotify_mapping.credits)
+        payloads = [
+            AlbumSource(
+                write.identifier,
+                write.spotify_mapping.album,
+                write.spotify_mapping.credits,
+            )
             for write in writes
             if write.spotify_mapping is not None
         ]
-        if spotify_sources:
-            await mint_credit_artists(
+        if payloads:
+            await uow.mint_canonicals(
                 "spotify",
-                spotify_sources,
+                payloads,
                 canonicals,
-                uow,
                 user_id=user_id,
                 config=self._match_evaluation_service.config,
             )

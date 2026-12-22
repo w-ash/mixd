@@ -81,6 +81,18 @@ class AlbumTrack:
 
 
 @define(frozen=True, slots=True)
+class AlbumEdition:
+    """A service album that a canonical album is on.
+
+    ``tracks`` counts the canonical album's tracks there: none for an edition
+    that is only mapped.
+    """
+
+    record: ConnectorAlbum
+    tracks: int
+
+
+@define(frozen=True, slots=True)
 class AlbumIdentity:
     """What MusicBrainz says one canonical album is."""
 
@@ -152,6 +164,15 @@ class AlbumRepositoryProtocol(Protocol):
         OFFSET otherwise. ``query`` is a substring match on the title and on
         each credited artist name. ``artist_id`` keeps the albums credited to
         that artist.
+        """
+        ...
+
+    def find_editions(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, list[AlbumEdition]]]:
+        """The service albums that each album is mapped to or its tracks are on.
+
+        The one that holds the most of the album's tracks comes first.
         """
         ...
 
@@ -227,11 +248,11 @@ type AlbumConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
     ConnectorAlbum, Album
 ]
 
-
 __all__ = [
     "ALBUM_SORTS",
     "DEFAULT_ALBUM_SORT",
     "AlbumConnectorRepositoryProtocol",
+    "AlbumEdition",
     "AlbumIdentity",
     "AlbumListingPage",
     "AlbumRepositoryProtocol",

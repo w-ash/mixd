@@ -19,6 +19,7 @@ from src.domain.entities import ConnectorPlaylist, ConnectorTrack
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
+from src.domain.matching.album_enrichment import AlbumPayloads
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
 from src.domain.repositories.track import TrackRepositoryProtocol
 
@@ -161,6 +162,15 @@ class TidalFavoritesConnector(Protocol):
 
     async def save_favorites_count(self, count: int) -> None:
         """Refresh the cached favorites count the status probe renders."""
+        ...
+
+
+@runtime_checkable
+class AlbumPayloadConnector(Protocol):
+    """Connector that can read its service's full album objects."""
+
+    async def get_album_payloads(self, identifiers: Sequence[str]) -> AlbumPayloads:
+        """Read a batch of albums. A failed request costs only its own ids."""
         ...
 
 

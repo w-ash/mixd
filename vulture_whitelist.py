@@ -193,16 +193,6 @@ TidalErrorDocument  # JSON:API error body (error classifier detail)
 # and the consult-side consumer is the v0.13.0 re-resolution drain.
 SuccessorHook  # _shared/successor_resolution.py — dead-id successor consult protocol
 
-# --- v0.12.2 albums: ahead of the album minter ---
-AlbumMintingPlan  # album_resolution — the album minter's plan
-album_links  # album_resolution — the album minter's link step
-agreeing_release_groups  # album_resolution — the enrichment run
-convert_release_group  # musicbrainz/conversions — the enrichment run's hits and lookups
-search_release_group  # MusicBrainzAPIClient — the enrichment run
-get_release_group  # MusicBrainzAPIClient — the enrichment run
-get_albums_batched  # SpotifyAPIClient — the enrichment run
-upc  # SpotifyAlbumExternalIds — the barcode the enrichment run stores
-
 # --- v0.11.4: names whose only references vulture cannot see ---
 # Both are load-bearing and neither is reachable by static reference from src/.
 # ``resolved_track`` became visible here when the play resolvers' shared loop

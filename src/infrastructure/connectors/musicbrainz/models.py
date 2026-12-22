@@ -15,6 +15,7 @@ Endpoint coverage:
 - GET /isrc/{isrc}          → MusicBrainzRecording (via recordings[] array)
 - GET /release-group?query= → MusicBrainzReleaseGroup (via release-groups[] array)
 - GET /release-group/{mbid} → MusicBrainzReleaseGroup
+- GET /release/{mbid}       → MusicBrainzRelease
 - GET /artist?query=...     → MusicBrainzArtist (via artists[] array)
 - GET /artist/{mbid}        → MusicBrainzArtist
 """
@@ -101,9 +102,14 @@ class MusicBrainzRelease(MusicBrainzBaseModel):
 
     id: str = Field(default="")
     title: str = Field(default="")
+    # Empty when the release has none.
     barcode: str | None = Field(default=None)
     artist_credit: list[MusicBrainzArtistCredit] = Field(
         default_factory=list, alias="artist-credit"
+    )
+    # Only a release lookup states it.
+    release_group: MusicBrainzReleaseGroup | None = Field(
+        default=None, alias="release-group"
     )
 
 
