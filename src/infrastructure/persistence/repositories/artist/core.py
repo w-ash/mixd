@@ -28,6 +28,7 @@ from sqlalchemy import (
     String,
     Subquery,
     column as sa_column,
+    delete,
     func,
     or_,
     select,
@@ -362,6 +363,17 @@ class ArtistRepository(BaseRepository[DBArtist, Artist]):
         )
         saved = {row.id: row for row in result.scalars().all()}
         return [await self.mapper.to_domain(saved[artist.id]) for artist in artists]
+
+    @db_operation("delete_artists")
+    async def delete_artists(self, artist_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Delete a batch of canonical artists in one statement."""
+        if not artist_ids:
+            return
+        await self.session.execute(
+            delete(DBArtist).where(
+                DBArtist.id.in_(artist_ids), DBArtist.user_id == user_id
+            )
+        )
 
     @db_operation("set_identity")
     async def set_identity(

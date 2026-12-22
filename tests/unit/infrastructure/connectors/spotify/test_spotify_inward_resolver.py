@@ -34,6 +34,7 @@ from src.infrastructure.connectors.spotify.models import (
 )
 from tests.fixtures import (
     attach_artist_alias_repo,
+    attach_artist_minter,
     attach_match_review_repo,
     attach_resolution_recorder,
     make_spotify_track,
@@ -47,6 +48,7 @@ def _make_uow_with_repos():
     attach_resolution_recorder(uow)
     _ = attach_artist_alias_repo(uow)
     _ = attach_match_review_repo(uow)
+    _ = attach_artist_minter(uow)
     track_repo = AsyncMock()
     track_repo.save_track.return_value = make_track(1)
     track_repo.find_tracks_by_title_artist.return_value = {}

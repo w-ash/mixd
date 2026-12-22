@@ -8,7 +8,7 @@ reviews — and nothing else: every decision is the planner's
 seam that only persists what it is handed.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from attrs import Factory, define, evolve
@@ -154,14 +154,11 @@ class TrackResolutionService:
 
         pending = [identifier for identifier in payloads if identifier not in resolved]
         if not pending:
-            # Still worth a minting pass when a credit is unlinked: a
-            # re-encountered track heals the credits an earlier import (or
-            # the backfill) left without ids. Fully linked, there is nothing
-            # to assign, so the batch never touches the artist repositories.
-            if _has_unlinked_credit(resolved.values()):
-                await self._mint_artists(
-                    connector, payloads, resolved, uow, user_id=user_id
-                )
+            # Still worth a minting pass: a re-encountered track heals the
+            # credits an earlier import (or the backfill) left without ids.
+            await self._mint_artists(
+                connector, payloads, resolved, uow, user_id=user_id
+            )
             return [resolved[t.connector_track_identifier] for t in tracks]
 
         plan = await self._plan(pending, payloads, uow, user_id=user_id)
@@ -293,13 +290,17 @@ class TrackResolutionService:
         Under its own savepoint and best effort: the tracks just resolved
         are the import, and an artist-side failure must not cost them, so
         it is logged and the batch goes on. Transient contention still
-        propagates — the caller's retry policy owns that.
+        propagates — the caller's retry policy owns that. A batch with
+        nothing to mint never opens the savepoint.
         """
+        tracks = list(payloads.values())
+        if not self.artists.needs_pass(connector, tracks, uow, canonicals=resolved):
+            return
         try:
             async with uow.savepoint():
                 summary = await self.artists.ingest(
                     connector,
-                    list(payloads.values()),
+                    tracks,
                     uow,
                     user_id=user_id,
                     canonicals=resolved,
@@ -318,9 +319,9 @@ class TrackResolutionService:
             logger.info(
                 "artists_minted",
                 connector=connector,
-                created=summary.artists_created,
-                reused=summary.artists_reused,
-                credits_assigned=summary.credits_assigned,
+                created=summary.created,
+                reused=summary.reused,
+                credits_assigned=summary.linked,
             )
 
     async def ingest_isolating(
@@ -441,7 +442,9 @@ class TrackResolutionService:
             )
         pairs = undecided_name_pairs(described, strong_owners=isrc_owners)
         found = (
-            await track_repo.find_tracks_by_title_artist(pairs, user_id=user_id)
+            await track_repo.find_tracks_by_title_artist(
+                pairs, user_id=user_id, with_credits=True
+            )
             if pairs
             else {}
         )
@@ -472,11 +475,6 @@ def _backfill(owner: Track, payload: ConnectorTrack) -> Track | None:
     if owner.release_date is None and payload.release_date is not None:
         changes["release_date"] = payload.release_date
     return evolve(owner, **changes) if changes else None
-
-
-def _has_unlinked_credit(tracks: Iterable[Track]) -> bool:
-    """Whether any canonical credit still lacks an ``artist_id``."""
-    return any(credit.artist_id is None for track in tracks for credit in track.artists)
 
 
 def _backfills(

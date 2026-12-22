@@ -66,7 +66,7 @@ from src.domain.repositories.workflow import (
     WorkflowRunRepositoryProtocol,
     WorkflowVersionRepositoryProtocol,
 )
-from src.infrastructure.persistence.artist_minting import ArtistMinter
+from src.infrastructure.persistence.artist_minting import artist_minter
 from src.infrastructure.persistence.repositories.artist.aliases import (
     ArtistAliasRepository,
 )
@@ -236,7 +236,7 @@ class DatabaseUnitOfWork:
 
     def get_artist_minter(self) -> ArtistMinterProtocol:
         """Get the import-path artist minting walk over this unit of work."""
-        return ArtistMinter(self)
+        return artist_minter(self)
 
     def get_checkpoint_repository(self) -> CheckpointRepositoryProtocol:
         """Get checkpoint repository using this unit of work's transaction."""

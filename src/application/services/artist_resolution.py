@@ -15,7 +15,7 @@ from src.config import create_matching_config
 from src.domain.entities import ConnectorTrack, Track
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.config import MatchingConfig
-from src.domain.repositories.artist import ArtistMintSummary
+from src.domain.repositories.minting import MintSummary
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -29,6 +29,19 @@ class ArtistResolutionService:
 
     evaluator_config: MatchingConfig = Factory(create_matching_config)
 
+    def needs_pass(
+        self,
+        connector: str,
+        tracks: Sequence[ConnectorTrack],
+        uow: UnitOfWorkProtocol,
+        *,
+        canonicals: Mapping[str, Track],
+    ) -> bool:
+        """Whether any payload names an artist its canonical still lacks."""
+        return uow.get_artist_minter().needs_pass(
+            connector, _credit_sources(tracks), canonicals
+        )
+
     async def ingest(
         self,
         connector: str,
@@ -37,7 +50,7 @@ class ArtistResolutionService:
         *,
         user_id: str,
         canonicals: Mapping[str, Track],
-    ) -> ArtistMintSummary:
+    ) -> MintSummary:
         """Mint from a batch of connector payloads.
 
         ``canonicals`` maps each payload's connector track identifier to the
@@ -45,34 +58,20 @@ class ArtistResolutionService:
         can be filled on it. Runs inside the caller's transaction; the
         caller commits.
         """
-        return await self.mint(
-            connector,
-            [
-                ArtistCreditSource(track.connector_track_identifier, track.artists)
-                for track in tracks
-            ],
-            uow,
-            user_id=user_id,
-            canonicals=canonicals,
-        )
-
-    async def mint(
-        self,
-        connector: str,
-        sources: Sequence[ArtistCreditSource],
-        uow: UnitOfWorkProtocol,
-        *,
-        user_id: str,
-        canonicals: Mapping[str, Track],
-    ) -> ArtistMintSummary:
-        """Mint from credit sources through the unit of work's artist minter."""
         return await uow.get_artist_minter().mint(
             connector,
-            sources,
+            _credit_sources(tracks),
             canonicals,
             user_id=user_id,
             config=self.evaluator_config,
         )
+
+
+def _credit_sources(tracks: Sequence[ConnectorTrack]) -> list[ArtistCreditSource]:
+    return [
+        ArtistCreditSource(track.connector_track_identifier, track.artists)
+        for track in tracks
+    ]
 
 
 __all__ = ["ArtistResolutionService"]

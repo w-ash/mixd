@@ -165,6 +165,7 @@ class TestAlreadyMapped:
             version=1,
         )
         uow = _uow(existing={(CONNECTOR, "sp_1"): canonical})
+        uow.get_artist_minter().needs_pass.return_value = True
 
         _ = await _service().ingest(
             CONNECTOR, [_payload("sp_1")], uow, user_id=TEST_USER_ID

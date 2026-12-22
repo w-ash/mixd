@@ -177,6 +177,43 @@ class TestMintFromStoredCredits:
             await unlinked_credits(db_session, user_id),
         )
 
+    async def test_a_track_on_two_services_mints_its_artist_once(self, db_session):
+        """The first service's pass links the credit the second one also names."""
+        user_id = TEST_USER_ID
+        uow = get_unit_of_work(db_session)
+        (track,) = await uow.get_track_repository().save_tracks([
+            Track(
+                title="Odessa",
+                artists=(ArtistCredit(credited_name="Caribou"),),
+                user_id=user_id,
+            )
+        ])
+        _ = await uow.get_connector_repository().map_tracks_to_connectors([
+            ConnectorMappingSpec(
+                track=track,
+                connector=connector,
+                connector_id=f"{connector}-{user_id}",
+                match_method="direct",
+                confidence=95,
+                credits=(
+                    ConnectorArtistCredit(
+                        credited_name="Caribou",
+                        connector_artist_identifier=f"{connector}-artist-{user_id}",
+                    ),
+                ),
+                primary=True,
+            )
+            for connector in ("spotify", "tidal")
+        ])
+
+        result = await MintArtistsUseCase().execute(
+            MintArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+        )
+
+        assert result.result.summary_metrics.get("artists_created") == 1
+        assert await count(db_session, DBArtist, DBArtist.user_id == user_id) == 1
+        assert await unlinked_credits(db_session, user_id) == 0
+
     async def test_limit_stops_short_and_the_next_run_finishes(self, db_session):
         user_id = TEST_USER_ID
         _ = await seed_library(db_session, user_id, size=4)

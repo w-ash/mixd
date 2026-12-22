@@ -1,6 +1,6 @@
 """``ArtistResolutionService``: sources the payloads and delegates the walk.
 
-The walk itself is ``ArtistMinter``'s (tested in infrastructure); here the
+The walk itself is the shared ``Minter``'s (tested in infrastructure); here the
 question is what the service hands the unit of work's minter.
 """
 
@@ -14,7 +14,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
-from src.domain.repositories.artist import ArtistMintSummary
+from src.domain.repositories.minting import MintSummary
 from tests.fixtures import TEST_USER_ID, make_mock_uow
 
 CONFIG = create_matching_config()
@@ -37,7 +37,7 @@ def _payload(identifier: str, *credits: tuple[str, str | None]) -> ConnectorTrac
 
 class TestIngest:
     async def test_hands_each_payloads_credits_to_the_minter(self):
-        summary = ArtistMintSummary(artists_created=1)
+        summary = MintSummary(created=1)
         uow = make_mock_uow()
         uow.get_artist_minter().mint.return_value = summary
         canonical = Track(

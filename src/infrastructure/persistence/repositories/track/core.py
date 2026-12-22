@@ -1,7 +1,7 @@
 """Core track repository implementation for basic track operations."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, NamedTuple, cast
 from uuid import UUID, uuid7
@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.interfaces import ORMOption
+from sqlalchemy.orm.util import identity_key
 
 from src.config import get_logger
 from src.domain.entities import Track
@@ -756,7 +757,23 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             )
             .execution_options(synchronize_session=False)
         )
+        self._expire_credits(track_id for track_id, _, _ in assignments)
         return rows_affected(result)
+
+    def _expire_credits(self, track_ids: Iterable[UUID]) -> None:
+        """Drop the in-session credits of these tracks after a Core write.
+
+        A track this session already loaded would otherwise answer the next
+        read with the ``artist_id`` values from before the write.
+        """
+        session = self.session.sync_session
+        for track_id in set(track_ids):
+            db_track = session.identity_map.get(identity_key(DBTrack, track_id))
+            if db_track is None:
+                continue
+            for credit in db_track.loaded_list(DBTrack.artist_credits, DBTrackArtist):
+                session.expire(credit)
+            session.expire(db_track, ["artist_credits"])
 
     @db_operation("fill_blank_metadata")
     async def fill_blank_metadata(self, fills: Sequence[Track]) -> list[Track]:
@@ -1579,6 +1596,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         *,
         user_id: str,
         artist_equivalence: ArtistEquivalence = EMPTY_EQUIVALENCE,
+        with_credits: bool = False,
     ) -> dict[tuple[str, str], Track]:
         """Find existing tracks matching (title, first_artist) pairs.
 
@@ -1607,6 +1625,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         Args:
             pairs: List of (title, first_artist_name) tuples to search for.
             artist_equivalence: The batch's alias groups.
+            with_credits: Give each credit its ``artist_id``. Without it, the
+                credits are the stored names only.
 
         Returns:
             Dict keyed by lowercased (title, artist) → Track.
@@ -1631,11 +1651,12 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                 for alias in aliases:
                     by_alias.setdefault((title_variant, alias), []).append(lower_key)
 
-        result = await self.session.execute(
-            build_title_artist_probe(
-                list(dict.fromkeys([*exact, *by_alias])), user_id=user_id
-            )
+        probe = build_title_artist_probe(
+            list(dict.fromkeys([*exact, *by_alias])), user_id=user_id
         )
+        if with_credits:
+            probe = probe.options(CREDIT_LOADER)
+        result = await self.session.execute(probe)
         rows = result.scalars().all()
 
         mapped: dict[UUID, Track] = {}

@@ -368,6 +368,7 @@ class TrackRepositoryProtocol(Protocol):
         *,
         user_id: str,
         artist_equivalence: ArtistEquivalence = EMPTY_EQUIVALENCE,
+        with_credits: bool = False,
     ) -> Awaitable[dict[tuple[str, str], Track]]:
         """Find existing tracks by (title, first_artist) pairs (case-insensitive).
 
@@ -376,6 +377,8 @@ class TrackRepositoryProtocol(Protocol):
             artist_equivalence: The batch's alias groups. A pair no track
                 answers under its own artist spelling also matches a track
                 credited to another name in its artist's group.
+            with_credits: Give each credit its ``artist_id``. Without it, the
+                credits are the stored names only.
 
         Returns:
             Dict keyed by lowercased (title, artist) → Track.

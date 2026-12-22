@@ -25,14 +25,9 @@ from uuid import UUID, uuid4
 import pytest
 from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import (
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.repositories.mapping import MappingAssertion
-from src.infrastructure.persistence.database.db_connection import create_session_factory
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistMapping,
@@ -41,14 +36,13 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackMapping,
 )
-from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.artist.connector import (
     ArtistMappingRepository,
 )
 from src.infrastructure.persistence.repositories.track.connector import (
     TrackMappingRepository,
 )
-from tests.integration.lock_probe import wait_until_blocked
+from tests.integration.lock_probe import racing_sessions, wait_until_blocked
 
 pytestmark = pytest.mark.slow
 
@@ -60,13 +54,8 @@ async def concurrent_sessions(
     postgres_url: str,
     empty_database: None,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """A factory whose sessions really do run in separate transactions."""
-    engine = create_async_engine(postgres_url)
-    try:
-        with user_context(_USER):
-            yield create_session_factory(engine)
-    finally:
-        await engine.dispose()
+    async with racing_sessions(postgres_url, user_id=_USER) as factory:
+        yield factory
 
 
 async def _seed(

@@ -30,14 +30,13 @@ from src.domain.entities.artist import (
     ConnectorArtist,
 )
 from src.domain.entities.shared import SortKey
-from src.domain.entities.track import Track
 from src.domain.matching.artist_equivalence import ArtistEquivalence
 from src.domain.matching.artist_resolution import ArtistCreditSource
-from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.connector_record import (
     ConnectorRecordRepositoryProtocol,
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
+from src.domain.repositories.minting import MinterProtocol
 
 type ArtistSortBy = Literal[
     "name_asc",
@@ -112,6 +111,12 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
+    def delete_artists(
+        self, artist_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[None]:
+        """Delete a batch of canonical artists. Their mappings and favorites go too."""
+        ...
+
     def list_artists(
         self,
         *,
@@ -172,48 +177,7 @@ type ArtistConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
     ConnectorArtist, Artist
 ]
 
-
-@define(frozen=True, slots=True)
-class ArtistMintSummary:
-    """What one minting pass wrote, for the caller's log line.
-
-    Connector-artist rows are not counted here: the connector-track writer
-    stores them with the credits, before the minter runs.
-    """
-
-    artists_created: int = 0
-    artists_reused: int = 0
-    credits_assigned: int = 0
-
-    @property
-    def empty(self) -> bool:
-        return self == ArtistMintSummary()
-
-
-class ArtistMinterProtocol(Protocol):
-    """The import-path artist minting walk, one home for both its callers.
-
-    Every decision is the domain's (``domain.matching.artist_resolution``);
-    the minter does the repository calls in the order ``ArtistWrites`` lists
-    them, inside the caller's transaction, and never touches the network.
-    """
-
-    def mint(
-        self,
-        connector: str,
-        sources: Sequence[ArtistCreditSource],
-        canonicals: Mapping[str, Track],
-        *,
-        user_id: str,
-        config: MatchingConfig,
-    ) -> Awaitable[ArtistMintSummary]:
-        """Read the connector records, probe owners, plan, and persist the writes.
-
-        ``canonicals`` maps each source's key to the canonical track it
-        resolved to, so the credits that named an artist can be filled on it.
-        ``config`` prices every planner decision.
-        """
-        ...
+type ArtistMinterProtocol = MinterProtocol[ArtistCreditSource]
 
 
 class ArtistFavoriteRepositoryProtocol(Protocol):
@@ -293,7 +257,6 @@ __all__ = [
     "ArtistFavoriteRepositoryProtocol",
     "ArtistIdentity",
     "ArtistListingPage",
-    "ArtistMintSummary",
     "ArtistMinterProtocol",
     "ArtistRepositoryProtocol",
     "ArtistSortBy",

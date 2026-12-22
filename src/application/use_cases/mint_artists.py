@@ -41,7 +41,7 @@ from src.domain.entities.progress import (
 )
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.config import MatchingConfig
-from src.domain.repositories.artist import ArtistMinterProtocol, ArtistMintSummary
+from src.domain.repositories.minting import MintSummary
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -84,10 +84,10 @@ class _Tally:
     # says what a real run would have to work with.
     available: int = 0
 
-    def add(self, summary: ArtistMintSummary) -> None:
-        self.created += summary.artists_created
-        self.reused += summary.artists_reused
-        self.linked += summary.credits_assigned
+    def add(self, summary: MintSummary) -> None:
+        self.created += summary.created
+        self.reused += summary.reused
+        self.linked += summary.linked
 
 
 @define(slots=True)
@@ -111,7 +111,6 @@ class MintArtistsUseCase:
 
         async with uow:
             connectors = uow.get_connector_repository()
-            minter = uow.get_artist_minter()
 
             candidates = await connectors.count_unlinked_credit_sources(
                 user_id=command.user_id
@@ -143,7 +142,7 @@ class MintArtistsUseCase:
                         tally.available += _identified_credits(sources)
                     else:
                         await self._mint_page(
-                            sources, minter, tally, command=command, config=config
+                            sources, uow, tally, command=command, config=config
                         )
                         await commit_batch(uow)
 
@@ -176,7 +175,7 @@ class MintArtistsUseCase:
     async def _mint_page(
         self,
         sources: Sequence[tuple[Track, ConnectorTrack]],
-        minter: ArtistMinterProtocol,
+        uow: UnitOfWorkProtocol,
         tally: _Tally,
         *,
         command: MintArtistsCommand,
@@ -189,15 +188,24 @@ class MintArtistsUseCase:
         the payload's own identifier: two canonicals live-mapped to the same
         payload can only fill the first, which is the same arbitration the
         import path makes.
+
+        Each call reads its tracks again: a track with payloads on two
+        services had its credits linked by the first one's call.
         """
+        minter = uow.get_artist_minter()
+        track_repo = uow.get_track_repository()
         for connector, group in _by_connector(sources).items():
+            current = await track_repo.find_tracks_by_ids(
+                [track.id for track, _ in group], with_credits=True
+            )
             credits: list[ArtistCreditSource] = []
             canonicals: dict[str, Track] = {}
             for track, payload in group:
                 key = payload.connector_track_identifier
-                if key in canonicals:
+                fresh = current.get(track.id)
+                if fresh is None or key in canonicals:
                     continue
-                canonicals[key] = track
+                canonicals[key] = fresh
                 credits.append(ArtistCreditSource(key, payload.artists))
             summary = await minter.mint(
                 connector,

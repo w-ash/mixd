@@ -28,10 +28,7 @@ from src.config import create_evaluation_service, get_logger
 from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
 from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track_mapping import MatchMethod
-from src.domain.matching.artist_resolution import (
-    ArtistCreditSource,
-    credited_artists,
-)
+from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.canonical_resolution import (
     Described,
     Outcome,
@@ -728,18 +725,20 @@ async def mint_credit_artists(
 ) -> None:
     """Mint canonical artists from the ids the payloads carry, after the mapping write.
 
-    The walk is the unit of work's ``ArtistMinter`` — the same one the
+    The walk is the unit of work's artist minter — the same one the
     application ``ArtistResolutionService`` delegates to. Best effort under
     its own savepoint: the tracks just resolved are the import, and an
     artist-side failure must not cost them, so it is logged and the chunk
     goes on. Transient contention still propagates. A batch that names no
-    connector artist never opens the savepoint.
+    connector artist, or whose canonicals have every credit linked, never
+    opens the savepoint.
     """
-    if not credited_artists(connector, sources).claims:
+    minter = uow.get_artist_minter()
+    if not minter.needs_pass(connector, sources, canonicals):
         return
     try:
         async with uow.savepoint():
-            summary = await uow.get_artist_minter().mint(
+            summary = await minter.mint(
                 connector, sources, canonicals, user_id=user_id, config=config
             )
     except Exception as error:
@@ -752,12 +751,12 @@ async def mint_credit_artists(
             exc_info=error,
         )
         return
-    if summary.artists_created or summary.credits_assigned:
+    if summary.created or summary.linked:
         logger.info(
             "artists_minted",
             connector=connector,
-            created=summary.artists_created,
-            credits_assigned=summary.credits_assigned,
+            created=summary.created,
+            credits_assigned=summary.linked,
         )
 
 
@@ -1059,7 +1058,9 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
             described, held_owners=held, strong_owners=isrc_owners
         )
         found = (
-            await track_repo.find_tracks_by_title_artist(pairs, user_id=user_id)
+            await track_repo.find_tracks_by_title_artist(
+                pairs, user_id=user_id, with_credits=True
+            )
             if pairs
             else {}
         )

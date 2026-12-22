@@ -1,12 +1,9 @@
 """Is a credited artist an existing canonical artist, or a new one?
 
-The artist instantiation of ``plan_resolution``, plus the pure halves of
-the import-path minter around it: reading the connector credits a payload
-carries into the claims the planner decides (``credited_artists``), and
-turning the planner's outcomes into the rows the batch persists
-(``artist_writes``). The two callers — the application ingest service and
-the connector inward resolvers — do the repository calls in between and
-nothing else, so every identity decision is made here, once.
+The artist rules for ``plan_resolution``, and the artist half of the shared
+minting walk (``domain.matching.minting``): reading the connector credits a
+payload carries into the claims the planner decides (``credited_artists``),
+and turning its decisions into credit fills (``credit_links``).
 
 Import mints from the ids it already holds and never from a name: a
 description is filed only under a connector artist id (``strong_id``) and
@@ -18,7 +15,6 @@ operation to resolve with alias evidence.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
 from typing import Final
 from uuid import UUID
 
@@ -29,10 +25,7 @@ from src.domain.entities.track import ConnectorArtistCredit, Track
 from src.domain.matching.artist_confidence import calculate_artist_confidence
 from src.domain.matching.canonical_resolution import (
     Described,
-    Outcome,
     ResolutionEvidence,
-    creation_of,
-    plan_resolution,
 )
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
@@ -120,23 +113,8 @@ class ArtistResolutionRules:
         )
 
 
-def plan_artist_resolution[TKey](
-    descriptions: Sequence[Described[TKey, ArtistDescription]],
-    *,
-    strong_owners: Mapping[str, Artist],
-    config: MatchingConfig,
-) -> dict[TKey, Outcome[TKey, Artist]]:
-    """``plan_resolution`` under the artist rules: strong id or creation, no names."""
-    return plan_resolution(
-        descriptions,
-        strong_owners=strong_owners,
-        name_owners={},
-        rules=ArtistResolutionRules(config),
-    )
-
-
 # ---------------------------------------------------------------------------
-# The import-path minter's pure halves
+# The import-path minter's artist half
 # ---------------------------------------------------------------------------
 
 
@@ -235,76 +213,85 @@ def credited_artists(
 
 
 @define(frozen=True, slots=True)
-class ArtistWrites:
-    """Everything a decided batch persists, in the order it persists it.
+class ArtistMintingPlan:
+    """The artist :class:`~src.domain.matching.minting.MintingPlan`."""
 
-    Only creations assert a mapping: a reused artist was found *through* its
-    live mapping, so there is nothing to claim. ``reused`` names those artists
-    for the freshness touch instead.
-    """
+    def outstanding(
+        self, source: ArtistCreditSource, canonical: Track
+    ) -> ArtistCreditSource | None:
+        """The source without the credits the canonical has already linked.
 
-    artists: tuple[Artist, ...]
-    mapping_rows: tuple[Mapping[str, object], ...]
-    assignments: tuple[tuple[UUID, int, UUID], ...]
-    reused: tuple[UUID, ...]
+        By name, as the credits are filled. A name credited twice stays while
+        either credit is unlinked.
+        """
+        unlinked = {
+            normalize_for_comparison(credit.credited_name)
+            for credit in canonical.artists
+            if credit.artist_id is None
+        }
+        if not unlinked:
+            return None
+        settled = {
+            normalize_for_comparison(credit.credited_name)
+            for credit in canonical.artists
+        } - unlinked
+        return ArtistCreditSource(
+            source.key,
+            tuple(
+                credit
+                for credit in source.credits
+                if normalize_for_comparison(credit.credited_name) not in settled
+            ),
+        )
+
+    def intake(
+        self, connector: str, sources: Sequence[ArtistCreditSource]
+    ) -> ArtistIntake:
+        """The credits that name a connector artist."""
+        return credited_artists(connector, sources)
+
+    def describe(
+        self, intake: ArtistIntake, stored: Mapping[str, ConnectorArtist]
+    ) -> list[Described[str, ArtistDescription]]:
+        """The claimed identifiers that have a stored record."""
+        return intake.described(stored)
+
+    def rules(self, config: MatchingConfig) -> ArtistResolutionRules:
+        """A connector artist id decides; a name never does."""
+        return ArtistResolutionRules(config)
+
+    def create(
+        self, description: ArtistDescription, record: ConnectorArtist, *, user_id: str
+    ) -> Artist:
+        """An artist under the name the batch first credits the id with."""
+        del record
+        return Artist(name=description.name, user_id=user_id)
+
+    def mapping_ends(
+        self, entity: Artist, record: ConnectorArtist
+    ) -> Mapping[str, UUID]:
+        """The ``artist_mappings`` columns."""
+        return {"artist_id": entity.id, "connector_artist_id": record.id}
 
 
-def artist_writes(
-    plan: Mapping[str, Outcome[str, Artist]],
+def credit_links(
     intake: ArtistIntake,
-    stored: Mapping[str, ConnectorArtist],
     canonicals: Mapping[str, Track],
-    *,
-    connector: str,
-    user_id: str,
-    now: datetime,
-) -> ArtistWrites:
-    """The rows a plan persists: new artists, their mappings, and credit fills.
+    owner_ids: Mapping[str, UUID],
+) -> list[tuple[UUID, int, UUID]]:
+    """The ``(track, position, artist)`` fills a batch's claims earn.
 
-    A credit is filled on the canonical track its payload resolved to — by
-    credited name, not by payload position, because a reused canonical's
-    line-up need not be the payload's — and only where the canonical's
-    credit has no artist yet.
+    A credit is filled on the canonical track its payload resolved to, by
+    credited name and not by payload position: a reused canonical's line-up
+    need not be the payload's. Only a credit without an artist is filled. Rows
+    are ordered by track and position, so two batches that fill the same
+    credits lock them in one order.
     """
-    names = intake.names
-    artist_of: dict[str, Artist] = {}
-    created: list[Artist] = []
-    reused: dict[UUID, None] = {}
-    mapping_rows: list[Mapping[str, object]] = []
-    for identifier, outcome in plan.items():
-        if outcome.kind == "reuse":
-            artist = (
-                outcome.canonical
-                if outcome.canonical is not None
-                else artist_of[_leader_of(outcome.leader)]
-            )
-            if outcome.canonical is not None:
-                reused[artist.id] = None
-            artist_of[identifier] = artist
-            continue
-        create = creation_of(outcome)
-        if create is None:  # pragma: no cover - every non-reuse outcome creates
-            raise ValueError("an outcome that is not a reuse creates")
-        artist = Artist(name=names[identifier], user_id=user_id)
-        artist_of[identifier] = artist
-        created.append(artist)
-        mapping_rows.append({
-            "user_id": user_id,
-            "artist_id": artist.id,
-            "connector_artist_id": stored[identifier].id,
-            "connector_name": connector,
-            "match_method": create.evidence.method,
-            "confidence": create.evidence.confidence,
-            "confidence_evidence": create.evidence.evidence,
-            "origin": "automatic",
-            "last_seen_at": now,
-        })
-
-    assignments: dict[tuple[UUID, int], UUID] = {}
+    links: dict[tuple[UUID, int], UUID] = {}
     for claim in intake.claims:
-        artist = artist_of.get(claim.identifier)
+        artist_id = owner_ids.get(claim.identifier)
         canonical = canonicals.get(claim.key)
-        if artist is None or canonical is None:
+        if artist_id is None or canonical is None:
             continue
         wanted = normalize_for_comparison(claim.credited_name)
         for position, credit in enumerate(canonical.artists):
@@ -312,22 +299,11 @@ def artist_writes(
                 continue
             if normalize_for_comparison(credit.credited_name) != wanted:
                 continue
-            assignments.setdefault((canonical.id, position), artist.id)
-    return ArtistWrites(
-        artists=tuple(created),
-        mapping_rows=tuple(mapping_rows),
-        assignments=tuple(
-            (track_id, position, artist_id)
-            for (track_id, position), artist_id in assignments.items()
-        ),
-        reused=tuple(reused),
-    )
-
-
-def _leader_of(leader: str | None) -> str:
-    if leader is None:
-        raise ValueError("Reuse names neither a canonical nor a leader")
-    return leader
+            _ = links.setdefault((canonical.id, position), artist_id)
+    return [
+        (track_id, position, artist_id)
+        for (track_id, position), artist_id in sorted(links.items())
+    ]
 
 
 __all__ = [
@@ -335,11 +311,10 @@ __all__ = [
     "ArtistCreditSource",
     "ArtistDescription",
     "ArtistIntake",
+    "ArtistMintingPlan",
     "ArtistResolutionRules",
-    "ArtistWrites",
     "CreditClaim",
     "artist_identity_key",
-    "artist_writes",
+    "credit_links",
     "credited_artists",
-    "plan_artist_resolution",
 ]

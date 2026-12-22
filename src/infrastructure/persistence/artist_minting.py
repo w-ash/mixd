@@ -1,107 +1,75 @@
-"""The import-path artist minting walk: connector ids → canonical artists.
+"""The artist minter: the shared minting walk over the artist plan and port.
 
-Every connector track ingested carries the service's own artist ids on its
-credits, and the connector-track writer has already stored the
-``connector_artists`` records they name. This walk reads those records back,
-mints canonical ``artists`` where none holds the id yet, the mappings that
-say so, and the ``track_artists.artist_id`` fills on the credits that named
-them. Same transaction as the track write, zero network, and every decision
-the domain's (``domain.matching.artist_resolution``): the minter does the
-repository calls in the order ``ArtistWrites`` lists them.
-
-One home for both callers — the application ``ArtistResolutionService`` and
-the connector inward resolvers — reached through ``uow.get_artist_minter()``.
+Reached through ``uow.get_artist_minter()`` by both import paths and by the
+``mint_artists`` operation.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from uuid import UUID
 
 from attrs import define
 
 from src.domain.entities import Track
+from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.matching.artist_resolution import (
     ArtistCreditSource,
-    artist_writes,
-    credited_artists,
-    plan_artist_resolution,
+    ArtistIntake,
+    ArtistMintingPlan,
+    credit_links,
 )
-from src.domain.matching.config import MatchingConfig
-from src.domain.repositories.artist import ArtistMintSummary
+from src.domain.repositories.artist import ArtistConnectorRepositoryProtocol
+from src.domain.repositories.minting import MinterProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.infrastructure.persistence.repositories._shared.minting import Minter
 
 
 @define(frozen=True, slots=True)
-class ArtistMinter:
-    """Mint canonical artists from connector ids through the unit of work's repositories."""
+class ArtistMintingPort:
+    """The artist writes, through the unit of work's repositories."""
 
     uow: UnitOfWorkProtocol
 
-    async def mint(
+    @property
+    def records(self) -> ArtistConnectorRepositoryProtocol:
+        """The connector-artist cache and the artist mappings."""
+        return self.uow.get_artist_connector_repository()
+
+    async def save(self, entities: Sequence[Artist]) -> list[Artist]:
+        """Insert the new artists."""
+        return await self.uow.get_artist_repository().save_artists(entities)
+
+    async def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Delete artists whose claim was refused."""
+        await self.uow.get_artist_repository().delete_artists(
+            entity_ids, user_id=user_id
+        )
+
+    async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Move ``updated_at`` on the reused artists."""
+        await self.uow.get_artist_repository().touch(list(entity_ids), user_id=user_id)
+
+    async def link(
         self,
-        connector: str,
-        sources: Sequence[ArtistCreditSource],
+        intake: ArtistIntake,
         canonicals: Mapping[str, Track],
+        owner_ids: Mapping[str, UUID],
+        stored: Mapping[str, ConnectorArtist],
         *,
         user_id: str,
-        config: MatchingConfig,
-    ) -> ArtistMintSummary:
-        """Read the connector records, probe owners, plan, and persist the writes.
-
-        Order matters and is the domain's: the stored connector rows first
-        (their ids are the strong ids), then the owner probe, the planner,
-        the new artists, their mappings (with primaries elected and the
-        accept events recorded), the credit fills, and last the freshness
-        touch on every artist reused. Runs inside the caller's transaction.
-        """
-        intake = credited_artists(connector, sources)
-        if not intake.claims:
-            return ArtistMintSummary()
-
-        artist_connectors = self.uow.get_artist_connector_repository()
-        stored = await artist_connectors.find_records(connector, intake.identifiers)
-        described = intake.described(stored)
-        if not described:
-            return ArtistMintSummary()
-
-        owners = await artist_connectors.find_owners_by_record_ids(
-            [stored[item.key].id for item in described], user_id=user_id
-        )
-        plan = plan_artist_resolution(
-            described,
-            strong_owners={str(row_id): artist for row_id, artist in owners.items()},
-            config=config,
-        )
-        writes = artist_writes(
-            plan,
-            intake,
-            stored,
-            canonicals,
-            connector=connector,
-            user_id=user_id,
-            now=datetime.now(UTC),
-        )
-
-        artist_repo = self.uow.get_artist_repository()
-        if writes.artists:
-            _ = await artist_repo.save_artists(list(writes.artists))
-        if writes.mapping_rows:
-            _ = await artist_connectors.claim_mappings(writes.mapping_rows)
-        assigned = 0
-        if writes.assignments:
-            assigned = await self.uow.get_track_repository().set_credit_artist_ids(
-                list(writes.assignments), user_id=user_id
-            )
-        if writes.reused:
-            await artist_repo.touch(list(writes.reused), user_id=user_id)
-        if owners:
-            await artist_connectors.touch_last_seen(
-                connector, list(owners), user_id=user_id
-            )
-        return ArtistMintSummary(
-            artists_created=len(writes.artists),
-            artists_reused=len(writes.reused),
-            credits_assigned=assigned,
+    ) -> int:
+        """Fill ``track_artists.artist_id`` on the credits that name the artists."""
+        del stored
+        links = credit_links(intake, canonicals, owner_ids)
+        if not links:
+            return 0
+        return await self.uow.get_track_repository().set_credit_artist_ids(
+            links, user_id=user_id
         )
 
 
-__all__ = ["ArtistMinter"]
+def artist_minter(uow: UnitOfWorkProtocol) -> MinterProtocol[ArtistCreditSource]:
+    """The artist instantiation of the minting walk."""
+    return Minter(ArtistMintingPlan(), ArtistMintingPort(uow))
+
+
+__all__ = ["artist_minter"]

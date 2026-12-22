@@ -12,7 +12,7 @@ from src.application.use_cases.mint_artists import (
     MintArtistsCommand,
     MintArtistsUseCase,
 )
-from src.domain.repositories.artist import ArtistMintSummary
+from src.domain.repositories.minting import MintSummary
 from tests.fixtures import (
     TEST_USER_ID,
     make_connector_track,
@@ -43,6 +43,10 @@ def make_uow(pages: list[list[tuple[object, object]]], **overrides):
     repo.list_unlinked_credit_sources = AsyncMock(side_effect=[*pages, []])
     uow = make_mock_uow(connector_repo=repo, **overrides)
     uow.commit_batch = AsyncMock()
+    # The minting pass reads each group's tracks back before it mints.
+    uow.get_track_repository().find_tracks_by_ids.return_value = {
+        track.id: track for page in pages for track, _ in page
+    }
     return uow, repo
 
 
@@ -105,8 +109,8 @@ class TestPaging:
         uow, _ = make_uow([[make_pair(0)], [make_pair(1)]])
         minter = uow.get_artist_minter.return_value
         minter.mint.side_effect = [
-            ArtistMintSummary(artists_created=2, artists_reused=1, credits_assigned=3),
-            ArtistMintSummary(artists_created=1, artists_reused=2, credits_assigned=2),
+            MintSummary(created=2, reused=1, linked=3),
+            MintSummary(created=1, reused=2, linked=2),
         ]
 
         result = await MintArtistsUseCase(page_size=1).execute(

@@ -1,13 +1,13 @@
 """The artist planner and the pure halves of the import-path minter.
 
 Pure: owner probes are handed in as maps and outcomes asserted directly.
-``plan_artist_resolution`` is exercised against the real connector-id
-pricing; ``credited_artists`` and ``artist_writes`` against payloads shaped
-like the connectors' ``raw_metadata``.
+The planner is exercised against the real connector-id pricing;
+``credited_artists``, ``mint_writes`` and ``credit_links`` against credits
+shaped like the connectors'.
 """
 
 from datetime import UTC, datetime
-from uuid import uuid7
+from uuid import UUID, uuid7
 
 from src.config import create_matching_config
 from src.domain.entities import ArtistCredit, ConnectorArtistCredit, Track
@@ -15,13 +15,15 @@ from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.matching.artist_resolution import (
     ArtistCreditSource,
     ArtistDescription,
+    ArtistIntake,
+    ArtistMintingPlan,
     ArtistResolutionRules,
     artist_identity_key,
-    artist_writes,
+    credit_links,
     credited_artists,
-    plan_artist_resolution,
 )
-from src.domain.matching.canonical_resolution import Described
+from src.domain.matching.canonical_resolution import Described, plan_resolution
+from src.domain.matching.minting import MintWrites, mint_intake, mint_writes
 from tests.fixtures import TEST_USER_ID
 
 CONFIG = create_matching_config()
@@ -36,6 +38,36 @@ def _described(
         description=ArtistDescription(name=name),
         strong_id=strong_id,
         name_key=None,
+    )
+
+
+def _plan(
+    described: list[Described[str, ArtistDescription]],
+    strong_owners: dict[str, Artist],
+):
+    """The planner under the artist rules, as the minting walk calls it."""
+    return plan_resolution(
+        described,
+        strong_owners=strong_owners,
+        name_owners={},
+        rules=ArtistResolutionRules(CONFIG),
+    )
+
+
+def _writes(
+    intake: ArtistIntake,
+    stored: dict[str, ConnectorArtist],
+    owners: dict[UUID, Artist] | None = None,
+) -> MintWrites[Artist]:
+    return mint_writes(
+        ArtistMintingPlan(),
+        intake,
+        stored,
+        owners or {},
+        connector="spotify",
+        user_id=TEST_USER_ID,
+        config=CONFIG,
+        now=NOW,
     )
 
 
@@ -82,32 +114,25 @@ class TestRules:
 class TestPlan:
     def test_a_strong_owner_is_reused(self):
         owner = Artist(name="Caribou", user_id=TEST_USER_ID)
-        plan = plan_artist_resolution(
-            [_described("sp-1", "Caribou", "row-1")],
-            strong_owners={"row-1": owner},
-            config=CONFIG,
-        )
+        plan = _plan([_described("sp-1", "Caribou", "row-1")], {"row-1": owner})
         outcome = plan["sp-1"]
         assert outcome.kind == "reuse"
         assert outcome.canonical is owner
 
     def test_a_strong_id_without_an_owner_is_created_with_the_id(self):
-        plan = plan_artist_resolution(
-            [_described("sp-1", "Caribou", "row-1")], strong_owners={}, config=CONFIG
-        )
+        plan = _plan([_described("sp-1", "Caribou", "row-1")], {})
         outcome = plan["sp-1"]
         assert outcome.kind == "create"
         assert outcome.strong_id == "row-1"
         assert outcome.refusal is None
 
     def test_same_name_different_ids_are_two_creations(self):
-        plan = plan_artist_resolution(
+        plan = _plan(
             [
                 _described("sp-1", "Justice", "row-1"),
                 _described("sp-2", "Justice", "row-2"),
             ],
-            strong_owners={},
-            config=CONFIG,
+            {},
         )
         assert {outcome.kind for outcome in plan.values()} == {"create"}
 
@@ -181,6 +206,51 @@ class TestCreditedArtists:
         assert intake.described({}) == []
 
 
+class TestMintIntake:
+    """A credit already linked asks for no artist, whatever id a service gives it."""
+
+    @staticmethod
+    def _claimed(
+        line_up: list[ArtistCredit], *credits: ConnectorArtistCredit
+    ) -> list[str]:
+        canonical = Track(title="Odessa", artists=line_up, user_id=TEST_USER_ID)
+        intake = mint_intake(
+            ArtistMintingPlan(),
+            "tidal",
+            [ArtistCreditSource("t1", credits)],
+            {"t1": canonical},
+        )
+        return list(intake.identifiers)
+
+    def test_only_the_unlinked_credit_is_claimed(self):
+        assert self._claimed(
+            [
+                ArtistCredit(credited_name="Caribou", artist_id=uuid7()),
+                ArtistCredit(credited_name="Koushik"),
+            ],
+            _credit("The Caribou", "td-1"),
+            _credit("Koushik", "td-2"),
+        ) == ["td-2"]
+
+    def test_a_name_credited_twice_is_claimed_while_one_is_unlinked(self):
+        assert self._claimed(
+            [
+                ArtistCredit(credited_name="Caribou", artist_id=uuid7()),
+                ArtistCredit(credited_name="Caribou"),
+            ],
+            _credit("Caribou", "td-1"),
+        ) == ["td-1"]
+
+    def test_a_fully_linked_track_claims_nothing_under_any_spelling(self):
+        assert (
+            self._claimed(
+                [ArtistCredit(credited_name="Caribou", artist_id=uuid7())],
+                _credit("Daphni", "td-1"),
+            )
+            == []
+        )
+
+
 class TestArtistWrites:
     def _intake_and_stored(self):
         source = ArtistCreditSource(
@@ -198,23 +268,11 @@ class TestArtistWrites:
             ],
             user_id=TEST_USER_ID,
         )
-        plan = plan_artist_resolution(
-            intake.described(stored), strong_owners={}, config=CONFIG
-        )
+        writes = _writes(intake, stored)
 
-        writes = artist_writes(
-            plan,
-            intake,
-            stored,
-            {"t1": canonical},
-            connector="spotify",
-            user_id=TEST_USER_ID,
-            now=NOW,
-        )
-
-        assert [a.name for a in writes.artists] == ["Caribou", "Koushik"]
-        caribou, koushik = writes.artists
-        assert {a.user_id for a in writes.artists} == {TEST_USER_ID}
+        assert [a.name for a in writes.entities] == ["Caribou", "Koushik"]
+        caribou, koushik = writes.entities
+        assert {a.user_id for a in writes.entities} == {TEST_USER_ID}
         # The model owns the number; this contract is the decision. A connector
         # artist id is identity-grade, so each row is priced at that level and
         # clears the auto-accept bar (85), and the row records the evidence score.
@@ -247,10 +305,10 @@ class TestArtistWrites:
             assert evidence["level"] == "connector_id"
             assert row["confidence"] >= 85
             assert evidence["final_score"] == row["confidence"]
-        assert writes.assignments == (
+        assert credit_links(intake, {"t1": canonical}, writes.owner_ids) == [
             (canonical.id, 0, caribou.id),
             (canonical.id, 1, koushik.id),
-        )
+        ]
         assert writes.reused == ()
 
     def test_a_reuse_asserts_nothing_and_is_touched(self):
@@ -261,28 +319,16 @@ class TestArtistWrites:
             artists=[ArtistCredit(credited_name="Caribou")],
             user_id=TEST_USER_ID,
         )
-        plan = plan_artist_resolution(
-            intake.described(stored),
-            strong_owners={str(stored["sp-1"].id): owner},
-            config=CONFIG,
-        )
+        writes = _writes(intake, stored, {stored["sp-1"].id: owner})
 
-        writes = artist_writes(
-            plan,
-            intake,
-            stored,
-            {"t1": canonical},
-            connector="spotify",
-            user_id=TEST_USER_ID,
-            now=NOW,
-        )
-
-        assert [a.name for a in writes.artists] == ["Koushik"]
+        assert [a.name for a in writes.entities] == ["Koushik"]
         assert len(writes.mapping_rows) == 1
         assert writes.reused == (owner.id,)
         # Caribou's credit fills from the owner; Koushik has no credit on
         # this canonical's line-up, so nothing is invented for it.
-        assert writes.assignments == ((canonical.id, 0, owner.id),)
+        assert credit_links(intake, {"t1": canonical}, writes.owner_ids) == [
+            (canonical.id, 0, owner.id)
+        ]
 
     def test_credits_fill_by_name_not_position_and_never_overwrite(self):
         intake, stored = self._intake_and_stored()
@@ -295,32 +341,55 @@ class TestArtistWrites:
             ],
             user_id=TEST_USER_ID,
         )
-        plan = plan_artist_resolution(
-            intake.described(stored), strong_owners={}, config=CONFIG
-        )
+        writes = _writes(intake, stored)
 
-        writes = artist_writes(
-            plan,
-            intake,
-            stored,
-            {"t1": canonical},
-            connector="spotify",
-            user_id=TEST_USER_ID,
-            now=NOW,
-        )
-
-        koushik = next(a for a in writes.artists if a.name == "Koushik")
-        assert writes.assignments == ((canonical.id, 0, koushik.id),)
+        koushik = next(a for a in writes.entities if a.name == "Koushik")
+        assert credit_links(intake, {"t1": canonical}, writes.owner_ids) == [
+            (canonical.id, 0, koushik.id)
+        ]
 
     def test_a_payload_without_a_canonical_fills_nothing(self):
         intake, stored = self._intake_and_stored()
-        plan = plan_artist_resolution(
-            intake.described(stored), strong_owners={}, config=CONFIG
-        )
+        writes = _writes(intake, stored)
 
-        writes = artist_writes(
-            plan, intake, stored, {}, connector="spotify", user_id=TEST_USER_ID, now=NOW
-        )
+        assert len(writes.entities) == 2
+        assert credit_links(intake, {}, writes.owner_ids) == []
 
-        assert len(writes.artists) == 2
-        assert writes.assignments == ()
+    def test_rows_are_ordered_by_what_they_lock_not_by_the_payload(self):
+        """Two batches that name the same rows in any order lock them alike."""
+        stored = _stored("spotify", "sp-1", "sp-2")
+        low, high = (
+            Track(
+                title=title,
+                artists=[
+                    ArtistCredit(credited_name="Koushik"),
+                    ArtistCredit(credited_name="Caribou"),
+                ],
+                user_id=TEST_USER_ID,
+                id=UUID(int=number),
+            )
+            for number, title in ((1, "Odessa"), (2, "Sun"))
+        )
+        line_up = [_credit("Caribou", "sp-1"), _credit("Koushik", "sp-2")]
+        lowest_id_first = sorted(record.id for record in stored.values())
+
+        for credits in (line_up, line_up[::-1]):
+            intake = credited_artists(
+                "spotify",
+                [
+                    ArtistCreditSource("high", credits),
+                    ArtistCreditSource("low", credits),
+                ],
+            )
+            writes = _writes(intake, stored)
+            links = credit_links(intake, {"high": high, "low": low}, writes.owner_ids)
+
+            assert [
+                row["connector_artist_id"] for row in writes.mapping_rows
+            ] == lowest_id_first
+            assert [(track_id, position) for track_id, position, _ in links] == [
+                (low.id, 0),
+                (low.id, 1),
+                (high.id, 0),
+                (high.id, 1),
+            ]

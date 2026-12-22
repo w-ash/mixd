@@ -31,7 +31,6 @@ from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
-    ArtistMinterProtocol,
     ArtistRepositoryProtocol,
 )
 from src.domain.repositories.chat_feedback import ChatFeedbackRepositoryProtocol
@@ -47,6 +46,7 @@ from src.domain.repositories.like import LikeRepositoryProtocol
 from src.domain.repositories.mapping import MappingAssertion
 from src.domain.repositories.match_review import MatchReviewRepositoryProtocol
 from src.domain.repositories.metric import MetricsRepositoryProtocol
+from src.domain.repositories.minting import MinterProtocol, MintSummary
 from src.domain.repositories.play import (
     ConnectorPlayRepositoryProtocol,
     PlaysRepositoryProtocol,
@@ -377,11 +377,10 @@ def make_mock_artist_alias_repo(**overrides) -> NonCallableMagicMock:
 
 
 def make_mock_artist_minter(**overrides) -> NonCallableMagicMock:
-    """Build a mock of :class:`ArtistMinterProtocol`."""
-    from src.domain.repositories.artist import ArtistMintSummary
-
-    minter = protocol_mock(ArtistMinterProtocol)
-    minter.mint.return_value = overrides.pop("mint", ArtistMintSummary())
+    """Build a mock of the artist :class:`MinterProtocol`."""
+    minter = protocol_mock(MinterProtocol)
+    minter.needs_pass.return_value = overrides.pop("needs_pass", False)
+    minter.mint.return_value = overrides.pop("mint", MintSummary())
     for k, v in overrides.items():
         setattr(minter, k, v)
     return minter
@@ -684,6 +683,17 @@ def attach_artist_alias_repo(uow: MagicMock) -> NonCallableMagicMock:
     repo = make_mock_artist_alias_repo()
     uow.get_artist_alias_repository.return_value = repo
     return repo
+
+
+def attach_artist_minter(uow: MagicMock) -> NonCallableMagicMock:
+    """Wire an artist minter that finds nothing to mint onto a hand-rolled UoW mock.
+
+    Every persist path asks the minter whether its chunk needs a pass; a bare
+    MagicMock says yes and then cannot be awaited.
+    """
+    minter = make_mock_artist_minter()
+    uow.get_artist_minter.return_value = minter
+    return minter
 
 
 def attach_match_review_repo(uow: MagicMock) -> NonCallableMagicMock:

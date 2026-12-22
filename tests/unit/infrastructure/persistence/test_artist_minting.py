@@ -1,4 +1,4 @@
-"""``ArtistMinter.mint``: the repository walk, with zero I/O.
+"""The minting walk over the artist plan and port: the repository walk, with zero I/O.
 
 The decisions are tested in the domain; here the question is which seams
 the minter calls, in what order, and with what — against ``make_mock_uow``
@@ -9,7 +9,7 @@ reads them back by identifier.
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from src.config import create_matching_config
 from src.domain.entities import (
@@ -20,8 +20,9 @@ from src.domain.entities import (
 )
 from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.matching.artist_resolution import ArtistCreditSource
-from src.domain.repositories.artist import ArtistMintSummary
-from src.infrastructure.persistence.artist_minting import ArtistMinter
+from src.domain.repositories.mapping import MappingAssertion
+from src.domain.repositories.minting import MintSummary
+from src.infrastructure.persistence.artist_minting import artist_minter
 from tests.fixtures import TEST_USER_ID, make_mock_uow
 
 CONFIG = create_matching_config()
@@ -29,7 +30,7 @@ CONFIG = create_matching_config()
 
 async def _mint(connector: str, payloads: list[ConnectorTrack], uow, canonicals):
     """Mint the payloads the way ``ArtistResolutionService.ingest`` sources them."""
-    return await ArtistMinter(uow).mint(
+    return await artist_minter(uow).mint(
         connector,
         [ArtistCreditSource(p.connector_track_identifier, p.artists) for p in payloads],
         canonicals,
@@ -114,9 +115,7 @@ class TestMinting:
 
         summary = await _mint("spotify", [payload], uow, {"t1": canonical})
 
-        assert summary == ArtistMintSummary(
-            artists_created=2, artists_reused=0, credits_assigned=2
-        )
+        assert summary == MintSummary(created=2, reused=0, linked=2)
         connectors = uow.get_artist_connector_repository()
         connectors.find_records.assert_awaited_once_with("spotify", ["sp-1", "sp-2"])
         connectors.upsert_records.assert_not_awaited()
@@ -163,7 +162,7 @@ class TestMinting:
             {"t1": canonical},
         )
 
-        assert summary == ArtistMintSummary(artists_reused=1, credits_assigned=1)
+        assert summary == MintSummary(reused=1, linked=1)
         uow.get_artist_repository().save_artists.assert_not_awaited()
         uow.get_artist_connector_repository().claim_mappings.assert_not_awaited()
         uow.get_artist_repository().touch.assert_awaited_once_with(
@@ -188,7 +187,7 @@ class TestMinting:
                 uow,
                 {payload.connector_track_identifier: _canonical("Tycho")},
             )
-            assert summary == ArtistMintSummary()
+            assert summary == MintSummary()
 
         uow.get_artist_connector_repository().find_records.assert_not_awaited()
         uow.get_artist_repository().save_artists.assert_not_awaited()
@@ -204,7 +203,7 @@ class TestMinting:
             {"bonobo::kiara": _canonical("Bonobo")},
         )
 
-        assert summary == ArtistMintSummary()
+        assert summary == MintSummary()
         connectors = uow.get_artist_connector_repository()
         connectors.find_records.assert_not_awaited()
         connectors.find_owners_by_record_ids.assert_not_awaited()
@@ -222,7 +221,7 @@ class TestMinting:
             {"t1": _canonical("Caribou")},
         )
 
-        assert summary == ArtistMintSummary()
+        assert summary == MintSummary()
         uow.get_artist_repository().save_artists.assert_not_awaited()
 
     async def test_one_artist_across_two_payloads_is_minted_once(self):
@@ -239,10 +238,38 @@ class TestMinting:
             {"t1": first, "t2": second},
         )
 
-        assert summary.artists_created == 1
-        assert summary.credits_assigned == 2
+        assert summary.created == 1
+        assert summary.linked == 2
         (artist,) = uow.get_artist_repository().save_artists.await_args.args[0]
         assert uow.get_track_repository().set_credit_artist_ids.await_args.args[0] == [
             (first.id, 0, artist.id),
             (second.id, 0, artist.id),
         ]
+
+    async def test_a_refused_creation_credits_the_holder_and_is_discarded(self):
+        """Another import claimed the first id between the probe and the claim."""
+        stored = _stored("spotify", "sp-1", "sp-2")
+        holder_id = uuid7()
+        uow = _uow(stored=stored)
+        uow.get_artist_connector_repository().claim_mappings.return_value = (
+            MappingAssertion(held={stored["sp-1"].id: holder_id})
+        )
+        canonical = _canonical("Caribou", "Koushik")
+
+        summary = await _mint(
+            "spotify",
+            [_payload("spotify", "t1", ("Caribou", "sp-1"), ("Koushik", "sp-2"))],
+            uow,
+            {"t1": canonical},
+        )
+
+        artists = uow.get_artist_repository()
+        refused, minted = artists.save_artists.await_args.args[0]
+        artists.delete_artists.assert_awaited_once_with(
+            [refused.id], user_id=TEST_USER_ID
+        )
+        assert uow.get_track_repository().set_credit_artist_ids.await_args.args[0] == [
+            (canonical.id, 0, holder_id),
+            (canonical.id, 1, minted.id),
+        ]
+        assert summary == MintSummary(created=1, reused=1, linked=2)

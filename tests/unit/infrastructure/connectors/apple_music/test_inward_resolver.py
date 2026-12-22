@@ -15,6 +15,7 @@ from src.infrastructure.connectors.apple_music.inward_resolver import (
     AppleMusicInwardResolver,
 )
 from tests.fixtures import (
+    attach_artist_minter,
     attach_match_review_repo,
     attach_resolution_recorder,
     make_apple_song,
@@ -31,6 +32,7 @@ def _make_uow():
     uow = MagicMock()
     recorder = attach_resolution_recorder(uow)
     _ = attach_match_review_repo(uow)
+    _ = attach_artist_minter(uow)
 
     track_repo = AsyncMock()
     track_repo.find_tracks_by_isrcs.return_value = {}

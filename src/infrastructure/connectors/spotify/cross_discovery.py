@@ -336,7 +336,7 @@ class SpotifyCrossDiscoveryProvider:
         try:
             async with uow.savepoint():
                 return await uow.get_track_repository().find_tracks_by_isrcs(
-                    isrcs, user_id=user_id
+                    isrcs, user_id=user_id, with_credits=True
                 )
         except Exception as e:
             logger.debug(f"ISRC owner prefetch failed for {len(isrcs)} ISRCs: {e}")
