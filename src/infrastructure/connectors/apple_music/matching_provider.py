@@ -30,6 +30,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple_music.conversions import apple_album_placement
 from src.infrastructure.connectors.apple_music.models import AppleMusicSong
 from src.infrastructure.connectors.apple_music.storefront import resolve_storefront
 
@@ -145,4 +146,5 @@ class AppleMusicMatchingProvider(BaseMatchingProvider):
             connector_id=song.id,
             match_method="isrc",
             service_data=service_data,
+            album=apple_album_placement(song),
         )

@@ -58,6 +58,7 @@ class TestIsrcMatching:
         assert match["service_data"]["title"] == "Test Song"
         assert match["service_data"]["artist"] == "Test Artist"
         assert match["service_data"]["album"] == "Test Album"
+        assert match["album"].title == "Test Album"
         assert match["service_data"]["duration_ms"] == 200_000
         assert match["service_data"]["isrc"] == "USUM72309818"
         assert match["service_data"]["release_date"] == "2023-01-01"

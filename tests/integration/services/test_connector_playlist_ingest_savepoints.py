@@ -73,6 +73,7 @@ def _connector_track(identifier: str, title: str) -> ConnectorTrack:
         isrc=f"GBBPW13{identifier[-5:]}",
         raw_metadata={},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 
@@ -506,6 +507,7 @@ class TestTheTwoWritersSerialize:
                             isrc=self._ISRC,
                             raw_metadata={},
                             last_updated=datetime.now(UTC),
+                            album_identifier=None,
                         )
                     ],
                     get_unit_of_work(session),

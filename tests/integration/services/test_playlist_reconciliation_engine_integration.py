@@ -110,6 +110,7 @@ def _fake_conversion_connector() -> MagicMock:
                 ConnectorArtistCredit(credited_name=a["name"])
                 for a in data.get("artists", [])
             ],
+            album_identifier=None,
         )
 
     conn.convert_track_to_connector.side_effect = convert

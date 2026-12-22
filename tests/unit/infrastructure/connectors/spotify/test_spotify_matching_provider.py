@@ -216,7 +216,7 @@ class TestSpotifyProviderCreateRawMatch:
             name="Test Song",
             artists=[SpotifyArtist(name="Artist 1"), SpotifyArtist(name="Artist 2")],
             duration_ms=240_000,
-            album=SpotifyAlbum(name="Test Album", release_date="2024-01-01"),
+            album=SpotifyAlbum(id="alb1", name="Test Album", release_date="2024-01-01"),
             external_ids=SpotifyExternalIds(isrc="USRC11111111"),
         )
 
@@ -231,6 +231,7 @@ class TestSpotifyProviderCreateRawMatch:
         assert result["service_data"]["duration_ms"] == 240_000
         assert result["service_data"]["album"] == "Test Album"
         assert result["service_data"]["isrc"] == "USRC11111111"
+        assert result["album"].album_identifier == "alb1"
 
     def test_handles_missing_optional_fields(self):
         """Should handle missing optional fields gracefully."""

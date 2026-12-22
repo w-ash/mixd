@@ -1,5 +1,14 @@
 """Core domain entities representing music concepts."""
 
+from .album import (
+    ALBUM_TYPES,
+    Album,
+    AlbumMapping,
+    AlbumType,
+    ConnectorAlbum,
+    ConnectorAlbumPlacement,
+    is_album_type,
+)
 from .artist import (
     ARTIST_KINDS,
     VARIOUS_ARTISTS_SENTINELS,
@@ -106,6 +115,7 @@ from .track_mapping import TrackMapping
 from .workflow import WorkflowDef, WorkflowTaskDef
 
 __all__ = [
+    "ALBUM_TYPES",
     "ARTIST_KINDS",
     "DB_PSEUDO_CONNECTOR",
     "MAX_TAG_LENGTH",
@@ -113,6 +123,9 @@ __all__ = [
     "PREFERENCE_ORDER",
     "SOURCE_PRIORITY",
     "VARIOUS_ARTISTS_SENTINELS",
+    "Album",
+    "AlbumMapping",
+    "AlbumType",
     "Artist",
     "ArtistAlias",
     "ArtistCredit",
@@ -121,6 +134,8 @@ __all__ = [
     "ArtistMapping",
     "Capability",
     "CheckStatus",
+    "ConnectorAlbum",
+    "ConnectorAlbumPlacement",
     "ConnectorArtist",
     "ConnectorArtistCredit",
     "ConnectorAuthError",
@@ -176,6 +191,7 @@ __all__ = [
     "credits_display",
     "derive_status_state",
     "ensure_utc",
+    "is_album_type",
     "is_artist_kind",
     "is_various_artists",
     "normalize_tag",

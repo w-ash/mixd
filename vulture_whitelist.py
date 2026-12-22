@@ -193,6 +193,17 @@ TidalErrorDocument  # JSON:API error body (error classifier detail)
 # and the consult-side consumer is the v0.13.0 re-resolution drain.
 SuccessorHook  # _shared/successor_resolution.py — dead-id successor consult protocol
 
+# --- v0.12.2 albums: domain fields ahead of their tables ---
+# ``domain/entities/album.py`` lands before the album schema and repositories that
+# read these fields. Each name leaves this list when the album mappers read it.
+album_type  # Album — release-group primary type
+secondary_types  # Album — release-group secondary types
+release_group_mbid  # Album — identity reference
+connector_album_identifier  # ConnectorAlbum — the service's edition id
+family_identifier  # ConnectorAlbum — release-group MBID or Discogs master id
+barcode  # ConnectorAlbum — edition barcode
+connector_album_id  # AlbumMapping — the connector end of the mapping
+
 # --- v0.11.4: names whose only references vulture cannot see ---
 # Both are load-bearing and neither is reachable by static reference from src/.
 # ``resolved_track`` became visible here when the play resolvers' shared loop

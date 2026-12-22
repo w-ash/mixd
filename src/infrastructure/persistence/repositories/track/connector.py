@@ -240,6 +240,7 @@ class ConnectorTrackMapper(BaseModelMapper[DBConnectorTrack, ConnectorTrack]):
                 else _name_credits(extract_db_artist_names(db_model.artists))
             ),
             album=db_model.album,
+            album_identifier=None,
             duration_ms=db_model.duration_ms,
             release_date=db_model.release_date,
             isrc=db_model.isrc,

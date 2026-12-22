@@ -92,6 +92,7 @@ async def _seed_canonical_track(
                 duration_ms=duration_ms,
                 raw_metadata={},
                 last_updated=datetime.now(UTC),
+                album_identifier=None,
             )
         ],
         uow,

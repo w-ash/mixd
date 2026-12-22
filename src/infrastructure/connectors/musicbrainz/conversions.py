@@ -14,7 +14,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from src.config import get_logger
-from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
+from src.domain.entities import (
+    ConnectorAlbumPlacement,
+    ConnectorArtistCredit,
+    ConnectorTrack,
+)
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.musicbrainz.models import MusicBrainzRecording
@@ -78,6 +82,22 @@ def extract_recording_metadata(
     return metadata
 
 
+def musicbrainz_album_placement(
+    recording: MusicBrainzRecording,
+) -> ConnectorAlbumPlacement:
+    """The first release of a recording, as the album edition it sits on.
+
+    The position is on the release's ``media``, which the model does not read.
+    """
+    release = recording.releases[0] if recording.releases else None
+    return ConnectorAlbumPlacement(
+        album_identifier=release.id or None if release else None,
+        title=release.title or None if release else None,
+        disc_number=None,
+        track_number=None,
+    )
+
+
 def convert_musicbrainz_track_to_connector(
     recording_data: Mapping[str, JsonValue] | MusicBrainzRecording,
 ) -> ConnectorTrack:
@@ -116,12 +136,7 @@ def convert_musicbrainz_track_to_connector(
             )
         )
 
-    # Album from first release
-    album: str | None = None
-    if recording.releases:
-        title = recording.releases[0].title
-        if title:
-            album = title
+    placement = musicbrainz_album_placement(recording)
 
     # Duration
     duration_ms = recording.length
@@ -139,7 +154,8 @@ def convert_musicbrainz_track_to_connector(
         connector_track_identifier=recording.id,
         title=recording.title,
         artists=artists,
-        album=album,
+        album=placement.title,
+        album_identifier=placement.album_identifier,
         duration_ms=duration_ms,
         release_date=None,
         isrc=isrc,

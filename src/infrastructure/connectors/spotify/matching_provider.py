@@ -29,6 +29,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.conversions import spotify_album_placement
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.utilities import widening_search_passes
 
@@ -238,6 +239,7 @@ class SpotifyProvider(BaseMatchingProvider):
                 connector_id=spotify_track.id,
                 match_method=match_method,
                 service_data=service_data,
+                album=spotify_album_placement(spotify_track),
             )
 
         except Exception as e:

@@ -9,7 +9,11 @@ from typing import Protocol
 
 from attrs import define, field
 
-from src.domain.entities import ConnectorArtistCredit, Track
+from src.domain.entities import (
+    ConnectorAlbumPlacement,
+    ConnectorArtistCredit,
+    Track,
+)
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -77,6 +81,8 @@ class ReuseExisting:
     # The Spotify record's own credits, ids on board, for the mapping's
     # connector-track row.
     credits: tuple[ConnectorArtistCredit, ...] = ()
+    # The album edition and position that record states, for the same row.
+    album: ConnectorAlbumPlacement | None = None
 
 
 @define(frozen=True, slots=True)
@@ -95,7 +101,7 @@ class NewMapping:
     metadata: dict[str, object] = field(factory=dict)
     confidence_evidence: dict[str, object] | None = None
     credits: tuple[ConnectorArtistCredit, ...] = ()
-    album: str | None = None
+    album: ConnectorAlbumPlacement | None = None
     duration_ms: int | None = None
     isrc: str | None = None
 

@@ -204,6 +204,7 @@ class TestReviewResolutionRouting:
             connector_track_identifier="sp_gray",
             title=track.title,
             artists=[ConnectorArtistCredit(credited_name="Someone")],
+            album_identifier=None,
         )
         uow.get_track_repository().get_track_by_id.return_value = track
 

@@ -5,7 +5,7 @@ Transforms validated Apple Music song resources into domain models, mirroring
 Stateless; usable across the Apple Music connector architecture.
 """
 
-from src.domain.entities import ArtistCredit, Track
+from src.domain.entities import ArtistCredit, ConnectorAlbumPlacement, Track
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.apple_music.models import AppleMusicSong
 
@@ -14,6 +14,18 @@ def normalized_apple_isrc(song: AppleMusicSong) -> str | None:
     """The song's ISRC in normalized form, or None when absent/invalid."""
     isrc = song.attributes.isrc
     return normalize_isrc(isrc) if isrc else None
+
+
+def apple_album_placement(song: AppleMusicSong) -> ConnectorAlbumPlacement:
+    """The album edition and position an Apple Music song states."""
+    relationships = song.relationships
+    albums = relationships.albums if relationships else None
+    return ConnectorAlbumPlacement(
+        album_identifier=albums.data[0].id if albums and albums.data else None,
+        title=song.attributes.album_name or None,
+        disc_number=song.attributes.disc_number,
+        track_number=song.attributes.track_number,
+    )
 
 
 def create_track_from_apple_song(

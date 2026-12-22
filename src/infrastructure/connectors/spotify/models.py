@@ -97,6 +97,10 @@ class SpotifyTrack(SpotifyBaseModel):
     album: SpotifyAlbum | None = Field(default=None)
     duration_ms: int = Field(default=0)
     explicit: bool = Field(default=False)
+    # Position on ``album``. Excluded from ``model_dump()``, which is what
+    # ``raw_metadata`` stores.
+    disc_number: int | None = Field(default=None, exclude=True)
+    track_number: int | None = Field(default=None, exclude=True)
     external_ids: SpotifyExternalIds = Field(default_factory=SpotifyExternalIds)
     # Availability, not existence. Returned alongside the track, so an id that
     # comes back restricted has *answered* — it is not a miss.

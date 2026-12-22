@@ -23,6 +23,7 @@ from src.infrastructure.connectors.musicbrainz.matching_provider import (
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtistCredit,
     MusicBrainzRecording,
+    MusicBrainzRelease,
 )
 from tests.fixtures import make_track
 
@@ -33,6 +34,7 @@ def _recording(*, length: int | None) -> MusicBrainzRecording:
         title="Gold Rush",
         length=length,
         artist_credit=[MusicBrainzArtistCredit(name="Neon Priest")],
+        releases=[MusicBrainzRelease(id="mbid-rel-0001", title="Debut")],
     )
 
 
@@ -65,6 +67,7 @@ class TestIsrcMatchPayload:
         assert raw["service_data"]["artists"] == ["Neon Priest"]
         assert raw["service_data"]["duration_ms"] == 200_000
         assert raw["service_data"]["mbid"] == "mbid-rec-0001"
+        assert raw["album"].album_identifier == "mbid-rel-0001"
 
     async def test_isrc_match_with_duration_auto_accepts(self):
         """With real metadata the suspect check runs and the match accepts."""

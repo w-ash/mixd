@@ -10,6 +10,7 @@ from uuid import UUID
 from attrs import define
 
 from src.domain.entities import (
+    ConnectorAlbumPlacement,
     ConnectorArtistCredit,
     ConnectorPlaylist,
     ConnectorTrack,
@@ -54,6 +55,10 @@ class ConnectorMappingSpec:
     # written from a canonical) and the row's credits are the track's
     # names with no ids.
     credits: tuple[ConnectorArtistCredit, ...] | None = None
+    # The album edition and position the payload states for that same row.
+    # ``None`` means the caller holds no service payload, or the service has
+    # no album id. The mapping write does not store it.
+    album: ConnectorAlbumPlacement | None = None
     # Part of the asserted decision rather than a follow-up UPDATE (v0.10.2):
     # origin is one of the four fields that decide whether a re-assertion
     # supersedes the incumbent, so setting it afterwards would write the

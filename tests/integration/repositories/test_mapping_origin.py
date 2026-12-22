@@ -6,7 +6,6 @@ Tests that manual_override mappings are protected during:
 - merge_mappings_to_track (origin set on moved mappings)
 """
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -14,10 +13,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.track_resolution import TrackResolutionService
-from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.persistence.database.models import DBTrackMapping
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures import make_connector_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
@@ -33,13 +32,10 @@ async def _create_track_with_mapping(
     """Create a track with a connector mapping. Returns (track_id, mapping_id)."""
     uow = get_unit_of_work(db_session)
 
-    connector_track = ConnectorTrack(
-        connector_name=connector,
-        connector_track_identifier=connector_id,
+    connector_track = make_connector_track(
+        connector_id,
+        connector,
         title=title,
-        artists=[ConnectorArtistCredit(credited_name="Test Artist")],
-        raw_metadata={},
-        last_updated=datetime.now(UTC),
     )
     tracks = await TrackResolutionService().ingest(
         connector,
@@ -91,13 +87,10 @@ class TestIngestSkipsManualOverride:
 
         # Re-ingest the same connector track
         uow = get_unit_of_work(db_session)
-        ct = ConnectorTrack(
-            connector_name="spotify",
-            connector_track_identifier="sp_manual_001",
+        ct = make_connector_track(
+            "sp_manual_001",
+            "spotify",
             title="Test Track",
-            artists=[ConnectorArtistCredit(credited_name="Test Artist")],
-            raw_metadata={},
-            last_updated=datetime.now(UTC),
         )
         await TrackResolutionService().ingest(
             "spotify", [ct], uow, user_id=TEST_USER_ID
@@ -126,13 +119,10 @@ class TestIngestSkipsManualOverride:
 
         # Re-ingest the same connector track
         uow = get_unit_of_work(db_session)
-        ct = ConnectorTrack(
-            connector_name="spotify",
-            connector_track_identifier="sp_auto_001",
+        ct = make_connector_track(
+            "sp_auto_001",
+            "spotify",
             title="Test Track",
-            artists=[ConnectorArtistCredit(credited_name="Test Artist")],
-            raw_metadata={},
-            last_updated=datetime.now(UTC),
         )
         await TrackResolutionService().ingest(
             "spotify", [ct], uow, user_id=TEST_USER_ID
@@ -160,13 +150,10 @@ class TestIngestSkipsManualOverride:
         )
 
         uow = get_unit_of_work(db_session)
-        ct = ConnectorTrack(
-            connector_name="spotify",
-            connector_track_identifier="sp_full_001",
+        ct = make_connector_track(
+            "sp_full_001",
+            "spotify",
             title="Test Track",
-            artists=[ConnectorArtistCredit(credited_name="Test Artist")],
-            raw_metadata={},
-            last_updated=datetime.now(UTC),
         )
         await TrackResolutionService().ingest(
             "spotify", [ct], uow, user_id=TEST_USER_ID
@@ -228,13 +215,10 @@ class TestMapTracksSkipsManualOverride:
         (track_b,) = await TrackResolutionService().ingest(
             "spotify",
             [
-                ConnectorTrack(
-                    connector_name="spotify",
-                    connector_track_identifier="sp_shared_001",
+                make_connector_track(
+                    "sp_shared_001",
+                    "spotify",
                     title="Test Track",
-                    artists=[ConnectorArtistCredit(credited_name="Test Artist")],
-                    raw_metadata={},
-                    last_updated=datetime.now(UTC),
                 )
             ],
             uow_b,

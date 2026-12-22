@@ -70,7 +70,9 @@ cd "$(dirname "$0")/.."
 # accepted_at on the run_accepted SSE frame) — the size_bytes/settled_at precedent.
 # 115 → 114 at v0.12.0.2: ``find_tracks_by_mbids`` deleted with ``tracks.mbid``
 # (migration 059 — identity lives only in mappings).
-BASE_WHITELIST=114
+# 114 → 121 at v0.12.2: seven fields of the album entities, which land ahead of the
+# album tables and mappers that read them. Lower it as those mappers arrive.
+BASE_WHITELIST=121
 # 13 → 0, 2026-09-05: every inline suppression in src/ resolved at the source — the
 # nested playlist-link routes now scope their commands by playlist_id, the reuse
 # metadata hook is abstract, `mixd-api` binds loopback by default, the weighted

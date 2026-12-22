@@ -5,11 +5,12 @@ These types represent the core concepts in our matching domain with zero externa
 
 from collections.abc import Awaitable, Callable, Mapping
 from enum import Enum
-from typing import Final, Literal, TypedDict
+from typing import Final, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from attrs import define, field
 
+from src.domain.entities.album import ConnectorAlbumPlacement
 from src.domain.entities.shared import JsonValue, empty_json_map
 from src.domain.entities.track import Track
 from src.domain.entities.track_mapping import MatchMethod
@@ -75,6 +76,8 @@ class RawProviderMatch(TypedDict):
         MatchMethod  # How the match was found ("isrc", "artist_title", "mbid")
     )
     service_data: Mapping[str, JsonValue]  # Raw data from external service
+    # The album edition and position the payload states; absent when it states none
+    album: NotRequired[ConnectorAlbumPlacement]
 
 
 @define(frozen=True, slots=True)
@@ -193,6 +196,7 @@ class MatchResult:
     service_data: Mapping[str, JsonValue] = field(
         factory=empty_json_map
     )  # Data from external service
+    album: ConnectorAlbumPlacement | None = None  # Carried to the mapping spec
     evidence: ConfidenceEvidence | None = None  # Evidence for confidence calculation
 
     @property

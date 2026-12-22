@@ -61,6 +61,7 @@ def _make_connector_track(
         isrc="USRC17607839",
         title="Test Track",
         artists=[ConnectorArtistCredit(credited_name="Test Artist")],
+        album_identifier=None,
     )
 
 

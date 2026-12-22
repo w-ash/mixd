@@ -79,8 +79,13 @@ class TestAlbumExtraction:
     def test_dict_album(
         self, convert: Callable[[Mapping[str, JsonValue]], ConnectorTrack]
     ) -> None:
-        ct = convert({"name": "Song", "album": {"name": "Pablo Honey"}})
+        ct = convert({
+            "name": "Song",
+            "album": {"name": "Pablo Honey", "mbid": "alb-mbid"},
+        })
         assert ct.album == "Pablo Honey"
+        # A Last.fm album is a name: neither it nor its MBID is a service id.
+        assert ct.album_identifier is None
 
     def test_str_album(
         self, convert: Callable[[Mapping[str, JsonValue]], ConnectorTrack]

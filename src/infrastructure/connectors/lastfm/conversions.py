@@ -162,6 +162,7 @@ def convert_lastfm_track_to_connector(track: LastFMTrackData) -> ConnectorTrack:
         title=track.name,
         artists=artists,
         album=track.album,
+        album_identifier=None,  # Last.fm names an album, it does not identify one
         duration_ms=track.duration_ms,
         release_date=None,  # Last.fm doesn't typically provide release dates
         isrc=None,  # Last.fm doesn't provide ISRC

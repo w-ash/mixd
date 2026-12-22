@@ -168,6 +168,7 @@ def _remaster_connector_track(identifier: str = "sp_remaster_001") -> ConnectorT
         isrc="USNP12400001",
         raw_metadata={},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

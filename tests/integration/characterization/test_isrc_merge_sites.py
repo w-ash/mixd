@@ -78,6 +78,7 @@ class TestSaveTrackIsrcGuard:
                     album="Remaster Compilation",
                     duration_ms=215_000,
                     isrc="USNP12400001",
+                    album_identifier=None,
                 )
             ],
             uow,
@@ -131,6 +132,7 @@ class TestSaveTrackIsrcGuard:
                     album="Debut (Deluxe)",
                     duration_ms=200_500,  # within tolerance
                     isrc="USNP12400001",
+                    album_identifier=None,
                 )
             ],
             uow,

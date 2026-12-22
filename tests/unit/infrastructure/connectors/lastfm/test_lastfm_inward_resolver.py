@@ -13,10 +13,11 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
+import pytest
 
 from src.config import settings
-from src.domain.entities import Track
-from src.domain.matching.protocols import NewMapping, Nothing
+from src.domain.entities import ConnectorAlbumPlacement, Track
+from src.domain.matching.protocols import NewMapping, Nothing, ReuseExisting
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.lastfm.identifiers import make_lastfm_identifier
 from src.infrastructure.connectors.lastfm.inward_resolver import (
@@ -161,6 +162,38 @@ class TestCrossDiscovery:
         assert [s.connector_id for s in spotify_specs] == ["spotify123"]
         assert spotify_specs[0].primary is True
         assert spotify_specs[0].match_method == "lastfm_discovery"
+
+    @pytest.mark.parametrize("reuses_a_canonical", [True, False])
+    async def test_spotify_mapping_keeps_the_album_the_provider_found(
+        self, reuses_a_canonical: bool
+    ):
+        placement = ConnectorAlbumPlacement(
+            album_identifier="alb1", title="Pablo Honey", disc_number=1, track_number=2
+        )
+        lastfm_client = AsyncMock()
+        lastfm_client.get_track_info_comprehensive.return_value = _track_info()
+        cross_discovery = AsyncMock()
+        cross_discovery.discover_batch.return_value = [
+            ReuseExisting(track=make_track(id=9), spotify_id="sp1", album=placement)
+            if reuses_a_canonical
+            else NewMapping(
+                spotify_id="sp1",
+                confidence=90,
+                match_method="lastfm_discovery",
+                album=placement,
+            )
+        ]
+        resolver = LastfmInwardResolver(
+            lastfm_client=lastfm_client, cross_discovery=cross_discovery
+        )
+        uow = _make_uow(saved_track=make_track(id=42))
+
+        await resolver.resolve_to_canonical_tracks(
+            ["radiohead::creep"], uow, user_id="test-user"
+        )
+
+        albums = {spec.connector: spec.album for spec in _mapping_specs(uow)}
+        assert albums == {"lastfm": None, "spotify": placement}
 
     async def test_chunk_makes_one_batched_discovery_call(self):
         """A multi-identifier chunk issues ONE ``discover_batch`` call carrying

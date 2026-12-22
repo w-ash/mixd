@@ -48,6 +48,7 @@ def _payload(connector: str, identifier: str, *credits: tuple[str, str | None]):
             for name, aid in credits
         ],
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

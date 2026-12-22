@@ -75,7 +75,12 @@ class TestIsrcReuse:
     async def test_isrc_hit_existing_track_maps_isrc_match(self):
         """(a) An existing canonical holding the ISRC is reused at 95."""
         existing = make_track(7, title="Held Song")
-        song = make_apple_song(song_id="101", isrc="USUM72309818", duration_ms=200_000)
+        song = make_apple_song(
+            song_id="101",
+            album="Greatest Hits In Japan",
+            isrc="USUM72309818",
+            duration_ms=200_000,
+        )
         resolver, _ = _make_resolver([song])
         uow, track_repo, connector_repo, _ = _make_uow()
         track_repo.find_tracks_by_isrcs.return_value = {"USUM72309818": existing}
@@ -98,6 +103,9 @@ class TestIsrcReuse:
         assert spec.confidence_evidence is not None
         assert spec.confidence == spec.confidence_evidence["final_score"]
         assert spec.primary is True
+        # The service's own album title, not the reused canonical's.
+        assert spec.album is not None
+        assert spec.album.title == "Greatest Hits In Japan"
 
     async def test_suspect_duration_queues_review_and_withholds_isrc(self):
         """(b) >10s duration disagreement → review queued, ISRC withheld."""

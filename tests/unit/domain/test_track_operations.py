@@ -179,6 +179,7 @@ class TestCreditsDisplay:
                 ConnectorArtistCredit(credited_name="A", join_phrase=" x "),
                 ConnectorArtistCredit(credited_name="B"),
             ],
+            album_identifier=None,
         )
         assert track.artists_display == "A x B"
         assert connector_track.artists_display == "A x B"
@@ -189,7 +190,13 @@ class TestConnectorArtistCredit:
 
     def test_connector_track_rejects_canonical_credits(self):
         with pytest.raises(TypeError, match="Expected ConnectorArtistCredit"):
-            ConnectorTrack("spotify", "sp1", "T", [ArtistCredit(credited_name="A")])
+            ConnectorTrack(
+                "spotify",
+                "sp1",
+                "T",
+                [ArtistCredit(credited_name="A")],
+                album_identifier=None,
+            )
 
 
 class TestTrackCredits:
@@ -202,7 +209,9 @@ class TestTrackCredits:
 
     def test_connector_track_list_literal_is_converted_to_tuple(self):
         credit = ConnectorArtistCredit(credited_name="A")
-        connector_track = ConnectorTrack("spotify", "sp1", "T", [credit])
+        connector_track = ConnectorTrack(
+            "spotify", "sp1", "T", [credit], album_identifier=None
+        )
         assert connector_track.artists == (credit,)
 
     def test_non_credit_element_is_rejected(self):

@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 from src.config import get_logger
 from src.domain.entities import (
+    ConnectorAlbumPlacement,
     ConnectorArtistCredit,
     ConnectorPlaylist,
     ConnectorTrack,
@@ -60,6 +61,17 @@ def spotify_artist_credits(
     )
 
 
+def spotify_album_placement(track: SpotifyTrack) -> ConnectorAlbumPlacement:
+    """The album edition and position a Spotify track states."""
+    album = track.album
+    return ConnectorAlbumPlacement(
+        album_identifier=album.id or None if album else None,
+        title=album.name if album else None,
+        disc_number=track.disc_number,
+        track_number=track.track_number,
+    )
+
+
 def validate_non_empty[T](items: Sequence[object], empty_result: T) -> T | None:
     """Return empty_result if items is empty, None otherwise."""
     return empty_result if not items else None
@@ -85,6 +97,7 @@ def convert_spotify_track_to_connector(
     )
 
     artists = spotify_artist_credits(track.artists)
+    placement = spotify_album_placement(track)
 
     release_date = None
     if track.album and track.album.release_date:
@@ -108,7 +121,10 @@ def convert_spotify_track_to_connector(
         connector_track_identifier=track.id,
         title=track.name,
         artists=artists,
-        album=track.album.name if track.album else None,
+        album=placement.title,
+        album_identifier=placement.album_identifier,
+        disc_number=placement.disc_number,
+        track_number=placement.track_number,
         duration_ms=track.duration_ms,
         release_date=release_date,
         isrc=isrc,

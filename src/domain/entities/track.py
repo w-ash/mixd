@@ -92,25 +92,34 @@ def credits_display(credits: Sequence[Credited]) -> str:
     return "".join(parts)
 
 
-def _validate_artists(
+def validate_artist_credits(
     _instance: object,
     _attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
     value: tuple[ArtistCredit, ...],
 ) -> None:
-    """Validate credits: non-empty and all elements are ArtistCredit instances."""
-    if not value:
-        raise ValueError("Track must have at least one artist")
+    """A canonical record's credits are canonical credits."""
     for credit in value:
         if not isinstance(credit, ArtistCredit):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"Expected ArtistCredit, got {type(credit).__name__}")
 
 
-def _validate_connector_credits(
+def _validate_track_artists(
+    instance: object,
+    attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
+    value: tuple[ArtistCredit, ...],
+) -> None:
+    """Validate credits: non-empty and all elements are ArtistCredit instances."""
+    if not value:
+        raise ValueError("Track must have at least one artist")
+    validate_artist_credits(instance, attribute, value)
+
+
+def validate_connector_credits(
     _instance: object,
     _attribute: attrs.Attribute[tuple[ConnectorArtistCredit, ...]],
     value: tuple[object, ...],
 ) -> None:
-    """A connector track's credits are connector credits, never canonical ones.
+    """A connector record's credits are connector credits, never canonical ones.
 
     Typed over ``object`` on purpose: the converter accepts any iterable, so
     what arrives at runtime is whatever the caller passed.
@@ -135,9 +144,11 @@ class Track:
     artists: tuple[ArtistCredit, ...] = field(
         factory=tuple,
         converter=tuple,
-        validator=_validate_artists,
+        validator=_validate_track_artists,
     )
     album: str | None = field(default=None)
+    # The canonical album. Domain-only: no column stores it.
+    album_id: UUID | None = field(default=None, kw_only=True)
     duration_ms: int | None = field(default=None)
     release_date: datetime | None = field(default=None)
     isrc: str | None = field(default=None)
@@ -252,15 +263,26 @@ class TrackMetric:
 
 @define(frozen=True, slots=True)
 class ConnectorTrack:
-    """External track representation from a specific music service."""
+    """External track representation from a specific music service.
+
+    ``album_identifier`` is the service's own album id, never a canonical
+    ``albums.id``. It has no default, so the type checker makes every
+    connector conversion state it; ``None`` is valid (a Last.fm album is a
+    name, not an id). ``disc_number`` and ``track_number`` are the position on
+    that edition. The three are domain-only: no column stores them, so a
+    connector track read from the database carries ``None``.
+    """
 
     connector_name: str
     connector_track_identifier: str
     title: str
     artists: tuple[ConnectorArtistCredit, ...] = field(
-        converter=tuple, validator=_validate_connector_credits
+        converter=tuple, validator=validate_connector_credits
     )
     album: str | None = None
+    album_identifier: str | None = field(kw_only=True)
+    disc_number: int | None = field(default=None, kw_only=True)
+    track_number: int | None = field(default=None, kw_only=True)
     duration_ms: int | None = None
     isrc: str | None = None
     release_date: datetime | None = None

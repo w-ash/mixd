@@ -62,14 +62,43 @@ class AppleMusicSongAttributes(AppleMusicBaseModel):
     isrc: str | None = Field(default=None)
     release_date: str | None = Field(default=None)
     play_params: AppleMusicPlayParams | None = Field(default=None)
+    # Position on the album. Excluded from ``model_dump()``, which is what
+    # ``raw_metadata`` stores.
+    disc_number: int | None = Field(default=None, exclude=True)
+    track_number: int | None = Field(default=None, exclude=True)
+
+
+class AppleMusicResourceId(AppleMusicBaseModel):
+    """One linked resource of a relationship — only the id is consumed."""
+
+    id: str
+
+
+class AppleMusicRelationship(AppleMusicBaseModel):
+    """The resources one relationship links."""
+
+    data: list[AppleMusicResourceId] = Field(default_factory=list)
+
+
+class AppleMusicSongRelationships(AppleMusicBaseModel):
+    """Consumed relationships of a song resource."""
+
+    albums: AppleMusicRelationship | None = Field(default=None)
 
 
 class AppleMusicSong(AppleMusicBaseModel):
-    """Song resource from catalog and recently-played endpoints."""
+    """Song resource from catalog and recently-played endpoints.
+
+    Catalog lookups carry ``relationships``; recently-played songs do not.
+    """
 
     id: str
     type: str = Field(default="songs")
     attributes: AppleMusicSongAttributes
+    # Excluded from ``model_dump()``, which is what ``raw_metadata`` stores.
+    relationships: AppleMusicSongRelationships | None = Field(
+        default=None, exclude=True
+    )
 
 
 class AppleMusicStorefront(AppleMusicBaseModel):

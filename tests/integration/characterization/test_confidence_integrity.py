@@ -32,6 +32,7 @@ def _connector_track(identifier: str) -> ConnectorTrack:
         artists=[ConnectorArtistCredit(credited_name="Neon Priest")],
         raw_metadata={},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

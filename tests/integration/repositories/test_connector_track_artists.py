@@ -52,6 +52,7 @@ def _payload(
             ],
         },
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

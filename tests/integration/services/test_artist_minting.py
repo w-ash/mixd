@@ -53,6 +53,7 @@ def _spotify_track(
             ],
         },
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 
@@ -75,6 +76,7 @@ def _musicbrainz_track(identifier: str, title: str) -> ConnectorTrack:
         duration_ms=240_000,
         raw_metadata={"id": identifier},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 
@@ -87,6 +89,7 @@ def _apple_track(identifier: str, title: str, artist: str) -> ConnectorTrack:
         duration_ms=200_000,
         raw_metadata={"id": identifier, "artistName": artist},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

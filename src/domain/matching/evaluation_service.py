@@ -156,6 +156,7 @@ class MatchEvaluationService:
             confidence=confidence,
             match_method=raw_match["match_method"],
             service_data=raw_match["service_data"],
+            album=raw_match.get("album"),
             evidence=evidence,
         )
 

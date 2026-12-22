@@ -2,8 +2,13 @@
 
 Pins the credits: each carries the Spotify artist id on itself (``None``
 where Spotify sent none), and the ``raw_metadata`` shape stays the full model
-dump plus ``album_id`` and ``explicit``.
+dump plus ``album_id`` and ``explicit``. Pins the album id and the position
+that the track carries as typed fields.
 """
+
+from typing import ClassVar
+
+import pytest
 
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
@@ -77,3 +82,34 @@ class TestRawMetadataShape:
         ct = convert_spotify_track_to_connector(track)
 
         assert ct.raw_metadata["album_id"] is None
+
+
+class TestAlbumPlacement:
+    """The album id and position are typed on the track, from the raw payload."""
+
+    PAYLOAD: ClassVar[dict[str, object]] = {
+        "id": "sp1",
+        "name": "Electioneering",
+        "artists": [{"id": "a1", "name": "Radiohead"}],
+        "album": {"id": "alb1", "name": "OK Computer"},
+        "disc_number": 2,
+        "track_number": 8,
+    }
+
+    def test_album_id_and_position_come_from_the_payload(self):
+        ct = convert_spotify_track_to_connector(self.PAYLOAD)
+
+        assert ct.album == "OK Computer"
+        assert ct.album_identifier == "alb1"
+        assert (ct.disc_number, ct.track_number) == (2, 8)
+
+    @pytest.mark.parametrize("album", [None, {"id": None, "name": "Local"}])
+    def test_no_album_id_reads_as_none(self, album):
+        ct = convert_spotify_track_to_connector({**self.PAYLOAD, "album": album})
+
+        assert ct.album_identifier is None
+
+    def test_position_stays_out_of_the_stored_dump(self):
+        ct = convert_spotify_track_to_connector(self.PAYLOAD)
+
+        assert ct.raw_metadata.keys().isdisjoint({"disc_number", "track_number"})

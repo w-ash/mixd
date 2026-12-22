@@ -24,6 +24,9 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors.musicbrainz.connector import MusicBrainzConnector
+from src.infrastructure.connectors.musicbrainz.conversions import (
+    musicbrainz_album_placement,
+)
 from src.infrastructure.connectors.musicbrainz.models import MusicBrainzRecording
 
 logger = get_logger(__name__)
@@ -174,6 +177,7 @@ class MusicBrainzProvider(BaseMatchingProvider):
             connector_id=recording.id,
             match_method="isrc",
             service_data=service_data,
+            album=musicbrainz_album_placement(recording),
         )
 
     def _create_artist_title_raw_match(
@@ -201,6 +205,7 @@ class MusicBrainzProvider(BaseMatchingProvider):
                 connector_id=recording.id,
                 match_method="artist_title",
                 service_data=service_data,
+                album=musicbrainz_album_placement(recording),
             )
 
         except Exception as e:

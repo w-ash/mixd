@@ -8,8 +8,9 @@ Tidal's ONLY rate signal — no invented backoff numbers), 429 without the
 header falling back to the default exponential policy, cursor pagination
 following ``links.next`` to completion with a page-cap runaway guard,
 one-ISRC-per-request enforcement, single-track fetch with the
-``include=artists,replacement`` parameter (artists always ride along —
-canonical minting needs their side-loaded names), and collection items paging with a
+``include=artists,albums,replacement`` parameter (artists and albums always ride
+along — canonical minting needs the side-loaded artist names, and the mapping
+states the album id), and collection items paging with a
 server-controlled page size (no size parameter is ever sent).
 """
 
@@ -202,7 +203,7 @@ class TestGetTrack:
 
         document = await client.get_track("12345", "US")
 
-        assert requests[0].url.params["include"] == "artists,replacement"
+        assert requests[0].url.params["include"] == "artists,albums,replacement"
         assert requests[0].url.params["countryCode"] == "US"
         assert document is not None
         track = document.data
@@ -212,7 +213,9 @@ class TestGetTrack:
         assert track.relationships.replacement.data is not None
         assert track.relationships.replacement.data.id == "99999"
 
-    async def test_replacement_include_can_be_disabled_artists_stay(self, make_client):
+    async def test_replacement_include_can_be_disabled_artists_and_albums_stay(
+        self, make_client
+    ):
         handler, requests = recording(
             lambda _request: httpx2.Response(200, json=single_track_payload("12345"))
         )
@@ -220,7 +223,7 @@ class TestGetTrack:
 
         _ = await client.get_track("12345", "US", include_replacement=False)
 
-        assert requests[0].url.params["include"] == "artists"
+        assert requests[0].url.params["include"] == "artists,albums"
 
     async def test_dead_id_404_reads_as_none(self, make_client):
         handler, requests = recording(

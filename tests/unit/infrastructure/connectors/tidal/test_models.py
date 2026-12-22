@@ -160,6 +160,28 @@ class TestTrackDetailExtraction:
         assert detail is not None
         assert detail.replacement_id == "new202"
 
+    @pytest.mark.parametrize(
+        ("albums", "expected"),
+        [
+            ({"links": {"self": "/x"}}, None),
+            ({"data": [], "links": {"self": "/x"}}, None),
+            (
+                {"data": [{"id": "a1", "type": "albums"}], "links": {"self": "/x"}},
+                "a1",
+            ),
+        ],
+    )
+    def test_album_id_is_read_when_the_linkage_carries_one(self, albums, expected):
+        """The spec requires only ``links`` on the ``albums`` relationship."""
+        document = JsonApiDocument[TidalTrackResource].model_validate({
+            "data": {**TRACK_WITH_ISRC, "relationships": {"albums": albums}}
+        })
+
+        detail = tidal_track_detail_from_document(document)
+
+        assert detail is not None
+        assert detail.album_id == expected
+
     def test_empty_document_reads_as_none(self):
         assert (
             tidal_track_detail_from_document(

@@ -110,13 +110,16 @@ class TidalTrackDetail:
     linkage — track attributes themselves carry no artist. ``artist_ids``
     are the same resources' ids in the same order (empty when a caller built
     the detail without them). ``replacement_id`` is Tidal's platform-asserted
-    successor pointer, ``None`` when the id is current.
+    successor pointer, ``None`` when the id is current. ``album_id`` is the
+    first album of the track's ``albums`` relationship, ``None`` when the
+    document carries no album linkage.
     """
 
     track: TidalTrack
     artist_names: tuple[str, ...]
     replacement_id: str | None
     artist_ids: tuple[str, ...] = ()
+    album_id: str | None = None
 
 
 def tidal_track_detail_from_document(
@@ -155,9 +158,15 @@ def tidal_track_detail_from_document(
         if relationships is not None and relationships.replacement is not None
         else None
     )
+    albums = (
+        relationships.albums.data
+        if relationships is not None and relationships.albums is not None
+        else None
+    )
     return TidalTrackDetail(
         track=tidal_track_from_resource(resource),
         artist_names=artist_names,
         replacement_id=replacement.id if replacement is not None else None,
         artist_ids=artist_ids,
+        album_id=albums[0].id if albums else None,
     )

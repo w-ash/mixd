@@ -31,6 +31,7 @@ def _payload(identifier: str, *credits: tuple[str, str | None]) -> ConnectorTrac
             for name, aid in credits
         ],
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

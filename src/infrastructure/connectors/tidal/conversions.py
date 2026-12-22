@@ -9,7 +9,7 @@ Both planes are ``"tidal"`` here — unlike Apple, the data-plane service name
 and the package/control-plane key do not split.
 """
 
-from src.domain.entities import ArtistCredit, Track
+from src.domain.entities import ArtistCredit, ConnectorAlbumPlacement, Track
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.tidal.models import TidalTrack, TidalTrackDetail
 
@@ -30,6 +30,22 @@ def tidal_duration_ms(track: TidalTrack) -> int | None:
     if not track.duration_seconds:
         return None
     return track.duration_seconds * _MS_PER_SECOND
+
+
+def tidal_album_placement(detail: TidalTrackDetail) -> ConnectorAlbumPlacement:
+    """The album edition a Tidal track states.
+
+    Only the album id is read. The title is on the side-loaded album resource,
+    which ``TidalTrackDetail`` does not carry. The position is on the album's
+    ``items`` relationship (``volumeNumber``, ``trackNumber``), which a track
+    document does not carry.
+    """
+    return ConnectorAlbumPlacement(
+        album_identifier=detail.album_id,
+        title=None,
+        disc_number=None,
+        track_number=None,
+    )
 
 
 def create_track_from_tidal_detail(

@@ -283,7 +283,8 @@ class TidalAPIClient(BaseAPIClient):
 
         ``include=artists`` always rides along: artist names live only in
         side-loaded artist resources (track attributes carry none), and a
-        canonical cannot be minted without them. ``include=replacement``
+        canonical cannot be minted without them. ``albums`` rides along for
+        the album id the mapping states. ``include=replacement``
         (default on) adds Tidal's platform-asserted successor pointer — the
         typed-succession source consulted for dead IDs.
 
@@ -292,7 +293,9 @@ class TidalAPIClient(BaseAPIClient):
         domain-facing detail; ``None`` on 404 or a suppressed transport
         failure.
         """
-        include = "artists,replacement" if include_replacement else "artists"
+        include = (
+            "artists,albums,replacement" if include_replacement else "artists,albums"
+        )
         params: dict[str, str] = {"countryCode": country_code, "include": include}
         data = await self._api_call(
             "get_tidal_track", self._get_json, f"/tracks/{track_id}", params

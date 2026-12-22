@@ -45,6 +45,7 @@ def _payload(
         isrc=isrc,
         raw_metadata={"popularity": 40},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

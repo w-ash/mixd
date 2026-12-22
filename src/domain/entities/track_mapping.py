@@ -160,18 +160,51 @@ MATCH_METHOD_DESCRIPTIONS: Final[Mapping[MatchMethod, str]] = {
 }
 
 
-@define(frozen=True, slots=True)
-class TrackMapping:
+@define(frozen=True, slots=True, kw_only=True)
+class ConnectorMapping:
+    """What every canonical-to-connector mapping carries, whatever it maps.
+
+    Each subclass adds the two ends of its mapping. ``confidence_evidence``
+    uses ``dict[str, object]`` rather than ``JsonDict`` because
+    application-layer producers (matching pipeline, manual overrides)
+    construct evidence dicts with mixed types (UUID, datetime) that the
+    persistence layer serialises at the JSONB boundary.
+    """
+
+    # Tenant is always explicit: no default at any layer (v0.12.0.2).
+    user_id: str
+    connector_name: str = ""
+    match_method: MatchMethod
+    confidence: int = 0
+    confidence_evidence: dict[str, object] | None = None
+    origin: MappingOrigin = "automatic"
+    is_primary: bool = False
+    # Freshness signal (not evidence): last import re-encounter of this mapping.
+    last_seen_at: datetime | None = None
+    id: UUID = field(factory=uuid7)
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class LiveMapping(ConnectorMapping):
+    """A mapping whose row is rewritten in place when the decision changes.
+
+    It has none of the supersession fields of :class:`TrackMapping`; the
+    generic mapping repository reads that difference off its
+    ``MappingShape``. Subclasses give the two ends no default: a minted one
+    would point at rows that do not exist.
+    """
+
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class TrackMapping(ConnectorMapping):
     """Maps a canonical track to an external connector track with confidence scoring.
 
     Represents the relationship between an internal track and its corresponding
     external service track (Spotify, Last.fm, etc.) with metadata about how
     the match was determined and its reliability.
-
-    ``confidence_evidence`` uses ``dict[str, object]`` rather than ``JsonDict``
-    because application-layer producers (matching pipeline, manual overrides)
-    construct evidence dicts with mixed types (UUID, datetime) that the
-    persistence layer serialises at the JSONB boundary.
 
     The ``superseded_*`` fields (v0.10.2) make mappings append-only: a mapping
     is never overwritten in place, only retired in favor of a successor row
@@ -185,17 +218,8 @@ class TrackMapping:
     ``None`` in practice — see the field below.
     """
 
-    user_id: str = field(kw_only=True)
     track_id: UUID = field(factory=uuid7)
     connector_track_id: UUID = field(factory=uuid7)
-    connector_name: str = ""
-    match_method: MatchMethod = field(kw_only=True)
-    confidence: int = 0
-    confidence_evidence: dict[str, object] | None = None
-    origin: MappingOrigin = "automatic"
-    is_primary: bool = False
-    # Freshness signal (not evidence): last import re-encounter of this mapping.
-    last_seen_at: datetime | None = None
     # Successor mapping id once this row is retired. None while live, and also
     # None for a bare retirement with no replacement (e.g. id_dead with nothing
     # to relink to).
@@ -212,4 +236,3 @@ class TrackMapping:
     # substrate (GLEIF "lapsed" analog). No worker reads this yet; the column
     # exists so a future re-validation pass has somewhere to write due dates.
     next_verify_at: datetime | None = None
-    id: UUID = field(factory=uuid7)

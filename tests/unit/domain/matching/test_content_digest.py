@@ -130,6 +130,7 @@ class TestSideBuilders:
             title="Creep",
             artists=[ConnectorArtistCredit(credited_name="Radiohead")],
             duration_ms=238_000,
+            album_identifier=None,
         )
         assert connector_side(ct) == DigestSide(
             identifier="sp_9",
@@ -174,6 +175,7 @@ class TestBothProducersAgreeOnOnePair:
             title=title,
             artists=[ConnectorArtistCredit(credited_name=name) for name in artists],
             duration_ms=duration_ms,
+            album_identifier=None,
         )
 
     def test_the_persisted_row_and_its_full_payload_reduce_to_one_side(self):

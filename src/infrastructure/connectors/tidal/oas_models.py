@@ -150,15 +150,18 @@ class TidalManyRelationship(TidalOasModel):
 
 
 class TidalTrackRelationships(TidalOasModel):
-    """Consumed track relationships — ``replacement`` and ``artists``.
+    """Consumed track relationships — ``replacement``, ``artists``, ``albums``.
 
     ``replacement`` is Tidal's platform-asserted successor pointer (the
     v0.10.2 typed-succession source for dead track IDs). ``artists`` is the
     ordered linkage that keys side-loaded artist names (``include=artists``).
+    ``albums`` links the album editions the track is on; the spec requires
+    only its ``links``, so ``data`` can be absent.
     """
 
     replacement: TidalSingleRelationship | None = None
     artists: TidalManyRelationship | None = None
+    albums: TidalManyRelationship | None = None
 
 
 class TidalTrackAttributes(TidalOasModel):

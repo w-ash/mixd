@@ -51,7 +51,12 @@ from attrs import define, evolve
 from pydantic import ValidationError
 
 from src.config import get_logger, settings
-from src.domain.entities import ArtistCredit, ConnectorArtistCredit, Track
+from src.domain.entities import (
+    ArtistCredit,
+    ConnectorAlbumPlacement,
+    ConnectorArtistCredit,
+    Track,
+)
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.canonical_resolution import TrackResolutionRules
@@ -140,6 +145,7 @@ class _PlannedSpotifyMapping:
     confidence_evidence: dict[str, object] | None
     # The Spotify record's credits, artist ids on board.
     credits: tuple[ConnectorArtistCredit, ...]
+    album: ConnectorAlbumPlacement | None
 
 
 @define(frozen=True, slots=True)
@@ -411,6 +417,7 @@ class LastfmInwardResolver(InwardTrackResolver):
                     metadata=outcome.metadata,
                     confidence_evidence=outcome.confidence_evidence,
                     credits=outcome.credits,
+                    album=outcome.album,
                 )
             logger.info(
                 f"Cross-discovery reused canonical {outcome.track.id} for "
@@ -419,7 +426,7 @@ class LastfmInwardResolver(InwardTrackResolver):
         elif isinstance(outcome, NewMapping):
             probe = evolve(
                 probe,
-                album=probe.album or outcome.album,
+                album=probe.album or (outcome.album.title if outcome.album else None),
                 duration_ms=probe.duration_ms or outcome.duration_ms,
                 isrc=probe.isrc or outcome.isrc,
             )
@@ -430,6 +437,7 @@ class LastfmInwardResolver(InwardTrackResolver):
                 metadata=outcome.metadata,
                 confidence_evidence=outcome.confidence_evidence,
                 credits=outcome.credits,
+                album=outcome.album,
             )
 
         # Price against what the mappings will actually attach to: the
@@ -603,6 +611,7 @@ class LastfmInwardResolver(InwardTrackResolver):
                         metadata=spotify.metadata,
                         confidence_evidence=spotify.confidence_evidence,
                         credits=spotify.credits,
+                        album=spotify.album,
                         primary=True,
                     )
                 )

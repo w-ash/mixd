@@ -6,11 +6,9 @@ has not earned. :class:`ConnectorArtist` is global — a service record is a fac
 about the service, not about the user — and :class:`ArtistMapping` is the
 per-user statement that one connector artist *is* one canonical artist.
 
-Mappings here are live rows: a changed decision rewrites the row instead of
-retiring it, because artist ids are treated as permanent while track ids die
-and relink. The five supersession fields on :class:`~src.domain.entities.
-track_mapping.TrackMapping` are therefore deliberately absent, and the generic
-mapping repository reads that difference off its ``MappingShape``.
+Artist mappings are :class:`~src.domain.entities.track_mapping.LiveMapping`
+rows: a changed decision rewrites the row instead of retiring it, because
+artist ids are treated as permanent while track ids die and relink.
 """
 
 from datetime import datetime
@@ -20,7 +18,7 @@ from uuid import UUID, uuid7
 from attrs import define, field, validators
 
 from .shared import JsonDict
-from .track_mapping import MappingOrigin, MatchMethod
+from .track_mapping import LiveMapping
 
 # What kind of entity an artist is, from MusicBrainz ``type``. Kept to the
 # three buckets a detail page acts on: an orchestra or choir is a group of
@@ -118,8 +116,8 @@ class ConnectorArtist:
     id: UUID = field(factory=uuid7)
 
 
-@define(frozen=True, slots=True)
-class ArtistMapping:
+@define(frozen=True, slots=True, kw_only=True)
+class ArtistMapping(LiveMapping):
     """Maps a canonical artist to a connector artist with confidence scoring.
 
     Several rows per service per one artist are normal, not an anomaly: alias
@@ -127,23 +125,8 @@ class ArtistMapping:
     and are linked, never merged. ``is_primary`` picks the one the UI shows.
     """
 
-    # Tenant is always explicit: no default at any layer (v0.12.0.2).
-    user_id: str = field(kw_only=True)
-    # The two ends of the mapping are always explicit: a minted default would
-    # point at rows that do not exist.
-    artist_id: UUID = field(kw_only=True)
-    connector_artist_id: UUID = field(kw_only=True)
-    connector_name: str = ""
-    match_method: MatchMethod = field(kw_only=True)
-    confidence: int = 0
-    confidence_evidence: dict[str, object] | None = None
-    origin: MappingOrigin = "automatic"
-    is_primary: bool = False
-    # Freshness signal (not evidence): last import re-encounter of this mapping.
-    last_seen_at: datetime | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-    id: UUID = field(factory=uuid7)
+    artist_id: UUID
+    connector_artist_id: UUID
 
 
 @define(frozen=True, slots=True)

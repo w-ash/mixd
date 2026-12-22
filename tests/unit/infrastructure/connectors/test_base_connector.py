@@ -29,6 +29,7 @@ class MockConnector(BaseAPIConnector):
                     credited_name=track_data.get("artist", "Mock Artist")
                 )
             ],
+            album_identifier=None,
         )
 
 

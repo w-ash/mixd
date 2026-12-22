@@ -155,6 +155,7 @@ class TestConvertMusicBrainzTrackToConnectorHappyPath:
         track = convert_musicbrainz_track_to_connector(recording)
 
         assert track.album == "OK Computer"
+        assert track.album_identifier == RELEASE_MBID
 
 
 class TestArtistCreditsAndIds:
@@ -255,6 +256,7 @@ class TestConvertMusicBrainzTrackToConnectorEdgeCases:
         track = convert_musicbrainz_track_to_connector(recording)
 
         assert track.album is None
+        assert track.album_identifier is None
 
     def test_empty_release_title_produces_none_album(self):
         recording = _make_recording(

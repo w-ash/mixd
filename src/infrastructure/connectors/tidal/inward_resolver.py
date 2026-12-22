@@ -3,7 +3,7 @@
 Tidal Track ID Resolution Strategy
 ==================================
 Ids are asked about one at a time via ``GET /tracks/{id}?include=artists,
-replacement`` (Tidal's v2 API has no multi-id batch read), which yields four
+albums,replacement`` (Tidal's v2 API has no multi-id batch read), which yields four
 outcomes:
 
 1. ANSWERED with ISRC: the track is minted or deduped through the ISRC arms
@@ -47,7 +47,11 @@ from attrs import define
 
 from src.config import get_logger, settings
 from src.config.telemetry import phase
-from src.domain.entities import ConnectorArtistCredit, Track
+from src.domain.entities import (
+    ConnectorAlbumPlacement,
+    ConnectorArtistCredit,
+    Track,
+)
 from src.domain.exceptions import TidalAuthRequiredError
 from src.domain.matching.content_digest import DigestSide
 from src.domain.matching.evaluation_service import MatchEvaluationService
@@ -70,6 +74,7 @@ from src.infrastructure.connectors.tidal.client import (
 from src.infrastructure.connectors.tidal.conversions import (
     create_track_from_tidal_detail,
     normalized_tidal_isrc,
+    tidal_album_placement,
     tidal_duration_ms,
 )
 from src.infrastructure.connectors.tidal.models import (
@@ -361,6 +366,12 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
             ConnectorArtistCredit(credited_name=name, connector_artist_identifier=aid)
             for name, aid in zip(detail.artist_names, ids, strict=True)
         )
+
+    @override
+    def _album_placement(
+        self, write: PlannedWrite[TidalTrackDetail]
+    ) -> ConnectorAlbumPlacement:
+        return tidal_album_placement(write.payload)
 
     @override
     def _primary_mapping_id(self, write: PlannedWrite[TidalTrackDetail]) -> str:

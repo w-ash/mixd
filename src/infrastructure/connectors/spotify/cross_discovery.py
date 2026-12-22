@@ -48,7 +48,10 @@ from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.listenbrainz.lookup import ListenBrainzLookup
 from src.infrastructure.connectors.spotify import SpotifyConnector
-from src.infrastructure.connectors.spotify.conversions import spotify_artist_credits
+from src.infrastructure.connectors.spotify.conversions import (
+    spotify_album_placement,
+    spotify_artist_credits,
+)
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.utilities import search_and_evaluate_attempt
 
@@ -419,7 +422,7 @@ class SpotifyCrossDiscoveryProvider:
             metadata=best_dict,
             confidence_evidence=probe.match_result.evidence_dict,
             credits=spotify_artist_credits(probe.best.artists),
-            album=probe.best.album.name if probe.best.album else None,
+            album=spotify_album_placement(probe.best),
             duration_ms=probe.best.duration_ms,
             isrc=probe.spotify_isrc,
         )
@@ -476,6 +479,7 @@ class SpotifyCrossDiscoveryProvider:
                 metadata=best_dict,
                 confidence_evidence=outcome.evidence.evidence,
                 credits=spotify_artist_credits(best.artists),
+                album=spotify_album_placement(best),
             )
 
         if outcome.kind == "defer_to_review":
@@ -489,7 +493,7 @@ class SpotifyCrossDiscoveryProvider:
             metadata=best_dict,
             confidence_evidence=match_result.evidence_dict,
             credits=spotify_artist_credits(best.artists),
-            album=best.album.name if best.album else None,
+            album=spotify_album_placement(best),
             duration_ms=best.duration_ms,
             isrc=None,  # contested ISRC stripped — the new canonical won't claim it
         )

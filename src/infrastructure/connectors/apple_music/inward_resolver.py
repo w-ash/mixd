@@ -36,7 +36,11 @@ from typing import override
 
 from src.config import get_logger
 from src.config.telemetry import phase
-from src.domain.entities import ConnectorArtistCredit, Track
+from src.domain.entities import (
+    ConnectorAlbumPlacement,
+    ConnectorArtistCredit,
+    Track,
+)
 from src.domain.matching.content_digest import DigestSide
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.recording_identity import describe_recording
@@ -52,6 +56,7 @@ from src.infrastructure.connectors._shared.successor_resolution import (
 )
 from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple_music.conversions import (
+    apple_album_placement,
     create_track_from_apple_song,
     normalized_apple_isrc,
 )
@@ -260,6 +265,12 @@ class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
         """
         name = write.payload.attributes.artist_name
         return (ConnectorArtistCredit(credited_name=name),) if name else ()
+
+    @override
+    def _album_placement(
+        self, write: PlannedWrite[AppleMusicSong]
+    ) -> ConnectorAlbumPlacement:
+        return apple_album_placement(write.payload)
 
     @override
     def _successor_assertion(

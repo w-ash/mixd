@@ -192,6 +192,7 @@ class TestISRCCollision:
         spotify_match.duration_ms = 200000
         spotify_match.album = MagicMock()
         spotify_match.album.name = "Album"
+        spotify_match.album.id = "alb1"
         spotify_match.external_ids = MagicMock(isrc="USRC17000001")
         spotify_match.model_dump.return_value = {"id": "spotify123"}
 
@@ -216,6 +217,8 @@ class TestISRCCollision:
         assert outcome.track.id == 99
         assert outcome.spotify_id == "spotify123"
         assert outcome.match_method == "isrc_match"
+        assert outcome.album is not None
+        assert outcome.album.album_identifier == "alb1"
         # No review queued for a non-suspect (clean) collision.
         uow.get_match_review_repository().create_reviews_batch.assert_not_called()
 
@@ -238,6 +241,7 @@ class TestISRCCollision:
         spotify_match.duration_ms = 220000  # 20s off — above the 10s suspect threshold
         spotify_match.album = MagicMock()
         spotify_match.album.name = "Remaster"
+        spotify_match.album.id = "alb_remaster"
         spotify_match.external_ids = MagicMock(isrc="USNP12400001")
         spotify_match.model_dump.return_value = {"id": "sp_remaster"}
 
@@ -260,6 +264,8 @@ class TestISRCCollision:
         assert isinstance(outcome, NewMapping)
         assert outcome.spotify_id == "sp_remaster"
         assert outcome.isrc is None
+        assert outcome.album is not None
+        assert outcome.album.album_identifier == "alb_remaster"
         # ...and a review was queued against the ISRC owner.
         review_repo = uow.get_match_review_repository()
         review_repo.create_reviews_batch.assert_called_once()

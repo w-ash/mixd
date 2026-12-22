@@ -180,6 +180,7 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
                 match_method=mr.match_method,
                 confidence=mr.confidence,
                 confidence_evidence=mr.evidence_dict,
+                album=mr.album,
             )
             for mr in accepted
         ]

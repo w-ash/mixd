@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.domain.entities import ConnectorAlbumPlacement
 from src.domain.exceptions import TidalAuthRequiredError
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
@@ -184,6 +185,21 @@ class TestIsrcReuse:
         assert [
             (c.credited_name, c.connector_artist_identifier) for c in spec.credits
         ] == [("Main", "artist-0"), ("Featured", "artist-1")]
+
+    async def test_mapping_states_the_album_id_and_no_position(self):
+        """The detail carries the album id only: no title and no position."""
+        doc = make_tidal_track_document(
+            track_id="101", isrc="USUM72309818", album_ids=("alb1",)
+        )
+        resolver, _ = _make_resolver({"101": doc})
+        uow, _, connector_repo, _ = _make_uow()
+
+        await resolver.resolve_to_canonical_tracks(["101"], uow, user_id="test-user")
+
+        (spec,) = _mapping_specs(connector_repo)
+        assert spec.album == ConnectorAlbumPlacement(
+            album_identifier="alb1", title=None, disc_number=None, track_number=None
+        )
 
     def test_credits_without_ids_keep_their_names(self):
         """A detail built without ids still credits every name, id-less."""

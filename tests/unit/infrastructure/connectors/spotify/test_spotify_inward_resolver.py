@@ -14,6 +14,7 @@ import pytest
 
 from src.config import settings
 from src.config.constants import SpotifyConstants
+from src.domain.entities import ConnectorAlbumPlacement
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.spotify.client import (
     SpotifyTracksFetch,
@@ -25,6 +26,7 @@ from src.infrastructure.connectors.spotify.inward_resolver import (
     SpotifyInwardResolver,
 )
 from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
     SpotifyArtist,
     SpotifyExternalIds,
     SpotifyRestrictions,
@@ -116,6 +118,29 @@ class TestMappingCredits:
         assert [
             (c.credited_name, c.connector_artist_identifier) for c in spec.credits
         ] == [("Alpha", "a1"), ("NoId", None)]
+
+    async def test_mapping_states_the_album_edition_and_position(self):
+        connector = AsyncMock()
+        connector.get_tracks_by_ids.return_value = SpotifyTracksFetch(
+            tracks={
+                "id1": make_spotify_track(
+                    "id1",
+                    "Song",
+                    album=SpotifyAlbum(id="alb1", name="OK Computer"),
+                    disc_number=2,
+                    track_number=8,
+                )
+            }
+        )
+        resolver = SpotifyInwardResolver(spotify_connector=connector)
+        uow, _, connector_repo = _make_uow_with_repos()
+
+        await resolver.resolve_to_canonical_tracks(["id1"], uow, user_id="test-user")
+
+        (spec,) = _mapping_specs(connector_repo)
+        assert spec.album == ConnectorAlbumPlacement(
+            album_identifier="alb1", title="OK Computer", disc_number=2, track_number=8
+        )
 
 
 class TestBatchFetch:

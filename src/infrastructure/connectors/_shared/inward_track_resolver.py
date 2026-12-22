@@ -25,7 +25,7 @@ from contextvars import ContextVar
 from attrs import Factory, define, evolve, field
 
 from src.config import create_evaluation_service, get_logger
-from src.domain.entities import ConnectorArtistCredit, Track
+from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
 from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.artist_resolution import (
@@ -935,6 +935,12 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         """
 
     @abstractmethod
+    def _album_placement(
+        self, write: PlannedWrite[TPayload]
+    ) -> ConnectorAlbumPlacement:
+        """The album edition and position the payload states for the *current* id."""
+
+    @abstractmethod
     def _successor_assertion(
         self, write: PlannedWrite[TPayload], track: Track
     ) -> SuccessorAssertion | None:
@@ -1355,6 +1361,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
         for write in writes:
             track = canonicals[write.requested_id]
+            credits = self._connector_credits(write)
             if write.held:
                 # The current id is mapped to this canonical already — that
                 # is what held means — so re-asserting it would only
@@ -1369,20 +1376,28 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
                             primary_method=write.match_method,
                             confidence=write.confidence,
                             metadata=self._mapping_metadata(write),
-                            credits=self._connector_credits(write),
+                            credits=credits,
                         )
                     )
                 continue
+            connector_id = self._primary_mapping_id(write)
             claim(
                 ConnectorMappingSpec(
                     track=track,
                     connector=self.connector_name,
-                    connector_id=self._primary_mapping_id(write),
+                    connector_id=connector_id,
                     match_method=write.match_method,
                     confidence=write.confidence,
                     metadata=self._mapping_metadata(write),
                     confidence_evidence=write.evidence.evidence,
-                    credits=self._connector_credits(write),
+                    credits=credits,
+                    # The payload describes the current id: a requested id that
+                    # redirects names no album, here and in its stale mapping.
+                    album=(
+                        self._album_placement(write)
+                        if connector_id == write.current_id
+                        else None
+                    ),
                     primary=write.primary,
                 )
             )
@@ -1394,7 +1409,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
                         requested_id=write.requested_id,
                         primary_method=write.match_method,
                         confidence=write.confidence,
-                        credits=self._connector_credits(write),
+                        credits=credits,
                     )
                 )
         return specs

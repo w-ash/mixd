@@ -57,6 +57,7 @@ def _connector_track(
         isrc=isrc,
         raw_metadata={},
         last_updated=datetime.now(UTC),
+        album_identifier=None,
     )
 
 

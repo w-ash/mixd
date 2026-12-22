@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.config import create_matching_config
-from src.domain.entities import ConnectorArtistCredit, Track
+from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
 from src.domain.matching.canonical_resolution import (
     Create,
     DeferToReview,
@@ -661,6 +661,14 @@ class PipelineResolver(WritePlanningResolver[str]):
     ) -> tuple[ConnectorArtistCredit, ...]:
         return (ConnectorArtistCredit(credited_name=write.payload),)
 
+    def _album_placement(self, write: PlannedWrite[str]) -> ConnectorAlbumPlacement:
+        return ConnectorAlbumPlacement(
+            album_identifier=f"album-of:{write.payload}",
+            title=None,
+            disc_number=None,
+            track_number=None,
+        )
+
     def _successor_assertion(
         self, write: PlannedWrite[str], track: Track
     ) -> SuccessorAssertion | None:
@@ -913,6 +921,10 @@ class TestPlannedWritePipeline:
         assert all(
             s.match_method == "direct_import_stale_id" for s in specs if not s.primary
         )
+        # The payload describes the successor: a dead id names no album.
+        albums = {s.connector_id: s.album for s in specs}
+        assert albums.pop("new").album_identifier == "album-of:payload:old1"
+        assert albums == {"old1": None, "old2": None}
 
     async def test_reuse_write_maps_requested_id_and_creates_nothing(self):
         held = make_track(7, title="Held Song")
@@ -939,6 +951,29 @@ class TestPlannedWritePipeline:
         assert specs[0].confidence == _CREATION.confidence
         assert specs[0].confidence_evidence == _CREATION.evidence
         recorder.record.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("current_id", "album_identifier"),
+        [("id-1", "album-of:payload:id-1"), ("successor", None)],
+    )
+    async def test_a_reuse_states_the_album_only_for_the_id_the_payload_describes(
+        self, current_id: str, album_identifier: str | None
+    ):
+        write = PlannedWrite(
+            requested_id="id-1",
+            current_id=current_id,
+            payload="payload:id-1",
+            match_method="isrc_match",
+            outcome=Reuse(evidence=_CREATION, canonical=make_track(7)),
+        )
+        resolver = PipelineResolver([write])
+        uow, _, connector_repo, _, _ = _pipeline_uow()
+
+        await resolver._persist_planned_writes([write], uow, user_id="test-user")
+
+        [[spec]] = connector_repo.map_tracks_to_connectors.await_args.args
+        assert spec.connector_id == "id-1"
+        assert (spec.album and spec.album.album_identifier) == album_identifier
 
     async def test_a_held_write_only_caches_the_requested_id(self):
         """The current id keeps the live mapping it was found by.
@@ -978,6 +1013,7 @@ class TestPlannedWritePipeline:
             ("old", "direct_import_stale_id")
         ]
         assert specs[0].primary is False
+        assert specs[0].album is None
 
     async def test_one_chunk_two_ids_one_isrc_is_one_canonical_two_mappings(self):
         """The in-batch twin folds onto its leader before ``save_tracks``

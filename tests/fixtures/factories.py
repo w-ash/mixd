@@ -263,6 +263,7 @@ def make_tidal_track_resource(
     duration: str = "PT3M20S",
     replacement_id: str | None = None,
     artist_ids: tuple[str, ...] = (),
+    album_ids: tuple[str, ...] = (),
 ) -> TidalTrackResource:
     """Build a :class:`TidalTrackResource` wire shape with sensible defaults.
 
@@ -270,10 +271,10 @@ def make_tidal_track_resource(
     the apple factory's 200_000ms). ``replacement_id`` populates the
     platform-asserted successor relationship; ``artist_ids`` the ordered
     artists relationship linkage (names ride ``included`` — see
-    :func:`make_tidal_track_document`).
+    :func:`make_tidal_track_document`); ``album_ids`` the albums linkage.
     """
     relationships = None
-    if replacement_id is not None or artist_ids:
+    if replacement_id is not None or artist_ids or album_ids:
         relationships = TidalTrackRelationships(
             replacement=TidalSingleRelationship(
                 data=JsonApiResource(id=replacement_id, type="tracks")
@@ -284,6 +285,11 @@ def make_tidal_track_resource(
                 data=[JsonApiResource(id=aid, type="artists") for aid in artist_ids]
             )
             if artist_ids
+            else None,
+            albums=TidalManyRelationship(
+                data=[JsonApiResource(id=aid, type="albums") for aid in album_ids]
+            )
+            if album_ids
             else None,
         )
     return TidalTrackResource(
@@ -301,8 +307,9 @@ def make_tidal_track_document(
     duration: str = "PT3M20S",
     artists: tuple[str, ...] = ("Test Artist",),
     replacement_id: str | None = None,
+    album_ids: tuple[str, ...] = (),
 ) -> JsonApiDocument[TidalTrackResource]:
-    """Build the ``GET /tracks/{id}?include=artists,replacement`` document.
+    """Build the ``GET /tracks/{id}?include=artists,albums,replacement`` document.
 
     Artist names land as side-loaded ``included`` artist resources with the
     track's ordered ``artists`` relationship pointing at them, exactly as the
@@ -316,6 +323,7 @@ def make_tidal_track_document(
         duration=duration,
         replacement_id=replacement_id,
         artist_ids=artist_ids,
+        album_ids=album_ids,
     )
     included: list[TidalArtistResource | JsonApiResource] = [
         TidalArtistResource(
@@ -338,6 +346,7 @@ def make_connector_track(
     title: str | None = None,
     artist: str = "Test Artist",
     connector_artist_identifier: str | None = None,
+    album_identifier: str | None = None,
     **kwargs,
 ) -> ConnectorTrack:
     """Build a :class:`ConnectorTrack` with one credit.
@@ -355,6 +364,7 @@ def make_connector_track(
                 connector_artist_identifier=connector_artist_identifier,
             )
         ],
+        album_identifier=album_identifier,
         **kwargs,
     )
 
