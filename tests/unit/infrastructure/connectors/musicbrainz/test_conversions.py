@@ -8,7 +8,7 @@ normalization.
 
 import pytest
 
-from src.domain.entities import ConnectorTrack
+from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
 from src.infrastructure.connectors.musicbrainz.conversions import (
     convert_musicbrainz_track_to_connector,
     extract_recording_metadata,
@@ -156,6 +156,40 @@ class TestConvertMusicBrainzTrackToConnectorHappyPath:
 
         assert track.album == "OK Computer"
         assert track.album_identifier == RELEASE_MBID
+
+    def test_the_releases_own_credit_becomes_the_album_credit(self):
+        """A track on a split release: its artist is not the release's line-up."""
+        track = convert_musicbrainz_track_to_connector({
+            "id": RECORDING_MBID,
+            "title": "Paranoid Android",
+            "artist-credit": [{"artist": {"id": ARTIST_MBID, "name": "Radiohead"}}],
+            "releases": [
+                {
+                    "id": RELEASE_MBID,
+                    "title": "Split",
+                    "artist-credit": [
+                        {
+                            "name": "Radiohead",
+                            "joinphrase": " / ",
+                            "artist": {"id": ARTIST_MBID, "name": "Radiohead"},
+                        },
+                        {"artist": {"id": OTHER_ARTIST_MBID, "name": "Four Tet"}},
+                    ],
+                }
+            ],
+        })
+
+        assert track.album_artists == (
+            ConnectorArtistCredit(
+                credited_name="Radiohead",
+                connector_artist_identifier=ARTIST_MBID,
+                join_phrase=" / ",
+            ),
+            ConnectorArtistCredit(
+                credited_name="Four Tet",
+                connector_artist_identifier=OTHER_ARTIST_MBID,
+            ),
+        )
 
 
 class TestArtistCreditsAndIds:

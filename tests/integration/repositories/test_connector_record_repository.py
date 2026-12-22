@@ -5,8 +5,8 @@ declares none. This proves ``ensure_records`` where an entity does: an existing
 row keeps every column it has set, a NULL augmentable column is filled, a NULL
 column the shape does not name stays NULL, and two writers racing to fill one
 column end with the first value committed. It also proves what every
-instantiation inherits: a payload that omits an augmentable column does not
-erase it, and two batches in opposite orders do not deadlock.
+instantiation inherits: a payload that omits an augmentable column, or a key of a
+merged one, does not erase it, and two batches in opposite orders do not deadlock.
 
 The probe table is declared on its own ``DeclarativeBase`` and is never on
 ``DatabaseModel.metadata``, so the schema gates never see it.
@@ -121,6 +121,7 @@ class AlbumRecordProbeRepository(
             shape=ConnectorRecordShape(
                 identifier_col="connector_album_identifier",
                 augment_cols=("barcode", "family_identifier"),
+                merge_cols=("raw_metadata",),
             ),
             mappings=ArtistMappingRepository(session),
             owner_model=DBArtist,
@@ -210,22 +211,46 @@ class TestUpsertRecords:
         )
         assert restated["al-1"].barcode == "2"
 
-    async def test_the_per_row_fallback_keeps_it_too(
+    async def test_a_merged_column_keeps_the_keys_a_payload_omits(
         self, repo: AlbumRecordProbeRepository
     ) -> None:
         _ = await repo.upsert_records(
-            "spotify", [AlbumRecord("al-1", label="XL", barcode="1")]
+            "spotify",
+            [AlbumRecord("al-1", raw_metadata={"name": "OKC", "images": ["cover"]})],
+        )
+
+        stored = await repo.upsert_records(
+            "spotify", [AlbumRecord("al-1", raw_metadata={"name": "OK Computer"})]
+        )
+
+        assert stored["al-1"].raw_metadata == {
+            "name": "OK Computer",
+            "images": ["cover"],
+        }
+
+    async def test_the_per_row_fallback_keeps_both_too(
+        self, repo: AlbumRecordProbeRepository
+    ) -> None:
+        _ = await repo.upsert_records(
+            "spotify",
+            [
+                AlbumRecord(
+                    "al-1", label="XL", barcode="1", raw_metadata={"images": ["cover"]}
+                )
+            ],
         )
         # A NULL title breaks the batch statement, so each row is written alone.
         broken = AlbumRecord("al-2", title=cast("str", None))
 
         stored = await repo.upsert_records(
-            "spotify", [AlbumRecord("al-1", title="OKNOTOK"), broken]
+            "spotify",
+            [AlbumRecord("al-1", title="OKNOTOK", raw_metadata={"id": "1"}), broken],
         )
 
         assert set(stored) == {"al-1"}
         record = stored["al-1"]
         assert (record.title, record.label, record.barcode) == ("OKNOTOK", None, "1")
+        assert record.raw_metadata == {"images": ["cover"], "id": "1"}
 
 
 @async_fixture

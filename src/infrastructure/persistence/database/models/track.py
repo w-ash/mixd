@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     # Annotations are deferred (PEP 649), so at runtime SQLAlchemy sees only the
     # class name and resolves it through the shared declarative registry at
     # ``configure_mappers()`` time; the import here exists for the type checker.
+    from src.infrastructure.persistence.database.models.album import DBConnectorAlbum
     from src.infrastructure.persistence.database.models.artist import (
         DBConnectorTrackArtist,
         DBTrackArtist,
@@ -56,6 +57,11 @@ class DBTrack(BaseEntity):
     title: Mapped[str] = mapped_column(String(), nullable=False)
     artists: Mapped[JsonDict] = mapped_column(PgJsonb, nullable=False)
     album: Mapped[str | None] = mapped_column(String())
+    # The canonical album. Never written by save_track/to_db, whose full-column
+    # write would clear a link the payload does not carry.
+    album_id: Mapped[UuidType | None] = mapped_column(
+        PgUuidCol(as_uuid=True), ForeignKey("albums.id", ondelete="SET NULL")
+    )
     duration_ms: Mapped[int | None]
     release_date: Mapped[datetime | None]
     isrc: Mapped[str | None] = mapped_column(String(32), index=True)
@@ -137,6 +143,8 @@ class DBTrack(BaseEntity):
         # The one user-scoped identity key a canonical carries. Every other
         # external identifier lives in ``track_mappings``.
         UniqueConstraint("user_id", "isrc", name="uq_tracks_user_isrc"),
+        # Album track counts and "tracks of album X", both user-scoped.
+        Index("ix_tracks_user_album", "user_id", "album_id"),
         # Regular index for title searches
         Index("ix_tracks_title", "title"),
         # Canonical Reuse normalized fuzzy lookup, and its parenthetical-
@@ -215,6 +223,14 @@ class DBConnectorTrack(BaseEntity):
     title: Mapped[str] = mapped_column(String())
     artists: Mapped[JsonDict] = mapped_column(PgJsonb)
     album: Mapped[str | None] = mapped_column(String())
+    # The service's own album edition, and the track's position on it. A write
+    # whose payload names no album omits all three.
+    connector_album_id: Mapped[UuidType | None] = mapped_column(
+        PgUuidCol(as_uuid=True),
+        ForeignKey("connector_albums.id", ondelete="SET NULL"),
+    )
+    disc_number: Mapped[int | None]
+    track_number: Mapped[int | None]
     duration_ms: Mapped[int | None]
     isrc: Mapped[str | None] = mapped_column(String(32), index=True)
     release_date: Mapped[datetime | None]
@@ -228,6 +244,10 @@ class DBConnectorTrack(BaseEntity):
     mappings: Mapped[list[DBTrackMapping]] = relationship(
         back_populates="connector_track",
         passive_deletes=True,
+        lazy="raise_on_sql",
+    )
+    # Many-to-one; the mapper reads the service's album identifier through it.
+    connector_album: Mapped[DBConnectorAlbum | None] = relationship(
         lazy="raise_on_sql",
     )
     # Read side of ``connector_track_artists`` only, as ``DBTrack.artist_credits``
@@ -246,6 +266,13 @@ class DBConnectorTrack(BaseEntity):
             name="uq_connector_tracks_connector_name",
         ),
         Index(None, "connector_name", "isrc"),
+        # An edition's tracks in disc and track order.
+        Index(
+            "ix_connector_tracks_album_order",
+            "connector_album_id",
+            "disc_number",
+            "track_number",
+        ),
     )
 
 

@@ -139,7 +139,12 @@ class TestMappingCredits:
 
         (spec,) = _mapping_specs(connector_repo)
         assert spec.album == ConnectorAlbumPlacement(
-            album_identifier="alb1", title="OK Computer", disc_number=2, track_number=8
+            album_identifier="alb1",
+            title="OK Computer",
+            artists=(),
+            raw_metadata={"id": "alb1", "name": "OK Computer"},
+            disc_number=2,
+            track_number=8,
         )
 
 

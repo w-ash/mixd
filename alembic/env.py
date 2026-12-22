@@ -71,7 +71,12 @@ def _require_schema_owner(connection: Connection) -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     _require_schema_owner(connection)
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        # A migration's locks end with it, and a failure keeps the ones before.
+        transaction_per_migration=True,
+    )
 
     with context.begin_transaction():
         context.run_migrations()

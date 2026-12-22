@@ -22,8 +22,8 @@ mappers both read credits back through it.
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
-from uuid import UUID
 
+from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.entities.artist import ConnectorArtist
 from src.domain.entities.shared import JsonDict
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit, Track
@@ -71,30 +71,6 @@ def normalized_text_columns(track: Track) -> dict[str, str | None]:
         "title_stripped": normalize_for_comparison(strip_parentheticals(track.title)),
         "artists_text": track.artists_display or None,
     }
-
-
-def build_track_artist_rows(
-    track_id: UUID, user_id: str, credits: Sequence[ArtistCredit]
-) -> list[dict[str, object]]:
-    """The ``track_artists`` rows one track's credits write.
-
-    ``position`` is the credit's index, which is what makes the row identity
-    ``(track_id, position)``: the credit order on the record is the fact being
-    stored, and a re-save at the same position is the same credit changing,
-    not a new one. Insert plumbing (``id``, timestamps) is the writer's.
-    """
-    return [
-        {
-            "user_id": user_id,
-            "track_id": track_id,
-            "artist_id": credit.artist_id,
-            "position": position,
-            "credited_name": credit.credited_name,
-            "join_phrase": credit.join_phrase,
-            "role": credit.role,
-        }
-        for position, credit in enumerate(credits)
-    ]
 
 
 def db_artist_credits(db_model: DBTrack) -> list[ArtistCredit]:
@@ -151,37 +127,6 @@ def build_canonical_track_row(track: Track) -> dict[str, object]:
     }
 
 
-def build_connector_credit_rows(
-    connector_track_id: UUID,
-    credits: Sequence[ConnectorArtistCredit],
-    connector_artist_ids: Mapping[str, UUID],
-) -> list[dict[str, object]]:
-    """The ``connector_track_artists`` rows one connector track's credits write.
-
-    The connector twin of :func:`build_track_artist_rows`: ``position`` is the
-    credit's index and the row identity is ``(connector_track_id, position)``.
-    ``connector_artist_ids`` maps a service artist identifier to the stored
-    ``connector_artists`` row id; a credit whose identifier has no row (or no
-    identifier at all) points at nothing and keeps its name. Insert plumbing
-    (``id``, timestamps) is the writer's.
-    """
-    return [
-        {
-            "connector_track_id": connector_track_id,
-            "connector_artist_id": (
-                connector_artist_ids.get(credit.connector_artist_identifier)
-                if credit.connector_artist_identifier is not None
-                else None
-            ),
-            "position": position,
-            "credited_name": credit.credited_name,
-            "join_phrase": credit.join_phrase,
-            "role": credit.role,
-        }
-        for position, credit in enumerate(credits)
-    ]
-
-
 def connector_artist_records(
     connector_name: str,
     credits: Sequence[ConnectorArtistCredit],
@@ -219,6 +164,24 @@ def connector_artist_records(
     return records
 
 
+def connector_album_record(
+    connector_name: str, placement: ConnectorAlbumPlacement
+) -> ConnectorAlbum | None:
+    """The ``connector_albums`` record one payload's album placement names.
+
+    ``None`` unless the placement has both an id and a title.
+    """
+    if not placement.album_identifier or not placement.title:
+        return None
+    return ConnectorAlbum(
+        connector_name=connector_name,
+        connector_album_identifier=placement.album_identifier,
+        title=placement.title,
+        artists=placement.artists,
+        raw_metadata=dict(placement.raw_metadata),
+    )
+
+
 def build_connector_track_row(
     connector_name: str,
     identifier: str,
@@ -233,6 +196,9 @@ def build_connector_track_row(
     last_updated: datetime,
 ) -> dict[str, object]:
     """Build one ``connector_tracks`` row: the full column set, every time.
+
+    The album link and position are the exception: they need a stored
+    ``connector_albums`` row, so ``TrackConnectorRepository`` adds them.
 
     ``last_updated`` is required and keyword-only so a batch stamps one ``now``
     across all its rows rather than drifting a few microseconds per row, and so
@@ -259,9 +225,8 @@ def build_connector_track_row(
 __all__ = [
     "artist_names_column",
     "build_canonical_track_row",
-    "build_connector_credit_rows",
     "build_connector_track_row",
-    "build_track_artist_rows",
+    "connector_album_record",
     "connector_artist_records",
     "extract_db_artist_names",
     "normalized_text_columns",

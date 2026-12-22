@@ -229,7 +229,8 @@ class TrackRepositoryProtocol(Protocol):
         """Move all foreign key references from one track to another.
 
         Playlist tracks, canonical plays, the connector-play ledger those plays
-        project from, likes and preferences.
+        project from, likes and preferences. The destination takes the source's
+        album when it has none and both belong to one user.
 
         Handles conflict resolution for likes where both tracks have entries
         for the same service (keeps the most recently synced state).

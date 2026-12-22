@@ -17,12 +17,17 @@ def normalized_apple_isrc(song: AppleMusicSong) -> str | None:
 
 
 def apple_album_placement(song: AppleMusicSong) -> ConnectorAlbumPlacement:
-    """The album edition and position an Apple Music song states."""
+    """The album edition and position an Apple Music song states.
+
+    A song names its own artist only, never the album's.
+    """
     relationships = song.relationships
     albums = relationships.albums if relationships else None
     return ConnectorAlbumPlacement(
         album_identifier=albums.data[0].id if albums and albums.data else None,
         title=song.attributes.album_name or None,
+        artists=(),
+        raw_metadata={},
         disc_number=song.attributes.disc_number,
         track_number=song.attributes.track_number,
     )

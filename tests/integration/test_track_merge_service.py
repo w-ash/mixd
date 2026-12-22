@@ -18,6 +18,7 @@ from src.domain.entities.tag import TagEvent
 from src.domain.exceptions import NotFoundError, TrackStillReferencedError
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
 from src.infrastructure.persistence.database.models import (
+    DBAlbum,
     DBConnectorPlay,
     DBConnectorTrack,
     DBPlaySource,
@@ -118,6 +119,55 @@ class TestTrackMergeServiceIntegration:
         )
         deleted_track = result.scalar_one_or_none()
         assert deleted_track is None, "Loser track should be hard-deleted"
+
+    @pytest.mark.parametrize(
+        ("winner_album", "loser_user", "expected"),
+        [
+            (None, TEST_USER_ID, "loser's"),
+            ("winner's", TEST_USER_ID, "winner's"),
+            # The repair scripts merge across tenants: an album stays its user's.
+            (None, "another-user", None),
+        ],
+    )
+    async def test_merge_fills_only_a_missing_album(
+        self,
+        db_session: AsyncSession,
+        test_data_tracker,
+        winner_album: str | None,
+        loser_user: str,
+        expected: str | None,
+    ):
+        winners = DBAlbum(user_id=TEST_USER_ID, title="winner's")
+        losers = DBAlbum(user_id=loser_user, title="loser's")
+        db_session.add_all([winners, losers])
+        await db_session.flush()
+        winner = DBTrack(
+            title="Placed",
+            artists={"names": ["A"]},
+            user_id=TEST_USER_ID,
+            album_id=winners.id if winner_album else None,
+        )
+        loser = DBTrack(
+            title="Placed (Dup)",
+            artists={"names": ["A"]},
+            user_id=loser_user,
+            album_id=losers.id,
+        )
+        db_session.add_all([winner, loser])
+        await db_session.flush()
+        test_data_tracker.add_track(winner.id)
+        test_data_tracker.add_track(loser.id)
+
+        uow = DatabaseUnitOfWork(db_session)
+        async with uow:
+            await TrackMergeService().merge_tracks(winner.id, loser.id, uow)
+
+        stored = await db_session.scalar(
+            select(DBAlbum.title)
+            .join(DBTrack, DBTrack.album_id == DBAlbum.id)
+            .where(DBTrack.id == winner.id)
+        )
+        assert stored == expected
 
     async def test_merge_keeps_winner_like_when_both_liked_on_service(
         self, db_session: AsyncSession, test_data_tracker

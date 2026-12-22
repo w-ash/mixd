@@ -28,6 +28,7 @@ from attrs import define
 
 from src.infrastructure.connectors.tidal.oas_models import (
     JsonApiDocument,
+    TidalAlbumResource,
     TidalArtistResource,
     TidalCollectionItemRef,
     TidalTrackResource,
@@ -112,7 +113,8 @@ class TidalTrackDetail:
     the detail without them). ``replacement_id`` is Tidal's platform-asserted
     successor pointer, ``None`` when the id is current. ``album_id`` is the
     first album of the track's ``albums`` relationship, ``None`` when the
-    document carries no album linkage.
+    document carries no album linkage. ``album_title`` is the title of that
+    album's side-loaded resource (``include=albums``).
     """
 
     track: TidalTrack
@@ -120,6 +122,7 @@ class TidalTrackDetail:
     replacement_id: str | None
     artist_ids: tuple[str, ...] = ()
     album_id: str | None = None
+    album_title: str | None = None
 
 
 def tidal_track_detail_from_document(
@@ -163,10 +166,22 @@ def tidal_track_detail_from_document(
         if relationships is not None and relationships.albums is not None
         else None
     )
+    album_id = albums[0].id if albums else None
+    album_title = next(
+        (
+            entry.attributes.title
+            for entry in document.included
+            if isinstance(entry, TidalAlbumResource)
+            and entry.type == "albums"
+            and entry.id == album_id
+        ),
+        None,
+    )
     return TidalTrackDetail(
         track=tidal_track_from_resource(resource),
         artist_names=artist_names,
         replacement_id=replacement.id if replacement is not None else None,
         artist_ids=artist_ids,
-        album_id=albums[0].id if albums else None,
+        album_id=album_id,
+        album_title=album_title,
     )

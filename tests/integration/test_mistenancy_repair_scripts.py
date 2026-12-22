@@ -42,6 +42,7 @@ from scripts.reown_cross_tenant_tracks import (
 )
 from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
 from src.infrastructure.persistence.database.models import (
+    DBAlbum,
     DBConnectorPlay,
     DBConnectorTrack,
     DBMatchReview,
@@ -238,6 +239,23 @@ class TestReownMovesTheTrackAndWhatBelongsToIt:
             )
         ).scalar_one()
         assert still_linked == live.id
+
+    async def test_the_track_leaves_the_old_owners_album(
+        self, db_session: AsyncSession
+    ):
+        """An album belongs to one user, so the link cannot travel."""
+        album = DBAlbum(user_id=_OWNER, title="TEST Album")
+        db_session.add(album)
+        track = await _track(db_session, user_id=_OWNER, suffix="album")
+        track.album_id = album.id
+        await db_session.flush()
+
+        _ = await reown(db_session, user=_USER, owner=_OWNER, track_ids=[track.id])
+
+        stored = await db_session.execute(
+            select(DBTrack.user_id, DBTrack.album_id).where(DBTrack.id == track.id)
+        )
+        assert tuple(stored.one()) == (_USER, None)
 
     async def test_no_ones_plays_change_owner(self, db_session: AsyncSession):
         """Re-owning is about the track, not about anyone's listening history.

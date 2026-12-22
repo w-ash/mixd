@@ -57,7 +57,7 @@ class ConnectorMappingSpec:
     credits: tuple[ConnectorArtistCredit, ...] | None = None
     # The album edition and position the payload states for that same row.
     # ``None`` means the caller holds no service payload, or the service has
-    # no album id. The mapping write does not store it.
+    # no album id; the album the row already stores then stays.
     album: ConnectorAlbumPlacement | None = None
     # Part of the asserted decision rather than a follow-up UPDATE (v0.10.2):
     # origin is one of the four fields that decide whether a re-assertion

@@ -6,6 +6,7 @@ Architecture:
   This means JSONB columns can use the domain ``JsonDict`` alias instead of
   ``dict[str, Any]`` — the type flows all the way from Python to the column.
 - TimestampMixin: Provides created_at/updated_at for audit trails
+- CreditMixin: The position, name and connective columns of a credit table
 - BaseEntity: DatabaseModel + TimestampMixin, the base for almost every table
 
 All entities use hard deletes for simplicity and performance.
@@ -20,6 +21,7 @@ import uuid as uuid_mod
 from sqlalchemy import (
     DateTime,
     MetaData,
+    String,
     inspect,
 )
 from sqlalchemy.dialects import postgresql as pg_dialect
@@ -149,6 +151,24 @@ class TimestampMixin:
         onupdate=lambda: datetime.now(UTC),
         nullable=False,
     )
+
+
+class CreditMixin:
+    """The columns every artist-credit table shares.
+
+    The four credit tables differ only in their owner and artist columns.
+    """
+
+    # Zero-based; the credit order on the record.
+    position: Mapped[int] = mapped_column(nullable=False)
+    credited_name: Mapped[str] = mapped_column(String(), nullable=False)
+    # " & " / " feat. " between this credit and the next, when a source states
+    # one.
+    join_phrase: Mapped[str | None] = mapped_column(String())
+    # Only when a source states it (Discogs ``extraartists.role``, MusicBrainz
+    # relationships). Spotify's structured credits cannot tell a featured
+    # artist from a remixer.
+    role: Mapped[str | None] = mapped_column(String())
 
 
 class BaseEntity(DatabaseModel, TimestampMixin):

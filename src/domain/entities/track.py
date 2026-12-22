@@ -147,7 +147,7 @@ class Track:
         validator=_validate_track_artists,
     )
     album: str | None = field(default=None)
-    # The canonical album. Domain-only: no column stores it.
+    # The canonical album: read-only on load; persisting a Track never writes it.
     album_id: UUID | None = field(default=None, kw_only=True)
     duration_ms: int | None = field(default=None)
     release_date: datetime | None = field(default=None)
@@ -269,8 +269,9 @@ class ConnectorTrack:
     ``albums.id``. It has no default, so the type checker makes every
     connector conversion state it; ``None`` is valid (a Last.fm album is a
     name, not an id). ``disc_number`` and ``track_number`` are the position on
-    that edition. The three are domain-only: no column stores them, so a
-    connector track read from the database carries ``None``.
+    that edition. ``album_artists`` are the album's own credits and
+    ``album_metadata`` its own payload; both are stored on the album record, so
+    a connector track read from the database carries neither.
     """
 
     connector_name: str
@@ -283,6 +284,10 @@ class ConnectorTrack:
     album_identifier: str | None = field(kw_only=True)
     disc_number: int | None = field(default=None, kw_only=True)
     track_number: int | None = field(default=None, kw_only=True)
+    album_artists: tuple[ConnectorArtistCredit, ...] = field(default=(), kw_only=True)
+    album_metadata: Mapping[str, JsonValue] = field(
+        factory=empty_json_map, kw_only=True
+    )
     duration_ms: int | None = None
     isrc: str | None = None
     release_date: datetime | None = None

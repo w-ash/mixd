@@ -42,6 +42,7 @@ from src.infrastructure.connectors.spotify.conversions import (
     extract_spotify_track_uris,
     extract_track_metadata_for_playlist_item,
     parse_spotify_timestamp,
+    spotify_playlist_track_dump,
     validate_non_empty,
 )
 from src.infrastructure.connectors.spotify.models import SpotifyPlaylist
@@ -262,7 +263,7 @@ class SpotifyOperations:
                         "is_local": item.is_local,
                         **extract_track_metadata_for_playlist_item(track),
                         "added_at": item.added_at,
-                        "full_track_data": track.model_dump(),
+                        "full_track_data": spotify_playlist_track_dump(track),
                     },
                 )
                 playlist_items.append(playlist_item)

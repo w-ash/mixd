@@ -35,14 +35,15 @@ def tidal_duration_ms(track: TidalTrack) -> int | None:
 def tidal_album_placement(detail: TidalTrackDetail) -> ConnectorAlbumPlacement:
     """The album edition a Tidal track states.
 
-    Only the album id is read. The title is on the side-loaded album resource,
-    which ``TidalTrackDetail`` does not carry. The position is on the album's
-    ``items`` relationship (``volumeNumber``, ``trackNumber``), which a track
-    document does not carry.
+    The album's artists are a relationship of the album, and the position is on
+    its ``items`` relationship (``volumeNumber``, ``trackNumber``). A track
+    document carries neither.
     """
     return ConnectorAlbumPlacement(
         album_identifier=detail.album_id,
-        title=None,
+        title=detail.album_title,
+        artists=(),
+        raw_metadata={},
         disc_number=None,
         track_number=None,
     )
@@ -57,16 +58,15 @@ def create_track_from_tidal_detail(
         tidal_id: The tidal connector id the canonical will carry — the
             *current* id (the ``replacement`` successor when the requested id
             is dead), decided by the caller.
-        detail: Domain-facing track detail (track + side-loaded artist names).
+        detail: Domain-facing track detail (track + side-loaded artist names
+            and album).
         user_id: Tenant that owns the created canonical. Keyword-only with no
             default on purpose — ``Track.user_id`` silently defaults to
             ``"default"``, and a forgotten tenant is how canonicals land under
             the wrong user.
 
     Returns:
-        Track domain object with the tidal connector ID attached. ``album``
-        stays ``None`` — albums are a relationship the per-id fetch does not
-        side-load this cycle.
+        Track domain object with the tidal connector ID attached.
 
     Raises:
         ValueError: If required fields (title, artists) are missing.
@@ -80,7 +80,7 @@ def create_track_from_tidal_detail(
     return Track(
         title=track.title,
         artists=[ArtistCredit(credited_name=name) for name in detail.artist_names],
-        album=None,
+        album=detail.album_title,
         duration_ms=tidal_duration_ms(track),
         isrc=normalized_tidal_isrc(track),
         user_id=user_id,

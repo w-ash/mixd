@@ -40,6 +40,7 @@ Spec schema ↔ model map:
                                                      → ``TidalSingleRelationship``
 - ``Tracks_Artists_Multi_Relationship_Data_Document`` → ``TidalManyRelationship``
 - ``Artists_Attributes`` / ``Artists_Resource_Object`` → ``TidalArtistResource``
+- ``Albums_Attributes`` / ``Albums_Resource_Object``  → ``TidalAlbumResource``
 - ``UserCollectionTracks_Items_Resource_Identifier``  → ``TidalCollectionItemRef``
 - ``Errors_Document`` / ``Error_Object``              → ``TidalErrorDocument``
 """
@@ -104,6 +105,21 @@ class TidalArtistResource(JsonApiResource):
     attributes: TidalArtistAttributes
 
 
+class TidalAlbumAttributes(TidalOasModel):
+    """Consumed attributes of an album resource (``Albums_Attributes``)."""
+
+    title: str
+
+
+class TidalAlbumResource(JsonApiResource):
+    """Album resource object (``Albums_Resource_Object``).
+
+    Reaches us only side-loaded through ``included`` (``include=albums``).
+    """
+
+    attributes: TidalAlbumAttributes
+
+
 class JsonApiDocumentMeta(TidalOasModel):
     """Top-level document ``meta`` — the collection size when served.
 
@@ -124,14 +140,16 @@ class JsonApiDocument[DataT](TidalOasModel):
     ``JsonApiDocument[list[TidalTrackResource]]`` for ``GET /tracks`` or
     ``JsonApiDocument[list[TidalCollectionItemRef]]`` for collection items.
 
-    ``included`` entries that validate as artist resources keep their
-    ``attributes.name``; everything else degrades to the bare identifier
-    shape (consumers filter by ``type`` anyway, so a lookalike entry of
-    another type is harmless).
+    ``included`` entries that validate as artist or album resources keep their
+    ``attributes.name`` or ``attributes.title``; everything else degrades to
+    the bare identifier shape (consumers filter by ``type`` anyway, so a
+    lookalike entry of another type is harmless).
     """
 
     data: DataT | None = None
-    included: list[TidalArtistResource | JsonApiResource] = Field(default_factory=list)
+    included: list[TidalArtistResource | TidalAlbumResource | JsonApiResource] = Field(
+        default_factory=list
+    )
     links: CursorLinks | None = None
     meta: JsonApiDocumentMeta | None = None
 

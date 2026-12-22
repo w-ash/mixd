@@ -66,8 +66,14 @@ class SpotifyAlbum(SpotifyBaseModel):
 
     id: str | None = Field(default=None)
     name: str = Field(default="")
+    artists: NullSafeList[SpotifyArtist] = Field(default_factory=list)
     release_date: str | None = Field(default=None)
     release_date_precision: str = Field(default="day")  # "year" | "month" | "day"
+    # Cover art. Kept out of ``model_dump()``, so that a track's stored payload
+    # does not repeat it; ``spotify_album_dump`` adds it for the album record.
+    images: NullSafeList[dict[str, str | int | None]] = Field(
+        default_factory=list, exclude=True
+    )
 
 
 class SpotifyExternalIds(SpotifyBaseModel):
@@ -97,10 +103,9 @@ class SpotifyTrack(SpotifyBaseModel):
     album: SpotifyAlbum | None = Field(default=None)
     duration_ms: int = Field(default=0)
     explicit: bool = Field(default=False)
-    # Position on ``album``. Excluded from ``model_dump()``, which is what
-    # ``raw_metadata`` stores.
-    disc_number: int | None = Field(default=None, exclude=True)
-    track_number: int | None = Field(default=None, exclude=True)
+    # Position on ``album``.
+    disc_number: int | None = Field(default=None)
+    track_number: int | None = Field(default=None)
     external_ids: SpotifyExternalIds = Field(default_factory=SpotifyExternalIds)
     # Availability, not existence. Returned alongside the track, so an id that
     # comes back restricted has *answered* — it is not a miss.

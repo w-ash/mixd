@@ -679,8 +679,12 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         self,
         lookup_attrs: Mapping[str, object],
         create_attrs: Mapping[str, object] | None = None,
+        *,
+        merge_cols: Sequence[str] = (),
     ) -> TDomainModel:
         """Upsert an entity using a two-phase approach to avoid implicit IO and greenlet issues.
+
+        ``merge_cols`` means what it does on :meth:`bulk_upsert`.
 
         This implementation follows SQLAlchemy 2.0 best practices for async by:
         1. Using a two-phase approach to avoid complex lazy loading chains
@@ -701,7 +705,9 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
             insert_values["updated_at"] = now
 
         try:
-            return await self._upsert_two_phase(lookup_attrs, insert_values, now)
+            return await self._upsert_two_phase(
+                lookup_attrs, insert_values, now, merge_cols
+            )
         except Exception as e:
             logger.error(f"Upsert error: {e}")
             raise
@@ -711,6 +717,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         lookup_attrs: Mapping[str, object],
         insert_values: dict[str, object],
         now: datetime,
+        merge_cols: Sequence[str],
     ) -> TDomainModel:
         """Find-then-update-or-insert body for :meth:`upsert`.
 
@@ -742,8 +749,9 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
             # the row would get if this were an insert), and letting it through
             # here *renumbers the row that was just found* — every reference to
             # it dangles and the follow-up fetch by the old id finds nothing.
+            table = self.model_class.__table__
             update_values = {
-                k: v
+                k: table.c[k].concat(v) if k in merge_cols else v
                 for k, v in insert_values.items()
                 if k not in {"created_at", "id"} and k not in lookup_attrs
             }
@@ -892,6 +900,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         index_where: ColumnElement[bool] | None = ...,
         update_where: ColumnElement[bool] | None = ...,
         keep_when_null: Sequence[str] = ...,
+        merge_cols: Sequence[str] = ...,
     ) -> list[TDomainModel]: ...
 
     @overload
@@ -903,6 +912,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         index_where: ColumnElement[bool] | None = ...,
         update_where: ColumnElement[bool] | None = ...,
         keep_when_null: Sequence[str] = ...,
+        merge_cols: Sequence[str] = ...,
     ) -> int: ...
 
     @db_operation("bulk_upsert")
@@ -914,6 +924,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         index_where: ColumnElement[bool] | None = None,
         update_where: ColumnElement[bool] | None = None,
         keep_when_null: Sequence[str] = (),
+        merge_cols: Sequence[str] = (),
     ) -> list[TDomainModel] | int:
         """Perform bulk upsert via PostgreSQL ON CONFLICT.
 
@@ -945,6 +956,8 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 the savepoint below.
             keep_when_null: Columns a conflicting row keeps when the incoming
                 value is NULL.
+            merge_cols: JSONB object columns where the incoming keys are laid
+                over the ones a conflicting row has.
 
         Returns:
             List of domain models, or the count of rows actually written —
@@ -964,6 +977,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 index_where,
                 update_where,
                 keep_when_null,
+                merge_cols,
             )
         except Exception as e:
             # The fallback isolates a bad row. Contention is not a bad row —
@@ -1015,7 +1029,9 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                     # likely — and an unwrapped 23505 aborts the *caller's*
                     # whole transaction, turning one bad row into a lost import.
                     async with self.session.begin_nested():
-                        entity = await self.upsert(lookup_dict, create_dict)
+                        entity = await self.upsert(
+                            lookup_dict, create_dict, merge_cols=merge_cols
+                        )
                     count += 1
                     if return_models:
                         results.append(entity)
@@ -1054,6 +1070,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         index_where: ColumnElement[bool] | None = None,
         update_where: ColumnElement[bool] | None = None,
         keep_when_null: Sequence[str] = (),
+        merge_cols: Sequence[str] = (),
     ) -> list[TDomainModel] | int:
         """Run the bulk ON CONFLICT upsert inside a savepoint.
 
@@ -1078,15 +1095,16 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
             update_keys = all_keys - set(lookup_keys) - {"id", "created_at"}
 
             # Create update_dict using the excluded values
+            stored = self.model_class.__table__.c
             update_dict: dict[str, object] = {
-                key: func.coalesce(
-                    stmt.excluded[key], self.model_class.__table__.c[key]
-                )
-                if key in keep_when_null
-                else getattr(stmt.excluded, key)
+                key: getattr(stmt.excluded, key)
                 for key in update_keys
                 if hasattr(stmt.excluded, key)
             }
+            for key in update_dict.keys() & set(keep_when_null):
+                update_dict[key] = func.coalesce(stmt.excluded[key], stored[key])
+            for key in update_dict.keys() & set(merge_cols):
+                update_dict[key] = stored[key].concat(stmt.excluded[key])
 
             # Add the ON CONFLICT clause. ``index_where`` is passed through
             # verbatim — omitting it on a partial index means PostgreSQL cannot

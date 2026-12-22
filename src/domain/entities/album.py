@@ -10,6 +10,7 @@ tracks on one service and 16 on another. It travels on
 :class:`ConnectorAlbumPlacement` and on the connector track.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Final, Literal, TypeIs, cast, get_args
 from uuid import UUID, uuid7
@@ -17,7 +18,7 @@ from uuid import UUID, uuid7
 import attrs
 from attrs import define, field, validators
 
-from .shared import JsonDict
+from .shared import JsonDict, JsonValue
 from .track import (
     ArtistCredit,
     ConnectorArtistCredit,
@@ -124,11 +125,15 @@ class ConnectorAlbumPlacement:
     """Where one service's track record sits: the album edition and the position.
 
     ``album_identifier`` is the service's own album id, never a canonical
-    ``albums.id``. No field has a default, so each connector states what its
-    payload does not carry.
+    ``albums.id``. ``artists`` are the album's own credits, not the track's;
+    empty when the payload states none. ``raw_metadata`` is the payload's own
+    album object, and empty when it has none. No field has a default, so each
+    connector states what its payload does not carry.
     """
 
     album_identifier: str | None
     title: str | None
+    artists: tuple[ConnectorArtistCredit, ...]
+    raw_metadata: Mapping[str, JsonValue]
     disc_number: int | None
     track_number: int | None

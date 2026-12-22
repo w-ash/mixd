@@ -27,6 +27,7 @@ from src.domain.entities import (
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
     SpotifyArtist,
     SpotifyPlaylist,
     SpotifyTrack,
@@ -48,7 +49,7 @@ def extract_spotify_track_uris(tracks: list[Track]) -> list[str]:
 def spotify_artist_credits(
     artists: Iterable[SpotifyArtist],
 ) -> tuple[ConnectorArtistCredit, ...]:
-    """The connector credits a Spotify track's ``artists`` state, ids on board.
+    """The connector credits a Spotify ``artists`` list states, ids on board.
 
     Every Spotify conversion builds its credits here so the artist id lands
     on the credit itself, never beside it.
@@ -61,12 +62,34 @@ def spotify_artist_credits(
     )
 
 
+def spotify_album_dump(album: SpotifyAlbum) -> JsonDict:
+    """What the payload states about an album, cover art included."""
+    dump: JsonDict = album.model_dump(exclude_unset=True)
+    if album.images:
+        dump["images"] = [dict(image) for image in album.images]
+    return dump
+
+
+def spotify_playlist_track_dump(track: SpotifyTrack) -> JsonDict:
+    """The track payload a playlist item stores, and its import converts.
+
+    The album dump carries the cover art, because the conversion of this dump
+    is where the album record of a playlist track comes from.
+    """
+    dump: JsonDict = track.model_dump()
+    if track.album:
+        dump["album"] = spotify_album_dump(track.album)
+    return dump
+
+
 def spotify_album_placement(track: SpotifyTrack) -> ConnectorAlbumPlacement:
     """The album edition and position a Spotify track states."""
     album = track.album
     return ConnectorAlbumPlacement(
         album_identifier=album.id or None if album else None,
         title=album.name if album else None,
+        artists=spotify_artist_credits(album.artists) if album else (),
+        raw_metadata=spotify_album_dump(album) if album else {},
         disc_number=track.disc_number,
         track_number=track.track_number,
     )
@@ -125,6 +148,8 @@ def convert_spotify_track_to_connector(
         album_identifier=placement.album_identifier,
         disc_number=placement.disc_number,
         track_number=placement.track_number,
+        album_artists=placement.artists,
+        album_metadata=placement.raw_metadata,
         duration_ms=track.duration_ms,
         release_date=release_date,
         isrc=isrc,

@@ -16,6 +16,7 @@ from attrs import define
 from sqlalchemy import FromClause, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.interfaces import ORMOption
 
 from src.domain.repositories.connector_record import MappedRecord
 from src.domain.repositories.mapping import MappingAssertion
@@ -36,10 +37,14 @@ class ConnectorRecordShape:
     on the table and on the domain record; with ``connector_name`` it is the
     table's unique key. ``augment_cols`` are the columns a caller without the
     service's payload may fill while they are NULL, and that no caller erases.
+    ``merge_cols`` are JSONB objects where a later payload's keys are laid over
+    the stored ones, because the service's payloads do not all state the same
+    keys.
     """
 
     identifier_col: str
     augment_cols: tuple[str, ...] = ()
+    merge_cols: tuple[str, ...] = ()
 
     @property
     def lookup_keys(self) -> list[str]:
@@ -115,12 +120,14 @@ class ConnectorRecordRepository[
     ) -> dict[str, Record]:
         """Store a service's own records, keyed by connector identifier.
 
-        A payload that omits an augmentable column does not erase it.
+        A payload that omits an augmentable column, or a key of a merged one,
+        does not erase it.
         """
         stored = await self.bulk_upsert(
             self._rows_of(connector_name, records),
             lookup_keys=self.shape.lookup_keys,
             keep_when_null=self.shape.augment_cols,
+            merge_cols=self.shape.merge_cols,
         )
         return self._by_identifier(stored)
 
@@ -207,6 +214,12 @@ class ConnectorRecordRepository[
                 cols.user_id == user_id,
                 owner["user_id"] == user_id,
                 cols.live,
+            )
+            .options(
+                *cast(
+                    "Sequence[ORMOption]",
+                    self.owner_mapper.get_default_relationships(),
+                )
             )
         )
         return {

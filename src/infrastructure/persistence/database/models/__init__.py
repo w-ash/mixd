@@ -19,6 +19,13 @@ import it for their to-one side, and ``track`` names their classes only under
 imports nothing but ``base``.
 """
 
+from src.infrastructure.persistence.database.models.album import (
+    DBAlbum,
+    DBAlbumArtist,
+    DBAlbumMapping,
+    DBConnectorAlbum,
+    DBConnectorAlbumArtist,
+)
 from src.infrastructure.persistence.database.models.artist import (
     DBArtist,
     DBArtistAlias,
@@ -96,11 +103,16 @@ from src.infrastructure.persistence.database.models.workflow import (
 
 __all__ = [
     "BaseEntity",
+    "DBAlbum",
+    "DBAlbumArtist",
+    "DBAlbumMapping",
     "DBArtist",
     "DBArtistAlias",
     "DBArtistFavorite",
     "DBArtistMapping",
     "DBChatFeedback",
+    "DBConnectorAlbum",
+    "DBConnectorAlbumArtist",
     "DBConnectorArtist",
     "DBConnectorPlay",
     "DBConnectorPlaylist",

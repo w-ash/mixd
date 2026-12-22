@@ -159,6 +159,7 @@ class TrackMapper(BaseModelMapper[DBTrack, Track]):
             title=db_model.title,
             artists=db_artist_credits(db_model),
             album=db_model.album,
+            album_id=db_model.album_id,
             duration_ms=db_model.duration_ms,
             release_date=ensure_utc(db_model.release_date),
             isrc=db_model.isrc,

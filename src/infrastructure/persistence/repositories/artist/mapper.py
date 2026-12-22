@@ -18,7 +18,6 @@ from src.domain.entities.artist import (
     ConnectorArtist,
     is_artist_kind,
 )
-from src.domain.entities.track_mapping import is_mapping_origin, is_match_method
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistAlias,
@@ -27,6 +26,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.mappers import (
     BaseModelMapper,
+    mapping_vocabulary,
 )
 
 
@@ -109,21 +109,7 @@ class ArtistMappingMapper(BaseModelMapper[DBArtistMapping, ArtistMapping]):
     @staticmethod
     async def to_domain(db_model: DBArtistMapping) -> ArtistMapping:
         """Convert a database artist mapping to the domain entity."""
-        method = db_model.match_method
-        origin = db_model.origin
-        # One policy for every reader, as on ``track_mappings``: a row outside
-        # the vocabulary is a schema fact nobody designed, so it raises rather
-        # than being quietly normalised into a value the row does not hold.
-        if not is_match_method(method):
-            raise ValueError(
-                f"artist_mapping {db_model.id} carries a match_method outside "
-                f"the domain vocabulary: {method!r}"
-            )
-        if not is_mapping_origin(origin):
-            raise ValueError(
-                f"artist_mapping {db_model.id} carries an origin outside the "
-                f"domain vocabulary: {origin!r}"
-            )
+        method, origin = mapping_vocabulary(db_model)
         return ArtistMapping(
             user_id=db_model.user_id,
             artist_id=db_model.artist_id,

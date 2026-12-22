@@ -21,6 +21,7 @@ def _detail(
     duration_seconds: int | None = 200,
     artist_names: tuple[str, ...] = ("Test Artist",),
     replacement_id: str | None = None,
+    album_title: str | None = None,
 ) -> TidalTrackDetail:
     return TidalTrackDetail(
         track=TidalTrack(
@@ -28,16 +29,18 @@ def _detail(
         ),
         artist_names=artist_names,
         replacement_id=replacement_id,
+        album_title=album_title,
     )
 
 
 class TestCreateTrackFromTidalDetail:
     def test_full_detail_maps_all_fields(self):
-        detail = _detail()
+        detail = _detail(album_title="Blue Lines")
 
         track = create_track_from_tidal_detail("12345", detail, user_id="u1")
 
         assert track.title == "Test Song"
+        assert track.album == "Blue Lines"
         assert [a.credited_name for a in track.artists] == ["Test Artist"]
         assert track.duration_ms == 200_000
         assert track.isrc == "USUM72309818"

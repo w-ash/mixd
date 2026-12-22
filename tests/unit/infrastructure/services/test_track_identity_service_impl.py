@@ -14,7 +14,12 @@ from tests.fixtures import make_track
 async def test_an_accepted_match_carries_the_providers_album_to_the_mapping():
     track = make_track(title="Creep", artist="Radiohead", duration_ms=238_000)
     placement = ConnectorAlbumPlacement(
-        album_identifier="alb1", title="Pablo Honey", disc_number=1, track_number=2
+        album_identifier="alb1",
+        title="Pablo Honey",
+        artists=(),
+        raw_metadata={},
+        disc_number=1,
+        track_number=2,
     )
     raw_match = RawProviderMatch(
         connector_id="sp1",

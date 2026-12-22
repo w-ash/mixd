@@ -182,6 +182,29 @@ class TestTrackDetailExtraction:
         assert detail is not None
         assert detail.album_id == expected
 
+    def test_album_title_comes_from_the_linked_albums_own_resource(self):
+        """A side-loaded track also has a title, and only the linked album counts."""
+        document = JsonApiDocument[TidalTrackResource].model_validate({
+            "data": {
+                **TRACK_WITH_ISRC,
+                "relationships": {"albums": {"data": [{"id": "a1", "type": "albums"}]}},
+            },
+            "included": [
+                {
+                    "id": "a1",
+                    "type": "tracks",
+                    "attributes": {"title": "Successor", "duration": "PT1M"},
+                },
+                {"id": "a2", "type": "albums", "attributes": {"title": "Other"}},
+                {"id": "a1", "type": "albums", "attributes": {"title": "4:44"}},
+            ],
+        })
+
+        detail = tidal_track_detail_from_document(document)
+
+        assert detail is not None
+        assert detail.album_title == "4:44"
+
     def test_empty_document_reads_as_none(self):
         assert (
             tidal_track_detail_from_document(

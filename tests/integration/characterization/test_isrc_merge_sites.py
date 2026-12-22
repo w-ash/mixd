@@ -267,6 +267,10 @@ class TestCrossDiscoveryReusesIsrcOwner:
         spotify_match.duration_ms = 238_000
         spotify_match.album = MagicMock()
         spotify_match.album.name = "Pablo Honey"
+        # Real values, as Spotify sends: the mapping write stores all three.
+        spotify_match.album.id = "sp_pablo_honey"
+        spotify_match.disc_number = 1
+        spotify_match.track_number = 2
         spotify_match.external_ids = MagicMock(isrc="GBAYE9300106")
         spotify_match.model_dump.return_value = {"id": "sp_creep_b"}
         spotify_connector = AsyncMock()

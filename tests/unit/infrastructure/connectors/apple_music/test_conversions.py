@@ -88,6 +88,8 @@ class TestAppleAlbumPlacement:
         assert apple_album_placement(response.data[2]) == ConnectorAlbumPlacement(
             album_identifier="1694567359",
             title="CSD 2023",
+            artists=(),
+            raw_metadata={},
             disc_number=1,
             track_number=52,
         )
@@ -101,6 +103,8 @@ class TestAppleAlbumPlacement:
         assert apple_album_placement(response.data[1]) == ConnectorAlbumPlacement(
             album_identifier=None,
             title="Always With Me",
+            artists=(),
+            raw_metadata={},
             disc_number=1,
             track_number=7,
         )

@@ -186,10 +186,12 @@ class TestIsrcReuse:
             (c.credited_name, c.connector_artist_identifier) for c in spec.credits
         ] == [("Main", "artist-0"), ("Featured", "artist-1")]
 
-    async def test_mapping_states_the_album_id_and_no_position(self):
-        """The detail carries the album id only: no title and no position."""
+    async def test_mapping_states_the_album_and_no_position(self):
         doc = make_tidal_track_document(
-            track_id="101", isrc="USUM72309818", album_ids=("alb1",)
+            track_id="101",
+            isrc="USUM72309818",
+            album_ids=("alb1",),
+            album_titles=("Blue Lines",),
         )
         resolver, _ = _make_resolver({"101": doc})
         uow, _, connector_repo, _ = _make_uow()
@@ -198,7 +200,12 @@ class TestIsrcReuse:
 
         (spec,) = _mapping_specs(connector_repo)
         assert spec.album == ConnectorAlbumPlacement(
-            album_identifier="alb1", title=None, disc_number=None, track_number=None
+            album_identifier="alb1",
+            title="Blue Lines",
+            artists=(),
+            raw_metadata={},
+            disc_number=None,
+            track_number=None,
         )
 
     def test_credits_without_ids_keep_their_names(self):

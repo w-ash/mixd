@@ -284,7 +284,7 @@ class TidalAPIClient(BaseAPIClient):
         ``include=artists`` always rides along: artist names live only in
         side-loaded artist resources (track attributes carry none), and a
         canonical cannot be minted without them. ``albums`` rides along for
-        the album id the mapping states. ``include=replacement``
+        the album id and title the mapping states. ``include=replacement``
         (default on) adds Tidal's platform-asserted successor pointer — the
         typed-succession source consulted for dead IDs.
 

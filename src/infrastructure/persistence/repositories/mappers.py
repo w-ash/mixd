@@ -10,11 +10,23 @@ pure functions of the loaded row — none takes a session or writes.
 
 from collections.abc import Sequence
 from typing import Protocol, cast, override
+from uuid import UUID
 
 from attrs import define
 from sqlalchemy.orm.interfaces import ORMOption
 
-from src.infrastructure.persistence.database.models import DatabaseModel
+from src.domain.entities.track_mapping import (
+    MappingOrigin,
+    MatchMethod,
+    is_mapping_origin,
+    is_match_method,
+)
+from src.infrastructure.persistence.database.models import (
+    DatabaseModel,
+    DBAlbumMapping,
+    DBArtistMapping,
+    DBTrackMapping,
+)
 
 
 class ModelMapper[TDBModel: DatabaseModel, TDomainModel](Protocol):
@@ -47,6 +59,35 @@ class ModelMapper[TDBModel: DatabaseModel, TDomainModel](Protocol):
     ) -> list[TDomainModel]:
         """Map a collection of DB models to domain models."""
         ...
+
+
+def vocabulary_match_method(value: str, *, row: UUID) -> MatchMethod:
+    """Narrow a persisted ``match_method`` to the domain vocabulary.
+
+    One policy for every reader: a row outside the vocabulary is a schema
+    fact nobody designed, so it raises rather than being skipped by one
+    reader and surfaced by another.
+    """
+    if not is_match_method(value):
+        raise ValueError(
+            f"mapping row {row} carries a match_method outside the domain "
+            f"vocabulary: {value!r}"
+        )
+    return value
+
+
+def mapping_vocabulary(
+    db_model: DBTrackMapping | DBArtistMapping | DBAlbumMapping,
+) -> tuple[MatchMethod, MappingOrigin]:
+    """A mapping row's method and origin, narrowed to the domain vocabularies."""
+    method = vocabulary_match_method(db_model.match_method, row=db_model.id)
+    origin = db_model.origin
+    if not is_mapping_origin(origin):
+        raise ValueError(
+            f"mapping row {db_model.id} carries an origin outside the domain "
+            f"vocabulary: {origin!r}"
+        )
+    return method, origin
 
 
 @define(frozen=True, slots=True)

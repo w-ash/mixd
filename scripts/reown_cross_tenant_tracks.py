@@ -750,7 +750,8 @@ async def reown(
         result = await session.execute(
             update(DBTrack)
             .where(DBTrack.user_id == owner, DBTrack.id.in_(ids))
-            .values(user_id=user)
+            # The album is the old owner's own row.
+            .values(user_id=user, album_id=None)
         )
         counts["tracks"] = counts.get("tracks", 0) + result.rowcount
         for name, model, column in (

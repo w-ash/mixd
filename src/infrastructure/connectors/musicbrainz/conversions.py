@@ -10,7 +10,7 @@ Key components:
 - ConnectorTrack construction from MusicBrainz recording data
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from src.config import get_logger
@@ -21,7 +21,10 @@ from src.domain.entities import (
 )
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
-from src.infrastructure.connectors.musicbrainz.models import MusicBrainzRecording
+from src.infrastructure.connectors.musicbrainz.models import (
+    MusicBrainzArtistCredit,
+    MusicBrainzRecording,
+)
 
 # Get contextual logger for conversion operations
 logger = get_logger(__name__).bind(service="musicbrainz_conversions")
@@ -82,6 +85,26 @@ def extract_recording_metadata(
     return metadata
 
 
+def _artist_credits(
+    artist_credit: Sequence[MusicBrainzArtistCredit],
+) -> tuple[ConnectorArtistCredit, ...]:
+    """The connector credits an ``artist-credit`` array states, MBIDs on board."""
+    credits: list[ConnectorArtistCredit] = []
+    for credit in artist_credit:
+        artist = credit.artist
+        name = (artist.name if artist else "") or credit.name
+        if not name:
+            continue
+        credits.append(
+            ConnectorArtistCredit(
+                credited_name=name,
+                connector_artist_identifier=artist.id or None if artist else None,
+                join_phrase=credit.joinphrase or None,
+            )
+        )
+    return tuple(credits)
+
+
 def musicbrainz_album_placement(
     recording: MusicBrainzRecording,
 ) -> ConnectorAlbumPlacement:
@@ -93,6 +116,8 @@ def musicbrainz_album_placement(
     return ConnectorAlbumPlacement(
         album_identifier=release.id or None if release else None,
         title=release.title or None if release else None,
+        artists=_artist_credits(release.artist_credit) if release else (),
+        raw_metadata={},
         disc_number=None,
         track_number=None,
     )
@@ -117,25 +142,6 @@ def convert_musicbrainz_track_to_connector(
     if not recording.id:
         raise ValueError("MusicBrainz recording must have an ID (MBID)")
 
-    # Extract artists from artist-credit: the artist MBID rides on the credit.
-    artists: list[ConnectorArtistCredit] = []
-    for credit in recording.artist_credit:
-        if credit.artist and credit.artist.name:
-            name = credit.artist.name
-        elif credit.name:
-            name = credit.name
-        else:
-            continue
-        artists.append(
-            ConnectorArtistCredit(
-                credited_name=name,
-                connector_artist_identifier=(
-                    credit.artist.id or None if credit.artist else None
-                ),
-                join_phrase=credit.joinphrase or None,
-            )
-        )
-
     placement = musicbrainz_album_placement(recording)
 
     # Duration
@@ -153,9 +159,10 @@ def convert_musicbrainz_track_to_connector(
         connector_name="musicbrainz",
         connector_track_identifier=recording.id,
         title=recording.title,
-        artists=artists,
+        artists=_artist_credits(recording.artist_credit),
         album=placement.title,
         album_identifier=placement.album_identifier,
+        album_artists=placement.artists,
         duration_ms=duration_ms,
         release_date=None,
         isrc=isrc,

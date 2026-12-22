@@ -50,6 +50,8 @@ from src.infrastructure.connectors.spotify.models import (
 from src.infrastructure.connectors.tidal.oas_models import (
     JsonApiDocument,
     JsonApiResource,
+    TidalAlbumAttributes,
+    TidalAlbumResource,
     TidalArtistAttributes,
     TidalArtistResource,
     TidalManyRelationship,
@@ -308,12 +310,14 @@ def make_tidal_track_document(
     artists: tuple[str, ...] = ("Test Artist",),
     replacement_id: str | None = None,
     album_ids: tuple[str, ...] = (),
+    album_titles: tuple[str, ...] = (),
 ) -> JsonApiDocument[TidalTrackResource]:
     """Build the ``GET /tracks/{id}?include=artists,albums,replacement`` document.
 
     Artist names land as side-loaded ``included`` artist resources with the
     track's ordered ``artists`` relationship pointing at them, exactly as the
-    wire delivers them.
+    wire delivers them. ``album_titles`` side-loads an album resource for each
+    of the first ``album_ids``.
     """
     artist_ids = tuple(f"artist-{i}" for i in range(len(artists)))
     resource = make_tidal_track_resource(
@@ -325,11 +329,19 @@ def make_tidal_track_document(
         artist_ids=artist_ids,
         album_ids=album_ids,
     )
-    included: list[TidalArtistResource | JsonApiResource] = [
-        TidalArtistResource(
-            id=aid, type="artists", attributes=TidalArtistAttributes(name=name)
-        )
-        for aid, name in zip(artist_ids, artists, strict=True)
+    included: list[TidalArtistResource | TidalAlbumResource | JsonApiResource] = [
+        *(
+            TidalArtistResource(
+                id=aid, type="artists", attributes=TidalArtistAttributes(name=name)
+            )
+            for aid, name in zip(artist_ids, artists, strict=True)
+        ),
+        *(
+            TidalAlbumResource(
+                id=aid, type="albums", attributes=TidalAlbumAttributes(title=album)
+            )
+            for aid, album in zip(album_ids, album_titles, strict=False)
+        ),
     ]
     return JsonApiDocument[TidalTrackResource](data=resource, included=included)
 

@@ -80,6 +80,9 @@ class MusicBrainzRelease(MusicBrainzBaseModel):
 
     id: str = Field(default="")
     title: str = Field(default="")
+    artist_credit: list[MusicBrainzArtistCredit] = Field(
+        default_factory=list, alias="artist-credit"
+    )
 
 
 class MusicBrainzRecording(MusicBrainzBaseModel):

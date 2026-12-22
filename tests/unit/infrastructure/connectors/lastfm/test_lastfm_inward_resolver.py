@@ -168,7 +168,12 @@ class TestCrossDiscovery:
         self, reuses_a_canonical: bool
     ):
         placement = ConnectorAlbumPlacement(
-            album_identifier="alb1", title="Pablo Honey", disc_number=1, track_number=2
+            album_identifier="alb1",
+            title="Pablo Honey",
+            artists=(),
+            raw_metadata={},
+            disc_number=1,
+            track_number=2,
         )
         lastfm_client = AsyncMock()
         lastfm_client.get_track_info_comprehensive.return_value = _track_info()

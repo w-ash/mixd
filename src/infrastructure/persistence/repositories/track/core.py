@@ -15,7 +15,6 @@ from sqlalchemy import (
     String,
     and_,
     bindparam,
-    case,
     cast as sa_cast,
     column as sa_column,
     delete,
@@ -79,7 +78,9 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories._shared.connector_tracks import (
     build_canonical_track_row,
-    build_track_artist_rows,
+)
+from src.infrastructure.persistence.repositories._shared.credits import (
+    write_canonical_credits,
 )
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
@@ -198,7 +199,17 @@ _WINNER_STATE_RANK = _sql_case(PREFERENCE_ORDER, "pc.winner_state")
 # and avoids triggering SQL-injection lint heuristics, since there is no
 # runtime interpolation.
 _MOVE_REFERENCES_TEMPLATE = """
-WITH moved_playlist_tracks AS (
+WITH filled_album AS (
+    -- An album belongs to one user, so a merge across users leaves it behind.
+    UPDATE tracks winner SET album_id = loser.album_id, updated_at = :now
+    FROM tracks loser
+    WHERE winner.id = :to_id
+      AND loser.id = :from_id
+      AND winner.album_id IS NULL
+      AND loser.album_id IS NOT NULL
+      AND loser.user_id = winner.user_id
+),
+moved_playlist_tracks AS (
     UPDATE playlist_tracks SET track_id = :to_id, updated_at = :now
     WHERE track_id = :from_id
     RETURNING id
@@ -701,66 +712,14 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         The credit rows are what the mapper reads back; the JSONB ``artists``
         column stays only for ``artists_text`` search and the first-artist
         sort. Both ``tracks`` writers land here, so a credit row can never be
-        left describing a track's previous line-up.
-
-        Two statements. The upsert conflicts on ``(track_id, position)`` and
-        takes the incoming credit — except for ``artist_id``, which this
-        writer never decides: a credit whose *name is unchanged* keeps the id
-        it already has, and a changed name at that position is a different
-        credit, so its id goes with the old name. ``set_credit_artist_ids``
+        left describing a track's previous line-up. ``set_credit_artist_ids``
         is the one path that assigns an id to a credit row that has one to
-        keep. The delete then shrinks a track whose credit count fell.
+        keep.
         """
-        if not pairs:
-            return
-
-        now = datetime.now(UTC)
-        rows: list[dict[str, object]] = []
-        extents: list[tuple[UUID, int]] = []
-        for track_id, track in pairs:
-            rows.extend(
-                {**row, "id": uuid7(), "created_at": now, "updated_at": now}
-                for row in build_track_artist_rows(
-                    track_id, track.user_id, track.artists
-                )
-            )
-            extents.append((track_id, len(track.artists)))
-
-        if rows:
-            stmt = pg_insert(DBTrackArtist).values(rows)
-            excluded = stmt.excluded
-            await self.session.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=["track_id", "position"],
-                    set_={
-                        "user_id": excluded.user_id,
-                        "credited_name": excluded.credited_name,
-                        "join_phrase": excluded.join_phrase,
-                        "role": excluded.role,
-                        "artist_id": case(
-                            (
-                                DBTrackArtist.credited_name == excluded.credited_name,
-                                DBTrackArtist.artist_id,
-                            ),
-                            else_=None,
-                        ),
-                        "updated_at": now,
-                    },
-                )
-            )
-
-        # One statement for the whole batch: every track's surviving credit
-        # count travels in the VALUES list rather than one DELETE per track.
-        extent_values = sa_values(
-            sa_column("track_id", PGUUID(as_uuid=True)),
-            sa_column("credit_count", Integer),
-            name="credit_extents",
-        ).data(extents)
-        await self.session.execute(
-            delete(DBTrackArtist).where(
-                DBTrackArtist.track_id == extent_values.c.track_id,
-                DBTrackArtist.position >= extent_values.c.credit_count,
-            )
+        await write_canonical_credits(
+            self.session,
+            DBTrackArtist.track_id,
+            {track_id: (track.user_id, track.artists) for track_id, track in pairs},
         )
 
     @db_operation("set_credit_artist_ids")
@@ -1226,7 +1185,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         Single CTE chain: moves playlist tracks, plays, connector plays, likes,
         preferences and tags (with conflict resolution). Preference and tag
         events are moved unconditionally — the append-only logs preserve
-        history from both tracks.
+        history from both tracks. The destination takes the source's album when
+        it has none.
 
         A row left on the loser makes ``hard_delete_track`` fail. See the
         ``connector_plays`` arm's own comment for why it needs no conflict

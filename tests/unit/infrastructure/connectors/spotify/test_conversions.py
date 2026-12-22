@@ -2,18 +2,25 @@
 
 Pins the credits: each carries the Spotify artist id on itself (``None``
 where Spotify sent none), and the ``raw_metadata`` shape stays the full model
-dump plus ``album_id`` and ``explicit``. Pins the album id and the position
-that the track carries as typed fields.
+dump plus ``album_id`` and ``explicit``. Pins the album id, the album's own
+credits and the position that the track carries as typed fields, from the raw
+payload and from the stored dump.
 """
 
 from typing import ClassVar
 
 import pytest
 
+from src.domain.entities import ConnectorArtistCredit
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
+    spotify_playlist_track_dump,
 )
-from src.infrastructure.connectors.spotify.models import SpotifyAlbum, SpotifyArtist
+from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
+    SpotifyArtist,
+    SpotifyTrack,
+)
 from tests.fixtures import make_spotify_track
 
 
@@ -87,11 +94,20 @@ class TestRawMetadataShape:
 class TestAlbumPlacement:
     """The album id and position are typed on the track, from the raw payload."""
 
+    COVER: ClassVar[dict[str, object]] = {
+        "url": "https://i.scdn.co/image/cover",
+        "height": 640,
+        "width": 640,
+    }
     PAYLOAD: ClassVar[dict[str, object]] = {
         "id": "sp1",
         "name": "Electioneering",
         "artists": [{"id": "a1", "name": "Radiohead"}],
-        "album": {"id": "alb1", "name": "OK Computer"},
+        "album": {
+            "id": "alb1",
+            "name": "OK Computer",
+            "artists": [{"id": "a1", "name": "Radiohead"}],
+        },
         "disc_number": 2,
         "track_number": 8,
     }
@@ -109,7 +125,37 @@ class TestAlbumPlacement:
 
         assert ct.album_identifier is None
 
-    def test_position_stays_out_of_the_stored_dump(self):
+    def test_the_playlist_dump_rebuilds_the_same_album_facts(self):
+        """A playlist item stores the dump, and its import converts that dump."""
+        payload = {
+            **self.PAYLOAD,
+            "album": {**self.PAYLOAD["album"], "images": [self.COVER]},
+        }
+        dump = spotify_playlist_track_dump(SpotifyTrack.model_validate(payload))
+
+        ct = convert_spotify_track_to_connector(dump)
+
+        assert (ct.album_identifier, ct.disc_number, ct.track_number) == ("alb1", 2, 8)
+        assert ct.album_artists == (
+            ConnectorArtistCredit(
+                credited_name="Radiohead", connector_artist_identifier="a1"
+            ),
+        )
+        assert ct.album_metadata == payload["album"]
+
+    def test_the_cover_goes_to_the_album_record_and_not_to_the_tracks_payload(self):
+        payload = {
+            **self.PAYLOAD,
+            "album": {"id": "alb1", "name": "OK Computer", "images": [self.COVER]},
+        }
+
+        ct = convert_spotify_track_to_connector(payload)
+
+        assert ct.album_metadata["images"] == [self.COVER]
+        assert "images" not in ct.raw_metadata["album"]
+
+    def test_a_dump_without_a_cover_states_none(self):
+        """Stating an empty list would erase the cover the album record has."""
         ct = convert_spotify_track_to_connector(self.PAYLOAD)
 
-        assert ct.raw_metadata.keys().isdisjoint({"disc_number", "track_number"})
+        assert "images" not in ct.album_metadata

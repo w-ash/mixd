@@ -13,11 +13,12 @@ instantiation, adding only what the generic cannot know about tracks: the
 ``DBTrack.mappings`` identity-map collection.
 """
 
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import cast, overload, override
-from uuid import UUID, uuid7
+from typing import Final, cast, overload, override
+from uuid import UUID
 
 from attrs import define, evolve
 from sqlalchemy import (
@@ -25,20 +26,18 @@ from sqlalchemy import (
     Integer,
     Numeric,
     case,
-    column as sa_column,
-    delete,
     func,
     select,
     text,
-    values as sa_values,
 )
-from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
 from src.config import get_logger
 from src.domain.entities import (
+    ConnectorAlbum,
+    ConnectorAlbumPlacement,
     ConnectorArtistCredit,
     ConnectorTrack,
     Track,
@@ -50,8 +49,6 @@ from src.domain.entities.track_mapping import (
     MappingOrigin,
     MatchMethod,
     SupersessionReason,
-    is_mapping_origin,
-    is_match_method,
 )
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.connector import (
@@ -76,6 +73,8 @@ from src.infrastructure.persistence.database.live_rows import (
     live_only,
 )
 from src.infrastructure.persistence.database.models import (
+    DBConnectorAlbum,
+    DBConnectorAlbumArtist,
     DBConnectorArtist,
     DBConnectorTrack,
     DBConnectorTrackArtist,
@@ -85,21 +84,31 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories._shared.connector_tracks import (
     artist_names_column,
-    build_connector_credit_rows,
     build_connector_track_row,
+    connector_album_record,
     connector_artist_records,
     extract_db_artist_names,
+)
+from src.infrastructure.persistence.repositories._shared.credits import (
+    write_connector_credits,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import (
     STALE_ID_METHODS,
     MappingRepository,
     MappingShape,
 )
+from src.infrastructure.persistence.repositories.album.connector import (
+    AlbumConnectorRepository,
+)
 from src.infrastructure.persistence.repositories.artist.connector import (
     ArtistConnectorRepository,
 )
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
-from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
+from src.infrastructure.persistence.repositories.mappers import (
+    BaseModelMapper,
+    mapping_vocabulary,
+    vocabulary_match_method,
+)
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.mapper import (
@@ -129,8 +138,25 @@ def _not_stale_id(model: type[DBTrackMapping]) -> ColumnElement[bool]:
     return model.match_method.notin_(STALE_ID_METHODS)
 
 
-# The credits one ``connector_tracks`` row stores, keyed by the row's identity.
-type CreditsByKey = Mapping[tuple[str, str], tuple[ConnectorArtistCredit, ...]]
+@define(frozen=True, slots=True)
+class _ConnectorTrackWrite:
+    """One ``connector_tracks`` row to upsert, and the records it brings along.
+
+    ``album`` is ``None`` where the caller holds no service payload.
+    """
+
+    row: dict[str, object]
+    credits: tuple[ConnectorArtistCredit, ...]
+    album: ConnectorAlbumPlacement | None = None
+
+    @property
+    def raw_metadata(self) -> JsonDict:
+        """The payload the row stores."""
+        return cast("JsonDict", self.row["raw_metadata"])
+
+
+# Keyed by the row's identity, ``(connector, external id)``.
+type ConnectorTrackWrites = Mapping[tuple[str, str], _ConnectorTrackWrite]
 
 
 def _name_credits(names: Sequence[str]) -> tuple[ConnectorArtistCredit, ...]:
@@ -141,6 +167,44 @@ def _name_credits(names: Sequence[str]) -> tuple[ConnectorArtistCredit, ...]:
 def _key_of(track: ConnectorTrack) -> tuple[str, str]:
     """The ``(connector, external id)`` identity of a stored connector row."""
     return (track.connector_name, track.connector_track_identifier)
+
+
+# The album facts on a ``connector_tracks`` row. A payload that does not state
+# one keeps what an earlier payload stated.
+_PLACEMENT_COLUMNS: Final = ("connector_album_id", "disc_number", "track_number")
+
+
+def _placement_columns(
+    connector: str,
+    placement: ConnectorAlbumPlacement | None,
+    album_ids: Mapping[tuple[str, str], UUID],
+) -> dict[str, object]:
+    """The album columns one payload states.
+
+    A position means nothing without its edition, so a payload that names no
+    stored album states none of the three.
+    """
+    album_id = (
+        album_ids.get((connector, placement.album_identifier))
+        if placement is not None and placement.album_identifier is not None
+        else None
+    )
+    named = placement if album_id is not None else None
+    return {
+        "connector_album_id": album_id,
+        "disc_number": named.disc_number if named else None,
+        "track_number": named.track_number if named else None,
+    }
+
+
+def _by_connector[Record](
+    records: Mapping[tuple[str, str], Record],
+) -> dict[str, list[Record]]:
+    """Records keyed ``(connector, external id)``, grouped in connector order."""
+    grouped: defaultdict[str, list[Record]] = defaultdict(list)
+    for connector, identifier in sorted(records):
+        grouped[connector].append(records[connector, identifier])
+    return grouped
 
 
 def _connector_id_map(stored: Sequence[ConnectorTrack]) -> dict[tuple[str, str], UUID]:
@@ -195,21 +259,6 @@ def _has_identified_payload(user_id: str) -> ColumnElement[bool]:
     )
 
 
-def _vocabulary_match_method(value: str, *, row: UUID) -> MatchMethod:
-    """Narrow a persisted ``match_method`` to the domain vocabulary.
-
-    One policy for every reader: a row outside the vocabulary is a schema
-    fact nobody designed, so it raises rather than being skipped by one
-    reader and surfaced by another.
-    """
-    if not is_match_method(value):
-        raise ValueError(
-            f"track_mapping row {row} carries a match_method outside the domain "
-            f"vocabulary: {value!r}"
-        )
-    return value
-
-
 @define(frozen=True, slots=True)
 class ConnectorTrackMapper(BaseModelMapper[DBConnectorTrack, ConnectorTrack]):
     """Converts external service track data between database and domain formats."""
@@ -228,6 +277,7 @@ class ConnectorTrackMapper(BaseModelMapper[DBConnectorTrack, ConnectorTrack]):
         credit_rows = db_model.loaded_list(
             DBConnectorTrack.artist_credits, DBConnectorTrackArtist
         )
+        album = db_model.loaded_one(DBConnectorTrack.connector_album, DBConnectorAlbum)
         return ConnectorTrack(
             id=db_model.id,
             connector_name=db_model.connector_name,
@@ -239,7 +289,9 @@ class ConnectorTrackMapper(BaseModelMapper[DBConnectorTrack, ConnectorTrack]):
                 else _name_credits(extract_db_artist_names(db_model.artists))
             ),
             album=db_model.album,
-            album_identifier=None,
+            album_identifier=album.connector_album_identifier if album else None,
+            disc_number=db_model.disc_number,
+            track_number=db_model.track_number,
             duration_ms=db_model.duration_ms,
             release_date=db_model.release_date,
             isrc=db_model.isrc,
@@ -277,11 +329,15 @@ class ConnectorTrackMapper(BaseModelMapper[DBConnectorTrack, ConnectorTrack]):
         """Get related entities to load when querying connector tracks.
 
         The credit rows are what the mapper reads the service artist ids
-        from, through each row's connector-artist record: a to-one the
-        ``joinedload`` cannot multiply.
+        from, through each row's connector-artist record, and the connector
+        album gives the service's album id: to-ones a ``joinedload`` cannot
+        multiply.
         """
         return [
             "mappings",
+            joinedload(DBConnectorTrack.connector_album).load_only(
+                DBConnectorAlbum.connector_album_identifier
+            ),
             selectinload(DBConnectorTrack.artist_credits).joinedload(
                 DBConnectorTrackArtist.connector_artist
             ),
@@ -315,13 +371,7 @@ class TrackMappingMapper(BaseModelMapper[DBTrackMapping, TrackMapping]):
         the entity is frozen so no mutation risk. Cast avoids a copy.
         """
         evidence = cast("dict[str, object] | None", db_model.confidence_evidence)
-        method = _vocabulary_match_method(db_model.match_method, row=db_model.id)
-        origin = db_model.origin
-        if not is_mapping_origin(origin):
-            raise ValueError(
-                f"track_mapping {db_model.id} carries an origin outside the domain "
-                f"vocabulary: {origin!r}"
-            )
+        method, origin = mapping_vocabulary(db_model)
         return TrackMapping(
             id=db_model.id,
             user_id=db_model.user_id,
@@ -436,7 +486,8 @@ class TrackConnectorRepository:
     connector_repo: ConnectorTrackRepository
     mapping_repo: TrackMappingRepository
     track_repo: TrackRepository
-    # The connector-artist cache the credit rows point into.
+    # The connector caches the track rows and the credit rows point into.
+    album_repo: AlbumConnectorRepository
     artist_repo: ArtistConnectorRepository
 
     def __init__(self, session: AsyncSession) -> None:
@@ -445,6 +496,7 @@ class TrackConnectorRepository:
         self.connector_repo = ConnectorTrackRepository(session)
         self.mapping_repo = TrackMappingRepository(session)
         self.track_repo = TrackRepository(session)
+        self.album_repo = AlbumConnectorRepository(session)
         self.artist_repo = ArtistConnectorRepository(session)
 
     @db_operation("ensure_connector_tracks")
@@ -464,12 +516,11 @@ class TrackConnectorRepository:
         # Application-layer rows are ``Mapping[str, object]`` — the casts state
         # what each key is known to hold; the shared builder types the columns.
         # The caller holds names only, so the credits carry no ids.
-        upsert_data: list[dict[str, object]] = []
-        credits: dict[tuple[str, str], tuple[ConnectorArtistCredit, ...]] = {}
+        writes: dict[tuple[str, str], _ConnectorTrackWrite] = {}
         for td in tracks_data:
             identifier = cast("str", td["connector_id"])
             names = cast("Sequence[str]", td.get("artists", []))
-            upsert_data.append(
+            writes[connector_name, identifier] = _ConnectorTrackWrite(
                 build_connector_track_row(
                     connector_name,
                     identifier,
@@ -483,13 +534,11 @@ class TrackConnectorRepository:
                         "Mapping[str, object] | None", td.get("raw_metadata")
                     ),
                     last_updated=now,
-                )
+                ),
+                _name_credits(names),
             )
-            credits[connector_name, identifier] = _name_credits(names)
 
-        return _connector_id_map(
-            await self._upsert_connector_tracks(upsert_data, credits)
-        )
+        return _connector_id_map(await self._upsert_connector_tracks(writes))
 
     @db_operation("get_full_mappings_for_track")
     async def get_full_mappings_for_track(
@@ -681,7 +730,7 @@ class TrackConnectorRepository:
             if connector_track_ids is not None
             else _connector_id_map(
                 await self._upsert_connector_tracks(
-                    *self._build_connector_track_rows(mappings)
+                    self._build_connector_track_writes(mappings)
                 )
             )
         )
@@ -729,42 +778,43 @@ class TrackConnectorRepository:
         # (MetricsApplicationService); this repository maps track identity only.
         return updated_tracks
 
-    def _build_connector_track_rows(
-        self, mappings: list[ConnectorMappingSpec]
-    ) -> tuple[list[dict[str, object]], CreditsByKey]:
-        """Build deduplicated connector-track upsert rows (one per external id).
+    @staticmethod
+    def _build_connector_track_writes(
+        mappings: list[ConnectorMappingSpec],
+    ) -> ConnectorTrackWrites:
+        """Build the connector-track upserts (one per external id, first spec wins).
 
-        Beside the rows, the credits each row stores: the spec's own
-        connector credits where the caller held the service payload, else
-        the canonical's names with no ids.
+        Each carries the spec's own connector credits where the caller held
+        the service payload, else the canonical's names with no ids.
         """
         now = datetime.now(UTC)
-        rows: list[dict[str, object]] = []
-        credits: dict[tuple[str, str], tuple[ConnectorArtistCredit, ...]] = {}
+        writes: dict[tuple[str, str], _ConnectorTrackWrite] = {}
         for spec in mappings:
             key = (spec.connector, spec.connector_id)
-            if key in credits:
+            if key in writes:
                 continue
-            credits[key] = (
+            credits = (
                 spec.credits
                 if spec.credits is not None
                 else _name_credits([a.credited_name for a in spec.track.artists])
             )
-            rows.append(
+            writes[key] = _ConnectorTrackWrite(
                 build_connector_track_row(
                     spec.connector,
                     spec.connector_id,
                     title=spec.track.title,
-                    artist_names=[c.credited_name for c in credits[key]],
+                    artist_names=[c.credited_name for c in credits],
                     album=spec.track.album,
                     duration_ms=spec.track.duration_ms,
                     release_date=spec.track.release_date,
                     isrc=spec.track.isrc,
                     raw_metadata=spec.metadata,
                     last_updated=now,
-                )
+                ),
+                credits,
+                spec.album,
             )
-        return rows, credits
+        return writes
 
     @staticmethod
     def _build_updated_tracks(mappings: list[ConnectorMappingSpec]) -> list[Track]:
@@ -787,95 +837,93 @@ class TrackConnectorRepository:
         return updated_tracks
 
     async def _upsert_connector_tracks(
-        self, rows: list[dict[str, object]], credits: CreditsByKey
+        self, writes: ConnectorTrackWrites
     ) -> list[ConnectorTrack]:
         """The one ``connector_tracks`` write: bulk upsert on the external id.
 
-        Intra-batch duplicates are last-wins inside ``bulk_upsert``. The
-        credit rows follow once the connector rows exist, and the entities
-        returned carry the credits just written.
+        The connector artists and albums the rows name go first, so that the
+        foreign keys can point at them, and the credit rows follow. The
+        entities returned carry the credits just written.
+
+        These tables are global, so two users' batches lock the same rows.
+        Every batch takes the tables in the same order, and the rows of each
+        in the order of their keys, which stops two of them from deadlocking.
         """
-        stored = await self.connector_repo.bulk_upsert(
-            rows, lookup_keys=["connector_name", "connector_track_identifier"]
+        albums = {
+            (record.connector_name, record.connector_album_identifier): record
+            for (connector, _identifier), write in writes.items()
+            if write.album is not None
+            and (record := connector_album_record(connector, write.album))
+        }
+        artist_ids = await self._ensure_credited_artists(writes, albums.values())
+        album_ids = {
+            (connector, identifier): row.id
+            for connector, records in _by_connector(albums).items()
+            for identifier, row in (
+                # The import owns the service's title and payload, so its
+                # latest statement of them wins.
+                await self.album_repo.upsert_records(connector, records)
+            ).items()
+        }
+        await write_connector_credits(
+            self.session,
+            DBConnectorAlbumArtist.connector_album_id,
+            {
+                album_ids[key]: (album.connector_name, album.artists)
+                for key, album in albums.items()
+                # An album whose payload states no credits keeps the ones it has.
+                if album.artists
+            },
+            artist_ids,
         )
-        await self._write_connector_credits(stored, credits)
-        return [
-            evolve(ct, artists=credits.get(_key_of(ct), ct.artists)) for ct in stored
+        stored = [
+            evolve(ct, artists=writes[_key_of(ct)].credits)
+            for ct in await self.connector_repo.bulk_upsert(
+                [
+                    writes[key].row
+                    | _placement_columns(key[0], writes[key].album, album_ids)
+                    for key in sorted(writes)
+                ],
+                lookup_keys=["connector_name", "connector_track_identifier"],
+                keep_when_null=_PLACEMENT_COLUMNS,
+            )
         ]
-
-    async def _write_connector_credits(
-        self, stored: Sequence[ConnectorTrack], credits: CreditsByKey
-    ) -> None:
-        """Keep ``connector_track_artists`` current for the connector rows just written.
-
-        Connector artists first: the records the credits name are ensured
-        (insert-or-touch, one statement per connector) so the credit rows'
-        FK can point at them. Then one upsert on ``(connector_track_id,
-        position)`` taking every incoming column — a connector credit is the
-        service's own statement, so its latest one wins outright — and one
-        delete shrinking any row whose credit count fell.
-        """
-        if not stored:
-            return
-
-        records: dict[str, dict[str, ConnectorArtist]] = {}
-        for ct in stored:
-            for record in connector_artist_records(
-                ct.connector_name, credits.get(_key_of(ct), ()), ct.raw_metadata
-            ):
-                records.setdefault(ct.connector_name, {}).setdefault(
-                    record.connector_artist_identifier, record
-                )
-        artist_ids: dict[str, dict[str, UUID]] = {}
-        for connector_name, by_identifier in records.items():
-            ensured = await self.artist_repo.ensure_records(
-                connector_name, list(by_identifier.values())
-            )
-            artist_ids[connector_name] = {
-                identifier: row.id for identifier, row in ensured.items()
-            }
-
-        now = datetime.now(UTC)
-        rows: list[dict[str, object]] = []
-        extents: list[tuple[UUID, int]] = []
-        for ct in stored:
-            ct_credits = credits.get(_key_of(ct), ())
-            rows.extend(
-                {**row, "id": uuid7(), "created_at": now, "updated_at": now}
-                for row in build_connector_credit_rows(
-                    ct.id, ct_credits, artist_ids.get(ct.connector_name, {})
-                )
-            )
-            extents.append((ct.id, len(ct_credits)))
-
-        if rows:
-            stmt = pg_insert(DBConnectorTrackArtist).values(rows)
-            excluded = stmt.excluded
-            await self.session.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=["connector_track_id", "position"],
-                    set_={
-                        "connector_artist_id": excluded.connector_artist_id,
-                        "credited_name": excluded.credited_name,
-                        "join_phrase": excluded.join_phrase,
-                        "role": excluded.role,
-                        "updated_at": now,
-                    },
-                )
-            )
-
-        extent_values = sa_values(
-            sa_column("connector_track_id", PGUUID(as_uuid=True)),
-            sa_column("credit_count", Integer),
-            name="credit_extents",
-        ).data(extents)
-        await self.session.execute(
-            delete(DBConnectorTrackArtist).where(
-                DBConnectorTrackArtist.connector_track_id
-                == extent_values.c.connector_track_id,
-                DBConnectorTrackArtist.position >= extent_values.c.credit_count,
-            )
+        await write_connector_credits(
+            self.session,
+            DBConnectorTrackArtist.connector_track_id,
+            {ct.id: (ct.connector_name, ct.artists) for ct in stored},
+            artist_ids,
         )
+        return stored
+
+    async def _ensure_credited_artists(
+        self, writes: ConnectorTrackWrites, albums: Iterable[ConnectorAlbum]
+    ) -> dict[tuple[str, str], UUID]:
+        """Ensure every connector artist these writes credit; return their row ids.
+
+        One insert-or-touch statement per connector, for the track credits and
+        the album credits together.
+        """
+        credited = [
+            *(
+                (connector, write.credits, write.raw_metadata)
+                for (connector, _identifier), write in writes.items()
+            ),
+            *((a.connector_name, a.artists, a.raw_metadata) for a in albums),
+        ]
+        artists: dict[tuple[str, str], ConnectorArtist] = {}
+        for connector, credits, raw_metadata in credited:
+            for record in connector_artist_records(connector, credits, raw_metadata):
+                _ = artists.setdefault(
+                    (connector, record.connector_artist_identifier), record
+                )
+        return {
+            (connector, identifier): row.id
+            for connector, records in _by_connector(artists).items()
+            for identifier, row in (
+                await self.artist_repo.ensure_records(connector, records)
+            ).items()
+        }
 
     async def _restore_superseded_primaries(
         self,
@@ -1030,27 +1078,33 @@ class TrackConnectorRepository:
         if not tracks:
             return {}
         now = datetime.now(UTC)
-        rows: list[dict[str, object]] = [
-            build_connector_track_row(
-                connector,
-                track.connector_track_identifier,
-                title=track.title,
-                artist_names=[a.credited_name for a in track.artists],
-                album=track.album,
-                duration_ms=track.duration_ms,
-                release_date=track.release_date,
-                isrc=track.isrc,
-                raw_metadata=track.raw_metadata,
-                last_updated=now,
+        writes = {
+            (connector, track.connector_track_identifier): _ConnectorTrackWrite(
+                build_connector_track_row(
+                    connector,
+                    track.connector_track_identifier,
+                    title=track.title,
+                    artist_names=[a.credited_name for a in track.artists],
+                    album=track.album,
+                    duration_ms=track.duration_ms,
+                    release_date=track.release_date,
+                    isrc=track.isrc,
+                    raw_metadata=track.raw_metadata,
+                    last_updated=now,
+                ),
+                track.artists,
+                ConnectorAlbumPlacement(
+                    album_identifier=track.album_identifier,
+                    title=track.album,
+                    artists=track.album_artists,
+                    raw_metadata=track.album_metadata,
+                    disc_number=track.disc_number,
+                    track_number=track.track_number,
+                ),
             )
             for track in tracks
-        ]
-        # Last occurrence wins here too, so the credits match the row stored.
-        credits = {
-            (connector, track.connector_track_identifier): track.artists
-            for track in tracks
         }
-        stored = await self._upsert_connector_tracks(rows, credits)
+        stored = await self._upsert_connector_tracks(writes)
         return {ct.connector_track_identifier: ct for ct in stored}
 
     async def touch_last_seen(
@@ -1478,7 +1532,7 @@ class TrackConnectorRepository:
             track_id: PrimaryMappingDetail(
                 connector_id=conn_id,
                 confidence=confidence,
-                match_method=_vocabulary_match_method(match_method, row=track_id),
+                match_method=vocabulary_match_method(match_method, row=track_id),
             )
             for track_id, conn_id, confidence, match_method in result
         }

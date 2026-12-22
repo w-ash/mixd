@@ -665,6 +665,8 @@ class PipelineResolver(WritePlanningResolver[str]):
         return ConnectorAlbumPlacement(
             album_identifier=f"album-of:{write.payload}",
             title=None,
+            artists=(),
+            raw_metadata={},
             disc_number=None,
             track_number=None,
         )

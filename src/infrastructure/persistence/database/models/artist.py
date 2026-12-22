@@ -37,6 +37,7 @@ from src.domain.entities.shared import JsonDict
 from src.domain.entities.track_mapping import MAPPING_ORIGINS, MATCH_METHODS
 from src.infrastructure.persistence.database.models.base import (
     BaseEntity,
+    CreditMixin,
     DatabaseModel,
     PgJsonb,
     PgUuidCol,
@@ -247,7 +248,7 @@ class DBArtistFavorite(DatabaseModel, TimestampMixin):
     )
 
 
-class DBTrackArtist(BaseEntity):
+class DBTrackArtist(CreditMixin, BaseEntity):
     """One artist credit on one track, at one position.
 
     An association object in infrastructure only: writes go through Core
@@ -270,16 +271,6 @@ class DBTrackArtist(BaseEntity):
     artist_id: Mapped[UuidType | None] = mapped_column(
         PgUuidCol(as_uuid=True), ForeignKey("artists.id", ondelete="SET NULL")
     )
-    # Zero-based; the credit order on the record.
-    position: Mapped[int] = mapped_column(nullable=False)
-    credited_name: Mapped[str] = mapped_column(String(), nullable=False)
-    # " & " / " feat. " between this credit and the next, when a source states
-    # one. The JSONB backfill has none to give.
-    join_phrase: Mapped[str | None] = mapped_column(String())
-    # Only when a source states it (Discogs ``extraartists.role``, MusicBrainz
-    # relationships). Spotify's structured credits cannot tell a featured
-    # artist from a remixer.
-    role: Mapped[str | None] = mapped_column(String())
 
     __table_args__: tuple[SchemaItem, ...] = (
         UniqueConstraint(
@@ -293,7 +284,7 @@ class DBTrackArtist(BaseEntity):
     )
 
 
-class DBConnectorTrackArtist(BaseEntity):
+class DBConnectorTrackArtist(CreditMixin, BaseEntity):
     """One artist credit on one connector track, at one position.
 
     The connector twin of :class:`DBTrackArtist`: a global record (no
@@ -318,11 +309,6 @@ class DBConnectorTrackArtist(BaseEntity):
         PgUuidCol(as_uuid=True),
         ForeignKey("connector_artists.id", ondelete="SET NULL"),
     )
-    # Zero-based; the credit order on the service's record.
-    position: Mapped[int] = mapped_column(nullable=False)
-    credited_name: Mapped[str] = mapped_column(String(), nullable=False)
-    join_phrase: Mapped[str | None] = mapped_column(String())
-    role: Mapped[str | None] = mapped_column(String())
 
     # Many-to-one; the mapper reads the service identifier through it.
     connector_artist: Mapped[DBConnectorArtist | None] = relationship(
