@@ -2,7 +2,12 @@
  * What the screen shows while writes are out: each entity as the server last
  * confirmed it, with the pending writes applied in order.
  */
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import {
+  matchQuery,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 
 /** The fields that a write changes, from the entity as it was before the write. */
 export type Change<T> = (entity: T) => Partial<T>;
@@ -23,6 +28,7 @@ export interface PendingWrite<T> {
 type Entity = { id: string };
 
 interface Ledger {
+  copies: CachedCopies;
   /** The entity as the server last confirmed it. */
   confirmed: Entity;
   pending: Change<Entity>[];
@@ -53,12 +59,15 @@ function mapEntities(
   return { ...(cached as object), data: change(body as Entity) };
 }
 
-/** The fields that `change` or a pending write sets, as they are after them all. */
+/**
+ * The fields that the pending writes set, as they are after them all. `settled`
+ * is a write that is over; its fields are shown as they are without it.
+ */
 function shownFields(
   { confirmed, pending }: Ledger,
-  change: Change<Entity>,
+  settled?: Change<Entity>,
 ): Partial<Entity> {
-  const fields = new Set(Object.keys(change(confirmed)));
+  const fields = new Set(settled && Object.keys(settled(confirmed)));
   let entity = confirmed;
   for (const write of pending) {
     const patch = write(entity);
@@ -70,26 +79,65 @@ function shownFields(
   );
 }
 
+type AnyQuery = Query<unknown, unknown, unknown>;
+
+/** Change the entities of one query. The data is as old as it was. */
+function patchQuery(
+  queryClient: QueryClient,
+  { queryKey, state }: Pick<AnyQuery, "queryKey" | "state">,
+  fields: ReadonlyMap<string, Partial<Entity>>,
+) {
+  queryClient.setQueryData(
+    queryKey,
+    mapEntities(state.data, (entity) => ({
+      ...entity,
+      ...fields.get(entity.id),
+    })),
+    { updatedAt: state.dataUpdatedAt },
+  );
+}
+
+/**
+ * Show the pending writes in an answer that has just arrived, because the server
+ * can have read it before it took them. The query cache calls this on success.
+ */
+export function showPendingWritesIn(queryClient: QueryClient, query: AnyQuery) {
+  const fields = new Map(
+    [...ledgersOf(queryClient)].flatMap(([id, ledger]) => {
+      const { listKey, detailKey } = ledger.copies;
+      const isCopy = [listKey, detailKey(id)].some((queryKey) =>
+        matchQuery({ queryKey }, query),
+      );
+      return isCopy ? [[id, shownFields(ledger)] as const] : [];
+    }),
+  );
+  if (fields.size > 0) patchQuery(queryClient, query, fields);
+}
+
 /**
  * Show a write before the server confirms it, in every cached list and detail
  * that holds one of the entities. `useOptimisticWrite` calls it and settles it.
  */
 export async function showPendingWrite<T extends Entity>(
   queryClient: QueryClient,
-  { listKey, detailKey }: CachedCopies,
+  copies: CachedCopies,
   changes: ReadonlyMap<string, Change<T>>,
 ): Promise<PendingWrite<T>> {
   const known = ledgersOf(queryClient);
-  const filters = [listKey, ...[...changes.keys()].map(detailKey)].map(
-    (queryKey) => ({ queryKey }),
-  );
+  const filters = [
+    copies.listKey,
+    ...[...changes.keys()].map(copies.detailKey),
+  ].map((queryKey) => ({ queryKey }));
+  /** Newest first: an older copy can miss a change made elsewhere. */
   const cachedCopies = () =>
-    filters.flatMap((filter) => queryClient.getQueriesData(filter));
+    filters
+      .flatMap((filter) => queryClient.getQueryCache().findAll(filter))
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
 
-  for (const [, cached] of cachedCopies()) {
-    mapEntities(cached, (entity) => {
+  for (const { state } of cachedCopies()) {
+    mapEntities(state.data, (entity) => {
       if (changes.has(entity.id) && !known.has(entity.id)) {
-        known.set(entity.id, { confirmed: entity, pending: [] });
+        known.set(entity.id, { copies, confirmed: entity, pending: [] });
       }
       return entity;
     });
@@ -107,15 +155,7 @@ export async function showPendingWrite<T extends Entity>(
     const shown = new Map(
       writes.map(({ id, ledger, change }) => [id, shownFields(ledger, change)]),
     );
-    for (const [key, cached] of cachedCopies()) {
-      queryClient.setQueryData(
-        key,
-        mapEntities(cached, (entity) => ({
-          ...entity,
-          ...shown.get(entity.id),
-        })),
-      );
-    }
+    for (const query of cachedCopies()) patchQuery(queryClient, query, shown);
   };
   const settle = () => {
     for (const { id, ledger, change } of writes) {

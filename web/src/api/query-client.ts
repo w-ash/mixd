@@ -1,6 +1,7 @@
 import {
   type Mutation,
   MutationCache,
+  QueryCache,
   QueryClient,
 } from "@tanstack/react-query";
 
@@ -9,6 +10,7 @@ import { createMutationErrorHandler } from "#/lib/toasts";
 import type { CacheTag } from "./cache-tags";
 import { invalidateTags } from "./cache-tags";
 import { API_ERROR_CODES, ApiError } from "./client";
+import { showPendingWritesIn } from "./optimistic-patch";
 
 // Type-register the shape of `meta` on mutations so callers get
 // strongly-typed `meta: { errorLabel }` / `meta: { suppressErrorToast }`.
@@ -84,21 +86,23 @@ function hasNextInQueue(client: QueryClient, mutation: SettledMutation) {
 }
 
 export function createQueryClient(): QueryClient {
-  const showError = createMutationErrorHandler();
   /** The last write in a queue refreshes for all: a read before that hides the rest. */
   const refresh = async (mutation: SettledMutation) => {
     if (hasNextInQueue(client, mutation)) return;
     await invalidateTags(client, mutation.meta?.invalidates ?? []);
   };
   const client = new QueryClient({
+    queryCache: new QueryCache({
+      onSuccess: (_data, query) => showPendingWritesIn(client, query),
+    }),
     mutationCache: new MutationCache({
-      onError: (error, variables, context, mutation) => {
-        showError(error, variables, context, mutation);
-        // An optimistic write stopped the reads that were out, and an earlier
-        // write in its queue can have left its refresh to this one.
-        if (mutation.options.onMutate) {
-          void refresh(mutation).catch(() => undefined);
-        }
+      onError: createMutationErrorHandler(),
+      // An optimistic write that fails refreshes too: it stopped the reads that
+      // were out, and an earlier write in its queue can have left its refresh to
+      // this one. By now it is rolled back, which would clear the invalidation.
+      onSettled: (_data, error, _variables, _context, mutation) => {
+        if (!error || !mutation.options.onMutate) return;
+        void refresh(mutation).catch(() => undefined);
       },
       // Every write invalidates what it staled, from one place. Returning the
       // promise is what makes `mutateAsync` wait; see `awaitInvalidation`.
