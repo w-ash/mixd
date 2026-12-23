@@ -114,9 +114,10 @@ export const healthCheckApiV1HealthGet = async (params?: HealthCheckApiV1HealthG
 
 
 export const getHealthCheckApiV1HealthGetQueryKey = (params?: HealthCheckApiV1HealthGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/health`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, HTTPValidationError>;
     }
 
 
@@ -135,7 +136,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> }
 }
 
 export type HealthCheckApiV1HealthGetQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>>
@@ -165,7 +166,7 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> }
 /**
  * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
  * reports in-flight work.
@@ -189,7 +190,7 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> }
 /**
  * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
  * reports in-flight work.
@@ -207,7 +208,7 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params?: HealthCheckApiV1HealthGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> }
 /**
  * Report process liveness; ``?deep=true`` probes the DB, ``?busy=true``
  * reports in-flight work.
@@ -225,11 +226,11 @@ export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof h
 export function useHealthCheckApiV1HealthGet<TData = Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError = HTTPValidationError>(
  params?: HealthCheckApiV1HealthGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> } {
 
   const queryOptions = getHealthCheckApiV1HealthGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheckApiV1HealthGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

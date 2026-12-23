@@ -116,9 +116,10 @@ export const listPlaysApiV1PlaysGet = async (params?: ListPlaysApiV1PlaysGetPara
 
 
 export const getListPlaysApiV1PlaysGetQueryKey = (params?: ListPlaysApiV1PlaysGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/plays`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, HTTPValidationError>;
     }
 
 
@@ -137,7 +138,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> }
 }
 
 export type ListPlaysApiV1PlaysGetQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>>
@@ -157,7 +158,7 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> }
 /**
  * List play events newest-first, keyset-paginated.
  * @summary List Plays
@@ -171,7 +172,7 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> }
 /**
  * List play events newest-first, keyset-paginated.
  * @summary List Plays
@@ -179,7 +180,7 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params?: ListPlaysApiV1PlaysGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> }
 /**
  * List play events newest-first, keyset-paginated.
  * @summary List Plays
@@ -187,11 +188,11 @@ export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof list
 export function useListPlaysApiV1PlaysGet<TData = Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError = HTTPValidationError>(
  params?: ListPlaysApiV1PlaysGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> } {
 
   const queryOptions = getListPlaysApiV1PlaysGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaysApiV1PlaysGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -255,9 +256,10 @@ export const getPlaysHistogramApiV1PlaysHistogramGet = async (params?: GetPlaysH
 
 
 export const getGetPlaysHistogramApiV1PlaysHistogramGetQueryKey = (params?: GetPlaysHistogramApiV1PlaysHistogramGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/plays/histogram`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, HTTPValidationError>;
     }
 
 
@@ -276,7 +278,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> }
 }
 
 export type GetPlaysHistogramApiV1PlaysHistogramGetQueryResult = NonNullable<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>>
@@ -296,7 +298,7 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> }
 /**
  * Binned play counts over time; bin size chosen server-side from the span.
  * @summary Get Plays Histogram
@@ -310,7 +312,7 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> }
 /**
  * Binned play counts over time; bin size chosen server-side from the span.
  * @summary Get Plays Histogram
@@ -318,7 +320,7 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params?: GetPlaysHistogramApiV1PlaysHistogramGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> }
 /**
  * Binned play counts over time; bin size chosen server-side from the span.
  * @summary Get Plays Histogram
@@ -326,11 +328,11 @@ export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<Retur
 export function useGetPlaysHistogramApiV1PlaysHistogramGet<TData = Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError = HTTPValidationError>(
  params?: GetPlaysHistogramApiV1PlaysHistogramGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> } {
 
   const queryOptions = getGetPlaysHistogramApiV1PlaysHistogramGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaysHistogramApiV1PlaysHistogramGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

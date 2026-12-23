@@ -219,7 +219,7 @@ jobs:
 
       # The image's Node (26+) no longer bundles corepack.
       - name: Install pnpm
-        run: npm install -g pnpm@12.26.0
+        run: npm install -g pnpm@12.30.1
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

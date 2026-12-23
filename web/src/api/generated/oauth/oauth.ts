@@ -106,9 +106,10 @@ export const getConsentDetailsApiV1OauthConsentRequestIdGet = async (requestId: 
 
 
 export const getGetConsentDetailsApiV1OauthConsentRequestIdGetQueryKey = (requestId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/oauth/consent/${requestId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, HTTPValidationError>;
     }
 
 
@@ -127,7 +128,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: requestId !== null && requestId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: requestId !== null && requestId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> }
 }
 
 export type GetConsentDetailsApiV1OauthConsentRequestIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>>
@@ -147,7 +148,7 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> }
 /**
  * What the consent card shows: who is asking, where the code will go.
  * @summary Get Consent Details
@@ -161,7 +162,7 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> }
 /**
  * What the consent card shows: who is asking, where the code will go.
  * @summary Get Consent Details
@@ -169,7 +170,7 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> }
 /**
  * What the consent card shows: who is asking, where the code will go.
  * @summary Get Consent Details
@@ -177,11 +178,11 @@ export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaite
 export function useGetConsentDetailsApiV1OauthConsentRequestIdGet<TData = Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError = HTTPValidationError>(
  requestId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> } {
 
   const queryOptions = getGetConsentDetailsApiV1OauthConsentRequestIdGetQueryOptions(requestId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConsentDetailsApiV1OauthConsentRequestIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

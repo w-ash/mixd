@@ -13,4 +13,4 @@ export const ConnectKeyResponseValue = {
   connected: true,
   source: 'user',
 } as const;
-export type ConnectKeyResponse = typeof ConnectKeyResponseValue;
+export type ConnectKeyResponse = globalThis.Partial<typeof ConnectKeyResponseValue>;

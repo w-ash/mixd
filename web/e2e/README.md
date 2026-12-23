@@ -109,7 +109,7 @@ Docker image:
 docker run --rm --platform linux/amd64 -e CI=true \
   -v "$PWD":/work -w /work/web \
   mcr.microsoft.com/playwright:v1.65.2-noble \
-  bash -c "npm install -g pnpm@12.26.0 \
+  bash -c "npm install -g pnpm@12.30.1 \
            && pnpm install --frozen-lockfile \
            && pnpm exec playwright test --update-snapshots"
 ```

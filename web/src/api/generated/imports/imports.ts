@@ -744,9 +744,10 @@ export const getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet = async ( 
 
 
 export const getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/imports/spotify/history/queue`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, unknown>;
     }
 
 
@@ -765,7 +766,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> }
 }
 
 export type GetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetQueryResult = NonNullable<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>>
@@ -788,7 +789,7 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> }
 /**
  * The user's current import queue, so a reloaded tab re-attaches to it.
  *
@@ -805,7 +806,7 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> }
 /**
  * The user's current import queue, so a reloaded tab re-attaches to it.
  *
@@ -816,7 +817,7 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> }
 /**
  * The user's current import queue, so a reloaded tab re-attaches to it.
  *
@@ -827,11 +828,11 @@ export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TDat
 export function useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet<TData = Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> } {
 
   const queryOptions = getGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -968,9 +969,10 @@ export const getCheckpointsApiV1ImportsCheckpointsGet = async ( options?: Parame
 
 
 export const getGetCheckpointsApiV1ImportsCheckpointsGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/imports/checkpoints`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, unknown>;
     }
 
 
@@ -989,7 +991,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 }
 
 export type GetCheckpointsApiV1ImportsCheckpointsGetQueryResult = NonNullable<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>>
@@ -1009,7 +1011,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
  * Get sync checkpoint status for all known service/entity combinations.
  * @summary Get Checkpoints
@@ -1023,7 +1025,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
  * Get sync checkpoint status for all known service/entity combinations.
  * @summary Get Checkpoints
@@ -1031,7 +1033,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
  * Get sync checkpoint status for all known service/entity combinations.
  * @summary Get Checkpoints
@@ -1039,11 +1041,11 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> } {
 
   const queryOptions = getGetCheckpointsApiV1ImportsCheckpointsGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

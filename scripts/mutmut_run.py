@@ -76,7 +76,7 @@ def _patch() -> None:
             "scripts/mutmut_run.py: mutmut changed stats.record_trampoline_hit; "
             "re-check its src-prefix handling and update this wrapper."
         )
-    exec(  # ruff: ignore[exec-builtin] — re-defines a mutmut function from its own checked source
+    exec(  # ruff: ignore[exec] — re-defines a mutmut function from its own checked source
         source.replace(_SRC_ASSERT, "pass"), stats.__dict__
     )
     # trampoline imported the function by value and keeps the old object.

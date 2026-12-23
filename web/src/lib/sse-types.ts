@@ -77,10 +77,7 @@ export function parseSSEEvent(raw: SSEEvent): SSEDomainEvent | null {
 
 /** The four states the canvas styles a node with. */
 export type NodeExecutionStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed";
+  "pending" | "running" | "completed" | "failed";
 
 export interface NodeStatus {
   nodeId: string;

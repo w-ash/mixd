@@ -197,9 +197,10 @@ export const listPlaylistsApiV1PlaylistsGet = async (params?: ListPlaylistsApiV1
 
 
 export const getListPlaylistsApiV1PlaylistsGetQueryKey = (params?: ListPlaylistsApiV1PlaylistsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/playlists`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, HTTPValidationError>;
     }
 
 
@@ -218,7 +219,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> }
 }
 
 export type ListPlaylistsApiV1PlaylistsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>>
@@ -238,7 +239,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> }
 /**
  * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
@@ -252,7 +253,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> }
 /**
  * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
@@ -260,7 +261,7 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params?: ListPlaylistsApiV1PlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> }
 /**
  * List playlists with optional search, sorting, and pagination.
  * @summary List Playlists
@@ -268,11 +269,11 @@ export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typ
 export function useListPlaylistsApiV1PlaylistsGet<TData = Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError = HTTPValidationError>(
  params?: ListPlaylistsApiV1PlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> } {
 
   const queryOptions = getListPlaylistsApiV1PlaylistsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistsApiV1PlaylistsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -423,9 +424,10 @@ export const getPlaylistApiV1PlaylistsPlaylistIdGet = async (playlistId: string,
 
 
 export const getGetPlaylistApiV1PlaylistsPlaylistIdGetQueryKey = (playlistId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/playlists/${playlistId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, HTTPValidationError>;
     }
 
 
@@ -444,7 +446,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> }
 }
 
 export type GetPlaylistApiV1PlaylistsPlaylistIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>>
@@ -464,7 +466,7 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> }
 /**
  * Get a playlist by ID with all entries.
  * @summary Get Playlist
@@ -478,7 +480,7 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> }
 /**
  * Get a playlist by ID with all entries.
  * @summary Get Playlist
@@ -486,7 +488,7 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> }
 /**
  * Get a playlist by ID with all entries.
  * @summary Get Playlist
@@ -494,11 +496,11 @@ export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<Return
 export function useGetPlaylistApiV1PlaylistsPlaylistIdGet<TData = Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> } {
 
   const queryOptions = getGetPlaylistApiV1PlaylistsPlaylistIdGetQueryOptions(playlistId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistApiV1PlaylistsPlaylistIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -754,9 +756,10 @@ export const getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet = async (playlis
 
 export const getGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryKey = (playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/playlists/${playlistId}/tracks`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, HTTPValidationError>;
     }
 
 
@@ -776,7 +779,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> }
 }
 
 export type GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryResult = NonNullable<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>>
@@ -797,7 +800,7 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> }
 /**
  * Get paginated track entries for a playlist.
  * @summary Get Playlist Tracks
@@ -812,7 +815,7 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> }
 /**
  * Get paginated track entries for a playlist.
  * @summary Get Playlist Tracks
@@ -821,7 +824,7 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
  playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> }
 /**
  * Get paginated track entries for a playlist.
  * @summary Get Playlist Tracks
@@ -830,11 +833,11 @@ export function useGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet<TData = Aw
  playlistId: string,
     params?: GetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> } {
 
   const queryOptions = getGetPlaylistTracksApiV1PlaylistsPlaylistIdTracksGetQueryOptions(playlistId,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getPlaylistTracksApiV1PlaylistsPlaylistIdTracksGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1272,9 +1275,10 @@ export const listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet = async (playlist
 
 
 export const getListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGetQueryKey = (playlistId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/playlists/${playlistId}/links`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, HTTPValidationError>;
     }
 
 
@@ -1293,7 +1297,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> }
 }
 
 export type ListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGetQueryResult = NonNullable<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>>
@@ -1313,7 +1317,7 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> }
 /**
  * List all connector links for a playlist.
  * @summary List Playlist Links
@@ -1327,7 +1331,7 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> }
 /**
  * List all connector links for a playlist.
  * @summary List Playlist Links
@@ -1335,7 +1339,7 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> }
 /**
  * List all connector links for a playlist.
  * @summary List Playlist Links
@@ -1343,11 +1347,11 @@ export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awa
 export function useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet<TData = Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError = HTTPValidationError>(
  playlistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> } {
 
   const queryOptions = getListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGetQueryOptions(playlistId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1721,9 +1725,10 @@ export const previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGe
 export const getPreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetQueryKey = (playlistId: string,
     linkId: string,
     params?: PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/playlists/${playlistId}/links/${linkId}/sync/preview`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, HTTPValidationError>;
     }
 
 
@@ -1744,7 +1749,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined && linkId !== null && linkId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: playlistId !== null && playlistId !== undefined && linkId !== null && linkId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> }
 }
 
 export type PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetQueryResult = NonNullable<Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>>
@@ -1768,7 +1773,7 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> }
 /**
  * Preview what a sync would change without executing it.
  *
@@ -1786,7 +1791,7 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> }
 /**
  * Preview what a sync would change without executing it.
  *
@@ -1798,7 +1803,7 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
     linkId: string,
     params?: PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> }
 /**
  * Preview what a sync would change without executing it.
  *
@@ -1810,11 +1815,11 @@ export function usePreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPre
     linkId: string,
     params?: PreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> } {
 
   const queryOptions = getPreviewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGetQueryOptions(playlistId,linkId,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof previewPlaylistSyncApiV1PlaylistsPlaylistIdLinksLinkIdSyncPreviewGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

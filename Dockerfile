@@ -42,7 +42,7 @@ ENV VITE_NEON_AUTH_URL=$VITE_NEON_AUTH_URL \
 # `packageManager` field. Drift here caused the v0.7.8 deploy to fail with
 # `settings.onlyBuiltDependencies.push is not a function` against a workspace
 # config that pnpm v11 tolerates and pnpm v10 doesn't.
-RUN npm install -g pnpm@12.26.0
+RUN npm install -g pnpm@12.30.1
 
 # Install dependencies first (layer cache)
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./

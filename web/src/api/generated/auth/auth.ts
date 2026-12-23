@@ -154,9 +154,10 @@ export const getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet = async (servic
 
 
 export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetQueryKey = (service: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/connectors/${service}/auth-url`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, HTTPValidationError>;
     }
 
 
@@ -175,7 +176,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> }
 }
 
 export type GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>>
@@ -207,7 +208,7 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> }
 /**
  * Generate the OAuth authorization URL for the named connector.
  *
@@ -233,7 +234,7 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> }
 /**
  * Generate the OAuth authorization URL for the named connector.
  *
@@ -253,7 +254,7 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> }
 /**
  * Generate the OAuth authorization URL for the named connector.
  *
@@ -273,11 +274,11 @@ export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = A
 export function useGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet<TData = Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> } {
 
   const queryOptions = getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetQueryOptions(service,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -344,9 +345,10 @@ export const spotifyCallbackAuthSpotifyCallbackGet = async (params?: SpotifyCall
 
 
 export const getSpotifyCallbackAuthSpotifyCallbackGetQueryKey = (params?: SpotifyCallbackAuthSpotifyCallbackGetParams,) => {
-    return [
+    const queryKey = [
     `/auth/spotify/callback`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, HTTPValidationError>;
     }
 
 
@@ -365,7 +367,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> }
 }
 
 export type SpotifyCallbackAuthSpotifyCallbackGetQueryResult = NonNullable<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>>
@@ -388,7 +390,7 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> }
 /**
  * Spotify OAuth callback — exchanges code for tokens, stores them.
  *
@@ -405,7 +407,7 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> }
 /**
  * Spotify OAuth callback — exchanges code for tokens, stores them.
  *
@@ -416,7 +418,7 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params?: SpotifyCallbackAuthSpotifyCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> }
 /**
  * Spotify OAuth callback — exchanges code for tokens, stores them.
  *
@@ -427,11 +429,11 @@ export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnT
 export function useSpotifyCallbackAuthSpotifyCallbackGet<TData = Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError = HTTPValidationError>(
  params?: SpotifyCallbackAuthSpotifyCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> } {
 
   const queryOptions = getSpotifyCallbackAuthSpotifyCallbackGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof spotifyCallbackAuthSpotifyCallbackGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -498,9 +500,10 @@ export const tidalCallbackAuthTidalCallbackGet = async (params?: TidalCallbackAu
 
 
 export const getTidalCallbackAuthTidalCallbackGetQueryKey = (params?: TidalCallbackAuthTidalCallbackGetParams,) => {
-    return [
+    const queryKey = [
     `/auth/tidal/callback`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, HTTPValidationError>;
     }
 
 
@@ -519,7 +522,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> }
 }
 
 export type TidalCallbackAuthTidalCallbackGetQueryResult = NonNullable<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>>
@@ -542,7 +545,7 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> }
 /**
  * Tidal OAuth callback — exchanges code for the token pair, stores it.
  *
@@ -559,7 +562,7 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> }
 /**
  * Tidal OAuth callback — exchanges code for the token pair, stores it.
  *
@@ -570,7 +573,7 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params?: TidalCallbackAuthTidalCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> }
 /**
  * Tidal OAuth callback — exchanges code for the token pair, stores it.
  *
@@ -581,11 +584,11 @@ export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<
 export function useTidalCallbackAuthTidalCallbackGet<TData = Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError = HTTPValidationError>(
  params?: TidalCallbackAuthTidalCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> } {
 
   const queryOptions = getTidalCallbackAuthTidalCallbackGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof tidalCallbackAuthTidalCallbackGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -655,9 +658,10 @@ export const lastfmCallbackAuthLastfmCallbackGet = async (params?: LastfmCallbac
 
 
 export const getLastfmCallbackAuthLastfmCallbackGetQueryKey = (params?: LastfmCallbackAuthLastfmCallbackGetParams,) => {
-    return [
+    const queryKey = [
     `/auth/lastfm/callback`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, HTTPValidationError>;
     }
 
 
@@ -676,7 +680,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> }
 }
 
 export type LastfmCallbackAuthLastfmCallbackGetQueryResult = NonNullable<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>>
@@ -702,7 +706,7 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> }
 /**
  * Last.fm auth callback — exchanges token for permanent session key.
  *
@@ -722,7 +726,7 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> }
 /**
  * Last.fm auth callback — exchanges token for permanent session key.
  *
@@ -736,7 +740,7 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params?: LastfmCallbackAuthLastfmCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> }
 /**
  * Last.fm auth callback — exchanges token for permanent session key.
  *
@@ -750,11 +754,11 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
 export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError = HTTPValidationError>(
  params?: LastfmCallbackAuthLastfmCallbackGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> } {
 
   const queryOptions = getLastfmCallbackAuthLastfmCallbackGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof lastfmCallbackAuthLastfmCallbackGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -807,9 +811,10 @@ export const getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet = async
 
 
 export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/connectors/apple_music/musickit-config`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, unknown>;
     }
 
 
@@ -828,7 +833,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
 }
 
 export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryResult = NonNullable<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>>
@@ -851,7 +856,7 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -868,7 +873,7 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -879,7 +884,7 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -890,11 +895,11 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
 export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> } {
 
   const queryOptions = getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

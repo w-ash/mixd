@@ -148,9 +148,10 @@ export const getConnectorsApiV1ConnectorsGet = async ( options?: Parameters<type
 
 
 export const getGetConnectorsApiV1ConnectorsGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/connectors`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, unknown>;
     }
 
 
@@ -169,7 +170,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> }
 }
 
 export type GetConnectorsApiV1ConnectorsGetQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>>
@@ -194,7 +195,7 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> }
 /**
  * Return rich metadata for every registered connector.
  *
@@ -213,7 +214,7 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> }
 /**
  * Return rich metadata for every registered connector.
  *
@@ -226,7 +227,7 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> }
 /**
  * Return rich metadata for every registered connector.
  *
@@ -239,11 +240,11 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> } {
 
   const queryOptions = getGetConnectorsApiV1ConnectorsGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -628,9 +629,10 @@ export const getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet = async
 
 
 export const getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetQueryKey = (service: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/connectors/${service}/play-polling`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, HTTPValidationError>;
     }
 
 
@@ -649,7 +651,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> }
 }
 
 export type GetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetQueryResult = NonNullable<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>>
@@ -669,7 +671,7 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> }
 /**
  * Current polling state — off, or on with its live backed-off cadence.
  * @summary Get Connector Play Polling
@@ -683,7 +685,7 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> }
 /**
  * Current polling state — off, or on with its live backed-off cadence.
  * @summary Get Connector Play Polling
@@ -691,7 +693,7 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> }
 /**
  * Current polling state — off, or on with its live backed-off cadence.
  * @summary Get Connector Play Polling
@@ -699,11 +701,11 @@ export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<T
 export function useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet<TData = Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError = HTTPValidationError>(
  service: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> } {
 
   const queryOptions = getGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGetQueryOptions(service,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -777,9 +779,10 @@ export const listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet = async (s
 
 export const getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryKey = (service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/connectors/${service}/playlists`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, HTTPValidationError>;
     }
 
 
@@ -799,7 +802,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: service !== null && service !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> }
 }
 
 export type ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>>
@@ -827,7 +830,7 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> }
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
@@ -849,7 +852,7 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> }
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
@@ -865,7 +868,7 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
  service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> }
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
@@ -881,11 +884,11 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
  service: string,
     params?: ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> } {
 
   const queryOptions = getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryOptions(service,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

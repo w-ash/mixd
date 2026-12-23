@@ -36,8 +36,7 @@ const DEFAULT_COMPLETION_EVENTS: ReadonlySet<string> = new Set([
 /** What closed the run: the terminal SSE frame, or the recovery snapshot that
  *  stood in for one that never arrived. */
 export type WorkflowCompletionPayload =
-  | SSEDomainEvent["data"]
-  | OperationSnapshot;
+  SSEDomainEvent["data"] | OperationSnapshot;
 
 /** Snapshot of the most recent sub_progress event, keyed by its sub-op id. */
 export interface SubProgressUpdate {

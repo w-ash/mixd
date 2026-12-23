@@ -130,9 +130,10 @@ export const getAssistantStatusApiV1AssistantStatusGet = async ( options?: Param
 
 
 export const getGetAssistantStatusApiV1AssistantStatusGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/assistant/status`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, unknown>;
     }
 
 
@@ -151,7 +152,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> }
 }
 
 export type GetAssistantStatusApiV1AssistantStatusGetQueryResult = NonNullable<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>>
@@ -168,7 +169,7 @@ export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> }
 /** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>> & Pick<
@@ -179,21 +180,21 @@ export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> }
 /** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> }
 /** @summary Get Assistant Status */
 export function useGetAssistantStatusApiV1AssistantStatusGet<TData = Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> } {
 
   const queryOptions = getGetAssistantStatusApiV1AssistantStatusGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAssistantStatusApiV1AssistantStatusGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

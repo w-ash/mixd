@@ -98,9 +98,10 @@ export const getDashboardStatsApiV1StatsDashboardGet = async ( options?: Paramet
 
 
 export const getGetDashboardStatsApiV1StatsDashboardGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/stats/dashboard`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, unknown>;
     }
 
 
@@ -119,7 +120,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> }
 }
 
 export type GetDashboardStatsApiV1StatsDashboardGetQueryResult = NonNullable<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>>
@@ -139,7 +140,7 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> }
 /**
  * Get aggregate statistics for the dashboard.
  * @summary Get Dashboard Stats
@@ -153,7 +154,7 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> }
 /**
  * Get aggregate statistics for the dashboard.
  * @summary Get Dashboard Stats
@@ -161,7 +162,7 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> }
 /**
  * Get aggregate statistics for the dashboard.
  * @summary Get Dashboard Stats
@@ -169,11 +170,11 @@ export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<Retur
 export function useGetDashboardStatsApiV1StatsDashboardGet<TData = Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> } {
 
   const queryOptions = getGetDashboardStatsApiV1StatsDashboardGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDashboardStatsApiV1StatsDashboardGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -237,9 +238,10 @@ export const getMatchingHealthApiV1StatsMatchingGet = async (params?: GetMatchin
 
 
 export const getGetMatchingHealthApiV1StatsMatchingGetQueryKey = (params?: GetMatchingHealthApiV1StatsMatchingGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/stats/matching`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, HTTPValidationError>;
     }
 
 
@@ -258,7 +260,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> }
 }
 
 export type GetMatchingHealthApiV1StatsMatchingGetQueryResult = NonNullable<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>>
@@ -278,7 +280,7 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> }
 /**
  * Get match method health statistics.
  * @summary Get Matching Health
@@ -292,7 +294,7 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> }
 /**
  * Get match method health statistics.
  * @summary Get Matching Health
@@ -300,7 +302,7 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params?: GetMatchingHealthApiV1StatsMatchingGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> }
 /**
  * Get match method health statistics.
  * @summary Get Matching Health
@@ -308,11 +310,11 @@ export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<Return
 export function useGetMatchingHealthApiV1StatsMatchingGet<TData = Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError = HTTPValidationError>(
  params?: GetMatchingHealthApiV1StatsMatchingGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> } {
 
   const queryOptions = getGetMatchingHealthApiV1StatsMatchingGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMatchingHealthApiV1StatsMatchingGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useInsertionEffect, useRef } from "react";
 
 import {
   Dialog,
@@ -59,7 +59,8 @@ export function ResponsiveDialog({
   const isMobile = useIsMobile();
   // Radix gives the focus back only to a `trigger`, and most callers have none.
   const openerRef = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
+  // An `autoFocus` child takes the focus before layout effects run.
+  useInsertionEffect(() => {
     if (open) openerRef.current = focusedControl();
   }, [open]);
 

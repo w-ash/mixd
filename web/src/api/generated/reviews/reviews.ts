@@ -141,9 +141,10 @@ export const listReviewsApiV1ReviewsGet = async (params?: ListReviewsApiV1Review
 
 
 export const getListReviewsApiV1ReviewsGetQueryKey = (params?: ListReviewsApiV1ReviewsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/reviews`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, HTTPValidationError>;
     }
 
 
@@ -162,7 +163,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> }
 }
 
 export type ListReviewsApiV1ReviewsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>>
@@ -182,7 +183,7 @@ export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> }
 /**
  * List pending match reviews with pagination.
  * @summary List Reviews
@@ -196,7 +197,7 @@ export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> }
 /**
  * List pending match reviews with pagination.
  * @summary List Reviews
@@ -204,7 +205,7 @@ export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof 
 export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError = HTTPValidationError>(
  params?: ListReviewsApiV1ReviewsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> }
 /**
  * List pending match reviews with pagination.
  * @summary List Reviews
@@ -212,11 +213,11 @@ export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof 
 export function useListReviewsApiV1ReviewsGet<TData = Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError = HTTPValidationError>(
  params?: ListReviewsApiV1ReviewsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> } {
 
   const queryOptions = getListReviewsApiV1ReviewsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReviewsApiV1ReviewsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

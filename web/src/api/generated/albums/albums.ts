@@ -145,9 +145,10 @@ export const listAlbumsApiV1AlbumsGet = async (params?: ListAlbumsApiV1AlbumsGet
 
 
 export const getListAlbumsApiV1AlbumsGetQueryKey = (params?: ListAlbumsApiV1AlbumsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/albums`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, HTTPValidationError>;
     }
 
 
@@ -166,7 +167,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> }
 }
 
 export type ListAlbumsApiV1AlbumsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>>
@@ -186,7 +187,7 @@ export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> }
 /**
  * List albums with optional search, artist filter, sorting, paging.
  * @summary List Albums
@@ -200,7 +201,7 @@ export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> }
 /**
  * List albums with optional search, artist filter, sorting, paging.
  * @summary List Albums
@@ -208,7 +209,7 @@ export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof li
 export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
  params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> }
 /**
  * List albums with optional search, artist filter, sorting, paging.
  * @summary List Albums
@@ -216,11 +217,11 @@ export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof li
 export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
  params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> } {
 
   const queryOptions = getListAlbumsApiV1AlbumsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -371,9 +372,10 @@ export const getAlbumDetailApiV1AlbumsAlbumIdGet = async (albumId: string, optio
 
 
 export const getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryKey = (albumId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/albums/${albumId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, HTTPValidationError>;
     }
 
 
@@ -392,7 +394,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: albumId !== null && albumId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: albumId !== null && albumId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> }
 }
 
 export type GetAlbumDetailApiV1AlbumsAlbumIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>>
@@ -412,7 +414,7 @@ export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> }
 /**
  * Get one album with its ordered tracks and its service editions.
  * @summary Get Album Detail
@@ -426,7 +428,7 @@ export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> }
 /**
  * Get one album with its ordered tracks and its service editions.
  * @summary Get Album Detail
@@ -434,7 +436,7 @@ export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnTyp
 export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
  albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> }
 /**
  * Get one album with its ordered tracks and its service editions.
  * @summary Get Album Detail
@@ -442,11 +444,11 @@ export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnTyp
 export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
  albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> } {
 
   const queryOptions = getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryOptions(albumId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

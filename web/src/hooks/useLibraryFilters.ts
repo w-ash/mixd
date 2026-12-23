@@ -30,11 +30,7 @@ import { countPlayFilters } from "#/lib/play-filters";
 // No artist sort until artists are first-class (v0.12.1) — `artists_text` is a
 // joined display string, so ordering by it sorts by "Bowie, Eno", not by artist.
 export type SortField =
-  | "title"
-  | "duration"
-  | "added"
-  | "plays"
-  | "last_played";
+  "title" | "duration" | "added" | "plays" | "last_played";
 
 export const SORT_LABELS: Record<SortField, string> = {
   title: "Title",

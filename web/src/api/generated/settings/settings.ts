@@ -119,9 +119,10 @@ export const getSettingsApiV1SettingsGet = async ( options?: Parameters<typeof c
 
 
 export const getGetSettingsApiV1SettingsGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/settings`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, unknown>;
     }
 
 
@@ -140,7 +141,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> }
 }
 
 export type GetSettingsApiV1SettingsGetQueryResult = NonNullable<Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>>
@@ -160,7 +161,7 @@ export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> }
 /**
  * Get all user settings.
  * @summary Get Settings
@@ -174,7 +175,7 @@ export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> }
 /**
  * Get all user settings.
  * @summary Get Settings
@@ -182,7 +183,7 @@ export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof
 export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> }
 /**
  * Get all user settings.
  * @summary Get Settings
@@ -190,11 +191,11 @@ export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof
 export function useGetSettingsApiV1SettingsGet<TData = Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> } {
 
   const queryOptions = getGetSettingsApiV1SettingsGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSettingsApiV1SettingsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

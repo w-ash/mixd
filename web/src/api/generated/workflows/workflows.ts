@@ -201,9 +201,10 @@ export const listWorkflowsApiV1WorkflowsGet = async (params?: ListWorkflowsApiV1
 
 
 export const getListWorkflowsApiV1WorkflowsGetQueryKey = (params?: ListWorkflowsApiV1WorkflowsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, HTTPValidationError>;
     }
 
 
@@ -222,7 +223,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> }
 }
 
 export type ListWorkflowsApiV1WorkflowsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>>
@@ -242,7 +243,7 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> }
 /**
  * List all workflows with pagination and last-run status.
  * @summary List Workflows
@@ -256,7 +257,7 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> }
 /**
  * List all workflows with pagination and last-run status.
  * @summary List Workflows
@@ -264,7 +265,7 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params?: ListWorkflowsApiV1WorkflowsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> }
 /**
  * List all workflows with pagination and last-run status.
  * @summary List Workflows
@@ -272,11 +273,11 @@ export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typ
 export function useListWorkflowsApiV1WorkflowsGet<TData = Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError = HTTPValidationError>(
  params?: ListWorkflowsApiV1WorkflowsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> } {
 
   const queryOptions = getListWorkflowsApiV1WorkflowsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowsApiV1WorkflowsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -420,9 +421,10 @@ export const listWorkflowTemplatesApiV1WorkflowsTemplatesGet = async ( options?:
 
 
 export const getListWorkflowTemplatesApiV1WorkflowsTemplatesGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/templates`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, unknown>;
     }
 
 
@@ -441,7 +443,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> }
 }
 
 export type ListWorkflowTemplatesApiV1WorkflowsTemplatesGetQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>>
@@ -461,7 +463,7 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> }
 /**
  * List the built-in workflow templates (file-backed gallery).
  * @summary List Workflow Templates
@@ -475,7 +477,7 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> }
 /**
  * List the built-in workflow templates (file-backed gallery).
  * @summary List Workflow Templates
@@ -483,7 +485,7 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> }
 /**
  * List the built-in workflow templates (file-backed gallery).
  * @summary List Workflow Templates
@@ -491,11 +493,11 @@ export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Await
 export function useListWorkflowTemplatesApiV1WorkflowsTemplatesGet<TData = Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> } {
 
   const queryOptions = getListWorkflowTemplatesApiV1WorkflowsTemplatesGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowTemplatesApiV1WorkflowsTemplatesGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -733,9 +735,10 @@ export const listNodeTypesApiV1WorkflowsNodesGet = async ( options?: Parameters<
 
 
 export const getListNodeTypesApiV1WorkflowsNodesGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/nodes`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, unknown>;
     }
 
 
@@ -754,7 +757,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> }
 }
 
 export type ListNodeTypesApiV1WorkflowsNodesGetQueryResult = NonNullable<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>>
@@ -774,7 +777,7 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> }
 /**
  * List all available workflow node types with rich config field metadata.
  * @summary List Node Types
@@ -788,7 +791,7 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> }
 /**
  * List all available workflow node types with rich config field metadata.
  * @summary List Node Types
@@ -796,7 +799,7 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> }
 /**
  * List all available workflow node types with rich config field metadata.
  * @summary List Node Types
@@ -804,11 +807,11 @@ export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnTyp
 export function useListNodeTypesApiV1WorkflowsNodesGet<TData = Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> } {
 
   const queryOptions = getListNodeTypesApiV1WorkflowsNodesGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listNodeTypesApiV1WorkflowsNodesGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -876,9 +879,10 @@ export const listActiveRunsApiV1WorkflowsActiveRunsGet = async (params?: ListAct
 
 
 export const getListActiveRunsApiV1WorkflowsActiveRunsGetQueryKey = (params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/active-runs`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, HTTPValidationError>;
     }
 
 
@@ -897,7 +901,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> }
 }
 
 export type ListActiveRunsApiV1WorkflowsActiveRunsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>>
@@ -921,7 +925,7 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> }
 /**
  * List the caller's in-flight runs across all workflows.
  *
@@ -939,7 +943,7 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> }
 /**
  * List the caller's in-flight runs across all workflows.
  *
@@ -951,7 +955,7 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> }
 /**
  * List the caller's in-flight runs across all workflows.
  *
@@ -963,11 +967,11 @@ export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<Ret
 export function useListActiveRunsApiV1WorkflowsActiveRunsGet<TData = Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError = HTTPValidationError>(
  params?: ListActiveRunsApiV1WorkflowsActiveRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> } {
 
   const queryOptions = getListActiveRunsApiV1WorkflowsActiveRunsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listActiveRunsApiV1WorkflowsActiveRunsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1314,9 +1318,10 @@ export const getWorkflowApiV1WorkflowsWorkflowIdGet = async (workflowId: string,
 
 
 export const getGetWorkflowApiV1WorkflowsWorkflowIdGetQueryKey = (workflowId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, HTTPValidationError>;
     }
 
 
@@ -1335,7 +1340,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> }
 }
 
 export type GetWorkflowApiV1WorkflowsWorkflowIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>>
@@ -1355,7 +1360,7 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> }
 /**
  * Get a workflow by ID with full definition.
  * @summary Get Workflow
@@ -1369,7 +1374,7 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> }
 /**
  * Get a workflow by ID with full definition.
  * @summary Get Workflow
@@ -1377,7 +1382,7 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> }
 /**
  * Get a workflow by ID with full definition.
  * @summary Get Workflow
@@ -1385,11 +1390,11 @@ export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<Return
 export function useGetWorkflowApiV1WorkflowsWorkflowIdGet<TData = Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> } {
 
   const queryOptions = getGetWorkflowApiV1WorkflowsWorkflowIdGetQueryOptions(workflowId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowApiV1WorkflowsWorkflowIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1645,9 +1650,10 @@ export const listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet = async (workflowId
 
 export const getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetQueryKey = (workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}/runs`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, HTTPValidationError>;
     }
 
 
@@ -1667,7 +1673,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> }
 }
 
 export type ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>>
@@ -1688,7 +1694,7 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> }
 /**
  * List execution history for a workflow.
  * @summary List Workflow Runs
@@ -1703,7 +1709,7 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> }
 /**
  * List execution history for a workflow.
  * @summary List Workflow Runs
@@ -1712,7 +1718,7 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
  workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> }
 /**
  * List execution history for a workflow.
  * @summary List Workflow Runs
@@ -1721,11 +1727,11 @@ export function useListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet<TData = Await
  workflowId: string,
     params?: ListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> } {
 
   const queryOptions = getListWorkflowRunsApiV1WorkflowsWorkflowIdRunsGetQueryOptions(workflowId,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowRunsApiV1WorkflowsWorkflowIdRunsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1785,9 +1791,10 @@ export const getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet = async (workflo
 
 export const getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetQueryKey = (workflowId: string,
     runId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}/runs/${runId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, HTTPValidationError>;
     }
 
 
@@ -1807,7 +1814,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined && runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined && runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> }
 }
 
 export type GetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>>
@@ -1828,7 +1835,7 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> }
 /**
  * Get a single run with node execution details.
  * @summary Get Workflow Run
@@ -1843,7 +1850,7 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> }
 /**
  * Get a single run with node execution details.
  * @summary Get Workflow Run
@@ -1852,7 +1859,7 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
  workflowId: string,
     runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> }
 /**
  * Get a single run with node execution details.
  * @summary Get Workflow Run
@@ -1861,11 +1868,11 @@ export function useGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet<TData = Aw
  workflowId: string,
     runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> } {
 
   const queryOptions = getGetWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGetQueryOptions(workflowId,runId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowRunApiV1WorkflowsWorkflowIdRunsRunIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1922,9 +1929,10 @@ export const listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet = async (wo
 
 
 export const getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetQueryKey = (workflowId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}/versions`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, HTTPValidationError>;
     }
 
 
@@ -1943,7 +1951,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> }
 }
 
 export type ListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>>
@@ -1963,7 +1971,7 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> }
 /**
  * List version history for a workflow.
  * @summary List Workflow Versions
@@ -1977,7 +1985,7 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> }
 /**
  * List version history for a workflow.
  * @summary List Workflow Versions
@@ -1985,7 +1993,7 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> }
 /**
  * List version history for a workflow.
  * @summary List Workflow Versions
@@ -1993,11 +2001,11 @@ export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData
 export function useListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet<TData = Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> } {
 
   const queryOptions = getListWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGetQueryOptions(workflowId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listWorkflowVersionsApiV1WorkflowsWorkflowIdVersionsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2057,9 +2065,10 @@ export const getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet = asyn
 
 export const getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetQueryKey = (workflowId: string,
     version: number,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}/versions/${version}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, HTTPValidationError>;
     }
 
 
@@ -2079,7 +2088,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined && version !== null && version !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined && version !== null && version !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> }
 }
 
 export type GetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>>
@@ -2100,7 +2109,7 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> }
 /**
  * Get a specific version with full definition.
  * @summary Get Workflow Version
@@ -2115,7 +2124,7 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> }
 /**
  * Get a specific version with full definition.
  * @summary Get Workflow Version
@@ -2124,7 +2133,7 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> }
 /**
  * Get a specific version with full definition.
  * @summary Get Workflow Version
@@ -2133,11 +2142,11 @@ export function useGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet<
  workflowId: string,
     version: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> } {
 
   const queryOptions = getGetWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGetQueryOptions(workflowId,version,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowVersionApiV1WorkflowsWorkflowIdVersionsVersionGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2391,9 +2400,10 @@ export const getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet = async (wor
 
 
 export const getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetQueryKey = (workflowId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/workflows/${workflowId}/schedule`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, HTTPValidationError>;
     }
 
 
@@ -2412,7 +2422,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: workflowId !== null && workflowId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> }
 }
 
 export type GetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>>
@@ -2432,7 +2442,7 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> }
 /**
  * Return this workflow's schedule, or 404 if none is configured.
  * @summary Get Workflow Schedule
@@ -2446,7 +2456,7 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> }
 /**
  * Return this workflow's schedule, or 404 if none is configured.
  * @summary Get Workflow Schedule
@@ -2454,7 +2464,7 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> }
 /**
  * Return this workflow's schedule, or 404 if none is configured.
  * @summary Get Workflow Schedule
@@ -2462,11 +2472,11 @@ export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData 
 export function useGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet<TData = Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError = HTTPValidationError>(
  workflowId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> } {
 
   const queryOptions = getGetWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGetQueryOptions(workflowId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWorkflowScheduleApiV1WorkflowsWorkflowIdScheduleGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

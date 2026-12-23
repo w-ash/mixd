@@ -153,9 +153,10 @@ export const listArtistsApiV1ArtistsGet = async (params?: ListArtistsApiV1Artist
 
 
 export const getListArtistsApiV1ArtistsGetQueryKey = (params?: ListArtistsApiV1ArtistsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/artists`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, HTTPValidationError>;
     }
 
 
@@ -174,7 +175,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> }
 }
 
 export type ListArtistsApiV1ArtistsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>>
@@ -194,7 +195,7 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> }
 /**
  * List artists with optional search, favorites filter, sorting, paging.
  * @summary List Artists
@@ -208,7 +209,7 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> }
 /**
  * List artists with optional search, favorites filter, sorting, paging.
  * @summary List Artists
@@ -216,7 +217,7 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params?: ListArtistsApiV1ArtistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> }
 /**
  * List artists with optional search, favorites filter, sorting, paging.
  * @summary List Artists
@@ -224,11 +225,11 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
 export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError = HTTPValidationError>(
  params?: ListArtistsApiV1ArtistsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> } {
 
   const queryOptions = getListArtistsApiV1ArtistsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listArtistsApiV1ArtistsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -473,9 +474,10 @@ export const getArtistDetailApiV1ArtistsArtistIdGet = async (artistId: string, o
 
 
 export const getGetArtistDetailApiV1ArtistsArtistIdGetQueryKey = (artistId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/artists/${artistId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, HTTPValidationError>;
     }
 
 
@@ -494,7 +496,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: artistId !== null && artistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: artistId !== null && artistId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 }
 
 export type GetArtistDetailApiV1ArtistsArtistIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>>
@@ -514,7 +516,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track count and favorite state.
  * @summary Get Artist Detail
@@ -528,7 +530,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track count and favorite state.
  * @summary Get Artist Detail
@@ -536,7 +538,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track count and favorite state.
  * @summary Get Artist Detail
@@ -544,11 +546,11 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
  artistId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> } {
 
   const queryOptions = getGetArtistDetailApiV1ArtistsArtistIdGetQueryOptions(artistId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

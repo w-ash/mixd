@@ -10,12 +10,7 @@ import {
 import { cn } from "#/lib/utils";
 
 type StatusVariant =
-  | "success"
-  | "warning"
-  | "error"
-  | "info"
-  | "progress"
-  | "neutral";
+  "success" | "warning" | "error" | "info" | "progress" | "neutral";
 
 interface StatusIndicatorProps {
   variant: StatusVariant;

@@ -151,9 +151,10 @@ export const listTagsApiV1TagsGet = async (params?: ListTagsApiV1TagsGetParams, 
 
 
 export const getListTagsApiV1TagsGetQueryKey = (params?: ListTagsApiV1TagsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/tags`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, HTTPValidationError>;
     }
 
 
@@ -172,7 +173,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> }
 }
 
 export type ListTagsApiV1TagsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>>
@@ -198,7 +199,7 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> }
 /**
  * List a user's tags with usage counts and last-used timestamps.
  *
@@ -218,7 +219,7 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> }
 /**
  * List a user's tags with usage counts and last-used timestamps.
  *
@@ -232,7 +233,7 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params?: ListTagsApiV1TagsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> }
 /**
  * List a user's tags with usage counts and last-used timestamps.
  *
@@ -246,11 +247,11 @@ export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTa
 export function useListTagsApiV1TagsGet<TData = Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError = HTTPValidationError>(
  params?: ListTagsApiV1TagsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> } {
 
   const queryOptions = getListTagsApiV1TagsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagsApiV1TagsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

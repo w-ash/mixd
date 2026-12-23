@@ -803,8 +803,8 @@ def _dump(
             out.append(f"self.({self_attrs.qualify(attr)!r},{type(ctx).__name__})")
         case ast.AST():
             out.append(f"{type(node).__name__}(")
-            for field in ast.iter_fields(node):
-                _dump(cast("tuple[str, object]", field)[1], qualified, self_attrs, out)
+            for child in ast.iter_fields(node):
+                _dump(cast("tuple[str, object]", child)[1], qualified, self_attrs, out)
             out.append(")")
         case _:
             out.append(f"{node!r},")

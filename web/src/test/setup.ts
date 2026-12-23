@@ -24,26 +24,6 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 Element.prototype.scrollIntoView = () => {};
-// React Flow reads the canvas zoom through DOMMatrixReadOnly, which jsdom
-// lacks. Minimal shape from the @xyflow/react testing guide.
-class DOMMatrixReadOnlyStub {
-  readonly m22: number;
-  constructor(transform?: string) {
-    const scale = transform?.match(/scale\(([1-9.]+)\)/)?.[1];
-    this.m22 = scale === undefined ? 1 : Number(scale);
-  }
-}
-globalThis.DOMMatrixReadOnly =
-  DOMMatrixReadOnlyStub as unknown as typeof DOMMatrixReadOnly;
-// Pointer-capture APIs jsdom lacks — dnd-kit's PointerSensor calls these on
-// drag activation (and pointer events generally). Without them, jsdom throws
-// "setPointerCapture is not a function" on any pointer interaction in a
-// DndContext. No-op stubs are sufficient for behavior tests.
-if (!Element.prototype.setPointerCapture) {
-  Element.prototype.setPointerCapture = () => {};
-  Element.prototype.releasePointerCapture = () => {};
-  Element.prototype.hasPointerCapture = () => false;
-}
 // HTMLDialogElement imperative API polyfill for jsdom.
 if (typeof HTMLDialogElement !== "undefined") {
   if (!HTMLDialogElement.prototype.showModal) {

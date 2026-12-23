@@ -102,9 +102,10 @@ export const streamOperationProgressApiV1OperationsOperationIdProgressGet = asyn
 
 
 export const getStreamOperationProgressApiV1OperationsOperationIdProgressGetQueryKey = (operationId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/operations/${operationId}/progress`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, HTTPValidationError>;
     }
 
 
@@ -123,7 +124,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: operationId !== null && operationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: operationId !== null && operationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 }
 
 export type StreamOperationProgressApiV1OperationsOperationIdProgressGetQueryResult = NonNullable<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>>
@@ -148,7 +149,7 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
@@ -167,7 +168,7 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
@@ -180,7 +181,7 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
@@ -193,11 +194,11 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
 export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<TData = Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> } {
 
   const queryOptions = getStreamOperationProgressApiV1OperationsOperationIdProgressGetQueryOptions(operationId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -262,9 +263,10 @@ export const getOperationSnapshotApiV1OperationsOperationIdSnapshotGet = async (
 
 
 export const getGetOperationSnapshotApiV1OperationsOperationIdSnapshotGetQueryKey = (operationId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/operations/${operationId}/snapshot`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, HTTPValidationError>;
     }
 
 
@@ -283,7 +285,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: operationId !== null && operationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: operationId !== null && operationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> }
 }
 
 export type GetOperationSnapshotApiV1OperationsOperationIdSnapshotGetQueryResult = NonNullable<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>>
@@ -311,7 +313,7 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> }
 /**
  * Persisted-state snapshot for an operation_id.
  *
@@ -333,7 +335,7 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> }
 /**
  * Persisted-state snapshot for an operation_id.
  *
@@ -349,7 +351,7 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> }
 /**
  * Persisted-state snapshot for an operation_id.
  *
@@ -365,11 +367,11 @@ export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TDa
 export function useGetOperationSnapshotApiV1OperationsOperationIdSnapshotGet<TData = Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError = HTTPValidationError>(
  operationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> } {
 
   const queryOptions = getGetOperationSnapshotApiV1OperationsOperationIdSnapshotGetQueryOptions(operationId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationSnapshotApiV1OperationsOperationIdSnapshotGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

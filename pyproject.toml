@@ -18,40 +18,40 @@ dependencies = [
     # since 2024). Starlette's TestClient already prefers it and mcp v2 requires it,
     # so this is the line the ecosystem settled on. Plain httpx stays in the lock
     # only as an anthropic transitive; nothing in src/ or tests/ imports it.
-    "httpx2>=2.18.0,<3",
+    "httpx2>=2.18.1,<3",
     "structlog>=26.1.0",
     "python-dotenv>=1.2.4",
     "rich>=15.0.0",
-    "typer>=0.29.3",
+    "typer>=0.29.5",
     "attrs>=26.1.0",
     "tenacity>=9.2.1",
-    "psycopg[binary]>=3.3.9",
-    "rapidfuzz>=3.14.7",
+    "psycopg[binary]>=3.3.10",
+    "rapidfuzz>=4.0.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "cryptography>=51.0.1",
-    "fastapi>=0.165.2",
+    "fastapi>=0.168.4",
     # Imported directly by the ASGI middleware in src/interface/api/ and
     # src/interface/mcp/ (starlette.datastructures, .types, .routing,
     # .middleware.authentication — FastAPI does not re-export these), so it is a
     # real first-party dependency, not just a fastapi transitive.
-    "starlette>=1.10.0",
-    "uvicorn[standard]>=0.55.0",
-    "python-multipart>=0.0.34",
+    "starlette>=1.11.2",
+    "uvicorn[standard]>=0.58.0",
+    "python-multipart>=0.0.37",
     "jellyfish>=1.3.0",
     "pyjwt[crypto]>=2.15.1",
     "orjson>=3.13.0",
-    "croniter>=7.0.0",
-    "anthropic>=2.17.0,<3",
+    "croniter>=8.0.1",
+    "anthropic>=2.24.0,<3",
     # v0.9.3 MCP server, on the stable v2 SDK (2.0.0 released 2026-07-28).
-    "mcp>=2.3.0,<3",
+    "mcp>=2.4.0,<3",
     # Imported directly by src/interface/mcp/server.py, so declared here; mcp itself
     # pins it to an exact matching version.
-    "mcp-types>=2.3.0,<3",
+    "mcp-types>=2.4.0,<3",
     # Imported directly by src/interface/api/app.py (the shutdown drain sets
     # `AppStatus.should_exit`), so declared here; it otherwise arrives only as an
     # mcp transitive, which deptry rightly reports as DEP001.
-    "sse-starlette>=3.7.1",
+    "sse-starlette>=4.0.1",
 ]
 
 [project.scripts]
@@ -71,14 +71,14 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "pytest-xdist>=3.8.0",
-    "ruff>=0.17.6",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
     "pre-commit>=4.7.0",
     "basedpyright>=1.40.2",
     "vulture>=2.16",
-    "import-linter>=2.17",
+    "import-linter>=2.18",
     "testcontainers[postgres]>=4.15.0",
-    "hypothesis>=6.170.29",
+    "hypothesis>=6.177.1",
     "mutmut>=3.10.0,<3.11",
 ]
 
@@ -180,29 +180,29 @@ ignore = [
     "too-many-statements",    # 9 left (sync_likes at 108, executor, play_dedup)
     "too-many-locals",        # 12 left (matching/algorithms at 29, sync_likes, executor)
     "too-many-nested-blocks", # 2 left (apply_playlist_assignments; apple_music tree is user-protected)
-    "no-self-use",            # Method could be function — the DI pattern requires methods
+    "unused-self",            # Method could be function — the DI pattern requires methods
     "import-outside-top-level", # Lazy imports for CLI startup performance
-    "raise-vanilla-args",     # Long exception messages — clear errors are worth it
+    "raise-exception-with-message",     # Long exception messages — clear errors are worth it
     "literal-membership",     # Tuples are fine for small static membership checks
     "import-private-name",    # _shared modules are internal API
-    "too-many-arguments",     # 61: dominated by Typer command / FastAPI Query() entry
+    "too-many-parameters",     # 61: dominated by Typer command / FastAPI Query() entry
                               # points where every CLI/API option is a parameter (framework
                               # idiom, not debt); scoped-per-file-ignore vs keep-off decision
                               # documented in fable-sweep spoke 26
-    "too-many-positional-arguments", # 20, tracks too-many-arguments
+    "too-many-positional-parameters", # 20, tracks too-many-parameters
     "too-many-return-statements", # 5 left, all guard/classification chains (webhook
                               # verification, error classifiers) where each return is a
                               # distinct outcome: a log event name, HTTP status, or error
                               # category. Merging returns would collapse distinct observable
                               # outcomes — worse code to satisfy a count
-    "error-instead-of-exception", # Use logging.exception — doesn't apply to Loguru
+    "logging-error-instead-of-exception", # Use logging.exception — doesn't apply to Loguru
     "global-statement",       # Acceptable for library-style patterns in utilities
     # PEP 649 makes deferred annotations the default, so hoisting imports into a
     # TYPE_CHECKING block buys nothing, and quoting cast() is actively wrong on 3.14.
     "typing-only-first-party-import",
     "typing-only-third-party-import",
     "typing-only-standard-library-import",
-    "runtime-cast-value",
+    "cast-with-unquoted-type",
 ]
 fixable = ["ALL"]
 unfixable = []
@@ -221,7 +221,7 @@ unfixable = []
 ]
 "src/application/chat/tool_executor.py" = [
     "unused-async",   # ToolDispatch protocol requires async dispatchers even without await
-    "unused-function-argument",   # dispatchers share one (tool_input, ctx) signature; not all use both
+    "unused-function-parameter",   # dispatchers share one (tool_input, ctx) signature; not all use both
 ]
 "src/application/chat/dispatchers/*_write.py" = [
     "unused-async",   # write dispatchers propose (no I/O) but ToolDispatch requires async
@@ -258,33 +258,33 @@ unfixable = []
     "assert",     # Allow assert in tests
     "suspicious-subprocess-import",     # Allow subprocess import in tests (isolation guards run fixed commands)
     "subprocess-without-shell-equals-true",     # Allow subprocess calls in tests (input is sys.executable + literal code)
-    "unused-function-argument",   # Allow unused function arguments (fixtures, mocks)
-    "unused-method-argument",   # Allow unused method arguments (fixtures, mocks)
+    "unused-function-parameter",   # Allow unused function arguments (fixtures, mocks)
+    "unused-method-parameter",   # Allow unused method arguments (fixtures, mocks)
     "unused-async",   # Allow async functions without await (test setup functions)
     "unused-unpacked-variable",   # Allow unused unpacked variables (destructured test results)
     "float-equality-comparison",   # Allow float equality in assertions (exact test values)
     "blocking-open-call-in-async-function", # Allow sync file operations in async test functions (test data)
-    "blocking-path-method-in-async-function", # Allow pathlib in async test fixtures (cleanup code)
+    "blocking-path-call-in-async-function", # Allow pathlib in async test fixtures (cleanup code)
     "commented-out-code",   # Allow commented-out code in tests (documentation, debugging)
-    "invalid-function-name",     # Allow uppercase in function names (e.g., pgcode test names)
+    "non-lowercase-function-name",     # Allow uppercase in function names (e.g., pgcode test names)
     "non-lowercase-variable-in-function",     # Allow uppercase variables for Mock classes
     "hardcoded-password-string",     # Allow hardcoded password strings (test tokens)
-    "hardcoded-password-func-arg",     # Allow hardcoded password arguments (test tokens)
+    "hardcoded-password-argument",     # Allow hardcoded password arguments (test tokens)
     "pytest-raises-too-broad",    # Allow broad pytest.raises without match (simpler test patterns)
-    "assert-raises-exception",     # Allow pytest.raises(Exception) for general exception testing
+    "assert-raises-exception-or-base-exception",     # Allow pytest.raises(Exception) for general exception testing
     "type-comparison",     # Allow type() == comparisons for exact type checking in tests
     "magic-value-comparison",  # Allow magic numbers in tests (durations, counts, test data)
     "unused-variable",     # Allow assigned-but-unused variables (side-effect assertions)
     "multiple-with-statements",   # Allow nested with statements (patch + pytest.raises readability)
-    "unused-lambda-argument",   # Allow unused lambda arguments (mock callbacks)
+    "unused-lambda-parameter",   # Allow unused lambda arguments (mock callbacks)
     "suspicious-non-cryptographic-random-usage",     # Allow non-cryptographic random (test data generation)
-    "raise-vanilla-class",   # Allow raising vanilla Exception (test error simulation)
+    "raise-exception-or-base-exception",   # Allow raising vanilla Exception (test error simulation)
     "compare-to-empty-string",  # Allow comparison to empty string (explicit test assertions)
     "suspicious-xml-element-tree-usage",     # Allow XML parsing in tests (test data, not untrusted)
     "suspicious-xml-etree-import",     # Allow xml.etree imports in tests (test data parsing)
-    "error-suffix-on-exception-name",     # Allow exception names without Error suffix (test helpers)
+    "exception-class-without-error-suffix",     # Allow exception names without Error suffix (test helpers)
     "collapsible-if",   # Allow nested ifs in tests (readability with complex conditions)
-    "enumerate-for-loop",   # Allow manual counters in tests (as_completed doesn't support enumerate)
+    "manual-loop-counter",   # Allow manual counters in tests (as_completed doesn't support enumerate)
     "ambiguous-unicode-character-string",   # Allow unicode characters in test strings (intentional test data)
     "ambiguous-unicode-character-comment",   # Allow unicode characters in test comments (readability)
 ]
@@ -306,16 +306,16 @@ unfixable = []
 "src/infrastructure/connectors/spotify/connector.py" = [
     "too-many-public-methods",  # Facade implements every capability protocol Spotify satisfies — breadth tracks the port surface, not design complexity
 ]
-"src/application/use_cases/*.py" = ["unused-method-argument"] # Allow parameter forwarding patterns in orchestrators
-"src/application/workflows/observers.py" = ["unused-method-argument"] # Protocol implementations must match signatures
-"src/interface/api/oauth/provider.py" = ["unused-method-argument"] # SDK OAuthAuthorizationServerProvider protocol signatures
+"src/application/use_cases/*.py" = ["unused-method-parameter"] # Allow parameter forwarding patterns in orchestrators
+"src/application/workflows/observers.py" = ["unused-method-parameter"] # Protocol implementations must match signatures
+"src/interface/api/oauth/provider.py" = ["unused-method-parameter"] # SDK OAuthAuthorizationServerProvider protocol signatures
 "alembic/versions/*.py" = [
-    "hardcoded-sql-expression",     # SQL injection: table names from hardcoded constants, not user input
+    "suspicious-sql-string-construction",     # SQL injection: table names from hardcoded constants, not user input
 ]
 "scripts/**/*.py" = [
     "blocking-open-call-in-async-function", # Allow sync file operations in async scripts
     "blocking-input-in-async-function", # Allow blocking input() in async scripts (interactive CLI prompts)
-    "unused-function-argument",   # Allow unused arguments in scripts
+    "unused-function-parameter",   # Allow unused arguments in scripts
     "unused-async",   # Allow async functions without await in scripts
     "magic-value-comparison",  # Allow magic numbers in utility scripts
     "try-consider-else",   # Allow return in try blocks (simplicity over pedantry in scripts)
@@ -494,7 +494,7 @@ mutate_only_covered_lines = true
 # interface and infrastructure are siblings that must not see each other, yet only
 # one of them (interface) may import application.
 #
-# Every `ignore_imports` entry below is an exception documented in `.claude/rules/`.
+# Every `ignored_imports` entry below is an exception documented in `.claude/rules/`.
 # Nothing gets added here to make the check pass — an undocumented violation is a
 # finding to escalate, not a line to add.
 [tool.importlinter]
@@ -521,7 +521,7 @@ forbidden_modules = [
     "src.interface",
     "src.config",
 ]
-ignore_imports = [
+ignored_imports = [
     # domain-purity.md: TYPE_CHECKING-only import breaking a genuine circular
     # import (`operations.py` → `spotify/personal_data`).
     "src.domain.entities.operations -> src.infrastructure.connectors.spotify.personal_data",
@@ -535,7 +535,7 @@ forbidden_modules = ["src.application", "src.interface"]
 # Direct imports only: a chain that passes *through* an approved bridge is the
 # architecture working as designed, not a second violation of the same edge.
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
     # infrastructure-patterns.md named exception: an adapter may import the
     # application-owned *port/type* modules it implements — never use cases,
     # never the runner. Importing them realises a contract, not orchestration.
@@ -552,7 +552,7 @@ type = "forbidden"
 source_modules = ["src.application"]
 forbidden_modules = ["src.infrastructure"]
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
     # application-patterns.md "Approved infrastructure bridges": DI wiring entry
     # points that intentionally import infrastructure for session/UoW creation.
     "src.application.runner -> src.infrastructure.persistence.database.db_connection",
@@ -586,7 +586,7 @@ type = "forbidden"
 source_modules = ["src.interface"]
 forbidden_modules = ["src.infrastructure"]
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
     # interface-patterns.md, v0.6.5 credential/secret carve-out — connector
     # OAuth/token management shared by CLI + web so one `exchange_code` serves both.
     "src.interface.api.routes.auth -> src.infrastructure.connectors._shared.token_storage",
@@ -710,7 +710,7 @@ type = "forbidden"
 source_modules = ["src.**"]
 forbidden_modules = ["src.infrastructure.connectors.tidal.oas_models"]
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
     "src.infrastructure.connectors.tidal -> src.infrastructure.connectors.tidal.oas_models",
     "src.infrastructure.connectors.tidal.* -> src.infrastructure.connectors.tidal.oas_models",
     "src.infrastructure.connectors.tidal.** -> src.infrastructure.connectors.tidal.oas_models",
@@ -719,7 +719,7 @@ ignore_imports = [
 # consumers — the T3+ client/resolver modules that will import oas_models don't
 # exist yet, so the wildcards match nothing today and would otherwise fail the
 # run for being unmatched.
-unmatched_ignore_imports_alerting = "none"
+unmatched_ignored_imports_alerting = "none"
 
 [tool.typer.app]
 name = "mixd"

@@ -137,9 +137,10 @@ export const listSyncTargetsApiV1SyncTargetsGet = async ( options?: Parameters<t
 
 
 export const getListSyncTargetsApiV1SyncTargetsGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/sync/targets`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, unknown>;
     }
 
 
@@ -158,7 +159,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> }
 }
 
 export type ListSyncTargetsApiV1SyncTargetsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>>
@@ -184,7 +185,7 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> }
 /**
  * The sync targets this server can dispatch, and whether this user can run them.
  *
@@ -204,7 +205,7 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> }
 /**
  * The sync targets this server can dispatch, and whether this user can run them.
  *
@@ -218,7 +219,7 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> }
 /**
  * The sync targets this server can dispatch, and whether this user can run them.
  *
@@ -232,11 +233,11 @@ export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType
 export function useListSyncTargetsApiV1SyncTargetsGet<TData = Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> } {
 
   const queryOptions = getListSyncTargetsApiV1SyncTargetsGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSyncTargetsApiV1SyncTargetsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -286,9 +287,10 @@ export const listSchedulesApiV1SchedulesGet = async ( options?: Parameters<typeo
 
 
 export const getListSchedulesApiV1SchedulesGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/v1/schedules`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, unknown>;
     }
 
 
@@ -307,7 +309,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> }
 }
 
 export type ListSchedulesApiV1SchedulesGetQueryResult = NonNullable<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>>
@@ -327,7 +329,7 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> }
 /**
  * List all of the current user's schedules (workflow + sync).
  * @summary List Schedules
@@ -341,7 +343,7 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> }
 /**
  * List all of the current user's schedules (workflow + sync).
  * @summary List Schedules
@@ -349,7 +351,7 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> }
 /**
  * List all of the current user's schedules (workflow + sync).
  * @summary List Schedules
@@ -357,11 +359,11 @@ export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typ
 export function useListSchedulesApiV1SchedulesGet<TData = Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> } {
 
   const queryOptions = getListSchedulesApiV1SchedulesGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSchedulesApiV1SchedulesGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -519,9 +521,10 @@ export const getSyncScheduleApiV1SyncSchedulesTargetIdGet = async (targetId: str
 
 
 export const getGetSyncScheduleApiV1SyncSchedulesTargetIdGetQueryKey = (targetId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/sync/schedules/${targetId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, HTTPValidationError>;
     }
 
 
@@ -540,7 +543,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> }
 }
 
 export type GetSyncScheduleApiV1SyncSchedulesTargetIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>>
@@ -560,7 +563,7 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> }
 /**
  * Return the schedule for a sync target, or 404 if none is configured.
  * @summary Get Sync Schedule
@@ -574,7 +577,7 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> }
 /**
  * Return the schedule for a sync target, or 404 if none is configured.
  * @summary Get Sync Schedule
@@ -582,7 +585,7 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> }
 /**
  * Return the schedule for a sync target, or 404 if none is configured.
  * @summary Get Sync Schedule
@@ -590,11 +593,11 @@ export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<
 export function useGetSyncScheduleApiV1SyncSchedulesTargetIdGet<TData = Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError = HTTPValidationError>(
  targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> } {
 
   const queryOptions = getGetSyncScheduleApiV1SyncSchedulesTargetIdGetQueryOptions(targetId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSyncScheduleApiV1SyncSchedulesTargetIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -197,9 +197,10 @@ export const listTracksApiV1TracksGet = async (params?: ListTracksApiV1TracksGet
 
 
 export const getListTracksApiV1TracksGetQueryKey = (params?: ListTracksApiV1TracksGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/tracks`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, HTTPValidationError>;
     }
 
 
@@ -218,7 +219,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 }
 
 export type ListTracksApiV1TracksGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>>
@@ -246,7 +247,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
  * List tracks with optional search, filters, sorting, and pagination.
  *
@@ -268,7 +269,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
  * List tracks with optional search, filters, sorting, and pagination.
  *
@@ -284,7 +285,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params?: ListTracksApiV1TracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
  * List tracks with optional search, filters, sorting, and pagination.
  *
@@ -300,11 +301,11 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
 export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError = HTTPValidationError>(
  params?: ListTracksApiV1TracksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> } {
 
   const queryOptions = getListTracksApiV1TracksGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -361,9 +362,10 @@ export const getTrackDetailApiV1TracksTrackIdGet = async (trackId: string, optio
 
 
 export const getGetTrackDetailApiV1TracksTrackIdGetQueryKey = (trackId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/tracks/${trackId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, HTTPValidationError>;
     }
 
 
@@ -382,7 +384,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: trackId !== null && trackId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: trackId !== null && trackId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 }
 
 export type GetTrackDetailApiV1TracksTrackIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>>
@@ -402,7 +404,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
  * Get full track details with metadata, likes, plays, and playlist memberships.
  * @summary Get Track Detail
@@ -416,7 +418,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
  * Get full track details with metadata, likes, plays, and playlist memberships.
  * @summary Get Track Detail
@@ -424,7 +426,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
  * Get full track details with metadata, likes, plays, and playlist memberships.
  * @summary Get Track Detail
@@ -432,11 +434,11 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
  trackId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> } {
 
   const queryOptions = getGetTrackDetailApiV1TracksTrackIdGetQueryOptions(trackId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

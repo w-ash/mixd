@@ -89,9 +89,10 @@ export const jwksWellKnownJwksJsonGet = async ( options?: Parameters<typeof cust
 
 
 export const getJwksWellKnownJwksJsonGetQueryKey = () => {
-    return [
+    const queryKey = [
     `/.well-known/jwks.json`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, unknown>;
     }
 
 
@@ -110,7 +111,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> }
 }
 
 export type JwksWellKnownJwksJsonGetQueryResult = NonNullable<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>>
@@ -133,7 +134,7 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> }
 /**
  * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
  *
@@ -150,7 +151,7 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> }
 /**
  * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
  *
@@ -161,7 +162,7 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> }
 /**
  * Public JWKS (RFC 7517) for mixd-issued MCP access tokens.
  *
@@ -172,11 +173,11 @@ export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jw
 export function useJwksWellKnownJwksJsonGet<TData = Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> } {
 
   const queryOptions = getJwksWellKnownJwksJsonGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof jwksWellKnownJwksJsonGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

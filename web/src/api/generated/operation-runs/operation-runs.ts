@@ -126,9 +126,10 @@ export const listOperationRunsApiV1OperationRunsGet = async (params?: ListOperat
 
 
 export const getListOperationRunsApiV1OperationRunsGetQueryKey = (params?: ListOperationRunsApiV1OperationRunsGetParams,) => {
-    return [
+    const queryKey = [
     `/api/v1/operation-runs`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, HTTPValidationError>;
     }
 
 
@@ -147,7 +148,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 }
 
 export type ListOperationRunsApiV1OperationRunsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>>
@@ -172,7 +173,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
  * List the user's audit-log rows newest-first, keyset-paginated.
  *
@@ -191,7 +192,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
  * List the user's audit-log rows newest-first, keyset-paginated.
  *
@@ -204,7 +205,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params?: ListOperationRunsApiV1OperationRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
  * List the user's audit-log rows newest-first, keyset-paginated.
  *
@@ -217,11 +218,11 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
  params?: ListOperationRunsApiV1OperationRunsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> } {
 
   const queryOptions = getListOperationRunsApiV1OperationRunsGetQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -282,9 +283,10 @@ export const getOperationRunApiV1OperationRunsRunIdGet = async (runId: string, o
 
 
 export const getGetOperationRunApiV1OperationRunsRunIdGetQueryKey = (runId: string,) => {
-    return [
+    const queryKey = [
     `/api/v1/operation-runs/${runId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, HTTPValidationError>;
     }
 
 
@@ -303,7 +305,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> }
 }
 
 export type GetOperationRunApiV1OperationRunsRunIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>>
@@ -327,7 +329,7 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> }
 /**
  * Get one run with the full issues payload.
  *
@@ -345,7 +347,7 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> }
 /**
  * Get one run with the full issues payload.
  *
@@ -357,7 +359,7 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> }
 /**
  * Get one run with the full issues payload.
  *
@@ -369,11 +371,11 @@ export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<Ret
 export function useGetOperationRunApiV1OperationRunsRunIdGet<TData = Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError = HTTPValidationError>(
  runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> } {
 
   const queryOptions = getGetOperationRunApiV1OperationRunsRunIdGetQueryOptions(runId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOperationRunApiV1OperationRunsRunIdGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
