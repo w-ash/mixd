@@ -169,7 +169,41 @@ describe("ListSearchInput delay", () => {
     apply("day");
     expect(input).toHaveValue("day");
     pause(1000);
+    fireEvent.blur(input);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("does not search for text that was cleared before the pause", () => {
+    const { onChange, enter } = setup("night");
+    enter("nights");
+    enter("");
+    pause(1000);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("");
+  });
+
+  it("reports nothing when the focus leaves unchanged text", () => {
+    const { onChange, input } = setup("night");
+    fireEvent.blur(input);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("reports a text once when Enter and leaving both come before it shows", () => {
+    const { onChange, input, enter } = setup("day");
+    enter("night");
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("night");
+  });
+
+  it("follows Back to a text that it reported earlier", () => {
+    const { input, enter, apply } = setup("");
+    for (const text of ["ni", "night"]) {
+      enter(text);
+      pause(200);
+      apply(text);
+    }
+    apply("ni");
+    expect(input).toHaveValue("ni");
   });
 
   it("keeps newer typing when its own earlier text comes back", () => {

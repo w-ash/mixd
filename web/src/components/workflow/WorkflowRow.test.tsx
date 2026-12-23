@@ -1,9 +1,12 @@
-import { Route, Routes } from "react-router";
+import { HttpResponse, http } from "msw";
+import { Route, Routes, useParams } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import type { WorkflowSummarySchema } from "#/api/generated/model";
 import { BackLink } from "#/components/shared/BackLink";
+import { Toaster } from "#/components/ui/sonner";
 import { Table, TableBody } from "#/components/ui/table";
+import { server } from "#/test/setup";
 import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 
 import { WorkflowRow } from "./WorkflowRow";
@@ -99,6 +102,62 @@ describe("WorkflowRow", () => {
       "href",
       `/workflows/${wf.id}/edit`,
     );
+  });
+
+  describe("Duplicate", () => {
+    function EditorPage() {
+      return <h1>Editing {useParams().id}</h1>;
+    }
+
+    const duplicate = async (answer: () => Response) => {
+      server.use(http.post(`*/api/v1/workflows/${wf.id}/duplicate`, answer));
+      renderWithProviders(
+        <>
+          <Routes>
+            <Route
+              path="/workflows"
+              element={
+                <WorkflowRow
+                  wf={wf}
+                  runningWorkflowIds={NONE}
+                  localRunWorkflowId={null}
+                  variant="card"
+                />
+              }
+            />
+            <Route path="/workflows/:id/edit" element={<EditorPage />} />
+          </Routes>
+          <Toaster />
+        </>,
+        { routerProps: { initialEntries: ["/workflows"] } },
+      );
+      await userEvent.click(screen.getByLabelText("Duplicate workflow"));
+    };
+
+    it("opens the copy in the editor", async () => {
+      await duplicate(() =>
+        HttpResponse.json({ ...wf, id: "the-copy" }, { status: 201 }),
+      );
+
+      expect(
+        await screen.findByRole("heading", { name: "Editing the-copy" }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText("Workflow duplicated")).toBeVisible();
+    });
+
+    it("stays on the list and says so when it fails", async () => {
+      await duplicate(() =>
+        HttpResponse.json(
+          { error: { code: "NOT_FOUND", message: "No such workflow" } },
+          { status: 404 },
+        ),
+      );
+
+      expect(
+        await screen.findByText("Failed to duplicate workflow"),
+      ).toBeVisible();
+      expect(screen.getByRole("link", { name: "Flow A" })).toBeInTheDocument();
+    });
   });
 
   it("shows a failing marker only when the schedule is in a failed streak", () => {

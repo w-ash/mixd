@@ -11,7 +11,7 @@ type Tags = Pick<LibraryTrackSchema, "tags">;
 
 const adding = (id: string, tag: string) => {
   // The server has the last word on spelling; its answer replaces this.
-  const shown = tag.trim().toLowerCase();
+  const shown = tag.toLowerCase();
   return {
     changes: new Map([
       [id, ({ tags = [] }: Tags) => ({ tags: [...new Set([...tags, shown])] })],

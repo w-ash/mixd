@@ -37,6 +37,8 @@ const REMOVAL_UNDO_MS = 7000;
 
 const NO_ENTRIES: PlaylistEntrySchema[] = [];
 const NO_EDITS: Edits = { order: null, removed: new Set() };
+/** Ends no offer, until there is one. */
+const NO_OFFER = () => {};
 const SILENT = { mutation: { meta: { suppressErrorToast: true } } };
 
 const idsOf = (entries: PlaylistEntrySchema[]) =>
@@ -95,8 +97,8 @@ export function usePlaylistEntries(playlistId: string) {
   const steps = useRef<{ ids: string[]; before: string[]; timer: number }>(
     null,
   );
-  const endMoveOffer = useRef<() => void>(null);
-  const endRemovalOffer = useRef<() => void>(null);
+  const endMoveOffer = useRef(NO_OFFER);
+  const endRemovalOffer = useRef(NO_OFFER);
 
   const { move, remove, sendAll } = useMemo(() => {
     const tracksKey =
@@ -161,7 +163,7 @@ export function usePlaylistEntries(playlistId: string) {
       });
 
     const reportUnsaved = (error: unknown) => {
-      endMoveOffer.current?.();
+      endMoveOffer.current();
       if (isNotFound(error)) {
         toasts.message("This playlist changed, so the move wasn't saved.", {
           description: "The list now shows the latest version.",
@@ -176,7 +178,7 @@ export function usePlaylistEntries(playlistId: string) {
       if (!taken) return;
       const now = idsOf(visible());
       // Steps that end where they started are no move.
-      if (now.join() === taken.before.join()) endMoveOffer.current?.();
+      if (now.join() === taken.before.join()) endMoveOffer.current();
       say(taken.ids);
       saveOrder().catch(reportUnsaved);
     };
@@ -289,7 +291,7 @@ export function usePlaylistEntries(playlistId: string) {
 
     const sendAll = () => {
       sendSteps();
-      endRemovalOffer.current?.();
+      endRemovalOffer.current();
     };
 
     return { move, remove, sendAll };

@@ -9,7 +9,7 @@ import { CommandSearchItem, CommandSearchShell } from "./CommandSearchShell";
 interface TagAutocompleteProps {
   /** Tags already attached to the track — hidden from suggestions. */
   exclude?: string[];
-  /** Called with the raw user input; caller normalizes + validates. */
+  /** Called with a suggestion, or the typed text without the spaces around it. */
   onAdd: (rawTag: string) => void;
   placeholder?: string;
   autoFocus?: boolean;

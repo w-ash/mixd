@@ -44,10 +44,9 @@ function countBefore(
   return othersIn(order.slice(0, from < onto ? onto + 1 : onto));
 }
 
+/** `next` holds the entries of `order`, so it is as long. */
 function unlessSame(order: Order, next: Order): Order {
-  const isSame =
-    next.length === order.length && next.every((id, i) => id === order[i]);
-  return isSame ? order : next;
+  return next.every((id, i) => id === order[i]) ? order : next;
 }
 
 /** Move the entries in `ids` as one block, in their current order. */
@@ -59,7 +58,6 @@ export function moveEntries(
   const moved = new Set(ids);
   const isMoved = (id: string) => moved.has(id);
   const block = order.filter(isMoved);
-  if (block.length === 0) return order;
 
   const others = order.filter((id) => !isMoved(id));
   const at = Math.min(

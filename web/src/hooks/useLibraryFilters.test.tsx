@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { useLibraryFilters } from "./useLibraryFilters";
@@ -96,6 +96,30 @@ describe("useLibraryFilters — writes", () => {
 
     expect(result.current.searchParams.get("min_plays")).toBe("25");
     expect(result.current.searchParams.get("page")).toBeNull();
+  });
+
+  it("adds to the filters of a link that opened the page since", () => {
+    const { result } = renderHook(
+      () => ({ library: useLibraryFilters(), navigate: useNavigate() }),
+      { wrapper: wrapper("/library") },
+    );
+    const search = () => result.current.library.searchParams.toString();
+
+    act(() => result.current.navigate("/library?q=eno"));
+    act(() => result.current.library.setFilter("connector", "spotify"));
+    expect(search()).toBe("q=eno&connector=spotify");
+
+    act(() => result.current.navigate("/library?q=bowie"));
+    act(() => result.current.library.setFilters({ minPlays: 10 }));
+    expect(search()).toBe("q=bowie&min_plays=10");
+  });
+
+  it("clears the tags with null, as it does every other filter", () => {
+    const { result } = render("/library?tag=mood:chill&liked=true");
+
+    act(() => result.current.setFilter("tags", null));
+
+    expect(result.current.searchParams.toString()).toBe("liked=true");
   });
 
   it("writes tags as repeated params and clears them with an empty list", () => {

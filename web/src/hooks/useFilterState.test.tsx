@@ -77,6 +77,26 @@ describe("useFilterState", () => {
     );
   });
 
+  it("keeps the filters and the way back of a link that opened the page since", () => {
+    const { result } = renderHook(
+      () => ({
+        filters: useFilterState(),
+        navigate: useNavigate(),
+        location: useLocation(),
+      }),
+      { wrapper: wrapper("/library?liked=false") },
+    );
+    const state = { from: "/artists?favorites=1" };
+    act(() => result.current.navigate("/library?liked=true", { state }));
+
+    act(() => result.current.filters.setMultiFilter("tag", ["a"]));
+    expect(result.current.location.search).toBe("?liked=true&tag=a");
+
+    act(() => result.current.filters.clearAll());
+    expect(result.current.location.search).toBe("");
+    expect(result.current.location.state).toEqual(state);
+  });
+
   it("setFilters writes both keys and clears the page param", () => {
     const { result } = renderHook(() => useFilterState(), {
       wrapper: wrapper("/plays?page=4"),

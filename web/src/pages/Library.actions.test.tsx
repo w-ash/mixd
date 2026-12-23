@@ -135,6 +135,19 @@ async function pickRowAction(title: string, item: string) {
   return within(await screen.findByRole("dialog"));
 }
 
+async function addTag(dialog: ReturnType<typeof within>, tag: string) {
+  await user.type(dialog.getByPlaceholderText("Add a tag…"), tag);
+  await user.click(await dialog.findByText(tag));
+}
+
+/** The tags that a dialog shows, in order. */
+const tagsIn = (dialog: ReturnType<typeof within>) =>
+  dialog
+    .queryAllByRole("button", { name: /^Remove / })
+    .map((chip: HTMLElement) =>
+      chip.getAttribute("aria-label")?.replace("Remove ", ""),
+    );
+
 const undo = async () =>
   user.click(await screen.findByRole("button", { name: "Undo" }));
 
@@ -171,6 +184,7 @@ describe("Library — preference in the row", () => {
       [{ track_id: "kelp", state: "star" }],
       [{ track_id: "kelp", state: null }],
     ]);
+    expect(screen.queryByText("Failed to set preference")).toBeNull();
   });
 
   it("clears a preference", async () => {
@@ -183,6 +197,9 @@ describe("Library — preference in the row", () => {
     );
 
     expect(await preferenceButton("Pine", "not set")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Preference cleared for Pine"),
+    ).toBeInTheDocument();
     expect(writes).toEqual([[{ track_id: "pine", state: null }]]);
   });
 
@@ -357,6 +374,22 @@ describe("Library — selected tracks", () => {
     ]);
   });
 
+  it("writes nothing when every track has the preference already", async () => {
+    const writes = installLibrary(RUST);
+    await openLibrary();
+    await selectAll();
+    const setAll = async (name: RegExp) => {
+      await user.click(screen.getByRole("button", { name: "Set preference" }));
+      await user.click(await screen.findByRole("menuitemradio", { name }));
+    };
+
+    await setAll(/^Star/);
+    await setAll(/^Nah/);
+
+    expect(await screen.findByText("Rust set to Nah")).toBeInTheDocument();
+    expect(writes).toEqual([[{ track_id: "rust", state: "nah" }]]);
+  });
+
   it("files them in a playlist, then clears the selection", async () => {
     installLibrary(KELP, PINE);
     let added: unknown;
@@ -436,8 +469,7 @@ describe("Library — tags in the row", () => {
     await openLibrary();
     const dialog = await pickRowAction("Kelp", "Edit tags…");
 
-    await user.type(dialog.getByPlaceholderText("Add a tag…"), "low tide");
-    await user.click(await dialog.findByText("low tide"));
+    await addTag(dialog, "low tide");
 
     expect(
       await screen.findByText("Added low tide to Kelp"),
@@ -454,6 +486,79 @@ describe("Library — tags in the row", () => {
     expect(
       dialog.getByRole("button", { name: "Remove autumn" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows a new tag in the saved spelling at once, and takes it back when refused", async () => {
+    installLibrary(KELP);
+    const answer = Promise.withResolvers<Response>();
+    server.use(http.post("*/api/v1/tracks/:id/tags", () => answer.promise));
+    await openLibrary();
+    const dialog = await pickRowAction("Kelp", "Edit tags…");
+
+    await addTag(dialog, "Low Tide");
+
+    expect(
+      await dialog.findByRole("button", { name: "Remove low tide" }),
+    ).toBeInTheDocument();
+    expect(tagsIn(dialog)).toEqual(["autumn", "low tide"]);
+    answer.resolve(failed());
+    expect(await screen.findByText("Failed to add tag")).toBeInTheDocument();
+    expect(tagsIn(dialog)).toEqual(["autumn"]);
+    expect(screen.queryByText("Something went wrong")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("removes a tag at once, and brings it back when refused", async () => {
+    installLibrary({ ...KELP, tags: ["autumn", "low tide"] });
+    const answer = Promise.withResolvers<Response>();
+    server.use(
+      http.delete("*/api/v1/tracks/:id/tags/:tag", () => answer.promise),
+    );
+    await openLibrary();
+    const dialog = await pickRowAction("Kelp", "Edit tags…");
+
+    await user.click(dialog.getByRole("button", { name: "Remove autumn" }));
+
+    await waitFor(() => expect(tagsIn(dialog)).toEqual(["low tide"]));
+    answer.resolve(failed());
+    expect(await screen.findByText("Failed to remove tag")).toBeInTheDocument();
+    expect(tagsIn(dialog)).toEqual(["autumn", "low tide"]);
+  });
+
+  it("offers no Undo for a tag that the track had already", async () => {
+    // The tag was added on another device. An Undo would remove that one.
+    installLibrary(KELP);
+    server.use(
+      http.post("*/api/v1/tracks/:id/tags", () =>
+        HttpResponse.json(
+          { track_id: "kelp", tag: "low tide", changed: false },
+          { status: 201 },
+        ),
+      ),
+    );
+    await openLibrary();
+    const dialog = await pickRowAction("Kelp", "Edit tags…");
+    await addTag(dialog, "low tide");
+
+    // The refresh after the write shows the tags that the library has.
+    await dialog.findByRole("button", { name: "Remove low tide" });
+    await waitFor(() => expect(tagsIn(dialog)).toEqual(["autumn"]));
+
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("reports a failed Undo once, and keeps the tag", async () => {
+    installLibrary(KELP);
+    server.use(http.delete("*/api/v1/tracks/:id/tags/:tag", failed));
+    await openLibrary();
+    const dialog = await pickRowAction("Kelp", "Edit tags…");
+    await addTag(dialog, "low tide");
+
+    await undo();
+
+    expect(await screen.findByText("Couldn't undo")).toBeInTheDocument();
+    expect(screen.getAllByText("No such track")).toHaveLength(1);
+    expect(tagsIn(dialog)).toEqual(["autumn", "low tide"]);
   });
 
   it("stays open, and can undo, when a removal takes the track out of the list", async () => {

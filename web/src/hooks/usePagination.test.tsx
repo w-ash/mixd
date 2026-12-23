@@ -144,6 +144,36 @@ describe("usePagination", () => {
   });
 });
 
+describe("usePagination and the history", () => {
+  const open = (path: string) =>
+    renderHook(
+      () => ({
+        pagination: usePaged(200),
+        navigate: useNavigate(),
+        search: useLocation().search,
+      }),
+      { wrapper: wrapper(path) },
+    );
+
+  it("turns the page of a list that a link opened since", () => {
+    const { result } = open("/library");
+    act(() => result.current.navigate("/library?q=eno"));
+
+    act(() => result.current.pagination.setPage(2));
+
+    expect(result.current.search).toBe("?q=eno&page=2");
+  });
+
+  it("returns to the page before on Back", () => {
+    const { result } = open("/library?q=eno");
+    act(() => result.current.pagination.setPage(2));
+
+    act(() => result.current.navigate(-1));
+
+    expect(result.current.search).toBe("?q=eno");
+  });
+});
+
 describe("useKeysetPagination", () => {
   it("derives the controls from the recorded response total", () => {
     const { result } = renderHook(
@@ -175,6 +205,22 @@ describe("useKeysetPagination", () => {
 
     expect(result.current.cursor).toBe("c1");
     // The offset still describes the same page, for a cold deep link.
+    expect(result.current.offset).toBe(25);
+  });
+
+  it("asks by offset for a page after one that reported no cursor", () => {
+    const { result } = renderHook(
+      () => useKeysetPagination({ defaultLimit: 25 }),
+      { wrapper: wrapper() },
+    );
+    act(() =>
+      result.current.rememberNextCursor({ total: 25, next_cursor: null }),
+    );
+
+    act(() => result.current.setPage(2));
+
+    // A null cursor would go to the API as the text "null".
+    expect(result.current.cursor).toBeUndefined();
     expect(result.current.offset).toBe(25);
   });
 
@@ -271,8 +317,9 @@ describe("usePageInRange", () => {
         pages.rememberNextCursor(
           current.data?.data as Parameters<typeof pages.rememberNextCursor>[0],
         );
-        usePageInRange(current, pages.limit);
-        return { pages, search: useLocation().search };
+        const isLeaving = usePageInRange(current, pages.limit);
+        const { search } = useLocation();
+        return { pages, isLeaving, search, navigate: useNavigate() };
       },
       {
         wrapper: wrapper(path),
@@ -297,6 +344,23 @@ describe("usePageInRange", () => {
     expect(result.current.search).toBe("?q=eno");
     answerPage(1, answer({ data: [], total: 0 }));
     expect(result.current.search).toBe("?q=eno");
+  });
+
+  it("leaves the missing page out of the history", () => {
+    const { result, answerPage } = openList("/library");
+    act(() => result.current.navigate("/library?page=99"));
+    answerPage(99, answer({ data: [], total: 101 }));
+    expect(result.current.search).toBe("?page=3");
+
+    act(() => result.current.navigate(-1));
+
+    expect(result.current.search).toBe("");
+  });
+
+  it("stays on an empty first page when the total is unknown", () => {
+    const { result, answerPage } = openList("/library");
+    answerPage(1, answer({ data: [], total: null }));
+    expect(result.current.isLeaving).toBe(false);
   });
 
   it("waits for the answer when an empty page is only the cached one", () => {

@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { useArtistFilters } from "./useArtistFilters";
@@ -62,6 +62,20 @@ describe("useArtistFilters — parsing", () => {
 });
 
 describe("useArtistFilters — writes", () => {
+  it("adds to the filters of a link that opened the page since", () => {
+    const { result } = renderHook(
+      () => ({ artists: useArtistFilters(), navigate: useNavigate() }),
+      { wrapper: wrapper("/artists") },
+    );
+    act(() => result.current.navigate("/artists?q=eno"));
+
+    act(() => result.current.artists.setFilter("favorites", true));
+
+    expect(result.current.artists.searchParams.toString()).toBe(
+      "q=eno&favorites=1",
+    );
+  });
+
   it("projects the filter set onto GET /artists params", () => {
     const { result } = render("/artists?q=eno&favorites=1&sort=name_desc");
 

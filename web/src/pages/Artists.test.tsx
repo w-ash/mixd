@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BackLink } from "#/components/shared/BackLink";
+import { Toaster } from "#/components/ui/sonner";
 import { makeArtistSummary } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
@@ -251,6 +252,70 @@ describe("Artists", () => {
     expect(
       await screen.findByRole("button", { name: "Favorite Brian Eno" }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("rolls the heart back, and says so, when the unfavorite request fails", async () => {
+    const user = userEvent.setup();
+    overrideArtists(ARTISTS);
+    server.use(
+      http.delete("*/api/v1/artists/:id/favorite", () =>
+        HttpResponse.json(
+          { error: { code: "INTERNAL_ERROR", message: "nope" } },
+          { status: 500 },
+        ),
+      ),
+    );
+    renderWithProviders(
+      <>
+        <Artists />
+        <Toaster />
+      </>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Unfavorite David Bowie" }),
+    );
+
+    expect(
+      await screen.findByText("Failed to remove favorite"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Unfavorite David Bowie" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("takes an artist out of Favorites once it is unfavorited", async () => {
+    const user = userEvent.setup();
+    let favorites = ARTISTS.map((artist) => ({
+      ...artist,
+      is_favorited: true,
+    }));
+    server.use(
+      http.get("*/api/v1/artists", () =>
+        HttpResponse.json({
+          data: favorites,
+          total: favorites.length,
+          limit: 50,
+          offset: 0,
+        }),
+      ),
+      http.delete("*/api/v1/artists/:id/favorite", ({ params }) => {
+        favorites = favorites.filter(({ id }) => id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderWithProviders(<Artists />, {
+      routerProps: { initialEntries: ["/artists?favorites=1"] },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Unfavorite Brian Eno" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText("Brian Eno")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("David Bowie")).toBeInTheDocument();
   });
 
   it("points an empty library at the Import Center", async () => {

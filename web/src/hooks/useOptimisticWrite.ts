@@ -41,8 +41,10 @@ export function useOptimisticWrite<T extends { id: string }>({
     scope: { id: queue },
     mutationFn: ({ send }: OptimisticWrite<T, unknown>) => send(),
     onMutate: ({ changes }) => showPendingWrite(queryClient, copies, changes),
-    onSuccess: (response, { onSaved }, write) =>
-      onSaved?.(response, write.confirm()),
+    onSuccess: (response, { onSaved }, write) => {
+      const before = write.confirm();
+      onSaved?.(response, before);
+    },
     onError: (error, { errorLabel }, write) => {
       write?.rollBack();
       if (errorLabel) toasts.error(errorLabel, error);
@@ -51,11 +53,9 @@ export function useOptimisticWrite<T extends { id: string }>({
   });
 
   return useCallback(
-    <R>({ onSaved, ...write }: OptimisticWrite<T, R>): Promise<unknown> => {
-      const saving = mutateAsync({
-        ...write,
-        onSaved: (response, before) => onSaved?.(response as R, before),
-      });
+    <R>(write: OptimisticWrite<T, R>): Promise<unknown> => {
+      // `onSaved` gets the answer of its own `send`.
+      const saving = mutateAsync(write as OptimisticWrite<T, unknown>);
       // The toast has reported it.
       if (write.errorLabel) saving.catch(() => undefined);
       return saving;

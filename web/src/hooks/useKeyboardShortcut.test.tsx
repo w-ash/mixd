@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
@@ -42,6 +43,7 @@ describe("useKeyboardShortcut", () => {
     await user.keyboard("{ArrowUp}");
     await user.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
     await user.keyboard("{Alt>}{Control>}{ArrowUp}{/Control}{/Alt}");
+    await user.keyboard("{Alt>}{Meta>}{ArrowUp}{/Meta}{/Alt}");
     expect(onRun).not.toHaveBeenCalled();
 
     await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
@@ -87,6 +89,13 @@ describe("useKeyboardShortcut", () => {
 
     await user.click(screen.getByLabelText("Done"));
     await user.keyboard("/");
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a key that an extension sends to the document itself", () => {
+    const { onRun } = setup(["/"]);
+
+    fireEvent.keyDown(document, { key: "/" });
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 

@@ -27,12 +27,12 @@ const PUNCTUATION = /^[^\p{L}\p{N}\s]$/u;
 function matches(event: KeyboardEvent, keys: readonly string[]): boolean {
   const isMac = navigator.userAgent.includes("Mac");
   const wants = (modifier: string) => keys.includes(modifier);
-  const key = keys.find((k) => !["cmd", "shift", "alt"].includes(k));
+  const key = keys.find((k) => !["cmd", "alt"].includes(k));
   return (
     event.key.toLowerCase() === key?.toLowerCase() &&
     event.metaKey === (isMac && wants("cmd")) &&
     event.ctrlKey === (!isMac && wants("cmd")) &&
-    (event.shiftKey === wants("shift") || PUNCTUATION.test(event.key)) &&
+    (!event.shiftKey || PUNCTUATION.test(event.key)) &&
     event.altKey === wants("alt")
   );
 }
@@ -40,7 +40,7 @@ function matches(event: KeyboardEvent, keys: readonly string[]): boolean {
 /**
  * Run `callback` on a key combination, anywhere on the page.
  *
- * `keys` is one key plus modifiers, for example `["cmd", "k"]` or
+ * `keys` is one key plus `cmd` or `alt`, for example `["cmd", "k"]` or
  * `["alt", "ArrowUp"]`. `cmd` is Meta on a Mac and Ctrl elsewhere. An event that
  * another handler already prevented is left alone.
  */

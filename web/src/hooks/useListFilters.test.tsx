@@ -47,6 +47,15 @@ describe("useListFilters", () => {
     expect(result.current.list.search).toBe("night");
   });
 
+  it("searches within the filters of a link that opened the list since", () => {
+    const { result } = render("/list");
+    act(() => result.current.navigate("/list?sort=size_desc"));
+
+    act(() => result.current.list.setSearch("night"));
+
+    expect(result.current.location.search).toBe("?sort=size_desc&q=night");
+  });
+
   it("writes the sort that a header asks for", () => {
     const { result } = render("/list?q=night&page=3");
 

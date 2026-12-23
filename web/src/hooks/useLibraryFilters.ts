@@ -22,11 +22,7 @@ import type { ListTracksApiV1TracksGetParams } from "#/api/generated/model";
 import type { PreferenceState } from "#/components/shared/PreferenceToggle";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
-import {
-  SEARCH_PARAM,
-  SORT_PARAM,
-  useListFilters,
-} from "#/hooks/useListFilters";
+import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
 import type { TagMatchMode } from "#/lib/filters-to-workflow";
 import { parsePreferenceParam } from "#/lib/filters-to-workflow";
 import { countPlayFilters } from "#/lib/play-filters";
@@ -69,14 +65,15 @@ export interface LibraryFilters {
 }
 
 /** Filters written one at a time, or together via {@link setFilters}. */
-type ScalarFilters = Omit<LibraryFilters, "tags">;
+type ScalarFilters = Omit<LibraryFilters, "tags" | "sort">;
 
 /** A partial write. `null` and `undefined` both clear the filter. */
 export type LibraryFilterPatch = {
   [K in keyof ScalarFilters]?: ScalarFilters[K] | null;
 };
 
-export type SetLibraryFilter = <K extends keyof LibraryFilters>(
+/** The sort is written through `tableSort`. */
+export type SetLibraryFilter = <K extends keyof ScalarFilters | "tags">(
   key: K,
   value: LibraryFilters[K] | null,
 ) => void;
@@ -111,8 +108,7 @@ const PARAM = {
   neverPlayed: "never_played",
   playedWithin: "played_within",
   notPlayedWithin: "not_played_within",
-  sort: SORT_PARAM,
-} as const satisfies Record<keyof LibraryFilters, string>;
+} as const satisfies Record<keyof ScalarFilters | "tags", string>;
 
 /** Numeric param, or null when absent or not a finite number. */
 function toNumber(raw: string | null): number | null {
@@ -130,8 +126,6 @@ function serialize(
 ): string | null {
   if (value === null || value === undefined) return null;
   switch (key) {
-    case "sort":
-      return toSortParam(value as LibrarySort);
     // "and" is the default match mode, so it carries no param.
     case "tagMode":
       return value === "or" ? "or" : null;
