@@ -208,7 +208,7 @@ jobs:
       # ships the wrong browser revisions and every test dies at browserType.launch.
       # When bumping @playwright/test: bump this tag AND regenerate the visual
       # baselines inside the new image (web/e2e/README.md).
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
 
     defaults:
       run:

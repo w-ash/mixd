@@ -27,7 +27,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.11",
     "@faker-js/faker": "^10.6.0",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "@tailwindcss/vite": "^4.3.5",
