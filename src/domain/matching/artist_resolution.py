@@ -204,11 +204,8 @@ class ArtistMintingPlan:
         """A connector artist id decides; a name never does."""
         return ArtistResolutionRules(config)
 
-    def create(
-        self, description: ArtistDescription, record: ConnectorArtist, *, user_id: str
-    ) -> Artist:
+    def create(self, description: ArtistDescription, *, user_id: str) -> Artist:
         """An artist under the name the batch first credits the id with."""
-        del record
         return Artist(name=description.name, user_id=user_id)
 
     def mapping_ends(

@@ -49,8 +49,8 @@ def _uow(artist_minter: MagicMock) -> MagicMock:
     )
 
 
-async def _mint(uow: MagicMock, canonical: Track) -> None:
-    await mint_canonicals(
+async def _mint(uow: MagicMock, canonical: Track) -> int:
+    return await mint_canonicals(
         uow,
         "spotify",
         [SOURCE],
@@ -65,7 +65,7 @@ async def test_the_albums_follow_the_artists_in_a_savepoint_of_their_own():
     uow = _uow(artist_minter)
     canonical = make_track(artist="Caribou")
 
-    await _mint(uow, canonical)
+    _ = await _mint(uow, canonical)
 
     (credits,) = artist_minter.mint.await_args.args[1]
     assert (credits.key, credits.credits) == ("t1", SOURCE.track_artists)
@@ -118,8 +118,9 @@ async def test_a_batch_with_nothing_to_mint_opens_no_savepoint():
         artists=[ArtistCredit("Caribou", artist_id=uuid7())], album_id=uuid7()
     )
 
-    await _mint(uow, canonical)
+    placed = await _mint(uow, canonical)
 
+    assert placed == 0
     uow.savepoint.assert_not_called()
     uow.get_album_connector_repository().find_records.assert_not_awaited()
 
@@ -129,9 +130,18 @@ async def test_a_failed_artist_pass_costs_neither_the_import_nor_the_albums():
     artist_minter.mint.side_effect = ValueError("bad row")
     uow = _uow(artist_minter)
 
-    await _mint(uow, make_track(artist="Caribou"))
+    canonical = make_track(artist="Caribou")
+    albums = uow.get_album_repository()
+    albums.set_track_albums.return_value = 1
 
-    uow.get_album_repository().save_albums.assert_awaited_once()
+    placed = await _mint(uow, canonical)
+
+    assert placed == 1
+    ((album,),) = albums.save_albums.await_args.args
+    assert album.title == "Swim"
+    albums.set_track_albums.assert_awaited_once_with(
+        {canonical.id: album.id}, user_id=TEST_USER_ID
+    )
 
 
 async def test_transient_contention_reaches_the_callers_retry_policy():
@@ -143,4 +153,4 @@ async def test_transient_contention_reaches_the_callers_retry_policy():
     uow = _uow(artist_minter)
 
     with pytest.raises(Deadlock):
-        await _mint(uow, make_track(artist="Caribou"))
+        _ = await _mint(uow, make_track(artist="Caribou"))

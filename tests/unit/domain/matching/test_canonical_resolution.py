@@ -324,6 +324,8 @@ class TestNameOwners:
         assert isinstance(outcome, Create)
         assert outcome.strong_id == ISRC
         assert outcome.evidence.zone == "accept"
+        # The mapping stores the score, so it must be one that the zone allows.
+        assert outcome.evidence.confidence >= 85
 
 
 class TestNameLeaders:

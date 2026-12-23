@@ -456,9 +456,7 @@ class TrackResolutionRules:
         # A suspect collision is a review by construction, whatever the model
         # says: a high score must not silently merge what the duration check
         # flagged (v0.8.18 FM2a/FM2c).
-        zone: MatchZone = (
-            "review" if suspect else self._evaluator.zone_of(confidence, "direct")
-        )
+        zone: MatchZone = "review" if suspect else self._evaluator.zone_of(confidence)
         method: MatchMethod = "isrc_suspect" if suspect else "isrc_match"
         return self._priced(method, confidence, zone, evidence), suspect
 
@@ -477,7 +475,7 @@ class TrackResolutionRules:
             self.config,
             artist_equivalence=self.artist_equivalence,
         )
-        zone = self._evaluator.zone_of(confidence, "direct")
+        zone = self._evaluator.zone_of(confidence)
         if (
             self.names_alone
             and evidence.title_similarity < self.config.high_similarity_threshold
@@ -492,7 +490,7 @@ class TrackResolutionRules:
         return self._priced(
             "direct",
             confidence,
-            self._evaluator.zone_of(confidence, "direct"),
+            self._evaluator.zone_of(confidence),
             evidence,
         )
 

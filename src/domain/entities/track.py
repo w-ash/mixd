@@ -92,26 +92,22 @@ def credits_display(credits: Sequence[Credited]) -> str:
     return "".join(parts)
 
 
-def validate_artist_credits(
-    _instance: object,
-    _attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
-    value: tuple[ArtistCredit, ...],
-) -> None:
+def validate_artist_credits(credits: tuple[ArtistCredit, ...]) -> None:
     """A canonical record's credits are canonical credits."""
-    for credit in value:
+    for credit in credits:
         if not isinstance(credit, ArtistCredit):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"Expected ArtistCredit, got {type(credit).__name__}")
 
 
 def _validate_track_artists(
-    instance: object,
-    attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
+    _instance: object,
+    _attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
     value: tuple[ArtistCredit, ...],
 ) -> None:
     """Validate credits: non-empty and all elements are ArtistCredit instances."""
     if not value:
         raise ValueError("Track must have at least one artist")
-    validate_artist_credits(instance, attribute, value)
+    validate_artist_credits(value)
 
 
 def validate_connector_credits(

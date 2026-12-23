@@ -435,9 +435,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             return None
 
         hit, evidence = agreeing[0]
-        accepted = create_evaluation_service().should_accept_match(
-            evidence.final_score, "artist_title"
-        )
+        accepted = create_evaluation_service().should_accept_match(evidence.final_score)
         return (hit, evidence) if accepted else None
 
     async def _full_record(self, entity: Entity, hit: Lookup) -> Lookup:

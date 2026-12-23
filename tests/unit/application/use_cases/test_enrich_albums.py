@@ -266,11 +266,14 @@ class TestIdentification:
         assert result.summary_metrics.get("unresolved") == 1
 
     async def test_an_album_with_no_single_artist_is_never_searched(self):
-        run = _Run(_album("Greatest Hits", None))
+        album = _album("Greatest Hits", None)
+        run = _Run(album)
 
-        _ = await run()
+        result = await run()
 
         run.provider.search_release_groups.assert_not_awaited()
+        assert result.summary_metrics.get("unresolved") == 1
+        assert run.enriched == [album.id]
 
     async def test_two_albums_on_one_group_are_both_identified_and_one_maps_it(self):
         first, second = _album(), _album("Swim (Deluxe Edition)")
@@ -613,14 +616,17 @@ class TestSpotifyFill:
                 for number, album in enumerate(albums)
             },
         )
+        payload = _payload("al-0", "t1")
         run.spotify.get_album_payloads.side_effect = [
-            AlbumPayloads(found={"al-0": _payload("al-0", "t1")}),
+            AlbumPayloads(found={"al-0": payload}),
             RuntimeError("quota"),
         ]
 
-        _ = await run()
+        result = await run()
 
-        run.tracks.store_album_payloads.assert_awaited_once()
+        run.tracks.store_album_payloads.assert_awaited_once_with("spotify", [payload])
+        # What the one call placed, counted once.
+        assert result.summary_metrics.get("tracks_placed") == 2
 
     async def test_a_dry_run_reads_and_writes_nothing(self):
         album = _album()
@@ -757,23 +763,39 @@ class TestJoin:
 
     async def test_a_window_that_joins_nothing_never_holds_up_an_import(self):
         """Only the placement before the run does."""
+        album = _album()
         run = _Run(
-            _album(), search_release_groups=[_group()], lookup_release_group=_group()
+            album, search_release_groups=[_group()], lookup_release_group=_group()
         )
+        timeline: list[str] = []
+        record_calls(
+            timeline, "ingest", run.uow.get_track_repository().acquire_ingest_lock
+        )
+        record_calls(timeline, "place", run.placement.link_stored_albums)
+        record_calls(timeline, "identify", run.albums.set_identity)
+        record_calls(timeline, "merge", run.placement.merge)
 
-        _ = await run()
+        result = await run()
 
-        run.uow.get_track_repository().acquire_ingest_lock.assert_awaited_once()
-        run.placement.merge.assert_not_awaited()
+        assert timeline == ["ingest", "place", "identify"]
+        assert run.identities == [(album.id, "rg-swim")]
+        assert result.summary_metrics.get("joined") == 0
 
 
 class TestPlacingFirst:
     async def test_a_dry_run_places_nothing(self):
         run = _Run()
+        run.placement.link_stored_albums.return_value = 1
+        run.placement.list_named_only_tracks.return_value = [
+            NamedTracks("Swim", "Caribou", (uuid7(),))
+        ]
+        run.placement.place_by_name.return_value = 1
 
-        _ = await run(dry_run=True)
+        result = await run(dry_run=True)
 
         run.placement.link_stored_albums.assert_not_awaited()
+        run.placement.place_by_name.assert_not_awaited()
+        assert result.summary_metrics.get("tracks_on_albums") == 0
 
     async def test_ids_place_before_the_run_and_names_after_it(self):
         """The run is what learns which albums a name may lead to."""

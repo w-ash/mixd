@@ -14,7 +14,6 @@ from uuid import UUID
 from attrs import define
 
 from src.domain.entities import Track
-from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.algorithms import (
     InternalTrackData,
     ServiceTrackData,
@@ -55,19 +54,18 @@ class MatchEvaluationService:
 
     config: MatchingConfig
 
-    def should_accept_match(self, confidence: int, _match_method: MatchMethod) -> bool:
+    def should_accept_match(self, confidence: int) -> bool:
         """Business rule: auto-accept if above the upper threshold.
 
         Args:
             confidence: Calculated confidence score (0-100).
-            match_method: Method used for matching ("isrc", "mbid", "artist_title").
 
         Returns:
             True if match should be auto-accepted.
         """
         return confidence >= self.config.auto_accept_threshold
 
-    def should_review_match(self, confidence: int, _match_method: MatchMethod) -> bool:
+    def should_review_match(self, confidence: int) -> bool:
         """Business rule: queue for review if in the gray zone.
 
         The gray zone is between review_threshold and auto_accept_threshold.
@@ -75,7 +73,6 @@ class MatchEvaluationService:
 
         Args:
             confidence: Calculated confidence score (0-100).
-            match_method: Method used for matching ("isrc", "mbid", "artist_title").
 
         Returns:
             True if match should be queued for human review.
@@ -86,11 +83,11 @@ class MatchEvaluationService:
             < self.config.auto_accept_threshold
         )
 
-    def zone_of(self, confidence: int, match_method: MatchMethod) -> MatchZone:
+    def zone_of(self, confidence: int) -> MatchZone:
         """The decision zone the two threshold rules put a score in."""
-        if self.should_accept_match(confidence, match_method):
+        if self.should_accept_match(confidence):
             return "accept"
-        if self.should_review_match(confidence, match_method):
+        if self.should_review_match(confidence):
             return "review"
         return "reject"
 
@@ -137,10 +134,8 @@ class MatchEvaluationService:
 
         # Apply three-zone classification
         match_method = raw_match["match_method"]
-        success = self.should_accept_match(confidence, match_method)
-        review_required = not success and self.should_review_match(
-            confidence, match_method
-        )
+        success = self.should_accept_match(confidence)
+        review_required = not success and self.should_review_match(confidence)
 
         # ISRC-grade evidence with no duration comparison leaves the
         # duration-based suspect check structurally unreachable — such a

@@ -833,11 +833,8 @@ class AlbumMintingPlan:
         """A connector album id decides, then a name that may."""
         return AlbumResolutionRules(config)
 
-    def create(
-        self, description: AlbumDescription, record: ConnectorAlbum, *, user_id: str
-    ) -> Album:
+    def create(self, description: AlbumDescription, *, user_id: str) -> Album:
         """An album under its title without the edition, which the record keeps."""
-        del record
         return Album(
             title=strip_edition_qualifiers(description.title),
             user_id=user_id,

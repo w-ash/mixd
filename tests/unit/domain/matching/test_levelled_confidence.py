@@ -7,6 +7,7 @@ which survive a recalibration of the underlying m/u probabilities, while a
 pinned score would not.
 """
 
+from attrs import evolve
 import pytest
 
 from src.domain.matching.config import MatchingConfig
@@ -46,7 +47,7 @@ class TestIdentityGradeEvidence:
         self, level: ArtistEvidenceLevel
     ):
         evidence = calculate_artist_confidence(level, config=make_config())
-        assert evaluator().should_accept_match(evidence.final_score, "mb_url_rel")
+        assert evaluator().should_accept_match(evidence.final_score)
 
     def test_an_id_anchor_ignores_the_name_string(self):
         weak_name = calculate_artist_confidence(
@@ -56,13 +57,25 @@ class TestIdentityGradeEvidence:
         assert weak_name.match_weight == no_name.match_weight
 
 
+class TestNameEvidence:
+    def test_the_config_says_how_close_a_near_match_is(self):
+        strict = evolve(make_config(), high_similarity_threshold=0.95)
+
+        near, demoted = (
+            calculate_artist_confidence("name", name_similarity=0.92, config=config)
+            for config in (make_config(), strict)
+        )
+
+        assert near.match_weight > demoted.match_weight
+
+
 class TestLastfmCap:
     @pytest.mark.parametrize("similarity", SIMILARITIES)
     def test_a_name_match_never_auto_accepts(self, similarity: float):
         evidence = calculate_artist_confidence(
             "name", name_similarity=similarity, lastfm=True, config=make_config()
         )
-        assert not evaluator().should_accept_match(evidence.final_score, "artist_title")
+        assert not evaluator().should_accept_match(evidence.final_score)
 
     @pytest.mark.parametrize("level", ["connector_id", "mbid", "alias_name", "name"])
     def test_the_cap_applies_whatever_lastfm_claims(self, level: ArtistEvidenceLevel):
@@ -77,7 +90,7 @@ class TestLastfmCap:
         evidence = calculate_artist_confidence(
             "name", name_similarity=1.0, lastfm=True, config=make_config()
         )
-        assert evaluator().should_review_match(evidence.final_score, "artist_title")
+        assert evaluator().should_review_match(evidence.final_score)
 
     def test_the_cap_is_a_ceiling_not_a_floor(self):
         capped = calculate_artist_confidence(
@@ -160,10 +173,10 @@ class TestAlbumEvidence:
     def test_every_level_auto_accepts_uncapped(self, level: AlbumEvidenceLevel):
         # A title counts only on exact agreement, so it can accept too.
         evidence = calculate_album_confidence(level)
-        assert evaluator().should_accept_match(evidence.final_score, "artist_title")
+        assert evaluator().should_accept_match(evidence.final_score)
 
     @pytest.mark.parametrize("level", ALBUM_LEVELS)
     def test_lastfm_never_gets_past_review(self, level: AlbumEvidenceLevel):
         evidence = calculate_album_confidence(level, lastfm=True)
-        assert evaluator().should_review_match(evidence.final_score, "artist_title")
+        assert evaluator().should_review_match(evidence.final_score)
         assert evidence.as_dict()["lastfm"] is True

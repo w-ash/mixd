@@ -9,6 +9,8 @@ shaped like the connectors'.
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
+import pytest
+
 from src.config import create_matching_config
 from src.domain.entities import ArtistCredit, ConnectorArtistCredit, Track
 from src.domain.entities.artist import Artist, ConnectorArtist
@@ -107,6 +109,10 @@ class TestRules:
         assert evidence.zone == "accept"
         assert evidence.evidence is not None
         assert evidence.evidence["level"] == "connector_id"
+        # The planner and the stored evidence state one weight.
+        assert evidence.match_weight == pytest.approx(
+            evidence.evidence["match_weight"], abs=1e-4
+        )
         assert (
             rules.creation(ArtistDescription(name="Ye")).confidence
             == evidence.confidence
@@ -260,6 +266,38 @@ class TestMintIntake:
             == []
         )
 
+    def test_a_claim_leads_back_to_the_credit_it_fills(self):
+        canonical = Track(
+            title="Odessa", artists=[ArtistCredit("Caribou")], user_id=TEST_USER_ID
+        )
+        canonicals, artist_id = {"t1": canonical}, uuid7()
+        intake = mint_intake(
+            ArtistMintingPlan(),
+            "tidal",
+            [ArtistCreditSource("t1", [_credit("Caribou", "td-1")])],
+            canonicals,
+        )
+
+        assert credit_links(intake, canonicals, {"td-1": artist_id}) == [
+            (canonical.id, 0, artist_id)
+        ]
+
+    def test_a_connector_that_names_artists_by_string_mints_none(self):
+        intake = mint_intake(
+            ArtistMintingPlan(),
+            "lastfm",
+            [ArtistCreditSource("t1", [_credit("Caribou", "Caribou")])],
+            {
+                "t1": Track(
+                    title="Odessa",
+                    artists=[ArtistCredit("Caribou")],
+                    user_id=TEST_USER_ID,
+                )
+            },
+        )
+
+        assert intake.claims == ()
+
 
 class TestArtistWrites:
     def _intake_and_stored(self):
@@ -364,6 +402,29 @@ class TestArtistWrites:
 
         assert len(writes.entities) == 2
         assert credit_links(intake, {}, writes.owner_ids) == []
+
+    def test_what_fills_nothing_does_not_end_the_batch(self):
+        """Neither a payload with no track, nor a credit that has its artist."""
+        intake = credited_artists(
+            "spotify",
+            [
+                ArtistCreditSource(key, [_credit("Koushik", "sp-2")])
+                for key in ("gone", "t1")
+            ],
+        )
+        canonical = Track(
+            title="Odessa",
+            artists=[
+                ArtistCredit("Caribou", artist_id=uuid7()),
+                ArtistCredit("Koushik"),
+            ],
+            user_id=TEST_USER_ID,
+        )
+        koushik = uuid7()
+
+        assert credit_links(intake, {"t1": canonical}, {"sp-2": koushik}) == [
+            (canonical.id, 1, koushik)
+        ]
 
     def test_rows_are_ordered_by_what_they_lock_not_by_the_payload(self):
         """Two batches that name the same rows in any order lock them alike."""

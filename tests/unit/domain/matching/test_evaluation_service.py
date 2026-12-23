@@ -7,6 +7,7 @@ single match evaluation, and batch evaluation of raw provider matches.
 import pytest
 
 from src.config import create_matching_config
+from src.domain.entities.album import ConnectorAlbumPlacement
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.types import RawProviderMatch
@@ -63,8 +64,8 @@ class TestThreeZoneClassification:
             )
         )
 
-        assert service.should_accept_match(confidence, "isrc") is accept
-        assert service.should_review_match(confidence, "isrc") is review
+        assert service.should_accept_match(confidence) is accept
+        assert service.should_review_match(confidence) is review
 
 
 class TestEvaluateSingleMatch:
@@ -105,6 +106,24 @@ class TestEvaluateSingleMatch:
         assert result.success is True
         assert result.track.connector_track_identifiers.get("spotify") == "spotify:xyz"
 
+    def test_the_album_the_service_states_stays_with_the_match(self):
+        """The mapping write puts the track on it."""
+        album = ConnectorAlbumPlacement(
+            album_identifier="al-1",
+            title="Swim",
+            artists=(),
+            raw_metadata={},
+            disc_number=1,
+            track_number=1,
+        )
+        raw_match: RawProviderMatch = {**_make_raw_match(), "album": album}
+
+        result = self.service.evaluate_single_match(
+            make_track(1, duration_ms=240_000), raw_match, "spotify"
+        )
+
+        assert result.album == album
+
     def test_rejected_match_preserves_original_track(self):
         """Rejected match should return the original track unchanged."""
         track = make_track(1, title="Song A", artist="Artist A", duration_ms=240_000)
@@ -119,6 +138,22 @@ class TestEvaluateSingleMatch:
 
         assert result.success is False
         assert result.track is track  # Same object, not modified
+
+    def test_a_doubtful_name_match_goes_to_a_person(self):
+        """One title by two names, at two lengths: a cover, or an alias."""
+        track = make_track(1, title="Hurt", artist="Johnny Cash", duration_ms=218_000)
+        raw_match = _make_raw_match(
+            match_method="artist_title",
+            title="Hurt",
+            artist="Nine Inch Nails",
+            duration_ms=373_000,
+        )
+
+        result = self.service.evaluate_single_match(track, raw_match, "spotify")
+
+        assert 50 <= result.confidence < 85
+        assert (result.success, result.review_required) == (False, True)
+        assert result.track is track
 
     def test_isrc_match_without_duration_cannot_auto_accept(self):
         """ISRC-grade evidence with no duration comparison routes to review.

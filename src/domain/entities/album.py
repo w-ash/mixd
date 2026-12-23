@@ -52,13 +52,13 @@ def is_album_type(value: str) -> TypeIs[AlbumType]:
 
 def _validate_album_artists(
     instance: Album,
-    attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
+    _attribute: attrs.Attribute[tuple[ArtistCredit, ...]],
     value: tuple[ArtistCredit, ...],
 ) -> None:
     """Validate credits: only a various-artists album may have none."""
     if not value and not instance.is_various:
         raise ValueError("Album must have at least one artist unless it is various")
-    validate_artist_credits(instance, attribute, value)
+    validate_artist_credits(value)
 
 
 @define(frozen=True, slots=True)

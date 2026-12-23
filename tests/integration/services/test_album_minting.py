@@ -218,14 +218,16 @@ class TestInwardResolver:
         assert await _placements(db_session, user_id) == {"Odessa": "Swim"}
 
     async def test_a_chunk_written_one_by_one_mints_no_album_without_a_track(
-        self, db_session, user_id, monkeypatch
+        self, db_session, user_id
     ):
         """Two ids of one recording, each on an album of its own.
 
-        The second write reuses the track that the first one has just put on an
-        album, through a copy that still says it is on none.
+        A third track has a length that the database refuses, which costs the
+        chunk its one write. The second write then reuses the track that the
+        first one has just put on an album, through a copy that still says it is
+        on none.
         """
-        on_album, on_single = f"sp-{uuid7()}", f"sp-{uuid7()}"
+        on_album, on_single, refused = (f"sp-{uuid7()}" for _ in range(3))
         artist = SpotifyArtist(id=f"ar-{uuid7()}", name="Caribou")
         isrc = SpotifyExternalIds(isrc=f"USTST{uuid7().int % 10**7:07d}")
         connector = AsyncMock()
@@ -240,24 +242,22 @@ class TestInwardResolver:
                 )
                 for sp, title in ((on_album, "Swim"), (on_single, "Odessa"))
             }
-        )
-        persist = SpotifyInwardResolver._persist_planned_bulk
-
-        async def _refuses_a_batch(self, writes, *args, **kwargs):
-            if len(writes) > 1:
-                raise ValueError("bad row")
-            return await persist(self, writes, *args, **kwargs)
-
-        monkeypatch.setattr(
-            SpotifyInwardResolver, "_persist_planned_bulk", _refuses_a_batch
+            | {
+                refused: make_spotify_track(
+                    refused, "Sun", artists=[artist], duration_ms=2**31
+                )
+            }
         )
 
         resolved, _ = await SpotifyInwardResolver(
             spotify_connector=connector
         ).resolve_to_canonical_tracks(
-            [on_album, on_single], get_unit_of_work(db_session), user_id=user_id
+            [on_album, on_single, refused],
+            get_unit_of_work(db_session),
+            user_id=user_id,
         )
 
+        assert set(resolved) == {on_album, on_single}
         assert resolved[on_album].id == resolved[on_single].id
         # The resolver decides which id goes first. The track's album is the only one.
         (placed,) = (await _placements(db_session, user_id)).values()

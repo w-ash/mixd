@@ -10,7 +10,6 @@ The repository calls between the two are the walk's
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from datetime import datetime
-from operator import itemgetter
 from typing import Final, Protocol
 from uuid import UUID
 
@@ -95,7 +94,7 @@ class MintingPlan[Source, Intake, Record, Desc, Entity](Protocol):
         """The resolution rules, priced by ``config``."""
         ...
 
-    def create(self, description: Desc, record: Record, *, user_id: str) -> Entity:
+    def create(self, description: Desc, *, user_id: str) -> Entity:
         """The new canonical an unowned connector record becomes."""
         ...
 
@@ -114,7 +113,7 @@ def price_evidence(
     return ResolutionEvidence(
         method=method,
         confidence=confidence,
-        zone=MatchEvaluationService(config).zone_of(confidence, method),
+        zone=MatchEvaluationService(config).zone_of(confidence),
         match_weight=evidence.match_weight,
         evidence=evidence.as_dict(),
     )
@@ -233,13 +232,13 @@ def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
     decided: dict[str, Entity] = {}
     entities: list[Entity] = []
     reused: dict[UUID, None] = {}
-    claims: list[tuple[UUID, Mapping[str, object]]] = []
+    claims: dict[UUID, Mapping[str, object]] = {}
     for item in described:
         outcome = outcomes[item.key]
         record = stored[item.key]
         if (create := creation_of(outcome)) is not None:
             evidence = create.evidence
-            entity = plan.create(item.description, record, user_id=user_id)
+            entity = plan.create(item.description, user_id=user_id)
             entities.append(entity)
         elif outcome.kind == "reuse" and outcome.canonical is not None:
             evidence = outcome.evidence
@@ -253,22 +252,19 @@ def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
         decided[item.key] = entity
         if record.id in owners:
             continue
-        claims.append((
-            record.id,
-            {
-                "user_id": user_id,
-                **plan.mapping_ends(entity, record),
-                "connector_name": connector,
-                "match_method": evidence.method,
-                "confidence": evidence.confidence,
-                "confidence_evidence": evidence.evidence,
-                "origin": "automatic",
-                "last_seen_at": now,
-            },
-        ))
+        claims[record.id] = {
+            "user_id": user_id,
+            **plan.mapping_ends(entity, record),
+            "connector_name": connector,
+            "match_method": evidence.method,
+            "confidence": evidence.confidence,
+            "confidence_evidence": evidence.evidence,
+            "origin": "automatic",
+            "last_seen_at": now,
+        }
     return MintWrites(
         entities=tuple(entities),
-        mapping_rows=tuple(row for _, row in sorted(claims, key=itemgetter(0))),
+        mapping_rows=tuple(claims[row_id] for row_id in sorted(claims)),
         owner_ids={identifier: entity.id for identifier, entity in decided.items()},
         reused=tuple(reused),
     )

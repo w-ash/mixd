@@ -67,7 +67,7 @@ def calculate_levelled_confidence[Level: str](
     level: Level,
     *,
     similarity: float | None = None,
-    lastfm: bool = False,
+    lastfm: bool,
 ) -> LevelledEvidence[Level]:
     """Score one match on the level it was decided on.
 
