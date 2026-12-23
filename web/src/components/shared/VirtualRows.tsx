@@ -19,7 +19,7 @@ interface VirtualRowsProps {
   /** The id of each row, in order. */
   ids: string[];
   as: "tbody" | "ul";
-  /** The usual height of a row, for the rows not yet measured. */
+  /** The usual height of a row in rem, for the rows not yet measured. */
   rowHeight: number;
   /** The row in use, which stays on the page when it scrolls off the screen. */
   keptId: string | null;
@@ -43,15 +43,20 @@ export function VirtualRows({
 }: VirtualRowsProps) {
   const bodyRef = useRef<HTMLUListElement & HTMLTableSectionElement>(null);
   const [top, setTop] = useState(0);
+  const [rem] = useState(() =>
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
   const keptIndex = keptId === null ? -1 : ids.indexOf(keptId);
 
   const virtualizer = useWindowVirtualizer({
     count: ids.length,
     getItemKey: useCallback((index: number) => ids[index], [ids]),
-    estimateSize: () => rowHeight,
+    estimateSize: () => rowHeight * rem,
     // Not rounded: the error would add up over the rows scrolled past.
     measureElement: (row) => row.getBoundingClientRect().height,
     overscan: OVERSCAN,
+    // The rows on screen stay still when rows above them come or go.
+    anchorTo: "end",
     // Read when the list mounts: the back button can scroll while it renders.
     initialOffset: undefined,
     scrollMargin: top,

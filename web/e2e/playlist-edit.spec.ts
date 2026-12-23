@@ -65,8 +65,12 @@ async function expectPlace(page: Page, title: string, place: number) {
 const scrollToEnd = (page: Page) =>
   page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
 
-async function drag(page: Page, title: string, onto: string) {
+/** Drag a track to a place, and drop it when the page shows that place. */
+async function drag(page: Page, title: string, onto: string, place: number) {
   await holdTrack(page, title, onto);
+  await expect(rowOf(page, title).getByRole("cell").nth(2)).toHaveText(
+    String(place),
+  );
   await page.mouse.up();
 }
 
@@ -76,12 +80,12 @@ test.describe("Playlist editing", () => {
   }) => {
     const [a, b, c, d] = await openPlaylist(page, 6);
 
-    await drag(page, a, c);
+    await drag(page, a, c, 3);
     await expectFirst(page, [b, c, a, d]);
 
     await page.getByRole("checkbox", { name: `Select ${d}` }).click();
     await page.getByRole("checkbox", { name: `Select ${c}` }).click();
-    await drag(page, d, b);
+    await drag(page, d, b, 1);
     await expectFirst(page, [c, d, b, a]);
 
     await page.keyboard.press("Control+z");
@@ -133,6 +137,59 @@ test.describe("Playlist editing", () => {
     await page.mouse.up();
     await expectPlace(page, first, landing);
     await expect(row).toBeInViewport();
+  });
+
+  test("a row dragged up from the end of a long list stays under the pointer when text is large", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      addEventListener("DOMContentLoaded", () => {
+        document.documentElement.style.fontSize = "24px";
+      });
+    });
+    const titles = await openPlaylist(page, 1000);
+    const last = titles[999];
+    await scrollToEnd(page);
+    const row = rowOf(page, last);
+    await expect(row).toBeInViewport();
+
+    await trackButton(page, "Reorder", last).hover();
+    await page.mouse.down();
+    const from = await page.evaluate(() => scrollY);
+    await page.mouse.move(300, 20, { steps: 5 });
+    await expect
+      .poll(() => page.evaluate(() => scrollY), { timeout: 15_000 })
+      .toBeLessThan(from - 3000);
+    await page.mouse.move(300, 400, { steps: 5 });
+
+    const box = await row.boundingBox();
+    expect(Math.abs((box?.y ?? 0) + (box?.height ?? 0) / 2 - 400)).toBeLessThan(
+      40,
+    );
+    await page.mouse.up();
+  });
+
+  test("the rows on screen stay still when rows above them are removed", async ({
+    page,
+  }) => {
+    const titles = await openPlaylist(page, 1000);
+    for (const title of titles.slice(1, 6)) {
+      await page
+        .getByRole("checkbox", { name: `Select ${title}`, exact: true })
+        .click();
+    }
+    const watched = rowOf(page, titles[450]);
+    await page.evaluate(() => scrollTo(0, 450 * 45));
+    await expect(watched).toBeInViewport();
+    const before = await watched.boundingBox();
+
+    await page.getByRole("button", { name: "Remove selected" }).click();
+    await expect(page.getByRole("table")).toHaveAttribute(
+      "aria-rowcount",
+      "996",
+    );
+    const after = await watched.boundingBox();
+    expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(2);
   });
 
   test("a selection holds tracks that are off the screen", async ({ page }) => {

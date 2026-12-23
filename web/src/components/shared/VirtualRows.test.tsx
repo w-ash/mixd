@@ -36,7 +36,7 @@ it("renders the rows near the screen, and the height of them all", () => {
     <VirtualRows
       ids={IDS}
       as="ul"
-      rowHeight={ROW}
+      rowHeight={ROW / 16}
       keptId={null}
       renderRow={(index, measureRef) => (
         <li key={IDS[index]} ref={measureRef} data-index={index}>

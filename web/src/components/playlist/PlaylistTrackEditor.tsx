@@ -258,7 +258,7 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                     ids={ids}
                     keptId={usedId}
                     as="ul"
-                    rowHeight={98}
+                    rowHeight={6.125}
                     renderRow={(index, measureRef) => (
                       <PlaylistTrackCard
                         key={ids[index]}
@@ -315,7 +315,7 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                       ids={ids}
                       keptId={usedId}
                       as="tbody"
-                      rowHeight={45}
+                      rowHeight={2.8125}
                       renderRow={(index, measureRef) => (
                         <PlaylistTrackRow
                           key={ids[index]}
