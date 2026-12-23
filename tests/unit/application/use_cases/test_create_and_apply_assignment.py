@@ -20,7 +20,11 @@ from src.application.use_cases.create_playlist_assignment import (
 )
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
-from src.domain.exceptions import PlaylistAccessRefusedError, ServiceUnavailableError
+from src.domain.exceptions import (
+    PlaylistAccessRefusedError,
+    PlaylistTracksUnavailableError,
+    ServiceUnavailableError,
+)
 from tests.fixtures import make_mock_uow
 
 
@@ -73,14 +77,18 @@ class TestCreateAndApplyAssignment:
         [
             (
                 PlaylistAccessRefusedError("spotify", "sp1"),
-                "playlist sp1 does not exist",
+                "The assignment is saved but not applied. spotify playlist sp1",
+            ),
+            (
+                PlaylistTracksUnavailableError("spotify", "Mix"),
+                "The assignment is saved but not applied. spotify does not show",
             ),
             (
                 ServiceUnavailableError("Spotify did not answer."),
                 "The assignment is saved but not applied. Spotify did not answer.",
             ),
         ],
-        ids=["refused", "outage"],
+        ids=["refused", "withheld", "outage"],
     )
     async def test_a_skip_is_an_error_and_not_an_empty_success(
         self, error: Exception, message: str

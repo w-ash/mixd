@@ -23,7 +23,6 @@ from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
     PlaylistAssignment,
 )
-from src.domain.exceptions import ServiceUnavailableError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -66,10 +65,9 @@ class CreateAndApplyAssignmentUseCase:
         )
         try:
             apply_result.raise_if_skipped()
-        except ServiceUnavailableError as exc:
-            raise ServiceUnavailableError(
-                f"The assignment is saved but not applied. {exc}"
-            ) from exc
+        except Exception as exc:
+            exc.args = (f"The assignment is saved but not applied. {exc}",)
+            raise
         return CreateAndApplyAssignmentResult(
             assignment=create_result.assignment, apply_result=apply_result
         )
