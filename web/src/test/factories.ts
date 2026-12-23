@@ -37,6 +37,7 @@ export function makeConnectorPlaylistBrowse(
     is_public: true,
     import_status: "not_imported",
     current_assignments: [],
+    accessible: true,
     ...overrides,
   };
 }

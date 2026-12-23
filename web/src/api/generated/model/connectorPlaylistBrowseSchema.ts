@@ -27,4 +27,5 @@ export interface ConnectorPlaylistBrowseSchema {
   is_public: boolean;
   import_status: ConnectorPlaylistBrowseSchemaImportStatus;
   current_assignments: ActiveAssignmentSchema[];
+  accessible: boolean;
 }

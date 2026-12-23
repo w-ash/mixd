@@ -38,6 +38,15 @@ const LATE_NIGHT = makeConnectorPlaylistBrowse({
   is_public: false,
 });
 
+/** On the wire, a playlist without access has only its identifier for a name. */
+const LOST = makeConnectorPlaylistBrowse({
+  connector_playlist_identifier: "37i9dQZF1DX4sWSpwq3LiO",
+  name: "37i9dQZF1DX4sWSpwq3LiO",
+  owner: null,
+  track_count: 0,
+  accessible: false,
+});
+
 function mockList(
   playlists: ConnectorPlaylistBrowseSchema[],
   fromCache = true,
@@ -250,6 +259,37 @@ describe("ConnectorPlaylistPickerDialog", () => {
     expect(header).toHaveAttribute("data-state", "indeterminate");
   });
 
+  it("says in words that the account has lost a playlist", async () => {
+    mockList([CHILL, LOST]);
+    setup();
+
+    expect(await screen.findByText("Unavailable playlist")).toBeVisible();
+    expect(screen.getByText("Not in your account")).toBeVisible();
+    expect(screen.queryByText(LOST.name)).not.toBeInTheDocument();
+  });
+
+  it("never selects or imports a playlist that the account has lost", async () => {
+    mockList([CHILL, LOST]);
+    const { onConfirm } = setup();
+
+    await userEvent.click(await screen.findByText("Unavailable playlist"));
+    expect(
+      screen.getByRole("checkbox", { name: /^Unavailable playlist/ }),
+    ).toBeDisabled();
+    expect(screen.getByText("0 of 1 selected")).toBeInTheDocument();
+
+    const header = screen.getByLabelText("Select all visible playlists");
+    await userEvent.click(header);
+    expect(header).toHaveAttribute("data-state", "checked");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Import 1 playlist" }),
+    );
+
+    expect(onConfirm).toHaveBeenCalledWith([
+      { id: "sp1", name: "Chill Vibes" },
+    ]);
+  });
+
   it("shows empty-state when API returns no playlists", async () => {
     mockList([]);
     setup();
@@ -292,6 +332,16 @@ describe("ConnectorPlaylistPickerDialog", () => {
   });
 
   describe("select mode (link-to-existing flow)", () => {
+    it("leaves out a playlist that the account has lost", async () => {
+      mockList([CHILL, LOST]);
+      setup({ mode: "select" });
+
+      expect(await screen.findByText("Chill Vibes")).toBeVisible();
+      expect(
+        screen.queryByText("Unavailable playlist"),
+      ).not.toBeInTheDocument();
+    });
+
     it("emits a single playlist on row click and strips import chrome", async () => {
       mockList([CHILL, WORKOUT]);
       const { onConfirm } = setup({ mode: "select" });

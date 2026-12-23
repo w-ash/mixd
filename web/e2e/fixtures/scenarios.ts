@@ -18,6 +18,7 @@ import {
 } from "./playlist-detail";
 import {
   importWithArtwork,
+  lostAccessImport,
   PLAYLISTS,
   playlistMocks,
   taggedImport,
@@ -110,14 +111,26 @@ const hoverRename = async (page: Page) => {
   await page.getByRole("tooltip").waitFor();
 };
 
-const removeAssignedTag = async (page: Page) => {
+const openImportRowMenu = async (page: Page, name: string | RegExp) => {
   await openDialog(/^Import from/)(page);
-  await page
-    .getByRole("button", { name: /^More actions/ })
-    .first()
-    .click();
+  await page.getByRole("button", { name }).first().click();
+};
+
+const removeAssignedTag = async (page: Page) => {
+  await openImportRowMenu(page, /^More actions/);
   await page.getByRole("menuitem", { name: /^Remove tag/ }).click();
   await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+const selectEveryImport = async (page: Page) => {
+  await openDialog(/^Import from/)(page);
+  await page.getByLabel("Select all visible playlists").click();
+  await page.getByText("3 of 3 selected").waitFor();
+};
+
+const openLostPlaylistMenu = async (page: Page) => {
+  await openImportRowMenu(page, "More actions for Unavailable playlist");
+  await page.getByRole("menuitem", { name: /^Remove tag/ }).waitFor();
 };
 
 const focusUndo = async (page: Page) => {
@@ -502,6 +515,20 @@ export const SCENARIOS: Scenario[] = [
     name: "playlists/import-picker",
     path: "/playlists",
     act: openDialog(/^Import from/),
+    region: dialog,
+  },
+  {
+    name: "playlists/import-picker-no-access",
+    path: "/playlists",
+    mocks: lostAccessImport,
+    act: selectEveryImport,
+    region: dialog,
+  },
+  {
+    name: "playlists/import-picker-no-access-menu",
+    path: "/playlists",
+    mocks: lostAccessImport,
+    act: openLostPlaylistMenu,
     region: dialog,
   },
   {

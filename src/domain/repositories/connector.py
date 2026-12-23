@@ -17,7 +17,10 @@ from src.domain.entities import (
     TrackMapping,
 )
 from src.domain.entities.connector import ConnectorDescriptor
-from src.domain.entities.playlist import ConnectorPlaylistSummary
+from src.domain.entities.playlist import (
+    ConnectorPlaylistLabel,
+    ConnectorPlaylistSummary,
+)
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track_mapping import MappingOrigin, MatchMethod
 from src.domain.matching.canonical_resolution import ResolutionEvidence
@@ -622,6 +625,22 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         Not limited to one user, so it returns nothing else. IDs of another
         connector are absent.
         """
+        ...
+
+    def get_labels(
+        self, ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, ConnectorPlaylistLabel]]:
+        """Say what to call each playlist for the user, on any connector.
+
+        The name is there only if the user has seen the playlist. Unknown IDs
+        are absent.
+        """
+        ...
+
+    def find_seen_names(
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
+    ) -> Awaitable[dict[str, str]]:
+        """Map the connector's identifiers to names, for playlists the user has seen."""
         ...
 
     def forget(

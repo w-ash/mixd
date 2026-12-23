@@ -191,6 +191,42 @@ async def test_a_refresh_drops_a_playlist_for_one_user_only(
     assert _names(await _pick(spotify, ALICE)) == ["Alice's secret", "Shared mix"]
 
 
+async def test_a_lost_playlist_with_an_assignment_is_marked_and_can_be_cleared(
+    spotify: AsyncMock,
+) -> None:
+    spotify.get_playlist.side_effect = None
+    spotify.get_playlist.return_value = _SECRET_PLAYLIST
+    both = (_SECRET_PLAYLIST, _SHARED_PLAYLIST)
+    rows = (await _pick(spotify, BOB, *both))["data"]
+    assert [row["accessible"] for row in rows] == [True, True]
+    [secret] = [r for r in rows if r["connector_playlist_identifier"] == SECRET]
+    async with client_for(BOB) as client:
+        created = await client.post(
+            "/api/v1/playlist-assignments",
+            json={
+                "connector_playlist_id": secret["connector_playlist_db_id"],
+                "action_type": "add_tag",
+                "action_value": "mood:chill",
+            },
+        )
+    assert created.status_code == 201, created.text
+
+    rows = (await _pick(spotify, BOB, _SHARED_PLAYLIST, refresh=True))["data"]
+
+    assert {row["name"]: row["accessible"] for row in rows} == {
+        "Shared mix": True,
+        SECRET: False,
+    }
+    [lost] = [row for row in rows if not row["accessible"]]
+    [assignment] = lost["current_assignments"]
+    async with client_for(BOB) as client:
+        removed = await client.delete(
+            f"/api/v1/playlist-assignments/{assignment['assignment_id']}"
+        )
+    assert removed.status_code == 204
+    assert _names(await _pick(spotify, BOB)) == ["Shared mix"]
+
+
 async def test_two_users_can_make_the_same_assignment_on_one_playlist(
     spotify: AsyncMock,
 ) -> None:

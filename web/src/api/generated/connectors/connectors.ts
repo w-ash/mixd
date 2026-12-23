@@ -751,10 +751,12 @@ export const getListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetUrl = (s
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
- * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
- * is true. Per-playlist ``import_status`` reflects whether this user has
- * already linked the connector playlist into Mixd. Connectors that don't
- * declare ``playlist_import`` in their capabilities return 501.
+ * Shows only the playlists that the user's own account has returned. Reads
+ * them from the cache once the account has been listed; ``force_refresh``, or
+ * a first visit, lists the account again. Per-playlist ``import_status``
+ * reflects whether this user has already linked the connector playlist into
+ * Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+ * return 501.
  * @summary List Connector Playlists
  */
 export const listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet = async (service: string,
@@ -807,10 +809,12 @@ export type ListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGetQueryError =
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
- * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
- * is true. Per-playlist ``import_status`` reflects whether this user has
- * already linked the connector playlist into Mixd. Connectors that don't
- * declare ``playlist_import`` in their capabilities return 501.
+ * Shows only the playlists that the user's own account has returned. Reads
+ * them from the cache once the account has been listed; ``force_refresh``, or
+ * a first visit, lists the account again. Per-playlist ``import_status``
+ * reflects whether this user has already linked the connector playlist into
+ * Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+ * return 501.
  * @summary List Connector Playlists
  */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
@@ -827,10 +831,12 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
- * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
- * is true. Per-playlist ``import_status`` reflects whether this user has
- * already linked the connector playlist into Mixd. Connectors that don't
- * declare ``playlist_import`` in their capabilities return 501.
+ * Shows only the playlists that the user's own account has returned. Reads
+ * them from the cache once the account has been listed; ``force_refresh``, or
+ * a first visit, lists the account again. Per-playlist ``import_status``
+ * reflects whether this user has already linked the connector playlist into
+ * Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+ * return 501.
  * @summary List Connector Playlists
  */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
@@ -847,10 +853,12 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
- * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
- * is true. Per-playlist ``import_status`` reflects whether this user has
- * already linked the connector playlist into Mixd. Connectors that don't
- * declare ``playlist_import`` in their capabilities return 501.
+ * Shows only the playlists that the user's own account has returned. Reads
+ * them from the cache once the account has been listed; ``force_refresh``, or
+ * a first visit, lists the account again. Per-playlist ``import_status``
+ * reflects whether this user has already linked the connector playlist into
+ * Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+ * return 501.
  * @summary List Connector Playlists
  */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(
@@ -861,10 +869,12 @@ export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TDat
 /**
  * List the user's playlists on the given connector for the browser dialog.
  *
- * Cache-first: reads from ``connector_playlists`` unless ``force_refresh``
- * is true. Per-playlist ``import_status`` reflects whether this user has
- * already linked the connector playlist into Mixd. Connectors that don't
- * declare ``playlist_import`` in their capabilities return 501.
+ * Shows only the playlists that the user's own account has returned. Reads
+ * them from the cache once the account has been listed; ``force_refresh``, or
+ * a first visit, lists the account again. Per-playlist ``import_status``
+ * reflects whether this user has already linked the connector playlist into
+ * Mixd. Connectors that don't declare ``playlist_import`` in their capabilities
+ * return 501.
  * @summary List Connector Playlists
  */
 export function useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet<TData = Awaited<ReturnType<typeof listConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet>>, TError = HTTPValidationError>(

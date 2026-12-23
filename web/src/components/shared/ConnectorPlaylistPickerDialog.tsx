@@ -40,6 +40,9 @@ import { SearchInput } from "./SearchInput";
  * the whole list, so rows picked under one search survive the next; the
  * header checkbox still speaks only for the rows on screen. It resets on
  * close and emits via onConfirm.
+ *
+ * A playlist that the account has no access to any more can't be picked. Import
+ * mode still lists it, so that the user can remove its assignments.
  */
 
 const STATUS_FILTERS = [
@@ -57,6 +60,14 @@ const ATTRIBUTE_FILTERS = [
 type AttributeFilter = (typeof ATTRIBUTE_FILTERS)[number]["value"];
 
 const NO_PLAYLISTS: ConnectorPlaylistBrowseSchema[] = [];
+
+/** Its `name` is only the service's identifier, which says nothing to a reader. */
+const NO_ACCESS_NAME = "Unavailable playlist";
+
+const importableIds = (playlists: ConnectorPlaylistBrowseSchema[]) =>
+  playlists
+    .filter((p) => p.accessible)
+    .map((p) => p.connector_playlist_identifier);
 
 export interface PickedPlaylist {
   id: string;
@@ -138,8 +149,14 @@ export function ConnectorPlaylistPickerDialog({
   });
 
   const response = data?.status === 200 ? data.data : undefined;
-  const playlists: ConnectorPlaylistBrowseSchema[] =
-    response?.data ?? NO_PLAYLISTS;
+  const listed = response?.data ?? NO_PLAYLISTS;
+  const playlists = useMemo(
+    () =>
+      listed
+        .filter((p) => p.accessible || !isSelect)
+        .map((p) => (p.accessible ? p : { ...p, name: NO_ACCESS_NAME })),
+    [listed, isSelect],
+  );
 
   const filtered = useMemo(() => {
     const needle = deferredSearch.trim().toLowerCase();
@@ -153,17 +170,11 @@ export function ConnectorPlaylistPickerDialog({
     });
   }, [playlists, deferredSearch, statusFilter, attributeFilter]);
 
-  // Selection is keyed on every known playlist and only scoped to the visible
-  // rows for the header checkbox, so narrowing the search cannot silently drop
-  // what the user already picked.
-  const allIds = useMemo(
-    () => playlists.map((p) => p.connector_playlist_identifier),
-    [playlists],
-  );
-  const filteredIds = useMemo(
-    () => filtered.map((p) => p.connector_playlist_identifier),
-    [filtered],
-  );
+  // Selection is keyed on every playlist that can be imported and only scoped to
+  // the visible rows for the header checkbox, so narrowing the search cannot
+  // silently drop what the user already picked.
+  const allIds = useMemo(() => importableIds(playlists), [playlists]);
+  const filteredIds = useMemo(() => importableIds(filtered), [filtered]);
   const selection = useSelectionSet(allIds, { visibleIds: filteredIds });
 
   const handleOpenChange = (next: boolean) => {
@@ -299,7 +310,7 @@ export function ConnectorPlaylistPickerDialog({
                     className="mobile-tap-area"
                   />
                   <span>
-                    {selection.visibleSize} of {filtered.length} selected
+                    {selection.visibleSize} of {filteredIds.length} selected
                     {selection.size > selection.visibleSize &&
                       ` · ${selection.size} in total`}
                     {isSearching && " · filtering…"}

@@ -343,3 +343,20 @@ class ConnectorPlaylistSummary:
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
     item_count: int = 0
+
+
+@define(frozen=True, slots=True)
+class ConnectorPlaylistLabel:
+    """What to call a cached connector playlist for one user.
+
+    ``name`` is None when the user's own account has not shown them the playlist.
+    """
+
+    connector_name: str
+    connector_playlist_identifier: str
+    name: str | None
+
+    @property
+    def display_name(self) -> str:
+        """The name, or the service's identifier when there is none to show."""
+        return self.name or self.connector_playlist_identifier

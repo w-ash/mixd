@@ -207,4 +207,39 @@ describe("ConnectorPlaylistImportRow", () => {
       ]),
     );
   });
+
+  it("only removes assignments when the account has lost the playlist", async () => {
+    const deleted: string[] = [];
+    server.use(
+      http.delete("*/api/v1/playlist-assignments/:id", ({ params }) => {
+        deleted.push(String(params.id));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderWithProviders(<Toaster />);
+    setup(
+      makeConnectorPlaylistBrowse({
+        ...CHILL,
+        accessible: false,
+        current_assignments: [TAG],
+      }),
+    );
+
+    await openMenu();
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Remove tag: mood:chill",
+    ]);
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
+    );
+
+    // The assignment can't be made again, so there is no Undo to offer.
+    expect(
+      await screen.findByText("mood:chill removed from 'Chill Vibes'"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Undo" }),
+    ).not.toBeInTheDocument();
+    expect(deleted).toEqual([TAG_ASSIGN_ID]);
+  });
 });

@@ -7,6 +7,7 @@ from attrs import evolve
 from sqlalchemy import (
     ColumnElement,
     Select,
+    case,
     delete,
     exists,
     func,
@@ -19,7 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import ConnectorPlaylist
-from src.domain.entities.playlist import ConnectorPlaylistSummary
+from src.domain.entities.playlist import (
+    ConnectorPlaylistLabel,
+    ConnectorPlaylistSummary,
+)
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBUserConnectorPlaylist,
@@ -317,6 +321,38 @@ class ConnectorPlaylistRepository(
             DBConnectorPlaylist.id.in_(ids),
         )
         rows = (await self.session.execute(stmt)).tuples().all()
+        return dict(rows)
+
+    @db_operation("get_labels")
+    async def get_labels(
+        self, ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, ConnectorPlaylistLabel]:
+        """Say what to call each playlist for the user, on any connector."""
+        stmt: Select[UUID, str, str, str | None] = select(
+            DBConnectorPlaylist.id,
+            DBConnectorPlaylist.connector_name,
+            DBConnectorPlaylist.connector_playlist_identifier,
+            case((_seen_by(user_id), DBConnectorPlaylist.name)),
+        ).where(DBConnectorPlaylist.id.in_(ids))
+        rows = (await self.session.execute(stmt)).all()
+        return {
+            cp_id: ConnectorPlaylistLabel(connector, identifier, name)
+            for cp_id, connector, identifier, name in rows
+        }
+
+    @db_operation("find_seen_names")
+    async def find_seen_names(
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
+    ) -> dict[str, str]:
+        """Map the connector's identifiers to names, for playlists the user has seen."""
+        stmt = select(
+            DBConnectorPlaylist.connector_playlist_identifier, DBConnectorPlaylist.name
+        ).where(
+            DBConnectorPlaylist.connector_name == connector,
+            DBConnectorPlaylist.connector_playlist_identifier.in_(identifiers),
+            _seen_by(user_id),
+        )
+        rows = (await self.session.execute(stmt)).all()
         return dict(rows)
 
     @db_operation("forget")

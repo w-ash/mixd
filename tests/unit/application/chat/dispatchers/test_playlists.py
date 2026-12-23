@@ -141,7 +141,7 @@ class TestCanonicalDetail:
 
 
 class TestConnectorSource:
-    def _view(self) -> ConnectorPlaylistView:
+    def _view(self, *, accessible: bool = True) -> ConnectorPlaylistView:
         return ConnectorPlaylistView(
             connector_playlist_identifier="spotify:pl:1",
             connector_playlist_db_id=uuid4(),
@@ -154,6 +154,7 @@ class TestConnectorSource:
             collaborative=False,
             is_public=True,
             import_status="not_imported",
+            accessible=accessible,
         )
 
     async def test_lists_connector_playlists_with_import_status(
@@ -177,6 +178,24 @@ class TestConnectorSource:
         entry = result["playlists"][0]
         assert entry["import_status"] == "not_imported"
         assert entry["name"] == wrap("Discover Weekly")
+
+    async def test_says_which_playlists_the_account_cannot_open(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        views = [self._view(), self._view(accessible=False)]
+        monkeypatch.setattr(
+            playlists,
+            "execute_use_case",
+            _fake_runner(
+                ListConnectorPlaylistsResult(playlists=views, from_cache=True)
+            ),
+        )
+
+        result = await playlists.handle_query_playlists(
+            {"source": "connector", "connector": "spotify"}, _CTX
+        )
+
+        assert [p["accessible"] for p in result["playlists"]] == [True, False]
 
     async def test_connector_source_requires_connector_field(self) -> None:
         with pytest.raises(ToolExecutionError, match="connector"):

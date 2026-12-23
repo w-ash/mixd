@@ -4505,7 +4505,7 @@
           "connectors"
         ],
         "summary": "List Connector Playlists",
-        "description": "List the user's playlists on the given connector for the browser dialog.\n\nCache-first: reads from ``connector_playlists`` unless ``force_refresh``\nis true. Per-playlist ``import_status`` reflects whether this user has\nalready linked the connector playlist into Mixd. Connectors that don't\ndeclare ``playlist_import`` in their capabilities return 501.",
+        "description": "List the user's playlists on the given connector for the browser dialog.\n\nShows only the playlists that the user's own account has returned. Reads\nthem from the cache once the account has been listed; ``force_refresh``, or\na first visit, lists the account again. Per-playlist ``import_status``\nreflects whether this user has already linked the connector playlist into\nMixd. Connectors that don't declare ``playlist_import`` in their capabilities\nreturn 501.",
         "operationId": "list_connector_playlists_api_v1_connectors__service__playlists_get",
         "parameters": [
           {
@@ -7128,6 +7128,10 @@
             },
             "type": "array",
             "title": "Current Assignments"
+          },
+          "accessible": {
+            "type": "boolean",
+            "title": "Accessible"
           }
         },
         "type": "object",
@@ -7143,7 +7147,8 @@
           "collaborative",
           "is_public",
           "import_status",
-          "current_assignments"
+          "current_assignments",
+          "accessible"
         ],
         "title": "ConnectorPlaylistBrowseSchema",
         "description": "One playlist row in the connector browser dialog.\n\nMirrors ``ConnectorPlaylistView`` from the use case layer \u2014 the UI reads\nthis shape directly; the API wraps the list in ``ConnectorPlaylistBrowseResponse``."

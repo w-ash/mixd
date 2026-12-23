@@ -163,3 +163,42 @@ export const taggedImport: ApiMocks = {
   } satisfies ConnectorPlaylistBrowseResponse),
   "DELETE /playlist-assignments/{assignment_id}": json(null),
 };
+
+/** The import picker, where the account has lost access to the last two playlists. */
+export const lostAccessImport: ApiMocks = {
+  "GET /connectors/{service}/playlists": json({
+    ...IMPORTABLE,
+    data: [
+      ...IMPORTABLE.data.slice(1, 4),
+      makeConnectorPlaylistBrowse({
+        connector_playlist_identifier: "37i9dQZF1DX4sWSpwq3LiO",
+        name: "37i9dQZF1DX4sWSpwq3LiO",
+        owner: null,
+        track_count: 0,
+        accessible: false,
+        current_assignments: [
+          {
+            assignment_id: fixtureId("assignment", 1),
+            action_type: "add_tag",
+            action_value: "context:drive",
+          },
+        ],
+      }),
+      makeConnectorPlaylistBrowse({
+        connector_playlist_identifier: "5FJXhjdILmRA2z5bvz4nzf",
+        name: "5FJXhjdILmRA2z5bvz4nzf",
+        owner: null,
+        track_count: 0,
+        accessible: false,
+        import_status: "imported",
+        current_assignments: [
+          {
+            assignment_id: fixtureId("assignment", 2),
+            action_type: "set_preference",
+            action_value: "star",
+          },
+        ],
+      }),
+    ],
+  } satisfies ConnectorPlaylistBrowseResponse),
+};

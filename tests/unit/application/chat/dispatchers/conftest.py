@@ -12,13 +12,12 @@ import attrs
 import pytest
 
 from src.application.chat.dispatchers import _targets
-from src.domain.entities.playlist import Playlist
+from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
 from src.domain.exceptions import NotFoundError
 from tests.fixtures import (
     make_artist,
-    make_connector_playlist,
     make_connector_track,
     make_mock_uow,
     make_playlist,
@@ -145,25 +144,15 @@ def library(monkeypatch: pytest.MonkeyPatch):
         absent = ABSENT in connector_track_ids
         return [] if absent else [SimpleNamespace(track_id=_AnyTrack())]
 
-    async def cached(ids: Sequence[UUID]):
-        return [
-            attrs.evolve(
-                make_connector_playlist(name="Discover Weekly", is_public=True), id=id_
-            )
+    async def labels(ids: Sequence[UUID], *, user_id: str):
+        return {
+            id_: ConnectorPlaylistLabel("spotify", "ext-1", "Discover Weekly")
             for id_ in ids
             if id_ != ABSENT
-        ]
+        }
 
-    async def by_identifier(connector: str, identifiers: Sequence[str]):
-        return [
-            make_connector_playlist(
-                name="Discover Weekly",
-                connector_playlist_identifier=item,
-                is_public=True,
-            )
-            for item in identifiers
-            if item != "not-cached"
-        ]
+    async def names(connector: str, identifiers: Sequence[str], *, user_id: str):
+        return dict.fromkeys(identifiers, "Discover Weekly")
 
     async def assignments(ids: Sequence[UUID], *, user_id: str):
         return [
@@ -195,10 +184,8 @@ def library(monkeypatch: pytest.MonkeyPatch):
     )
     uow.get_match_review_repository().get_review_by_id.side_effect = review
     uow.get_resolution_negative_repository().list_negatives.side_effect = negatives
-    uow.get_connector_playlist_repository().find_by_ids.side_effect = cached
-    uow.get_connector_playlist_repository().find_by_identifiers.side_effect = (
-        by_identifier
-    )
+    uow.get_connector_playlist_repository().get_labels.side_effect = labels
+    uow.get_connector_playlist_repository().find_seen_names.side_effect = names
     uow.get_playlist_assignment_repository().list_for_ids.side_effect = assignments
 
     monkeypatch.setattr(_targets, "execute_use_case", _run)

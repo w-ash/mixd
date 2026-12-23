@@ -19,6 +19,9 @@ interface ConnectorPlaylistSummaryProps {
  *
  * On phones the name takes the full width and the status goes under it. "Not
  * imported" is the usual case, so there it is left to screen readers.
+ *
+ * A playlist that the account can't open has no facts to show and can't be
+ * imported, so the row says that instead.
  */
 export function ConnectorPlaylistSummary({
   playlist,
@@ -31,19 +34,32 @@ export function ConnectorPlaylistSummary({
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
         <span className="w-full min-w-0 sm:flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="line-clamp-2 min-w-0 font-display text-sm font-medium text-text sm:line-clamp-1">
+            <span
+              className={cn(
+                "line-clamp-2 min-w-0 font-display text-sm font-medium sm:line-clamp-1",
+                playlist.accessible ? "text-text" : "text-text-muted",
+              )}
+            >
               {playlist.name}
             </span>
             {badges}
           </span>
-          <PlaylistMeta
-            owner={playlist.owner}
-            trackCount={playlist.track_count}
-          />
+          {playlist.accessible ? (
+            <PlaylistMeta
+              owner={playlist.owner}
+              trackCount={playlist.track_count}
+            />
+          ) : (
+            <span className="block text-xs text-text-muted">
+              Not in your account
+            </span>
+          )}
         </span>
-        <span className={cn("flex shrink-0", !imported && "max-sm:sr-only")}>
-          <ImportStatusPill status={playlist.import_status} />
-        </span>
+        {(imported || playlist.accessible) && (
+          <span className={cn("flex shrink-0", !imported && "max-sm:sr-only")}>
+            <ImportStatusPill status={playlist.import_status} />
+          </span>
+        )}
       </span>
     </span>
   );

@@ -22,7 +22,7 @@ from src.application.use_cases._shared.connector_catalog import (
 )
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
 from src.application.use_cases._shared.playlist_resolver import require_playlist_link
-from src.domain.entities.playlist import ConnectorPlaylist, Playlist
+from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
 from src.domain.entities.tag import normalize_tag
@@ -263,52 +263,24 @@ async def load_rejection(
     return await _read(ctx, _fetch)
 
 
-async def _names_for_user(
-    uow: UnitOfWorkProtocol, ctx: ToolContext, playlists: Sequence[ConnectorPlaylist]
-) -> dict[UUID, str]:
-    """What to call each cached service playlist, by its id.
-
-    The cache is one for all users and has no owner. The name shows only when the
-    playlist is public, or when this user has a link or an assignment to it.
-    Otherwise the user sees the identifier.
-    """
-    hidden = [p for p in playlists if not p.is_public]
-    links = uow.get_playlist_link_repository()
-    linked = {
-        (link.connector_name, link.connector_playlist_identifier)
-        for service in {p.connector_name for p in hidden}
-        for link in await links.list_by_user_connector(ctx.user_id, service)
-    }
-    rules = uow.get_playlist_assignment_repository()
-    assigned = await rules.list_for_connector_playlist_ids(
-        [p.id for p in hidden], user_id=ctx.user_id
-    )
-
-    def _is_known(p: ConnectorPlaylist) -> bool:
-        key = (p.connector_name, p.connector_playlist_identifier)
-        return p.is_public or key in linked or bool(assigned.get(p.id))
-
-    return {
-        p.id: p.name if _is_known(p) else p.connector_playlist_identifier
-        for p in playlists
-    }
-
-
 async def load_connector_playlist(
     ctx: ToolContext, connector_playlist_id: UUID
-) -> tuple[ConnectorPlaylist, str]:
-    """A cached service playlist, and what to call it for this user."""
+) -> tuple[str, str]:
+    """The service and the name of a playlist that the user has seen.
 
-    async def _fetch(uow: UnitOfWorkProtocol) -> tuple[ConnectorPlaylist, str]:
-        found = await uow.get_connector_playlist_repository().find_by_ids([
-            connector_playlist_id
-        ])
-        if not found:
+    All users share the cache, so any other playlist is refused as unknown.
+    """
+
+    async def _fetch(uow: UnitOfWorkProtocol) -> tuple[str, str]:
+        labels = await uow.get_connector_playlist_repository().get_labels(
+            [connector_playlist_id], user_id=ctx.user_id
+        )
+        label = labels.get(connector_playlist_id)
+        if label is None or label.name is None:
             raise NotFoundError(
                 f"no connector playlist with id {connector_playlist_id}"
             )
-        [playlist] = found
-        return playlist, (await _names_for_user(uow, ctx, found))[playlist.id]
+        return label.connector_name, label.name
 
     return await _read(ctx, _fetch)
 
@@ -325,16 +297,14 @@ async def connector_playlist_names(
 ) -> list[str]:
     """Service playlists by name, in the order of the identifiers.
 
-    One that is not in the cache keeps its identifier: only the service knows
-    whether it exists, and that is a call for after the user confirms.
+    One that the user has not seen keeps its identifier: only the service knows
+    whether the user may open it, and that is a call for after the user confirms.
     """
 
     async def _fetch(uow: UnitOfWorkProtocol) -> dict[str, str]:
-        found = await uow.get_connector_playlist_repository().find_by_identifiers(
-            connector, identifiers
+        return await uow.get_connector_playlist_repository().find_seen_names(
+            connector, identifiers, user_id=ctx.user_id
         )
-        names = await _names_for_user(uow, ctx, found)
-        return {p.connector_playlist_identifier: names[p.id] for p in found}
 
     names = await _read(ctx, _fetch)
     return [quoted(names.get(item, item)) for item in identifiers]
@@ -342,24 +312,25 @@ async def connector_playlist_names(
 
 async def load_assignments(
     ctx: ToolContext, assignment_ids: Sequence[UUID]
-) -> list[tuple[PlaylistAssignment, ConnectorPlaylist]]:
-    """The user's assignments, each with its service playlist."""
+) -> list[tuple[PlaylistAssignment, ConnectorPlaylistLabel]]:
+    """The user's assignments, each with what to call its service playlist.
+
+    An assignment stays when the user loses the playlist.
+    """
 
     async def _fetch(
         uow: UnitOfWorkProtocol,
-    ) -> list[tuple[PlaylistAssignment, ConnectorPlaylist]]:
+    ) -> list[tuple[PlaylistAssignment, ConnectorPlaylistLabel]]:
         rows = await uow.get_playlist_assignment_repository().list_for_ids(
             assignment_ids, user_id=ctx.user_id
         )
         by_id = {row.id: row for row in rows}
         _refuse_missing("assignment", (i for i in assignment_ids if i not in by_id))
-        found = await uow.get_connector_playlist_repository().find_by_ids([
-            row.connector_playlist_id for row in rows
-        ])
-        playlists = {playlist.id: playlist for playlist in found}
+        labels = await uow.get_connector_playlist_repository().get_labels(
+            [row.connector_playlist_id for row in rows], user_id=ctx.user_id
+        )
         return [
-            (by_id[i], playlists[by_id[i].connector_playlist_id])
-            for i in assignment_ids
+            (by_id[i], labels[by_id[i].connector_playlist_id]) for i in assignment_ids
         ]
 
     return await _read(ctx, _fetch)

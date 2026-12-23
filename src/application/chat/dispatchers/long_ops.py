@@ -199,7 +199,7 @@ async def handle_apply_playlist_assignments(
             )
         description = f"Apply {count} {service} playlist rule{plural(count)}"
         changes = name_lines([
-            f"{quoted(playlist.name)} "
+            f"{quoted(playlist.display_name)} "
             f"{assignment_text(row.action_type, row.action_value)}"
             for row, playlist in rows
         ])

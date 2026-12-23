@@ -21,6 +21,7 @@ import {
 import { IconButton } from "#/components/ui/icon-button";
 import { useUndoToast } from "#/hooks/useUndoToast";
 import { toasts } from "#/lib/toasts";
+import { cn } from "#/lib/utils";
 
 import type { AssignMode } from "./AssignPlaylistDialog";
 import { ConnectorPlaylistSummary } from "./ConnectorPlaylistSummary";
@@ -44,6 +45,9 @@ interface ConnectorPlaylistImportRowProps {
  *
  * Re-apply and remove act on this playlist only, so their mutations live here
  * and their pending state is per-row.
+ *
+ * A playlist that the account has no access to any more is listed for its
+ * assignments. Removing them is the only action that works on it.
  */
 export function ConnectorPlaylistImportRow({
   playlist,
@@ -99,11 +103,18 @@ export function ConnectorPlaylistImportRow({
     },
     onSuccess: (assignment) => {
       const isTag = assignment.action_type === "add_tag";
+      const message = isTag
+        ? `${assignment.action_value} removed from '${playlist.name}'`
+        : `Rating removed from '${playlist.name}'`;
+      const description = "Tags you've added directly in Mixd are untouched.";
+      // An assignment can only be made on a playlist that the account can open.
+      if (!playlist.accessible) {
+        toasts.success(message, { description });
+        return;
+      }
       undoToast.show({
-        message: isTag
-          ? `${assignment.action_value} removed from '${playlist.name}'`
-          : `Rating removed from '${playlist.name}'`,
-        description: "Tags you've added directly in Mixd are untouched.",
+        message,
+        description,
         undo: () =>
           undoRemove.mutateAsync({
             data: {
@@ -136,10 +147,17 @@ export function ConnectorPlaylistImportRow({
       <Checkbox
         id={rowId}
         checked={selected}
+        disabled={!playlist.accessible}
         onCheckedChange={(next) => onSelectedChange(next === true)}
         className="mobile-tap-area"
       />
-      <label htmlFor={rowId} className="min-w-0 flex-1 cursor-pointer">
+      <label
+        htmlFor={rowId}
+        className={cn(
+          "min-w-0 flex-1",
+          playlist.accessible && "cursor-pointer",
+        )}
+      >
         <ConnectorPlaylistSummary
           playlist={playlist}
           badges={
@@ -167,39 +185,43 @@ export function ConnectorPlaylistImportRow({
           </IconButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => onAssign("tag", playlist)}>
-            Tag tracks…
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onAssign("rate", playlist)}>
-            {ratingAssignment ? "Update rating…" : "Rate tracks…"}
-          </DropdownMenuItem>
-          {hasAssignments && (
+          {playlist.accessible && (
             <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => reApply.mutate()}
-                disabled={reApply.isPending}
-              >
-                Re-apply
+              <DropdownMenuItem onSelect={() => onAssign("tag", playlist)}>
+                Tag tracks…
               </DropdownMenuItem>
-              {tagAssignments.map((a) => (
-                <DropdownMenuItem
-                  key={`remove-${a.assignment_id}`}
-                  variant="destructive"
-                  onSelect={() => remove.mutate(a)}
-                >
-                  Remove tag: {a.action_value}
-                </DropdownMenuItem>
-              ))}
-              {ratingAssignment && (
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => remove.mutate(ratingAssignment)}
-                >
-                  Remove rating
-                </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onAssign("rate", playlist)}>
+                {ratingAssignment ? "Update rating…" : "Rate tracks…"}
+              </DropdownMenuItem>
+              {hasAssignments && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => reApply.mutate()}
+                    disabled={reApply.isPending}
+                  >
+                    Re-apply
+                  </DropdownMenuItem>
+                </>
               )}
             </>
+          )}
+          {tagAssignments.map((a) => (
+            <DropdownMenuItem
+              key={`remove-${a.assignment_id}`}
+              variant="destructive"
+              onSelect={() => remove.mutate(a)}
+            >
+              Remove tag: {a.action_value}
+            </DropdownMenuItem>
+          ))}
+          {ratingAssignment && (
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => remove.mutate(ratingAssignment)}
+            >
+              Remove rating
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

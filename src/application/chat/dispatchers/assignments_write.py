@@ -137,8 +137,8 @@ async def handle_manage_playlist_assignments(
         connector_playlist_id = require_uuid(tool_input, "connector_playlist_id")
         action_type = require_choice(tool_input, "action_type", _ACTION_TYPES)
         action_value = require_str(tool_input, "action_value")
-        playlist, name = await load_connector_playlist(ctx, connector_playlist_id)
-        service = connector_label(playlist.connector_name)
+        connector, name = await load_connector_playlist(ctx, connector_playlist_id)
+        service = connector_label(connector)
         rule = assignment_text(action_type, action_value)
         applies_now = operation == "create_and_apply"
         description = f"Add a rule to {quoted(name)} on {service}"
@@ -157,7 +157,7 @@ async def handle_manage_playlist_assignments(
         assignment_id = require_uuid(tool_input, "assignment_id")
         [(assignment, playlist)] = await load_assignments(ctx, [assignment_id])
         rule = assignment_text(assignment.action_type, assignment.action_value)
-        description = f"Delete a rule of {quoted(playlist.name)}"
+        description = f"Delete a rule of {quoted(playlist.display_name)}"
         label = "Delete rule"
         details = {
             "operation": operation,
