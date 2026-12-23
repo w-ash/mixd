@@ -6,6 +6,21 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.1.5] — 2026-12-22
+
+**Act on music where you see it.** Star, tag, or file a track from the Library without opening it, one track or a whole selection; shape a playlist by drag, keyboard, or menu; and take almost any of it back with Undo or Cmd/Ctrl+Z.
+
+- **Library.** Preference is set in the row; a row menu edits tags and adds to a playlist (or a new one); the selection bar docks at the bottom of the screen and gains Set preference and Add to playlist. Track and artist pages have the same controls.
+- **Playlists.** Alt+Up/Down, Move to top, bottom, or a position, and moves of several tracks at once; names and descriptions are edited where they are read, and a description can be cleared. The Playlists page has search and sort, `/` focuses search on every list page, and back links return to the same filters, sort, and page.
+- **Assistant.** Approval cards name what they act on and say what the button does ("Delete playlist") instead of showing an id and "Confirm". Stopping a reply no longer leaves a card stuck or sends an empty message.
+- **Readability.** Text and status colors meet WCAG AA in both themes, tables fit instead of scrolling sideways, phone headers and sheets no longer cut off their buttons, and workflow graphs open at a readable size.
+- **Fixed.** Lowering your own preference (star to yah) was ignored. Renaming a playlist could bring back a track removed at the same moment, and two tabs, a workflow, or a sync could overwrite each other's playlist edits; playlist writes now lock the playlist. Next never got past page 2 of Playlists or Workflows. Later pages of a list showed "0 of 0". A failed refresh replaced loaded data with an error. Detail pages had no tab title.
+- **Security.** User text in assistant tool results is marked as data more strictly.
+- **API.** `POST /tracks/preferences/batch` sets, changes, and clears preferences for many tracks in one transaction; `PUT /tracks/{id}/preference` answers with the stored state; `GET /playlists` takes `q` and `sort`.
+- **Under the hood.** One optimistic-write mechanism, one Undo, one list-filter hook, and shared `IconButton`, `SegmentedControl`, `DetailFallback`, and `InlineTextEdit`. The e2e harness renders every page populated, in every state, at four widths and both themes, and fails on serious accessibility findings, sideways scroll, and unmocked calls.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-1)
+
 ## [0.12.1.4] — 2026-12-05
 
 **A dependency-freshness sweep.** Every dependency to its latest stable release, with nothing user-visible, and `main`'s CI is green again: an Apple Music token test had expired with the calendar.
