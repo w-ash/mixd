@@ -7,8 +7,9 @@ through a repository; use these helpers only to plant rows at the DB layer.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.runner import execute_use_case
@@ -19,7 +20,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
 )
 from tests.fixtures.factories import make_track
-from tests.fixtures.tenants import TEST_USER_ID
+from tests.fixtures.tenants import TEST_USER_ID, as_owner
 
 
 def _uid() -> str:
@@ -45,6 +46,27 @@ async def seed_db_track(
     session.add(track)
     await session.flush()
     return track
+
+
+async def seed_many_tracks(session: AsyncSession, count: int) -> list[UUID]:
+    """Insert ``count`` tracks in one statement, for a test of a large batch."""
+    ids = await session.scalars(
+        text(
+            """
+            INSERT INTO tracks
+                (id, user_id, title, artists, version, created_at, updated_at)
+            SELECT gen_random_uuid(), :user_id, 'Track ' || n,
+                '{"names": ["Artist"]}', 1, now(), now()
+            FROM generate_series(1, :count) AS n
+            RETURNING id
+            """
+        ),
+        {"user_id": TEST_USER_ID, "count": count},
+    )
+    # Without statistics the planner scans the table for each foreign key check.
+    async with as_owner(session):
+        await session.execute(text("ANALYZE tracks"))
+    return list(ids)
 
 
 async def seed_db_connector_track(

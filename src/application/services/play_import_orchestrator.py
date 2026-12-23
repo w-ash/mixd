@@ -55,7 +55,6 @@ logger = get_logger(__name__)
 #     on rollback but *retained* through commit, so the count there tracks
 #     successes. That path signals ``degraded_persists`` and commits early
 #     instead of being priced in here.
-#   - Bind-parameter ceilings on the multi-VALUES bulk writes downstream.
 # Chunk size is a transaction-boundary policy, so it is owned here, never by
 # a resolver.
 _RESOLUTION_COMMIT_CHUNK_SIZE: Final = 50

@@ -15,21 +15,17 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid7
 
-from sqlalchemy import (
-    ColumnElement,
-    Integer,
-    Table,
-    case,
-    column as sa_column,
-    delete,
-    values as sa_values,
-)
-from sqlalchemy.dialects.postgresql import UUID as PGUUID, insert as pg_insert
+from sqlalchemy import ColumnElement, Table, case, delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
 from src.infrastructure.persistence.database.models import DBAlbumArtist, DBTrackArtist
+from src.infrastructure.persistence.repositories._shared.values import (
+    batch_table,
+    insert_rows,
+)
 
 # Written once, on insert.
 _INSERT_ONLY = frozenset({"id", "position", "created_at"})
@@ -153,7 +149,7 @@ async def _write_credits(
         for position, credit in enumerate(credits[owner_id])
     ]
     if rows:
-        stmt = pg_insert(table).values(rows)
+        stmt = pg_insert(table)
         incoming: dict[str, ColumnElement[object]] = {
             name: stmt.excluded[name]
             for name in rows[0]
@@ -167,22 +163,22 @@ async def _write_credits(
                 ),
                 else_=None,
             )
-        _ = await session.execute(
+        _ = await insert_rows(
+            session,
             stmt.on_conflict_do_update(
                 index_elements=[owner.key, "position"], set_=incoming
-            )
+            ).returning(table.c.id),
+            rows,
         )
 
-    extents = sa_values(
-        sa_column("owner_id", PGUUID(as_uuid=True)),
-        sa_column("credit_count", Integer),
-        name="credit_extents",
-    ).data([
-        (owner_id, len(owner_credits)) for owner_id, owner_credits in credits.items()
-    ])
+    extents = batch_table(
+        "credit_ends",
+        [table.c[owner.key], table.c.position],
+        [(owner_id, len(owner_credits)) for owner_id, owner_credits in credits.items()],
+    )
     _ = await session.execute(
         delete(table).where(
-            table.c[owner.key] == extents.c.owner_id,
-            table.c.position >= extents.c.credit_count,
+            table.c[owner.key] == extents.c[owner.key],
+            table.c.position >= extents.c.position,
         )
     )

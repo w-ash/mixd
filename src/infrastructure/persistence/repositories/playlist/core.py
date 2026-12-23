@@ -40,6 +40,7 @@ from src.infrastructure.persistence.database.models import (
     DBPlaylistMapping,
     DBPlaylistTrack,
 )
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.playlist.mapper import PlaylistMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -212,7 +213,11 @@ class PlaylistRepository(BaseRepository[DBPlaylist, Playlist]):
         ]
 
         if values:
-            _ = await self.session.execute(insert(DBPlaylistTrack).values(values))
+            _ = await insert_rows(
+                self.session,
+                insert(DBPlaylistTrack).returning(DBPlaylistTrack.id),
+                values,
+            )
             await self.session.flush()
 
     async def _update_playlist_tracks(

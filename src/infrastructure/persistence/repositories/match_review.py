@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import attrs
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from src.domain.entities.match_review import MatchReview
 from src.infrastructure.persistence.database.models import (
     DBMatchReview,
 )
+from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -193,9 +194,7 @@ class MatchReviewRepository(BaseRepository[DBMatchReview, MatchReview]):
             return frozenset()
 
         stmt = select(DBMatchReview.track_id, DBMatchReview.connector_track_id).where(
-            tuple_(DBMatchReview.track_id, DBMatchReview.connector_track_id).in_(
-                list(keys)
-            )
+            in_batch([DBMatchReview.track_id, DBMatchReview.connector_track_id], keys)
         )
         result = await self.session.execute(stmt)
         return frozenset(result.all())

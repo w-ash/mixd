@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
-from sqlalchemy import delete, func, select, tuple_
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,10 @@ from src.domain.entities.tag import TagEvent, TrackTag, normalize_tag, parse_tag
 from src.infrastructure.persistence.database.models import (
     DBTrackTag,
     DBTrackTagEvent,
+)
+from src.infrastructure.persistence.repositories._shared.values import (
+    in_batch,
+    insert_rows,
 )
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
@@ -92,7 +96,6 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
         async with self.session.begin_nested():
             stmt = (
                 pg_insert(self.model_class)
-                .values(entities)
                 .on_conflict_do_nothing(
                     index_elements=[
                         self.model_class.user_id,
@@ -102,7 +105,7 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
                 )
                 .returning(self.model_class.id)
             )
-            result = await self.session.execute(stmt)
+            result = await insert_rows(self.session, stmt, entities)
             inserted_ids = {row[0] for row in result.all()}
 
         return [t for t in tags if t.id in inserted_ids]
@@ -120,7 +123,7 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
             return []
         where_clauses = [
             self.model_class.user_id == user_id,
-            tuple_(self.model_class.track_id, self.model_class.tag).in_(pairs),
+            in_batch([self.model_class.track_id, self.model_class.tag], pairs),
         ]
         if source is not None:
             where_clauses.append(self.model_class.source == source)
@@ -151,7 +154,11 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
             for e in events
         ]
         self._add_timestamps(entities)
-        await self.session.execute(pg_insert(DBTrackTagEvent).values(entities))
+        _ = await insert_rows(
+            self.session,
+            pg_insert(DBTrackTagEvent).returning(DBTrackTagEvent.id),
+            entities,
+        )
         return list(events)
 
     @db_operation("list_tags")
@@ -220,9 +227,9 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
         self._add_timestamps(target_entities)
 
         async with self.session.begin_nested():
-            insert_result = await self.session.execute(
+            insert_result = await insert_rows(
+                self.session,
                 pg_insert(self.model_class)
-                .values(target_entities)
                 .on_conflict_do_nothing(
                     index_elements=[
                         self.model_class.user_id,
@@ -230,7 +237,8 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
                         self.model_class.tag,
                     ],
                 )
-                .returning(self.model_class.track_id)
+                .returning(self.model_class.track_id),
+                target_entities,
             )
             newly_added_track_ids = {row[0] for row in insert_result.all()}
 

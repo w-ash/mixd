@@ -9,12 +9,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, tuple_
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import TrackLike
 from src.infrastructure.persistence.database.models import DBTrack, DBTrackLike
+from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -245,6 +246,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             return 0
         stmt = delete(DBTrackLike).where(
             DBTrackLike.user_id == user_id,
-            tuple_(DBTrackLike.track_id, DBTrackLike.service).in_(likes),
+            in_batch([DBTrackLike.track_id, DBTrackLike.service], likes),
         )
         return rows_affected(await self.session.execute(stmt))

@@ -11,7 +11,7 @@ from uuid import uuid7
 
 from attrs import evolve
 import pytest
-from sqlalchemy import delete, text
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
 from tests.fixtures import make_track_preference, seed_db_track
+from tests.fixtures.db_seeds import seed_many_tracks
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
@@ -96,21 +97,7 @@ class TestSetPreferences:
     ) -> None:
         """15,000 rows need more than PostgreSQL's 65535 parameters if each value
         is a parameter."""
-        track_ids = (
-            await db_session.scalars(
-                text(
-                    """
-                    INSERT INTO tracks
-                        (id, user_id, title, artists, version, created_at, updated_at)
-                    SELECT gen_random_uuid(), :user_id, 'Track ' || n,
-                        '{"names": ["Artist"]}', 1, now(), now()
-                    FROM generate_series(1, 15000) AS n
-                    RETURNING id
-                    """
-                ),
-                {"user_id": TEST_USER_ID},
-            )
-        ).all()
+        track_ids = await seed_many_tracks(db_session, 15_000)
         repo = TrackPreferenceRepository(db_session)
         captured_sql.clear()
 

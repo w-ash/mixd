@@ -11,10 +11,12 @@ Covers the full request → route → use case → DB → response cycle for:
 from uuid import UUID, uuid7
 
 import httpx2
+from sqlalchemy import func, select
 
+from src.infrastructure.persistence.database.models import DBTrackTagEvent
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from tests.fixtures import TEST_USER_ID
-from tests.fixtures.db_seeds import seed_db_track
+from tests.fixtures.db_seeds import seed_db_track, seed_many_tracks
 
 
 async def _create_track(
@@ -139,6 +141,28 @@ class TestBatchTag:
         assert body["tag"] == "mood:chill"
         assert body["requested"] == 3
         assert body["tagged"] == 3
+
+    async def test_tags_15000_tracks(self, client: httpx2.AsyncClient) -> None:
+        """Each new tag has one event. A second request changes nothing."""
+        async with get_system_session() as session:
+            ids = await seed_many_tracks(session, 15_000)
+            await session.commit()
+        body = {"track_ids": [str(i) for i in ids], "tag": "mood:chill"}
+
+        first = await client.post("/api/v1/tracks/tags/batch", json=body)
+        second = await client.post("/api/v1/tracks/tags/batch", json=body)
+
+        assert first.json() == {
+            "tag": "mood:chill",
+            "requested": 15_000,
+            "tagged": 15_000,
+        }
+        assert second.json()["tagged"] == 0
+        async with get_system_session() as session:
+            events = await session.scalar(
+                select(func.count()).select_from(DBTrackTagEvent)
+            )
+        assert events == 15_000
 
     async def test_invalid_tag_rejects_whole_batch_with_422(
         self, client: httpx2.AsyncClient

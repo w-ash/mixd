@@ -74,7 +74,10 @@ from src.infrastructure.persistence.repositories._shared.credits import (
     write_canonical_credits,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
-from src.infrastructure.persistence.repositories._shared.values import uuid_pairs
+from src.infrastructure.persistence.repositories._shared.values import (
+    insert_rows,
+    uuid_pairs,
+)
 from src.infrastructure.persistence.repositories.album.connector import (
     ALBUM_MAPPING_SHAPE,
 )
@@ -573,8 +576,10 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         """Insert a batch of new canonical albums, then their credits."""
         if not albums:
             return
-        _ = await self.session.execute(
-            pg_insert(DBAlbum).values(self._new_rows(albums))
+        _ = await insert_rows(
+            self.session,
+            pg_insert(DBAlbum).returning(DBAlbum.id),
+            self._new_rows(albums),
         )
         await write_canonical_credits(
             self.session,

@@ -31,6 +31,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackPlay,
 )
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -674,7 +675,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
             }
             for source in sources
         ]
-        stmt = pg_insert(DBPlaySource).values(data)
+        stmt = pg_insert(DBPlaySource)
         stmt = stmt.on_conflict_do_update(
             index_elements=[DBPlaySource.user_id, DBPlaySource.connector_play_id],
             set_={
@@ -682,7 +683,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
                 "updated_at": now,
             },
         )
-        _ = await self.session.execute(stmt)
+        _ = await insert_rows(self.session, stmt.returning(DBPlaySource.id), data)
 
     @db_operation("recompute_track_play_aggregates")
     async def recompute_track_play_aggregates(

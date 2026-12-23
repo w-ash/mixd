@@ -32,19 +32,14 @@ from sqlalchemy import (
     FromClause,
     Tuple,
     case,
-    column,
     func,
     or_,
     select,
     true,
     tuple_,
     update,
-    values,
 )
-from sqlalchemy.dialects.postgresql import (
-    UUID as PGUUID,
-    insert as pg_insert,
-)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import ReturningInsert
@@ -75,6 +70,11 @@ from src.infrastructure.persistence.database.live_rows import (
     expire_mapping_identity,
 )
 from src.infrastructure.persistence.database.models import DatabaseModel
+from src.infrastructure.persistence.repositories._shared.values import (
+    batch_table,
+    in_batch,
+    insert_rows,
+)
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import ModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -430,9 +430,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         self, prepared: Sequence[Mapping[str, object]]
     ) -> ColumnElement[bool]:
         """Rows on any of this batch's live keys."""
-        return tuple_(*self.columns.live_key).in_([
-            self._key_of(row) for row in prepared
-        ])
+        return in_batch(self.columns.live_key, [self._key_of(row) for row in prepared])
 
     async def _live_primary_keys(
         self, prepared: Sequence[Mapping[str, object]]
@@ -461,7 +459,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         successor_pointer = cols.successor_pointer
         primary_keys = await self._live_primary_keys(prepared)
 
-        insert_stmt = pg_insert(self.model_class).values(prepared)
+        insert_stmt = pg_insert(self.model_class)
         excluded = MappingColumns.of(insert_stmt.excluded, self.shape)
         # ROW(...) IS DISTINCT FROM ROW(...) keeps the comparison NULL-safe
         # across the whole tuple, which ``!=`` would not.
@@ -508,7 +506,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             .returning(cols.id, successor_pointer, cols.owner_id)
             .execution_options(synchronize_session=False)
         )
-        result = await self.session.execute(upsert)
+        result = await insert_rows(self.session, upsert, prepared)
         affected: Sequence[tuple[UUID, UUID | None, UUID]] = result.all()
 
         inserted_ids = {row["id"] for row in prepared}
@@ -537,8 +535,8 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             successors = [
                 row for row in prepared if row["id"] in set(superseded.values())
             ]
-            _ = await self.session.execute(
-                pg_insert(self.model_class).values(successors)
+            _ = await insert_rows(
+                self.session, pg_insert(self.model_class).returning(cols.id), successors
             )
             was_primary = [
                 row for row in successors if self._key_of(row) in primary_keys
@@ -600,11 +598,11 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             if first.setdefault(key, row) is not row:
                 later_claims.append((*key, row[self.shape.owner_id_col]))
 
-        insert_stmt = pg_insert(self.model_class).values(list(first.values()))
+        insert_stmt = pg_insert(self.model_class)
         excluded = MappingColumns.of(insert_stmt.excluded, self.shape)
         reasserted = or_(
             cols.owner_id == excluded.owner_id,
-            tuple_(*cols.live_key, cols.owner_id).in_(later_claims),
+            in_batch([*cols.live_key, cols.owner_id], later_claims),
         )
         decision_differs = cols.decision.is_distinct_from(excluded.decision)
         on_conflict = insert_stmt.on_conflict_do_update(
@@ -630,9 +628,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             ReturningInsert[*tuple[object, ...]],
             on_conflict.returning(cols.id, cols.owner_id, *cols.live_key),
         )
-        result = await self.session.execute(
-            returning.execution_options(synchronize_session=False)
-        )
+        result = await insert_rows(self.session, returning, list(first.values()))
         live_rows = {
             tuple(live[2:]): (cast("UUID", live[0]), cast("UUID", live[1]))
             for live in cast("Sequence[Sequence[object]]", result.all())
@@ -915,17 +911,17 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         batch there is no per-row count to read instead.
         """
         cols = self.columns
-        promotion_values = values(
-            column("owner_id", PGUUID(as_uuid=True)),
-            column("connector_id", PGUUID(as_uuid=True)),
-            name="promotion_values",
-        ).data([(c.owner_id, c.connector_id) for c in candidates])
+        promotion_values = batch_table(
+            "promotion_values",
+            [cols.owner_id, cols.connector_id],
+            [(c.owner_id, c.connector_id) for c in candidates],
+        )
 
         result = await self.session.execute(
             update(self.model_class)
             .where(
-                cols.owner_id == promotion_values.c.owner_id,
-                cols.connector_id == promotion_values.c.connector_id,
+                cols.owner_id == promotion_values.c[self.shape.owner_id_col],
+                cols.connector_id == promotion_values.c[self.shape.connector_id_col],
                 cols.live,
                 cols.electable,
                 self._no_live_primary(),

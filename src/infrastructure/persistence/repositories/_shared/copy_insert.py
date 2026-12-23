@@ -1,19 +1,14 @@
 """Streaming bulk insert via PostgreSQL ``COPY`` into a per-transaction staging table.
 
-The repository layer's default bulk write is a single multi-VALUES
-``INSERT ... ON CONFLICT`` (``BaseRepository.bulk_insert_ignore_conflicts``).
-That shape has two hard ceilings a full play-history import walks straight into:
+The repository layer's default bulk write is ``insert_rows``: multi-row
+``INSERT`` statements that each stay below PostgreSQL's 65,535 parameters. It
+needs every row as a Python dict, and then again as bind parameters. A full
+play-history import has too many rows for that.
 
-* **65535 bind parameters per statement.** ``connector_plays`` writes 14 columns,
-  so one statement tops out at 4,681 rows — a 198k-row Spotify GDPR export
-  fails outright with ``number of parameters must be between 0 and 65535``.
-* **Whole-batch materialisation.** Every row has to exist as a Python dict, and
-  then again as compiled bind parameters, before a single byte reaches the wire.
-
-``COPY`` has neither: psycopg3 streams row-by-row off any iterable, and the
-server parses without a parameter list. Measured on 50k synthetic connector
-plays against ``postgres:17-alpine``: **0.6s / 13MB peak** here versus
-**30s / 182MB** for the multi-VALUES path chunked to fit the parameter cap.
+``COPY`` streams row-by-row off any iterable, and the server parses without a
+parameter list. Measured on 50k synthetic connector plays against
+``postgres:17-alpine``: **0.6s / 13MB peak** here versus **30s / 182MB** for
+``INSERT`` statements split to fit the parameter cap.
 
 Shape of the operation
 ----------------------

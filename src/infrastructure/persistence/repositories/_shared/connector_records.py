@@ -24,6 +24,7 @@ from src.infrastructure.persistence.database.models import DatabaseModel
 from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingRepository,
 )
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import ModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -148,9 +149,10 @@ class ConnectorRecordRepository[
             label="ensure_records",
         )
         self._add_timestamps(rows)
-        insert = pg_insert(self.model_class).values(rows)
+        insert = pg_insert(self.model_class)
         async with self.session.begin_nested():
-            result = await self.session.execute(
+            result = await insert_rows(
+                self.session,
                 insert
                 .on_conflict_do_update(
                     index_elements=self.shape.lookup_keys,
@@ -169,7 +171,8 @@ class ConnectorRecordRepository[
                 # hands over whatever the identity map already holds, so a row
                 # this transaction loaded earlier comes back with a stale
                 # ``last_updated`` and the touch looks like it never happened.
-                .execution_options(populate_existing=True)
+                .execution_options(populate_existing=True),
+                rows,
             )
             stored = list(result.scalars().all())
         return self._by_identifier(await self.mapper.map_collection(stored))

@@ -39,6 +39,7 @@ from src.infrastructure.persistence.database.models import DatabaseModel
 from src.infrastructure.persistence.repositories._shared.retry_policies import (
     concurrent_session_retry,
 )
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.mappers import ModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 
@@ -868,8 +869,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         Inserts rows and silently skips any that violate the unique constraint
         identified by ``conflict_keys``. Returns the number of rows actually
         inserted, counted via ``RETURNING id`` — DO NOTHING only returns rows
-        it inserted. ``rowcount`` is NOT used here: psycopg3 reports ``-1`` for
-        compiled multi-VALUES inserts, so conflict-skip counts came back wrong.
+        it inserted.
 
         Unlike ``bulk_upsert``, this never updates existing rows — it's
         appropriate for append-only data like play history where duplicates
@@ -886,7 +886,6 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         async with self.session.begin_nested():
             stmt = (
                 pg_insert(self.model_class)
-                .values(entities)
                 .on_conflict_do_nothing(
                     index_elements=[
                         getattr(self.model_class, k) for k in conflict_keys
@@ -894,7 +893,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 )
                 .returning(self.model_class.id)
             )
-            result = await self.session.execute(stmt)
+            result = await insert_rows(self.session, stmt, entities)
             return len(result.scalars().all())
 
     @overload
@@ -1086,7 +1085,7 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
         """
         async with self.session.begin_nested():
             # PostgreSQL bulk upsert via ON CONFLICT
-            stmt = pg_insert(self.model_class).values(entities)
+            stmt = pg_insert(self.model_class)
 
             # Columns the DO UPDATE refreshes: everything submitted except the
             # lookup keys, ``id`` and ``created_at``. The batch stamps
@@ -1122,25 +1121,20 @@ class BaseRepository[TDBModel: DatabaseModel, TDomainModel]:
                 where=update_where,
             )
 
-            # Add RETURNING clause if needed
-            if return_models:
-                stmt = stmt.returning(self.model_class)
-            elif update_where is not None:
-                # A conditional DO UPDATE skips rows failing the predicate, so
-                # the submitted count is no longer the written count and the
-                # caller has to be told the truth about what it changed.
-                stmt = stmt.returning(self.model_class.id)
+            if not return_models:
+                # Counted from the rows that come back: a conditional DO UPDATE
+                # skips the rows that fail its predicate.
+                written = await insert_rows(
+                    self.session, stmt.returning(self.model_class.id), entities
+                )
+                return len(written.scalars().all())
 
-            # Execute the statement
-            result = await self.session.execute(stmt)
+            result = await insert_rows(
+                self.session, stmt.returning(self.model_class), entities
+            )
+            db_entities = list(result.scalars().all())
 
-            if return_models:
-                db_entities = list(result.scalars().all())
+            # Load relationships efficiently via identity map
+            await self._load_relationships_via_identity_map(db_entities)
 
-                # Load relationships efficiently via identity map
-                await self._load_relationships_via_identity_map(db_entities)
-
-                return await self.mapper.map_collection(db_entities)
-            if update_where is not None:
-                return len(result.scalars().all())
-            return len(entities)
+            return await self.mapper.map_collection(db_entities)

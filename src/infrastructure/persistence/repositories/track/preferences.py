@@ -9,20 +9,8 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import (
-    DateTime,
-    String,
-    bindparam,
-    delete,
-    func,
-    literal,
-    select,
-)
-from sqlalchemy.dialects.postgresql import (
-    ARRAY,
-    UUID as PGUUID,
-    insert as pg_insert,
-)
+from sqlalchemy import delete, func, literal, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -36,6 +24,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPreference,
     DBTrackPreferenceEvent,
 )
+from src.infrastructure.persistence.repositories._shared.values import batch_table
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -93,25 +82,19 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         # Rows lock in this order. A fixed order stops two batches that overlap
         # from deadlocking.
         preferences = sorted(preferences, key=lambda p: p.track_id)
-        # One array per column, not one parameter per value: PostgreSQL allows
-        # 65535 parameters in a statement, and a full batch needs more.
-        incoming = (
-            func
-            .unnest(
-                bindparam("ids", [p.id for p in preferences], ARRAY(PGUUID())),
-                bindparam(
-                    "track_ids", [p.track_id for p in preferences], ARRAY(PGUUID())
-                ),
-                bindparam("states", [p.state for p in preferences], ARRAY(String)),
-                bindparam("sources", [p.source for p in preferences], ARRAY(String)),
-                bindparam(
-                    "preferred_ats",
-                    [p.preferred_at for p in preferences],
-                    ARRAY(DateTime(timezone=True)),
-                ),
-            )
-            .table_valued("id", "track_id", "state", "source", "preferred_at")
-            .render_derived(name="incoming")
+        incoming = batch_table(
+            "incoming",
+            [
+                self.model_class.id,
+                self.model_class.track_id,
+                self.model_class.state,
+                self.model_class.source,
+                self.model_class.preferred_at,
+            ],
+            [
+                (p.id, p.track_id, p.state, p.source, p.preferred_at)
+                for p in preferences
+            ],
         )
         now = datetime.now(UTC)
         stmt = pg_insert(self.model_class).from_select(

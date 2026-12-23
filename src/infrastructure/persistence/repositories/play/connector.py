@@ -160,9 +160,8 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
         atomically skips what is already stored. No pre-query needed.
 
         This does *not* go through ``bulk_insert_ignore_conflicts``: that path
-        compiles one multi-VALUES statement, which caps out at 4,681 ledger rows
-        on PostgreSQL's 65535-parameter limit and materialises the whole batch
-        twice on the way there. A 198k-row Spotify export needs neither ceiling.
+        materialises the whole batch twice, and a Spotify export can have 198k
+        rows.
 
         Args:
             connector_plays: Any iterable of ConnectorTrackPlay — a generator is
@@ -172,9 +171,9 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
         Returns:
             tuple[int, int]: (inserted_count, duplicate_count)
         """
-        # Savepoint, as the multi-VALUES path had: a failed batch rolls back to
-        # here rather than poisoning the caller's whole import transaction, and
-        # it takes the staging table with it so a retry starts clean.
+        # Savepoint: a failed batch rolls back to here rather than poisoning the
+        # caller's whole import transaction, and it takes the staging table with
+        # it so a retry starts clean.
         async with self.session.begin_nested():
             streamed, inserted = await copy_insert_ignore_conflicts(
                 self.session,

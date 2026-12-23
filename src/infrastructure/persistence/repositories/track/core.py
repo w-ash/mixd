@@ -83,6 +83,10 @@ from src.infrastructure.persistence.repositories._shared.connector_tracks import
 from src.infrastructure.persistence.repositories._shared.credits import (
     write_canonical_credits,
 )
+from src.infrastructure.persistence.repositories._shared.values import (
+    batch_table,
+    insert_rows,
+)
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -607,10 +611,10 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
     @db_operation("save_tracks")
     async def save_tracks(self, tracks: Sequence[Track]) -> list[Track]:
-        """Insert a batch of new canonical tracks in one statement.
+        """Insert a batch of new canonical tracks.
 
         One probe for every identity key the batch carries, then one
-        multi-row INSERT — the Spotify inward resolver creates a whole 50-id
+        batched INSERT — the Spotify inward resolver creates a whole 50-id
         chunk of canonicals at once, and at a 26ms round trip a per-row form
         was the bulk of import wall time.
 
@@ -660,9 +664,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             claimed |= keys
             rows.append({
                 **values,
-                # Explicit rather than left to the column defaults: a
-                # multi-VALUES insert is compiled once for every row, and the
-                # id is needed here anyway to put RETURNING back in input order.
+                # The id is needed here to put RETURNING back in input order.
                 "id": uuid7(),
                 "version": 1,
                 "created_at": now,
@@ -672,8 +674,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
         saved: dict[int, Track] = {}
         if rows:
-            result = await self.session.execute(
-                pg_insert(DBTrack).values(rows).returning(DBTrack)
+            result = await insert_rows(
+                self.session, pg_insert(DBTrack).returning(DBTrack), rows
             )
             inserted = {db_track.id: db_track for db_track in result.scalars().all()}
             for index, row in zip(row_indexes, rows, strict=True):
@@ -729,20 +731,19 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
     ) -> int:
         """Resolve credits to canonical artists, filling only the empty ones.
 
-        One ``UPDATE … FROM (VALUES …)`` over ``(track_id, position,
-        artist_id)`` triples. ``artist_id IS NULL`` is part of the predicate:
-        the minter proposes an identity for a credit that has none, and never
-        re-points a credit somebody — a user's manual link, an earlier and
-        better-evidenced pass — already resolved. Returns the rows filled.
+        One ``UPDATE`` over ``(track_id, position, artist_id)`` triples.
+        ``artist_id IS NULL`` is part of the predicate: the minter proposes an
+        identity for a credit that has none, and never re-points a credit
+        somebody — a user's manual link, an earlier and better-evidenced pass —
+        already resolved. Returns the rows filled.
         """
         if not assignments:
             return 0
-        assignment_values = sa_values(
-            sa_column("track_id", PGUUID(as_uuid=True)),
-            sa_column("position", Integer()),
-            sa_column("artist_id", PGUUID(as_uuid=True)),
-            name="credit_assignments",
-        ).data(list(assignments))
+        assignment_values = batch_table(
+            "credit_assignments",
+            [DBTrackArtist.track_id, DBTrackArtist.position, DBTrackArtist.artist_id],
+            assignments,
+        )
         result = await self.session.execute(
             update(DBTrackArtist)
             .where(

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import get_logger
 from src.domain.entities.track import TrackMetric
 from src.infrastructure.persistence.database.models import DBTrackMetric
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -139,10 +140,7 @@ class TrackMetricsRepository(BaseRepository[DBTrackMetric, TrackMetric]):
             for m in metrics
         ]
 
-        # PostgreSQL upsert via ON CONFLICT
-        stmt = pg_insert(DBTrackMetric).values(values)
-
-        # Add the ON CONFLICT clause to update existing metrics
+        stmt = pg_insert(DBTrackMetric)
         stmt = stmt.on_conflict_do_update(
             index_elements=["track_id", "connector_name", "metric_type"],
             set_={
@@ -151,7 +149,7 @@ class TrackMetricsRepository(BaseRepository[DBTrackMetric, TrackMetric]):
             },
         )
 
-        _ = await self.session.execute(stmt)
+        _ = await insert_rows(self.session, stmt.returning(DBTrackMetric.id), values)
         await self.session.flush()
 
         return len(metrics)

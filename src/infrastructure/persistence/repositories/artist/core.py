@@ -47,6 +47,7 @@ from src.infrastructure.persistence.repositories._shared.canonical import (
     CanonicalRepository,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.artist.connector import (
     ARTIST_MAPPING_SHAPE,
 )
@@ -218,8 +219,10 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         if not artists:
             return []
 
-        result = await self.session.execute(
-            pg_insert(DBArtist).values(self._new_rows(artists)).returning(DBArtist)
+        result = await insert_rows(
+            self.session,
+            pg_insert(DBArtist).returning(DBArtist),
+            self._new_rows(artists),
         )
         # RETURNING does not promise the input order.
         saved = {row.id: row for row in result.scalars().all()}
