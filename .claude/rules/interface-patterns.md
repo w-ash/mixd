@@ -4,7 +4,7 @@ paths:
 ---
 # Interface Layer Rules
 
-Every exception below is enforced as an `ignore_imports` entry under
+Every exception below is enforced as an `ignored_imports` entry under
 `[tool.importlinter]` in `pyproject.toml`, and CI fails on any edge not listed
 there. A docstring claiming an exception is not one — amend this file, or grow
 a port.

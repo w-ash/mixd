@@ -29,7 +29,7 @@ def create_executor_for_connectors() -> ThreadPoolExecutor:
 def run_async[T](coro: Awaitable[T]) -> T:
     """Run coroutine with custom high-concurrency executor.
 
-    Uses ``asyncio.run()`` (Python 3.14+ pattern) with a pre-configured
+    Uses ``asyncio.run()`` with a pre-configured
     thread pool executor for connector I/O operations.
 
     Args:

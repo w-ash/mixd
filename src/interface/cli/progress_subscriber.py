@@ -382,13 +382,13 @@ class RichProgressSubscriber:
 
         Note:
             This task may be cancelled during shutdown. CancelledError
-            is allowed to propagate per Python 3.14 best practices.
+            is allowed to propagate.
         """
         try:
             await self._sleep_then_remove_task(operation_id, delay_seconds)
         except asyncio.CancelledError:
             # Task was cancelled during shutdown - this is expected
-            # Re-raise to allow proper cancellation propagation (Python 3.14 best practice)
+            # Re-raise to allow proper cancellation propagation
             self._logger.debug(
                 "Cleanup task cancelled during shutdown", operation_id=operation_id
             )

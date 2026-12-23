@@ -198,7 +198,7 @@ ignore = [
     "logging-error-instead-of-exception", # Use logging.exception — doesn't apply to Loguru
     "global-statement",       # Acceptable for library-style patterns in utilities
     # PEP 649 makes deferred annotations the default, so hoisting imports into a
-    # TYPE_CHECKING block buys nothing, and quoting cast() is actively wrong on 3.14.
+    # TYPE_CHECKING block buys nothing, and quoting cast() is actively wrong.
     "typing-only-first-party-import",
     "typing-only-third-party-import",
     "typing-only-standard-library-import",

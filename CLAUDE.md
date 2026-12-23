@@ -74,7 +74,7 @@ mixd likes import-spotify          # Backup liked tracks
 
 ## Coding Patterns
 
-Layer-specific coding patterns (attrs, SQLAlchemy, repository, use cases) live in `.claude/rules/` and load automatically when editing the relevant layer. Python 3.14+ conventions are in `.claude/rules/python-conventions.md`.
+Layer-specific coding patterns (attrs, SQLAlchemy, repository, use cases) live in `.claude/rules/` and load automatically when editing the relevant layer. Python conventions are in `.claude/rules/python-conventions.md`.
 
 ## Planning a Feature
 

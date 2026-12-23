@@ -25,7 +25,7 @@ path is relative to ``CLAUDE_PROJECT_DIR``. The hook stays silent on ``test-audi
 branches, where verifier agents prove each deletion and the user reviews each wave
 PR. It runs git only when an edit would ask.
 
-The hook needs the project venv (Python 3.14). The command in
+The hook needs the project venv. The command in
 ``.claude/settings.json`` runs it only for test paths and exits 0 when the venv or
 ``uv`` is not available.
 
