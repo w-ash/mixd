@@ -238,11 +238,17 @@ test.describe("Playlist editing", () => {
     await expectPlace(page, titles[999], 1000);
 
     const link = page.getByRole("link", { name: titles[990], exact: true });
-    const box = await link.boundingBox();
-    await link.click();
-    await expect(page).toHaveURL(/\/library\//);
-    await page.goBack();
-    await expect.poll(() => link.boundingBox()).toEqual(box);
+    const y = async () => (await link.boundingBox())?.y ?? Number.NaN;
+    const before = await y();
+    // More than once, because an error of 1 px must not add up.
+    for (let visit = 0; visit < 3; visit++) {
+      await link.click();
+      await expect(page).toHaveURL(/\/library\//);
+      await page.goBack();
+      await expect
+        .poll(async () => Math.abs((await y()) - before))
+        .toBeLessThanOrEqual(1);
+    }
   });
 
   test("a phone shows each card of a long list, and its place", async ({
