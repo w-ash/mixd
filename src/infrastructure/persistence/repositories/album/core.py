@@ -188,48 +188,6 @@ def _evidenced_artists(
     )
 
 
-def _lacks_payload_facts(connector: str, user_id: str) -> ColumnElement[bool]:
-    """Albums mapped to ``connector`` that lack what its album payload states."""
-    mapped = select(DBAlbumMapping.album_id).where(
-        DBAlbumMapping.user_id == user_id, DBAlbumMapping.connector_name == connector
-    )
-    covered = (
-        select(DBAlbumMapping.album_id)
-        .join(
-            DBConnectorAlbum, DBConnectorAlbum.id == DBAlbumMapping.connector_album_id
-        )
-        .where(DBAlbumMapping.user_id == user_id, STATES_COVER)
-    )
-    with_unplaced_track = (
-        select(DBTrack.album_id)
-        .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
-        .join(
-            DBConnectorTrack, DBConnectorTrack.id == DBTrackMapping.connector_track_id
-        )
-        .where(
-            DBTrack.user_id == user_id,
-            DBTrack.album_id.is_not(None),
-            DBTrackMapping.user_id == user_id,
-            DBTrackMapping.connector_name == connector,
-            # A dead id's row never gets a position, and is never primary.
-            DBTrackMapping.is_primary,
-            live_only(DBTrackMapping),
-            DBConnectorTrack.track_number.is_(None),
-        )
-    )
-    with_unlinked_credit = select(DBAlbumArtist.album_id).where(
-        DBAlbumArtist.user_id == user_id, DBAlbumArtist.artist_id.is_(None)
-    )
-    return and_(
-        DBAlbum.id.in_(mapped),
-        or_(
-            DBAlbum.id.not_in(covered),
-            DBAlbum.id.in_(with_unplaced_track),
-            DBAlbum.id.in_(with_unlinked_credit),
-        ),
-    )
-
-
 class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
     """Repository for canonical album operations."""
 
@@ -464,17 +422,14 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         *,
         user_id: str,
         older_than: datetime | None = None,
-        fill_from: str | None = None,
         limit: int = 100,
     ) -> list[Album]:
-        """Albums with no release group, stale ones, and ones ``fill_from`` can fill."""
-        due: list[ColumnElement[bool]] = [DBAlbum.release_group_mbid.is_(None)]
+        """Albums no run has enriched, or none has since ``older_than``."""
+        due: ColumnElement[bool] = DBAlbum.enriched_at.is_(None)
         if older_than is not None:
-            due.append(DBAlbum.updated_at < older_than)
-        if fill_from is not None:
-            due.append(_lacks_payload_facts(fill_from, user_id))
+            due = or_(due, DBAlbum.enriched_at < older_than)
         return await self._least_recently_touched(
-            or_(*due), user_id=user_id, limit=limit
+            due, DBAlbum.enriched_at.asc().nulls_first(), user_id=user_id, limit=limit
         )
 
     # ── listing ──────────────────────────────────────────────────────
@@ -605,6 +560,18 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 ),
                 updated_at=datetime.now(UTC),
             )
+        )
+
+    @db_operation("mark_enriched")
+    async def mark_enriched(self, album_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Stamp ``enriched_at`` on a batch."""
+        if not album_ids:
+            return
+        locked = self._in_lock_order(album_ids, user_id=user_id).cte("locked")
+        _ = await self.session.execute(
+            update(DBAlbum)
+            .where(DBAlbum.id == locked.c.id)
+            .values(enriched_at=datetime.now(UTC))
         )
 
     @db_operation("link_credit_artists")

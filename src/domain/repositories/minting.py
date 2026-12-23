@@ -81,7 +81,7 @@ class MintingPort[Intake, Record, Entity](Protocol):
         ...
 
     def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Delete entities saved in this transaction whose claim was refused."""
+        """Delete entities saved in this transaction that no track will have."""
         ...
 
     def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
@@ -101,6 +101,12 @@ class MintingPort[Intake, Record, Entity](Protocol):
         ``owner_ids`` maps each connector identifier to its canonical entity.
         A link already set is never moved.
         """
+        ...
+
+    def unjoined(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[Sequence[UUID]]:
+        """The new entities to discard, because :meth:`link` gave them nothing."""
         ...
 
 

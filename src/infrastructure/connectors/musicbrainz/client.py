@@ -14,7 +14,8 @@ Provides a thin wrapper around the MusicBrainz JSON API with:
 No authentication required — MusicBrainz read-only endpoints are public.
 """
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from http import HTTPStatus
 from typing import ClassVar, Final, override
 
 from attrs import define, field
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
+from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors._shared.http_client import (
     make_musicbrainz_client,
     parse_json_response,
@@ -241,10 +243,10 @@ class MusicBrainzAPIClient(BaseAPIClient):
     ) -> list[MusicBrainzReleaseGroup]:
         """Search for release groups by title and artist, best first.
 
-        Empty when nothing matches or the request fails after its retries. A
-        hit is a candidate only: the caller decides whether it agrees.
+        Empty when nothing matches. A hit is a candidate only: the caller
+        decides whether it agrees.
         """
-        results = await self._api_call(
+        results = await self._answered(
             "musicbrainz_search_release_group",
             self._search_release_group_impl,
             title,
@@ -273,7 +275,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     async def get_release_group(self, mbid: str) -> MusicBrainzReleaseGroup | None:
         """Get one release group by MBID with its releases and external URLs."""
-        return await self._api_call(
+        return await self._answered(
             "musicbrainz_get_release_group",
             self._get_release_group_impl,
             mbid,
@@ -294,7 +296,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     async def get_release(self, mbid: str) -> MusicBrainzRelease | None:
         """Get one release by MBID with the release group it belongs to."""
-        return await self._api_call(
+        return await self._answered(
             "musicbrainz_get_release", self._get_release_impl, mbid
         )
 
@@ -308,6 +310,31 @@ class MusicBrainzAPIClient(BaseAPIClient):
         )
 
     # ── Shared request shapes ────────────────────────────────────────────
+
+    async def _answered[T](
+        self, operation: str, impl: Callable[..., Awaitable[T]], *args: object
+    ) -> T | None:
+        """One call whose None means that MusicBrainz knows no such entity.
+
+        Raises :class:`ServiceUnavailableError` when MusicBrainz did not answer.
+        A 400 is about this one question, so it is raised as it is.
+        """
+        try:
+            return await self._api_call(operation, impl, *args, suppress=())
+        except httpx2.HTTPStatusError as error:
+            status = error.response.status_code
+            if status == HTTPStatus.NOT_FOUND:
+                return None
+            if status == HTTPStatus.BAD_REQUEST:
+                raise
+            raise ServiceUnavailableError(
+                f"MusicBrainz did not answer: HTTP {status}"
+            ) from error
+        except httpx2.RequestError as error:
+            reason = str(error) or type(error).__name__
+            raise ServiceUnavailableError(
+                f"MusicBrainz did not answer: {reason}"
+            ) from error
 
     async def _search[ModelT: BaseModel](
         self, path: str, key: str, query: str, limit: int, model: type[ModelT]

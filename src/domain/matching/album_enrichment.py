@@ -22,7 +22,7 @@ class ReleaseGroup:
     it. ``edition_titles`` are the titles of the releases that led to the
     group, because an edition can have a title of its own ("OK Computer
     OKNOTOK 1997 2017" is a release of "OK Computer"). Only a lookup states
-    ``urls``, the group's pages on other services.
+    ``urls``, the group's pages on other services; None when none did.
     """
 
     mbid: str
@@ -32,7 +32,7 @@ class ReleaseGroup:
     secondary_types: frozenset[str]
     first_release_date: datetime | None
     edition_titles: tuple[str, ...] = ()
-    urls: tuple[str, ...] = ()
+    urls: tuple[str, ...] | None = None
 
 
 @define(frozen=True, slots=True)
@@ -46,7 +46,11 @@ class Release:
 
 
 class AlbumEnrichmentProviderProtocol(Protocol):
-    """Port for the source of album identity."""
+    """Port for the source of album identity.
+
+    Each call raises :class:`~src.domain.exceptions.ServiceUnavailableError` on
+    an outage, which is never "no such album".
+    """
 
     async def search_release_groups(
         self, title: str, artist: str

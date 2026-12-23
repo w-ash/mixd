@@ -20,6 +20,7 @@ from src.application.use_cases.enrich_albums import (
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.track import ArtistCredit
+from src.domain.exceptions import ServiceUnavailableError, SpotifyQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
     AlbumPayload,
     AlbumPayloads,
@@ -137,6 +138,14 @@ class _Run:
             for identity in call.args[0]
         ]
 
+    @property
+    def enriched(self) -> list[UUID]:
+        return [
+            album_id
+            for call in self.albums.mark_enriched.await_args_list
+            for album_id in call.args[0]
+        ]
+
 
 class TestIdentification:
     async def test_the_release_its_tracks_are_on_states_the_group(self):
@@ -175,11 +184,12 @@ class TestIdentification:
     async def test_a_release_of_another_title_costs_no_request(self):
         """The stored release of a recording can be a compilation it is on."""
         album = _album("Swim (Deluxe Edition) - EP")
+        ep = _group(album_type="ep")
         run = _Run(
             album,
             editions={album.id: [_edition("musicbrainz", "rel-now", "Now 38")]},
-            search_release_groups=[_group()],
-            lookup_release_group=_group(),
+            search_release_groups=[ep],
+            lookup_release_group=ep,
         )
 
         _ = await run()
@@ -233,7 +243,7 @@ class TestIdentification:
         result = await run()
 
         assert run.identities == []
-        run.albums.touch.assert_awaited_once_with([album.id], user_id=TEST_USER_ID)
+        assert run.enriched == [album.id]
         assert result.summary_metrics.get("ambiguous") == 1
         assert result.summary_metrics.get("unresolved") == 1
 
@@ -266,6 +276,201 @@ class TestIdentification:
 
         assert run.identities == [(first.id, "rg-swim"), (second.id, "rg-swim")]
         assert result.summary_metrics.get("shared_mbid") == 1
+        # Two editions of one work are routine, so the run is a clean one.
+        assert not result.is_failure
+
+    async def test_a_group_no_lookup_stated_leaves_the_stored_pages_alone(self):
+        run = _Run(
+            _album(), search_release_groups=[_group()], lookup_release_group=None
+        )
+
+        _ = await run()
+
+        ((_, (group,)),) = (c.args for c in run.records.upsert_records.await_args_list)
+        # The write lays its keys over the stored ones.
+        assert "urls" not in group.raw_metadata
+
+
+_OUTAGE = ServiceUnavailableError("MusicBrainz did not answer: HTTP 503")
+
+
+class TestQueue:
+    """Which albums a run marks enriched, and which it leaves due."""
+
+    async def test_an_outage_leaves_an_album_due_and_is_reported(self):
+        lost, found = _album("Lost"), _album()
+        run = _Run(lost, found, lookup_release_group=_group())
+
+        async def _search(title: str, _artist: str) -> list[ReleaseGroup]:
+            if title == "Lost":
+                raise _OUTAGE
+            return [_group()]
+
+        run.provider.search_release_groups.side_effect = _search
+
+        result = await run()
+
+        assert run.enriched == [found.id]
+        run.albums.touch.assert_awaited_once_with([], user_id=TEST_USER_ID)
+        (issue,) = result.resolution_failures
+        assert issue["album"] == "Lost"
+        assert "MusicBrainz did not answer" in str(issue["reason"])
+
+    @pytest.mark.parametrize("call", ["lookup_release", "lookup_release_group"])
+    async def test_an_outage_midway_through_an_album_leaves_it_due(self, call: str):
+        album = _album()
+        run = _Run(
+            album,
+            editions={album.id: [_edition("musicbrainz", "rel-1")]},
+            lookup_release=Release("rel-1", "Swim", None, _group()),
+            search_release_groups=[_group()],
+            lookup_release_group=_group(),
+        )
+        getattr(run.provider, call).side_effect = _OUTAGE
+
+        _ = await run()
+
+        assert (run.enriched, run.identities) == ([], [])
+
+    async def test_a_fault_of_one_album_does_not_hold_its_place_in_the_queue(self):
+        album = _album()
+        run = _Run(album)
+        run.provider.search_release_groups.side_effect = ValueError("bad response")
+
+        result = await run()
+
+        assert run.enriched == [album.id]
+        assert result.is_failure
+
+    async def test_an_exhausted_quota_keeps_the_identity_and_the_fill_due(self):
+        filled_later, not_on_spotify = _album(), _album("Up in Flames")
+        run = _Run(
+            filled_later,
+            not_on_spotify,
+            editions={filled_later.id: [_edition("spotify", "al-1")]},
+            spotify=SpotifyQuotaExhaustedError(),
+            search_release_groups=[_group()],
+            lookup_release_group=_group(),
+        )
+
+        _ = await run()
+
+        assert run.identities == [(filled_later.id, "rg-swim")]
+        assert run.enriched == [not_on_spotify.id]
+        # Behind the albums that no run has reached yet.
+        run.albums.touch.assert_awaited_once_with(
+            [filled_later.id], user_id=TEST_USER_ID
+        )
+
+    async def test_each_window_fills_one_spotify_call(self):
+        albums = [_album(f"Album {number}") for number in range(40)]
+        run = _Run(
+            *albums,
+            editions={
+                album.id: [_edition("spotify", f"al-{number}")]
+                for number, album in enumerate(albums)
+            },
+        )
+
+        _ = await run()
+
+        assert [
+            len(call.args[0]) for call in run.spotify.get_album_payloads.await_args_list
+        ] == [20, 20]
+
+
+class Deadlock(Exception):
+    sqlstate = "40P01"
+
+
+class TestWindowWrite:
+    """One window's write: the lock order, and what a failure costs."""
+
+    def _run(self, *albums: Album) -> _Run:
+        run = _Run(
+            *albums,
+            editions={album.id: [_edition("spotify", "al-1")] for album in albums},
+            spotify=AlbumPayloads(found={"al-1": _payload("al-1", "t1", "t2")}),
+            search_release_groups=[_group()],
+            lookup_release_group=_group(),
+        )
+        run.records.claim_mappings.return_value = MappingAssertion(created=(uuid7(),))
+        return run
+
+    async def test_the_whole_window_is_locked_before_an_album_changes(self):
+        found, unknown = _album(), _album("Unknown")
+        run = self._run(found, unknown)
+        timeline: list[str] = []
+        record_calls(timeline, "lock", run.albums.lock)
+        record_calls(
+            timeline, "write", run.albums.set_identity, run.albums.mark_enriched
+        )
+
+        _ = await run()
+
+        run.albums.lock.assert_awaited_once_with(
+            [found.id, unknown.id], user_id=TEST_USER_ID
+        )
+        assert timeline == ["lock", "write", "write"]
+
+    async def test_a_window_that_fails_is_reported_and_the_run_goes_on(self):
+        albums = [_album() for _ in range(21)]
+        run = self._run(*albums)
+        run.records.claim_mappings.side_effect = [
+            ValueError("bad row"),
+            MappingAssertion(created=(uuid7(),)),
+        ]
+
+        result = await run()
+
+        assert run.uow.savepoint.call_count == 3
+        # The failed window was rolled back, so only the last album counts.
+        assert result.summary_metrics.get("resolved") == 1
+        assert result.summary_metrics.get("tracks_placed") == 2
+        assert result.summary_metrics.get("mappings_seeded") == 1
+        (issue,) = result.resolution_failures
+        assert issue == {
+            "album": "20 albums",
+            "reason": "not written: ValueError: bad row",
+        }
+        # Marked again after the rollback took the first mark away.
+        window = [album.id for album in albums[:20]]
+        assert run.enriched == [*window, *window, albums[20].id]
+        # The candidate read, and each window.
+        assert run.uow.commit_batch.await_count == 3
+
+    async def test_contention_is_tried_once_more_and_counted_once(self):
+        run = self._run(_album())
+        run.records.claim_mappings.side_effect = [
+            Deadlock,
+            MappingAssertion(created=(uuid7(),)),
+        ]
+
+        result = await run()
+
+        assert not result.is_failure
+        assert result.summary_metrics.get("resolved") == 1
+        assert result.summary_metrics.get("tracks_placed") == 2
+
+    async def test_contention_that_lasts_costs_the_window_not_the_run(self):
+        run = self._run(_album())
+        run.records.claim_mappings.side_effect = Deadlock
+
+        result = await run()
+
+        assert run.records.claim_mappings.await_count == 2
+        (issue,) = result.resolution_failures
+        assert "Deadlock" in str(issue["reason"])
+
+    async def test_a_mark_that_fails_too_does_not_end_the_run(self):
+        albums = [_album() for _ in range(21)]
+        run = self._run(*albums)
+        run.albums.mark_enriched.side_effect = [ValueError, ValueError, None]
+
+        result = await run()
+
+        assert result.summary_metrics.get("albums_processed") == 21
+        assert result.summary_metrics.get("resolved") == 1
 
 
 class TestSpotifyFill:
@@ -389,4 +594,4 @@ class TestSpotifyFill:
         run.records.upsert_records.assert_not_awaited()
         run.tracks.store_album_payloads.assert_not_awaited()
         run.albums.set_identity.assert_not_awaited()
-        run.albums.touch.assert_not_awaited()
+        assert run.enriched == []

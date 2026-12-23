@@ -245,10 +245,13 @@ class TestReleaseGroupAgreement:
             ("Swim (Remixed)", "remix", True),
             ("Swim (Live)", "remix", False),
             ("Alive", "live", False),
+            ("Swim", "demo", False),
+            ("Swim (Demos)", "demo", True),
+            ("Demolition", "demo", False),
             ("Swim", "compilation", True),
         ],
     )
-    def test_a_live_or_remix_group_needs_a_title_that_says_so(
+    def test_a_version_group_needs_a_title_that_says_so(
         self, title: str, secondary_type: str, agrees: bool
     ) -> None:
         group = _group("rg-1", title, "Caribou", secondary_type)
@@ -256,18 +259,24 @@ class TestReleaseGroupAgreement:
         assert bool(_agreeing(_described(title, "Caribou"), group)) is agrees
 
     @pytest.mark.parametrize(
-        "title",
+        ("title", "agreeing"),
         [
-            "Swim - EP",
-            "Swim - Single",
-            "Swim (Deluxe Edition) - Single",
-            "Swim - EP (Deluxe Edition)",
+            ("Swim - EP", "ep"),
+            ("Swim - Single", "single"),
+            ("Swim (Deluxe Edition) - Single", "single"),
+            ("Swim - EP (Deluxe Edition)", "ep"),
         ],
     )
-    def test_apples_format_ending_is_no_part_of_the_title(self, title: str) -> None:
-        assert _agreeing(
-            _described(title, "Caribou"), _group("rg-1", "Swim", "Caribou")
-        ) == ["rg-1"]
+    def test_apples_format_ending_names_the_type_not_the_title(
+        self, title: str, agreeing: str
+    ) -> None:
+        """The EP or the single of an album must not take the album's identity."""
+        groups = [
+            evolve(_group(str(kind), "Swim", "Caribou"), album_type=kind)
+            for kind in ("album", "ep", "single", None)
+        ]
+
+        assert _agreeing(_described(title, "Caribou"), *groups) == [agreeing]
 
     def test_a_title_that_only_ends_in_the_word_keeps_it(self) -> None:
         group = _group("rg-1", "Swim", "Caribou")

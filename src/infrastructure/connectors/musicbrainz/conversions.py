@@ -172,7 +172,9 @@ def convert_release_group(
         secondary_types=frozenset(name.lower() for name in group.secondary_types),
         first_release_date=_first_release_date(group.first_release_date),
         edition_titles=edition_titles,
-        urls=tuple(
+        urls=None
+        if group.relations is None
+        else tuple(
             relation.url.resource for relation in group.relations if relation.url
         ),
     )

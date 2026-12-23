@@ -94,7 +94,8 @@ class MusicBrainzReleaseGroup(MusicBrainzBaseModel):
         default_factory=list, alias="artist-credit"
     )
     releases: list[MusicBrainzRelease] = Field(default_factory=list)
-    relations: list[MusicBrainzRelation] = Field(default_factory=list)
+    # None when the answer was not asked for relations.
+    relations: list[MusicBrainzRelation] | None = Field(default=None)
 
 
 class MusicBrainzRelease(MusicBrainzBaseModel):

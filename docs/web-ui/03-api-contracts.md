@@ -953,7 +953,7 @@ POST   /albums/enrich
 ```
 - **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ```
 POST   /artists/mint

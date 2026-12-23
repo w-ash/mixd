@@ -62,6 +62,8 @@ class DBAlbum(BaseEntity):
     )
     release_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     release_group_mbid: Mapped[str | None] = mapped_column(String(64))
+    # When an enrichment run last looked at the album. NULL when none has.
+    enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     mappings: Mapped[list[DBAlbumMapping]] = relationship(
         back_populates="album",
@@ -84,7 +86,7 @@ class DBAlbum(BaseEntity):
             name="album_type_vocabulary",
         ),
         Index("ix_albums_user_title", "user_id", "title"),
-        Index("ix_albums_user_updated_at", "user_id", "updated_at"),
+        Index("ix_albums_user_enriched_at", "user_id", "enriched_at"),
         # Non-unique by design: the MBID is a reference, not a key.
         Index("ix_albums_release_group_mbid", "release_group_mbid"),
         # Serves the containment test the type filter uses.

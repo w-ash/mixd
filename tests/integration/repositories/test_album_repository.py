@@ -619,74 +619,32 @@ class TestEnrichmentQueue:
         )
         return [album.title for album in due]
 
-    async def _complete(self, library: Library, title: str) -> tuple[Album, Track, str]:
-        """An identified album with a cover, a placed track and a linked credit."""
-        artist = await library.artist(title)
-        album = await library.album(
-            title,
-            ArtistCredit(credited_name=title, artist_id=artist.id),
-            release_group_mbid=f"rg-{title}",
-        )
-        (track,) = await library.tracks(album, f"{title} track")
-        edition = await library.edition(album, raw_metadata=_COVER)
-        await library.place(track, edition, 1, 1)
-        return album, track, edition
-
-    async def test_unidentified_albums_are_queued_least_recently_touched_first(
-        self, library
-    ):
+    async def test_a_new_album_goes_before_the_ones_a_run_has_seen(self, library):
+        """Seen, but with no release group, no cover and an unlinked credit."""
         seen = await library.album("Seen")
-        await library.album("Waiting")
-        await library.album("Identified", release_group_mbid="rg")
-        await library.albums.touch([seen.id], user_id=library.user_id)
+        await library.albums.mark_enriched([seen.id], user_id=library.user_id)
+        waiting = await library.album("Waiting")
+        await library.album("New")
+        soon = datetime.now(UTC) + timedelta(minutes=1)
 
-        assert await self._queue(library) == ["Waiting", "Seen"]
+        assert await self._queue(library) == ["Waiting", "New"]
+        assert await self._queue(library, older_than=soon) == ["Waiting", "New", "Seen"]
         assert await self._queue(library, limit=1) == ["Waiting"]
 
-    async def test_older_than_adds_stale_identified_albums(self, library):
-        await library.album("Identified", release_group_mbid="rg")
+        # Touched but not marked: still due, behind the others that are.
+        await library.albums.touch([waiting.id], user_id=library.user_id)
+        assert await self._queue(library) == ["New", "Waiting"]
+
+    async def test_the_cutoff_decides_when_an_album_is_due_again(self, library):
+        first, second = await library.album("First"), await library.album("Second")
+        for album in (second, first):
+            await library.albums.mark_enriched([album.id], user_id=library.user_id)
+        # A later import touches the album, which is not a look at it.
+        await library.albums.touch([second.id], user_id=library.user_id)
         soon = datetime.now(UTC) + timedelta(minutes=1)
 
         assert await self._queue(library, older_than=soon - timedelta(days=1)) == []
-        assert await self._queue(library, older_than=soon) == ["Identified"]
-
-    async def test_a_complete_album_is_not_queued_for_the_service(self, library):
-        _, track, edition = await self._complete(library, "Complete")
-        # The row of a dead id has no position to fill.
-        await library.place(track, edition, None, None, method="direct_import_stale_id")
-
-        assert await self._queue(library, fill_from="spotify") == []
-
-    async def test_an_album_with_no_cover_on_any_edition_is_queued(self, library):
-        artist = await library.artist("Linked")
-        bare = await library.album(
-            "Bare",
-            ArtistCredit(credited_name="Linked", artist_id=artist.id),
-            release_group_mbid="rg",
-        )
-        await library.edition(bare, raw_metadata={"images": []})
-
-        assert await self._queue(library, fill_from="spotify") == ["Bare"]
-        assert await self._queue(library) == []
-
-        await library.edition(bare, connector="tidal", raw_metadata=_COVER)
-
-        assert await self._queue(library, fill_from="spotify") == []
-
-    async def test_an_album_with_an_unplaced_track_is_queued(self, library):
-        album, _, edition = await self._complete(library, "Positions")
-        (unplaced,) = await library.tracks(album, "Unplaced")
-        await library.place(unplaced, edition, None, None)
-
-        assert await self._queue(library, fill_from="spotify") == ["Positions"]
-
-    async def test_an_album_with_an_unlinked_credit_is_queued(self, library):
-        album = await library.album("Unlinked", release_group_mbid="rg")
-        await library.edition(album, raw_metadata=_COVER)
-
-        assert await self._queue(library, fill_from="spotify") == ["Unlinked"]
-        # Tidal does not hold this album, so it can fill nothing.
-        assert await self._queue(library, fill_from="tidal") == []
+        assert await self._queue(library, older_than=soon) == ["Second", "First"]
 
 
 class TestSetIdentity:
@@ -779,7 +737,7 @@ class TestTenantIsolation:
         assert await repo.count_tracks_by_album([album.id], user_id=user_id) == {
             album.id: 0
         }
-        due = await repo.list_needing_enrichment(user_id=user_id, fill_from="spotify")
+        due = await repo.list_needing_enrichment(user_id=user_id)
         assert [a.id for a in due] == [mine.id]
         page = await repo.list_albums(user_id=user_id, query="Shared")
         assert [a.id for a in page["albums"]] == [mine.id]
@@ -799,6 +757,7 @@ class TestTenantIsolation:
         assert await repo.link_credit_artists([album.id], user_id=user_id) == 0
         await library.album("Touched later")
         await repo.touch([album.id], user_id=user_id)
+        await repo.mark_enriched([album.id], user_id=user_id)
         await repo.discard([album.id], user_id=user_id)
 
         due = await library.albums.list_needing_enrichment(user_id=library.user_id)

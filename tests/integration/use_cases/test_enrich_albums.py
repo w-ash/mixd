@@ -225,6 +225,7 @@ async def test_two_albums_on_one_release_group_are_both_identified(
     albums = await shelf.albums()
     assert [album.release_group_mbid for album in albums] == [shelf.group.mbid] * 2
     assert result.summary_metrics.get("shared_mbid") == 1
+    assert not result.is_failure
     held = (
         await db_session.execute(
             select(DBAlbumMapping.album_id).where(
@@ -236,7 +237,7 @@ async def test_two_albums_on_one_release_group_are_both_identified(
     assert list(held) == [albums[0].id]
 
 
-async def test_an_unidentified_album_is_filled_and_waits_its_turn(
+async def test_an_unidentified_album_is_filled_and_leaves_the_queue(
     db_session, shelf, monkeypatch
 ):
     al = f"al-{uuid7()}"
@@ -247,5 +248,25 @@ async def test_an_unidentified_album_is_filled_and_waits_its_turn(
 
     (album,) = await shelf.albums()
     assert album.release_group_mbid is None
-    assert album.updated_at > album.created_at
+    assert album.enriched_at is not None
     assert result.summary_metrics.get("tracks_placed") == 1
+
+    again = await shelf.enrich(shelf.states(al, track), monkeypatch)
+
+    assert again.summary_metrics.get("albums_processed") == 0
+
+
+async def test_a_window_the_database_refuses_leaves_the_queue_too(
+    db_session, shelf, monkeypatch
+):
+    """A real SQL error: only a savepoint keeps the transaction usable."""
+    _ = await shelf.imports("Sun", f"al-{uuid7()}", "Swim")
+    shelf.musicbrainz.group = evolve(shelf.group, mbid="x" * 65)
+
+    result = await shelf.enrich(FakeSpotify(), monkeypatch)
+
+    (issue,) = result.resolution_failures
+    assert "not written" in str(issue["reason"])
+    (album,) = await shelf.albums()
+    assert album.release_group_mbid is None
+    assert album.enriched_at is not None

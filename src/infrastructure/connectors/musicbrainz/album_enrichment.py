@@ -2,7 +2,7 @@
 
 Adapts :class:`MusicBrainzAPIClient` to
 :class:`~src.domain.matching.album_enrichment.AlbumEnrichmentProviderProtocol`.
-Pacing and 503 backoff are the client's; nothing here retries.
+Pacing, 503 backoff and the outage error are the client's.
 """
 
 from attrs import define

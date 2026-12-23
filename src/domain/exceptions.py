@@ -41,7 +41,11 @@ class PlaylistTracksUnavailableError(DomainError):
 
 
 class ServiceUnavailableError(DomainError):
-    """Raised when a music service gave no usable answer. A later retry can work."""
+    """Raised when a music service gave no usable answer. A later retry can work.
+
+    It says nothing about the entity that was asked about, so a caller must not
+    read it as "no such entity" nor count the entity as looked up.
+    """
 
 
 class ToolExecutionError(DomainError):

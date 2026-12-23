@@ -37,6 +37,7 @@ from src.application.use_cases._shared.enrichment_run import (
     Identified,
     MappingClaim,
     MatchEvidence,
+    WindowWrites,
     run_enrichment,
 )
 from src.config import create_matching_config
@@ -119,7 +120,7 @@ class EnrichArtistsUseCase:
                 progress_emitter=progress_emitter,
             )
         result.summary_metrics.add(
-            "aliases_written", recipe.aliases_cached, "Aliases Cached", significance=2
+            "aliases_written", recipe.filled, "Aliases Cached", significance=2
         )
         return EnrichArtistsResult(result=result)
 
@@ -129,13 +130,16 @@ class _ArtistRecipe:
     """The artist half of an enrichment run."""
 
     kind: ClassVar[EntityKind] = "artist"
+    window_size: ClassVar[int] = 25
+    shares_mbids: ClassVar[bool] = False
 
     provider: ArtistEnrichmentProviderProtocol
     config: MatchingConfig
     artists: ArtistRepositoryProtocol
     connectors: ArtistConnectorRepositoryProtocol
     aliases: ArtistAliasRepositoryProtocol
-    aliases_cached: int = 0
+    # Aliases cached.
+    filled: int = 0
 
     def candidates(
         self, *, user_id: str, older_than: datetime, limit: int
@@ -191,7 +195,7 @@ class _ArtistRecipe:
     def preview(self, identified: Sequence[Identified[Artist, ArtistLookup]]) -> int:
         """Count the aliases and mappings the lookups state."""
         lookups = [found.lookup for found in identified]
-        self.aliases_cached += sum(len(lookup.alias_names()) for lookup in lookups)
+        self.filled += sum(len(lookup.alias_names()) for lookup in lookups)
         return sum(1 + len(lookup.url_rels) for lookup in lookups)
 
     async def write(
@@ -200,7 +204,7 @@ class _ArtistRecipe:
         unresolved: Sequence[UUID],
         *,
         user_id: str,
-    ) -> list[MappingClaim[Artist]]:
+    ) -> WindowWrites[Artist]:
         """Write connector records, aliases, then the artists themselves.
 
         The connector records go first: they are the rows two users' runs
@@ -208,17 +212,18 @@ class _ArtistRecipe:
         replacement of its aliases.
         """
         if unresolved:
-            await self.artists.touch(unresolved, user_id=user_id)
+            await self.mark_visited(unresolved, user_id=user_id)
         if not identified:
-            return []
+            return WindowWrites()
         records = await self._write_records(identified)
 
         # Two artists may share an MBID, so aliases are keyed by the record.
         aliases: dict[UUID, list[ArtistAlias]] = {}
+        cached = 0
         for found in identified:
             record_id = records[MUSICBRAINZ, found.lookup.mbid].id
             aliases[record_id] = _alias_records(found.lookup, record_id)
-            self.aliases_cached += len(aliases[record_id])
+            cached += len(aliases[record_id])
         _ = await self.aliases.replace_aliases(
             list(aliases), [alias for rows in aliases.values() for alias in rows]
         )
@@ -234,7 +239,15 @@ class _ArtistRecipe:
             ],
             user_id=user_id,
         )
-        return [claim for found in identified for claim in self._claims(found, records)]
+        return WindowWrites(
+            claims=[
+                claim for found in identified for claim in self._claims(found, records)
+            ],
+            filled=cached,
+        )
+
+    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        await self.artists.touch(entity_ids, user_id=user_id)
 
     async def _write_records(
         self, identified: Sequence[Identified[Artist, ArtistLookup]]

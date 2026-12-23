@@ -181,14 +181,11 @@ class AlbumRepositoryProtocol(Protocol):
         *,
         user_id: str,
         older_than: datetime | None = None,
-        fill_from: str | None = None,
         limit: int = 100,
     ) -> Awaitable[list[Album]]:
-        """Albums with no release group, or last touched before ``older_than``.
+        """Albums no run has enriched, or none has since ``older_than``.
 
-        ``fill_from`` names a service, and adds the albums mapped to it that
-        lack what its album payload states: a cover, a track's position, or an
-        artist link. Least recently touched first.
+        The never-enriched come first, then the least recently enriched.
         """
         ...
 
@@ -240,7 +237,17 @@ class AlbumRepositoryProtocol(Protocol):
         ...
 
     def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark."""
+        """Move ``updated_at`` on a batch without changing anything else."""
+        ...
+
+    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Lock a batch until the transaction ends, in the order every batch uses."""
+        ...
+
+    def mark_enriched(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[None]:
+        """Stamp ``enriched_at`` on a batch: a run looked at it, whatever it found."""
         ...
 
 

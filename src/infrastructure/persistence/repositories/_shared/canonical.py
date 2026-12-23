@@ -101,14 +101,23 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         return None if row is None else await self.mapper.to_domain(row)
 
     async def _least_recently_touched(
-        self, due: ColumnElement[bool], *, user_id: str, limit: int
+        self,
+        due: ColumnElement[bool],
+        *after: ColumnElement[datetime | None],
+        user_id: str,
+        limit: int,
     ) -> list[M]:
-        """The user's entities that match ``due``, oldest ``updated_at`` first."""
+        """The user's entities that match ``due``, oldest ``updated_at`` first.
+
+        ``after`` are the columns that decide before ``updated_at`` does.
+        """
         rows = await self._execute_query(
             self
             .with_default_relationships(self.select())
             .where(self.user_id_col == user_id, due)
-            .order_by(self.model_class.updated_at.asc(), self.model_class.id.asc())
+            .order_by(
+                *after, self.model_class.updated_at.asc(), self.model_class.id.asc()
+            )
             .limit(limit)
         )
         return [await self.mapper.to_domain(row) for row in rows]
@@ -219,10 +228,33 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         """Move ``updated_at`` on a batch without changing anything else."""
         if not entity_ids:
             return
+        locked = self._in_lock_order(entity_ids, user_id=user_id).cte("locked")
         await self.session.execute(
             update(self.model_class)
-            .where(self.model_class.id.in_(entity_ids), self.user_id_col == user_id)
+            .where(self.model_class.id == locked.c.id)
             .values(updated_at=datetime.now(UTC))
+        )
+
+    @db_operation("lock")
+    async def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Lock a batch until the transaction ends."""
+        if not entity_ids:
+            return
+        await self.session.execute(self._in_lock_order(entity_ids, user_id=user_id))
+
+    def _in_lock_order(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Select[UUID]:
+        """The user's entities of a batch, each one locked as its id comes up.
+
+        One order for every batch keeps two of them from deadlocking. The lock
+        still lets another transaction write a row that refers to the entity.
+        """
+        return (
+            select(self.model_class.id)
+            .where(self.model_class.id.in_(entity_ids), self.user_id_col == user_id)
+            .order_by(self.model_class.id)
+            .with_for_update(key_share=True)
         )
 
     @db_operation("discard")

@@ -115,6 +115,7 @@ def _create_albums() -> None:
         sa.Column("secondary_types", postgresql.ARRAY(sa.Text()), nullable=False),
         sa.Column("release_date", sa.DateTime(timezone=True), nullable=True),
         sa.Column("release_group_mbid", sa.String(64), nullable=True),
+        sa.Column("enriched_at", sa.DateTime(timezone=True), nullable=True),
         *_timestamps(),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_albums")),
         sa.CheckConstraint(
@@ -123,7 +124,7 @@ def _create_albums() -> None:
         ),
     )
     op.create_index("ix_albums_user_title", "albums", ["user_id", "title"])
-    op.create_index("ix_albums_user_updated_at", "albums", ["user_id", "updated_at"])
+    op.create_index("ix_albums_user_enriched_at", "albums", ["user_id", "enriched_at"])
     op.create_index("ix_albums_release_group_mbid", "albums", ["release_group_mbid"])
     op.create_index(
         "ix_albums_secondary_types",

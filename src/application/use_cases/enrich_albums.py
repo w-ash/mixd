@@ -7,12 +7,18 @@ recipe.
 
 **Identify.** A track matched by its ISRC stores the MusicBrainz release it is
 on. When several of the album's tracks are on one that has the album's title,
-one lookup states its release group. Otherwise the album is searched by title and artist. Either way, a group
-counts only when its title and primary credit agree exactly with the album's.
+one lookup states its release group. Otherwise the album is searched by title
+and artist. Either way, a group counts only when its title and primary credit
+agree exactly with the album's.
 
 **Fill.** Every album in a window that has a Spotify id gets its cover, its
 barcode, its tracks' positions, and links for its credits, identified or not.
 A Spotify fault costs only that.
+
+**Resume.** ``albums.enriched_at`` is the marker. A run sets it on every album
+it looked at, whatever it found, so each run takes the next albums in line. An
+album stays due when MusicBrainz did not answer for it, or when Spotify's quota
+ran out before its fill.
 
 A release group is a reference, not a key: two canonical albums may share one.
 Both keep the identity, and only the first may map it.
@@ -33,14 +39,17 @@ from src.application.use_cases._shared.enrichment_run import (
     MUSICBRAINZ,
     Identified,
     MappingClaim,
+    WindowWrites,
     run_enrichment,
 )
-from src.config.constants import BusinessLimits
+from src.config.constants import BusinessLimits, SpotifyConstants
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.resolution_event import EntityKind
+from src.domain.entities.shared import JsonDict
+from src.domain.exceptions import SpotifyQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
     AlbumEnrichmentProviderProtocol,
     AlbumPayload,
@@ -113,7 +122,7 @@ class EnrichAlbumsUseCase:
             )
         for key, count, label in (
             ("editions_read", recipe.editions_read, "Spotify Editions Read"),
-            ("tracks_placed", recipe.tracks_placed, "Track Positions Filled"),
+            ("tracks_placed", recipe.filled, "Track Positions Filled"),
         ):
             result.summary_metrics.add(key, count, label, significance=2)
         return EnrichAlbumsResult(result=result)
@@ -124,6 +133,10 @@ class _AlbumRecipe:
     """The album half of an enrichment run."""
 
     kind: ClassVar[EntityKind] = "album"
+    # One Spotify call holds this many ids, and most albums have one.
+    window_size: ClassVar[int] = SpotifyConstants.ALBUMS_BATCH_SIZE
+    # Two editions of one work are two albums on one release group.
+    shares_mbids: ClassVar[bool] = True
 
     provider: AlbumEnrichmentProviderProtocol
     uow: UnitOfWorkProtocol
@@ -131,7 +144,8 @@ class _AlbumRecipe:
     connectors: AlbumConnectorRepositoryProtocol
     tracks: ConnectorRepositoryProtocol
     editions_read: int = 0
-    tracks_placed: int = 0
+    # Track positions filled.
+    filled: int = 0
     # The service albums each candidate is on, read with the candidates.
     _editions: Mapping[UUID, Sequence[AlbumEdition]] = field(
         init=False, factory=dict[UUID, Sequence[AlbumEdition]]
@@ -140,6 +154,8 @@ class _AlbumRecipe:
     _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
     # What Spotify said about the window in progress.
     _payloads: Sequence[AlbumPayload] = field(init=False, default=())
+    # The window's albums that a later run still has to fill.
+    _unfilled: frozenset[UUID] = field(init=False, default=frozenset())
 
     async def candidates(
         self, *, user_id: str, older_than: datetime, limit: int
@@ -147,7 +163,6 @@ class _AlbumRecipe:
         due = await self.albums.list_needing_enrichment(
             user_id=user_id,
             older_than=older_than,
-            fill_from=SPOTIFY_CONNECTOR,
             limit=limit,
         )
         self._editions = await self.albums.find_editions(
@@ -192,18 +207,25 @@ class _AlbumRecipe:
     async def complete(self, window: Sequence[Album]) -> Sequence[str]:
         """Read the window's Spotify albums. An album can be on several."""
         self._payloads = ()
-        identifiers = [
-            edition.record.connector_album_identifier
+        self._unfilled = frozenset()
+        on_spotify = [
+            (album.id, edition.record.connector_album_identifier)
             for album in window
             for edition in self._editions.get(album.id, ())
             if edition.record.connector_name == SPOTIFY_CONNECTOR
         ]
-        if not identifiers:
+        if not on_spotify:
             return ()
         source: AlbumPayloadConnector = resolve_album_payload_connector(
             SPOTIFY_CONNECTOR, self.uow
         )
-        payloads = await source.get_album_payloads(identifiers)
+        try:
+            payloads = await source.get_album_payloads([
+                identifier for _, identifier in on_spotify
+            ])
+        except SpotifyQuotaExhaustedError as error:
+            self._unfilled = frozenset(album_id for album_id, _ in on_spotify)
+            return [str(error)]
         self._payloads = list(payloads.found.values())
         self.editions_read += len(payloads.found)
         if not payloads.unanswered:
@@ -220,17 +242,21 @@ class _AlbumRecipe:
         unresolved: Sequence[UUID],
         *,
         user_id: str,
-    ) -> list[MappingClaim[Album]]:
+    ) -> WindowWrites[Album]:
         """Write the service records, the positions, then the albums themselves.
 
         The global tables go first, then the albums, then their credits: the
-        order that an import takes them in.
+        order that an import takes them in. The albums are locked together
+        before the first of them changes, so two runs of one user queue up.
         """
+        window = [*(found.entity.id for found in identified), *unresolved]
+        placed = 0
         groups = await self._write_release_groups(identified)
         if self._payloads:
-            self.tracks_placed += await self.tracks.store_album_payloads(
+            placed = await self.tracks.store_album_payloads(
                 SPOTIFY_CONNECTOR, self._payloads
             )
+        await self.albums.lock(window, user_id=user_id)
         await self.albums.set_identity(
             [
                 AlbumIdentity(
@@ -244,20 +270,31 @@ class _AlbumRecipe:
             ],
             user_id=user_id,
         )
-        await self.albums.touch(unresolved, user_id=user_id)
-        window = [*(found.entity.id for found in identified), *unresolved]
+        await self.mark_visited(window, user_id=user_id)
         _ = await self.albums.link_credit_artists(window, user_id=user_id)
-        return [
-            MappingClaim(
-                entity=found.entity,
-                service=MUSICBRAINZ,
-                identifier=found.lookup.mbid,
-                record_id=groups[found.lookup.mbid].id,
-                match_method="mbid",
-                evidence=found.evidence,
-            )
-            for found in identified
-        ]
+        return WindowWrites(
+            claims=[
+                MappingClaim(
+                    entity=found.entity,
+                    service=MUSICBRAINZ,
+                    identifier=found.lookup.mbid,
+                    record_id=groups[found.lookup.mbid].id,
+                    match_method="mbid",
+                    evidence=found.evidence,
+                )
+                for found in identified
+            ],
+            filled=placed,
+        )
+
+    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Mark the albums enriched, but only touch those Spotify still owes a fill."""
+        await self.albums.mark_enriched(
+            [i for i in entity_ids if i not in self._unfilled], user_id=user_id
+        )
+        await self.albums.touch(
+            [i for i in entity_ids if i in self._unfilled], user_id=user_id
+        )
 
     def _stored_release(self, album: Album) -> str | None:
         """The MusicBrainz release of this title that most of its tracks are on.
@@ -302,17 +339,21 @@ def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
     """The ``connector_albums`` row for a release group.
 
     ``urls`` holds the group's pages elsewhere, its Discogs master among them.
+    A group that no lookup stated has none to give, and leaves out the key so
+    that the stored pages stay.
     """
+    raw_metadata: JsonDict = {
+        "album_type": group.album_type,
+        "secondary_types": sorted(group.secondary_types),
+    }
+    if group.urls is not None:
+        raw_metadata["urls"] = list(group.urls)
     return ConnectorAlbum(
         connector_name=MUSICBRAINZ,
         connector_album_identifier=group.mbid,
         title=group.title,
         artists=(),
-        raw_metadata={
-            "album_type": group.album_type,
-            "secondary_types": sorted(group.secondary_types),
-            "urls": list(group.urls),
-        },
+        raw_metadata=raw_metadata,
     )
 
 

@@ -13,9 +13,12 @@ from src.config import create_matching_config
 from src.domain.entities import ArtistCredit, ConnectorArtistCredit, Track
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.matching.album_resolution import AlbumSource
+from src.domain.repositories.minting import MintSummary
+from src.infrastructure.persistence.album_minting import album_minter
 from src.infrastructure.persistence.minting import mint_canonicals
 from tests.fixtures import (
     TEST_USER_ID,
+    make_mock_album_repo,
     make_mock_artist_minter,
     make_mock_connector_record_repo,
     make_mock_uow,
@@ -77,6 +80,36 @@ async def test_the_albums_follow_the_artists_in_a_savepoint_of_their_own():
         [album.id], user_id=TEST_USER_ID
     )
     assert uow.savepoint.call_count == 2
+
+
+@pytest.mark.parametrize("joined", [True, False])
+async def test_a_new_album_that_no_track_joined_is_discarded(joined: bool):
+    """A track can be on an album by now that the batch's own copy lacks."""
+    albums = make_mock_album_repo(set_track_albums=int(joined))
+
+    async def _tracks(album_ids, *, user_id):
+        return dict.fromkeys(album_ids, int(joined))
+
+    albums.count_tracks_by_album.side_effect = _tracks
+    uow = make_mock_uow(
+        album_repo=albums,
+        album_connector_repo=make_mock_connector_record_repo(
+            find_records={"al-1": RECORD}
+        ),
+    )
+
+    summary = await album_minter(uow).mint(
+        "spotify",
+        [SOURCE],
+        {"t1": make_track(artist="Caribou")},
+        user_id=TEST_USER_ID,
+        config=create_matching_config(),
+    )
+
+    ((album,),) = albums.save_albums.await_args.args
+    discarded = [call.args[0] for call in albums.discard.await_args_list]
+    assert discarded == ([] if joined else [[album.id]])
+    assert summary == MintSummary(created=int(joined), linked=int(joined))
 
 
 async def test_a_batch_with_nothing_to_mint_opens_no_savepoint():

@@ -9,6 +9,14 @@ from src.domain.entities.operations import OperationResult
 from src.interface.cli.app import app
 
 
+def test_enrich_help_says_how_many_albums_one_run_takes() -> None:
+    result = CliRunner().invoke(
+        app, ["albums", "enrich", "--help"], env={"COLUMNS": "200"}
+    )
+
+    assert "default: 500" in result.output
+
+
 def test_enrich_forwards_its_selectors_and_says_a_dry_run_wrote_nothing() -> None:
     outcome = EnrichAlbumsResult(result=OperationResult(operation_name="Album"))
     with patch(

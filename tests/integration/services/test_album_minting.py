@@ -17,7 +17,11 @@ from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
 from src.infrastructure.connectors.spotify.inward_resolver import (
     SpotifyInwardResolver,
 )
-from src.infrastructure.connectors.spotify.models import SpotifyAlbum, SpotifyArtist
+from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
+    SpotifyArtist,
+    SpotifyExternalIds,
+)
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
@@ -210,3 +214,50 @@ class TestInwardResolver:
         )
 
         assert await _placements(db_session, user_id) == {"Odessa": "Swim"}
+
+    async def test_a_chunk_written_one_by_one_mints_no_album_without_a_track(
+        self, db_session, user_id, monkeypatch
+    ):
+        """Two ids of one recording, each on an album of its own.
+
+        The second write reuses the track that the first one has just put on an
+        album, through a copy that still says it is on none.
+        """
+        on_album, on_single = f"sp-{uuid7()}", f"sp-{uuid7()}"
+        artist = SpotifyArtist(id=f"ar-{uuid7()}", name="Caribou")
+        isrc = SpotifyExternalIds(isrc=f"USTST{uuid7().int % 10**7:07d}")
+        connector = AsyncMock()
+        connector.get_tracks_by_ids.return_value = SpotifyTracksFetch(
+            tracks={
+                sp: make_spotify_track(
+                    sp,
+                    "Odessa",
+                    artists=[artist],
+                    album=SpotifyAlbum(id=f"al-{sp}", name=title, artists=[artist]),
+                    external_ids=isrc,
+                )
+                for sp, title in ((on_album, "Swim"), (on_single, "Odessa"))
+            }
+        )
+        persist = SpotifyInwardResolver._persist_planned_bulk
+
+        async def _refuses_a_batch(self, writes, *args, **kwargs):
+            if len(writes) > 1:
+                raise ValueError("bad row")
+            return await persist(self, writes, *args, **kwargs)
+
+        monkeypatch.setattr(
+            SpotifyInwardResolver, "_persist_planned_bulk", _refuses_a_batch
+        )
+
+        resolved, _ = await SpotifyInwardResolver(
+            spotify_connector=connector
+        ).resolve_to_canonical_tracks(
+            [on_album, on_single], get_unit_of_work(db_session), user_id=user_id
+        )
+
+        assert resolved[on_album].id == resolved[on_single].id
+        # The resolver decides which id goes first. The track's album is the only one.
+        (placed,) = (await _placements(db_session, user_id)).values()
+        assert placed in {"Swim", "Odessa"}
+        assert (await _counts(db_session, user_id))[:2] == [1, 1]

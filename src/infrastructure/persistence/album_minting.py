@@ -38,7 +38,7 @@ class AlbumMintingPort:
         await self.uow.get_album_repository().save_albums(entities)
 
     async def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Delete albums whose claim was refused."""
+        """Delete new albums that no track is on."""
         await self.uow.get_album_repository().discard(entity_ids, user_id=user_id)
 
     async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
@@ -65,6 +65,15 @@ class AlbumMintingPort:
             sorted(set(placements.values())), user_id=user_id
         )
         return placed
+
+    async def unjoined(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Sequence[UUID]:
+        """The new albums that have no track."""
+        tracks = await self.uow.get_album_repository().count_tracks_by_album(
+            entity_ids, user_id=user_id
+        )
+        return [album_id for album_id in entity_ids if not tracks.get(album_id)]
 
 
 def album_minter(uow: UnitOfWorkProtocol) -> MinterProtocol[AlbumSource]:

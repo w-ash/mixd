@@ -3,13 +3,15 @@
 ``fixtures/`` holds real answers from 2026-12-22, cut to a few entries.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import json
 from pathlib import Path
 
 import httpx2
 import pytest
+from tenacity import AsyncRetrying, stop_after_attempt
 
+from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors._shared import rate_limiting
 from src.infrastructure.connectors.musicbrainz.album_enrichment import (
     MusicBrainzAlbumEnrichmentProvider,
@@ -193,3 +195,77 @@ class TestGetReleaseGroup:
 
         assert await client.get_release_group("") is None
         assert requests == []
+
+
+type Ask = Callable[[MusicBrainzAPIClient], Awaitable[object]]
+
+
+@pytest.mark.parametrize(
+    ("ask", "nothing"),
+    [
+        (lambda client: client.search_release_group("Swim", "Caribou"), []),
+        (lambda client: client.get_release_group(NEVERMIND_MBID), None),
+        (lambda client: client.get_release(NEVERMIND_MBID), None),
+    ],
+    ids=["search", "release-group", "release"],
+)
+class TestFaults:
+    """No match, an outage, and a refused question are three different answers."""
+
+    @pytest.fixture
+    def failing(
+        self, serve: Serve
+    ) -> Callable[[int | Exception], MusicBrainzAPIClient]:
+        def _failing(fault: int | Exception) -> MusicBrainzAPIClient:
+            def answer(request: httpx2.Request) -> httpx2.Response:
+                if isinstance(fault, Exception):
+                    raise fault
+                return httpx2.Response(fault, request=request)
+
+            client, _ = serve(answer)
+            # The retry waits are the policy's own tests' business.
+            client._retry_policy = AsyncRetrying(
+                stop=stop_after_attempt(1), reraise=True
+            )
+            return client
+
+        return _failing
+
+    async def test_not_found_is_an_answer(self, failing, ask: Ask, nothing: object):
+        assert await ask(failing(404)) == nothing
+
+    @pytest.mark.parametrize(
+        "fault", [503, 502, 429, 403, httpx2.ConnectError("name not found")]
+    )
+    async def test_an_outage_is_raised(
+        self, failing, ask: Ask, nothing: object, fault: int | Exception
+    ):
+        with pytest.raises(ServiceUnavailableError, match="MusicBrainz did not answer"):
+            _ = await ask(failing(fault))
+
+    async def test_a_refused_question_is_no_outage(
+        self, failing, ask: Ask, nothing: object
+    ):
+        with pytest.raises(httpx2.HTTPStatusError):
+            _ = await ask(failing(400))
+
+
+async def test_only_a_lookup_states_the_groups_pages(serve: Serve):
+    """An answer that was not asked for them must not read as "it has none"."""
+    searched, _ = serve(_live("release_group_search"))
+    released, _ = serve(_live("release_lookup"))
+    looked_up, _ = serve({"id": "rg-1", "title": "Swim", "relations": []})
+
+    hits = await MusicBrainzAlbumEnrichmentProvider(searched).search_release_groups(
+        "Nevermind", "Nirvana"
+    )
+    release = await MusicBrainzAlbumEnrichmentProvider(released).lookup_release("rel")
+    group = await MusicBrainzAlbumEnrichmentProvider(looked_up).lookup_release_group(
+        "rg-1"
+    )
+
+    assert {hit.urls for hit in hits} == {None}
+    assert release is not None
+    assert release.group.urls is None
+    assert group is not None
+    assert group.urls == ()

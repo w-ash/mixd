@@ -4,6 +4,7 @@ from typing import Annotated
 
 import typer
 
+from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.application.use_cases.enrich_albums import EnrichAlbumsResult
 from src.domain.entities.progress import ProgressEmitter
 from src.interface.cli.cli_helpers import get_cli_user_id, run_with_progress
@@ -27,7 +28,13 @@ def album_callback() -> None:
 def enrich_albums(
     limit: Annotated[
         int | None,
-        typer.Option("--limit", "-n", min=1, help="Cap how many albums to process"),
+        typer.Option(
+            "--limit",
+            "-n",
+            min=1,
+            help=f"Albums to process in one run "
+            f"(default: {DEFAULT_ENRICHMENT_LIMIT}). Run again for the next ones",
+        ),
     ] = None,
     refresh_older_than_days: Annotated[
         int,

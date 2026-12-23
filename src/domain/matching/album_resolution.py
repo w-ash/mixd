@@ -138,12 +138,13 @@ def describe_album(album: Album) -> AlbumDescription:
 
 
 # Apple ends the title of an EP or a single with its format.
-_FORMAT_ENDING: Final = re.compile(r"\s+-\s+(?:EP|Single)$", re.IGNORECASE)
+_FORMAT_ENDING: Final = re.compile(r"\s+-\s+(EP|Single)$", re.IGNORECASE)
 # Another version of an album often has the album's own title. The words that
 # say so, by MusicBrainz secondary type.
 _VERSION_WORDS: Final[Mapping[str, re.Pattern[str]]] = {
     "live": re.compile(r"\blive\b", re.IGNORECASE),
     "remix": re.compile(r"\bremix(?:es|ed)?\b", re.IGNORECASE),
+    "demo": re.compile(r"\bdemos?\b", re.IGNORECASE),
 }
 
 
@@ -157,6 +158,12 @@ def work_title(title: str) -> str:
     return strip_edition_qualifiers(without_format)
 
 
+def _stated_format(title: str) -> str | None:
+    """The release-group type that the title's ending names, or None."""
+    ending = _FORMAT_ENDING.search(strip_edition_qualifiers(title))
+    return ending[1].lower() if ending else None
+
+
 def titles_agree(one: str, other: str) -> bool:
     """Whether two titles name one work, once both are normalized."""
     return _comparable(work_title(one)) == _comparable(work_title(other))
@@ -166,8 +173,9 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
     """Whether the title and the primary credit both name the release group.
 
     Nothing is fuzzy. A title of one of the editions that led to the group
-    agrees too. A live or remix group agrees only when the album's title says
-    that it is one. An album with no single artist never agrees, because
+    agrees too. A live, remix or demo group agrees only when the album's title
+    says that it is one, and a title that ends in "- EP" or "- Single" agrees
+    only with a group of that type. An album with no single artist never agrees, because
     compilations share titles.
     """
     if description.primary_artist is None or group.primary_credit is None:
@@ -178,6 +186,8 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
         kind in group.secondary_types and not words.search(description.title)
         for kind, words in _VERSION_WORDS.items()
     ):
+        return False
+    if _stated_format(description.title) not in {None, group.album_type}:
         return False
     return any(
         titles_agree(description.title, title)

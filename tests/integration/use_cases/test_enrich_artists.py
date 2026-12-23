@@ -9,7 +9,6 @@ no longer a candidate.
 
 from uuid import uuid7
 
-import pytest
 from sqlalchemy import func, select
 
 from src.application.use_cases.enrich_artists import (
@@ -252,7 +251,7 @@ class TestWindows:
 
         assert await statements_for(1) == await statements_for(5)
 
-    async def test_a_window_that_fails_to_write_is_lost_alone_and_done_by_a_rerun(
+    async def test_a_window_that_fails_to_write_is_reported_and_done_by_a_rerun(
         self, db_session, monkeypatch
     ):
         user_id = f"enrich-{uuid7()}"
@@ -275,10 +274,14 @@ class TestWindows:
             patched.setattr(
                 MappingRepository, "claim_mappings", _fails_on_the_second_window
             )
-            with pytest.raises(ConnectionError):
-                _ = await EnrichArtistsUseCase(provider=KnowsEveryArtist()).execute(
-                    EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
-                )
+            failed = await EnrichArtistsUseCase(provider=KnowsEveryArtist()).execute(
+                EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+            )
+
+        assert failed.result.summary_metrics.get("resolved") == 25
+        (issue,) = failed.result.resolution_failures
+        assert issue["artist"] == "2 artists"
+        assert "database went away" in str(issue["reason"])
 
         # The second window's identities were written before its claim failed.
         identified = select(DBArtist.name).where(

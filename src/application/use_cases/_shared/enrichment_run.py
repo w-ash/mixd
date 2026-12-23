@@ -9,7 +9,9 @@ No provider call is awaited between a window's first write and its commit. The
 answers of a window are all held in memory, then written and committed
 together, so the run locks no row while it waits on MusicBrainz. An
 interruption loses only the current window, and those entities are still due on
-the next run.
+the next run. A window that the database refuses is rolled back alone, reported,
+and sent to the back of the queue. An entity that a service outage left
+unanswered stays due.
 
 A name search never decides anything on its own. A hit counts only when the
 recipe says it agrees exactly, and exactly one hit may agree. A tie leaves the
@@ -40,23 +42,20 @@ from src.domain.entities.progress import (
 from src.domain.entities.resolution_event import EntityKind
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track_mapping import MatchMethod
+from src.domain.exceptions import ServiceUnavailableError
 from src.domain.repositories.connector_record import (
     ConnectorRecordRepositoryProtocol,
 )
+from src.domain.repositories.errors import is_transient_contention
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
 
 MUSICBRAINZ: Final = "musicbrainz"
 
-# Entities per commit. Small because each one costs a second of wall clock at
-# MusicBrainz' rate limit: a wider window buys nothing and loses more work to
-# an interruption.
-_WINDOW_SIZE: Final = 25
-
 # Candidates one run will look at when the caller names no limit. At 1 req/s
 # this is roughly eight minutes of MusicBrainz budget.
-_DEFAULT_LIMIT: Final = 500
+DEFAULT_ENRICHMENT_LIMIT: Final = 500
 
 # Per-entity failures kept in the result. The audit row's ``issues`` is a
 # JSONB column, not a log — the rest are counted and left to the logs.
@@ -107,6 +106,14 @@ class MappingClaim[Entity: CanonicalEntity]:
     evidence: MatchEvidence
 
 
+@define(frozen=True, slots=True)
+class WindowWrites[Entity: CanonicalEntity]:
+    """What a recipe wrote for one window, and the mappings to claim for it."""
+
+    claims: Sequence[MappingClaim[Entity]] = ()
+    filled: int = 0
+
+
 class EnrichmentRecipe[
     Entity: CanonicalEntity,
     Lookup: MusicBrainzRecord,
@@ -115,6 +122,14 @@ class EnrichmentRecipe[
     """What the loop needs to know about one kind of entity."""
 
     kind: ClassVar[EntityKind]
+    # Entities per commit. Small because each one costs a second of wall clock
+    # at MusicBrainz' rate limit, and an interruption loses the window.
+    window_size: ClassVar[int]
+    # Whether two entities on one MusicBrainz id are normal. If not, the second
+    # one is an issue for its owner to settle.
+    shares_mbids: ClassVar[bool]
+    # The recipe's own count, of the windows that were committed.
+    filled: int
 
     @property
     def connectors(self) -> ConnectorRecordRepositoryProtocol[Record, Entity]:
@@ -169,15 +184,22 @@ class EnrichmentRecipe[
         unresolved: Sequence[UUID],
         *,
         user_id: str,
-    ) -> Awaitable[Sequence[MappingClaim[Entity]]]:
+    ) -> Awaitable[WindowWrites[Entity]]:
         """Write what a window learned and return the mappings to claim.
 
         One statement per table (one per service for connector records), the
         global tables first and in the same order on every run, so that two
-        users' runs cannot deadlock. It makes no provider call, and it moves
-        every entity's ``updated_at``: that sends the ``unresolved`` ones, which
-        MusicBrainz did not identify, to the back of the queue too.
+        users' runs cannot deadlock. It makes no provider call, and it marks
+        every entity it is given as visited: that sends the ``unresolved`` ones,
+        which MusicBrainz did not identify, to the back of the queue too. It
+        can run twice for one window, so it changes no state of the recipe.
         """
+        ...
+
+    def mark_visited(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[None]:
+        """Send entities to the back of the queue without any other change."""
         ...
 
 
@@ -192,6 +214,30 @@ class _Tally:
     ambiguous: int = 0
     shared_mbid: int = 0
     issues: list[JsonDict] = field(factory=list)
+
+
+@define(slots=True)
+class _Window[Entity: CanonicalEntity, Lookup: MusicBrainzRecord]:
+    """What MusicBrainz answered for one window.
+
+    An entity that an outage left unanswered is in neither list.
+    """
+
+    identified: list[Identified[Entity, Lookup]] = field(factory=list)
+    unresolved: list[UUID] = field(factory=list)
+
+    @property
+    def answered(self) -> list[UUID]:
+        return [*(found.entity.id for found in self.identified), *self.unresolved]
+
+
+@define(frozen=True, slots=True)
+class _Claimed:
+    """What became of a window's claims. ``refused`` pairs a subject and a reason."""
+
+    mappings: int = 0
+    shared_mbid: int = 0
+    refused: Sequence[tuple[str, str]] = ()
 
 
 async def run_enrichment[
@@ -214,7 +260,7 @@ async def run_enrichment[
     and once per window. A dry run makes the same lookups and writes nothing.
     """
     candidates = await recipe.candidates(
-        user_id=user_id, older_than=older_than, limit=limit or _DEFAULT_LIMIT
+        user_id=user_id, older_than=older_than, limit=limit or DEFAULT_ENRICHMENT_LIMIT
     )
     # Ends the read's transaction, so no connection sits idle in one while the
     # first window, or a whole dry run, waits on MusicBrainz.
@@ -247,7 +293,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
     async def execute(
         self, candidates: Sequence[Entity], emitter: ProgressEmitter
     ) -> None:
-        """Look up every candidate, closing a window every ``_WINDOW_SIZE``."""
+        """Look up every candidate, closing a window every ``window_size``."""
         async with tracked_operation(
             emitter,
             f"Identifying {self.recipe.kind}s against MusicBrainz",
@@ -255,20 +301,11 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             # rejected as a malformed operation.
             total_items=len(candidates) or None,
         ) as operation_id:
-            for window in batched(candidates, _WINDOW_SIZE, strict=False):
-                identified: list[Identified[Entity, Lookup]] = []
-                unresolved: list[UUID] = []
-                for entity in window:
+            for entities in batched(candidates, self.recipe.window_size, strict=False):
+                window = _Window[Entity, Lookup]()
+                for entity in entities:
                     self.tally.processed += 1
-                    found = await self._identify(entity)
-                    if found is None:
-                        self.tally.unresolved += 1
-                        unresolved.append(entity.id)
-                    else:
-                        if self.recipe.mbid_of(entity) is None:
-                            self.tally.identified += 1
-                        identified.append(found)
-
+                    await self._look_up(entity, window)
                     await emitter.emit_progress(
                         create_progress_event(
                             operation_id,
@@ -278,11 +315,43 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                         )
                     )
 
-                await self._complete(window)
+                await self._complete(entities)
                 if self.dry_run:
-                    self.tally.mappings += self.recipe.preview(identified)
+                    self.tally.mappings += self.recipe.preview(window.identified)
+                    self._count_identified(window)
                 else:
-                    await self._flush(identified, unresolved)
+                    await self._flush(window)
+
+    async def _look_up(self, entity: Entity, window: _Window[Entity, Lookup]) -> None:
+        """Add one entity's answer to the window.
+
+        A provider fault is one entity's problem, not the run's: the client
+        has already retried what is worth retrying, so the failure is recorded
+        and the loop moves on. An outage says nothing about the entity, so the
+        window leaves it out and it stays due.
+        """
+        found = None
+        try:
+            found = await self._identify(entity)
+        except Exception as error:
+            logger.warning(
+                "Enrichment lookup failed",
+                kind=self.recipe.kind,
+                name=self.recipe.label(entity),
+                entity_id=str(entity.id),
+                exc_info=True,
+            )
+            self._record_issue(
+                self.recipe.label(entity), f"{type(error).__name__}: {error}"
+            )
+            if isinstance(error, ServiceUnavailableError):
+                self.tally.unresolved += 1
+                return
+        if found is None:
+            self.tally.unresolved += 1
+            window.unresolved.append(entity.id)
+        else:
+            window.identified.append(found)
 
     async def _complete(self, window: Sequence[Entity]) -> None:
         """Let the recipe finish a window. A fault costs only what it would add."""
@@ -306,32 +375,14 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         An entity already anchored on an MBID is refreshed through it and never
         name-searched: the anchor is the strongest evidence there is, and a
         search would only reopen a collision the anchor closed.
-
-        A provider fault is one entity's problem, not the run's — the client
-        has already retried what is worth retrying, so the failure is recorded
-        and the loop moves on.
         """
-        try:
-            if anchor := self.recipe.mbid_of(entity):
-                lookup = await self.recipe.lookup(anchor)
-                if lookup is None:
-                    return None
-                return Identified(entity, lookup, self.recipe.anchor_evidence())
-            hits = await self.recipe.search(entity)
-        except Exception as error:
-            logger.warning(
-                "Enrichment lookup failed",
-                kind=self.recipe.kind,
-                name=self.recipe.label(entity),
-                entity_id=str(entity.id),
-                exc_info=True,
-            )
-            self._record_issue(
-                self.recipe.label(entity), f"{type(error).__name__}: {error}"
-            )
-            return None
+        if anchor := self.recipe.mbid_of(entity):
+            lookup = await self.recipe.lookup(anchor)
+            if lookup is None:
+                return None
+            return Identified(entity, lookup, self.recipe.anchor_evidence())
 
-        chosen = self._choose_hit(entity, hits)
+        chosen = self._choose_hit(entity, await self.recipe.search(entity))
         if chosen is None:
             return None
         hit, evidence = chosen
@@ -378,11 +429,14 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         and leaves them to a second run. One extra request per newly identified
         entity buys them on the first pass.
 
-        A failed re-read never unidentifies the entity: the hit still states
-        the identity, and the ids come next pass.
+        A failed re-read does not unidentify the entity: the hit still states
+        the identity, and the ids come next pass. An outage does, because the
+        entity stays due and the next run asks both questions again.
         """
         try:
             full = await self.recipe.lookup(hit.mbid)
+        except ServiceUnavailableError:
+            raise
         except Exception as error:
             logger.warning(
                 "Lookup after search failed — keeping the search hit",
@@ -404,22 +458,80 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             return hit
         return full
 
-    async def _flush(
-        self, identified: Sequence[Identified[Entity, Lookup]], unresolved: list[UUID]
-    ) -> None:
-        """Write one window, claim its mappings, and commit."""
-        claims = await self.recipe.write(identified, unresolved, user_id=self.user_id)
-        if claims:
-            await self._claim_mappings(claims)
+    async def _flush(self, window: _Window[Entity, Lookup]) -> None:
+        """Write one window and commit. A window that fails costs only itself."""
+        try:
+            await self._write(window)
+        except Exception as error:
+            await self._skip(window, error)
         await commit_batch(self.uow)
 
-    async def _claim_mappings(self, claims: Sequence[MappingClaim[Entity]]) -> None:
-        """Map the claimed records, and record an issue for each refused claim.
+    async def _write(
+        self, window: _Window[Entity, Lookup], *, retry: bool = True
+    ) -> None:
+        """Write one window and claim its mappings, in a savepoint.
+
+        Contention is about time, not about the rows, so it is worth one more
+        try. Only a write that landed is counted.
+        """
+        try:
+            async with self.uow.savepoint():
+                written = await self.recipe.write(
+                    window.identified, window.unresolved, user_id=self.user_id
+                )
+                claimed = await self._claim_mappings(written.claims)
+        except Exception as error:
+            if not (retry and is_transient_contention(error)):
+                raise
+            await self._write(window, retry=False)
+            return
+        self._count_identified(window)
+        self.recipe.filled += written.filled
+        self.tally.mappings += claimed.mappings
+        self.tally.shared_mbid += claimed.shared_mbid
+        for subject, reason in claimed.refused:
+            self._record_issue(subject, reason)
+
+    async def _skip(self, window: _Window[Entity, Lookup], error: Exception) -> None:
+        """Report a window that was not written, and let later runs pass it."""
+        kind = self.recipe.kind
+        entity_ids = window.answered
+        logger.error(
+            "Enrichment window not written",
+            kind=kind,
+            entities=len(entity_ids),
+            exc_info=error,
+        )
+        self._record_issue(
+            f"{len(entity_ids)} {kind}s",
+            f"not written: {type(error).__name__}: {error}",
+        )
+        try:
+            async with self.uow.savepoint():
+                await self.recipe.mark_visited(entity_ids, user_id=self.user_id)
+        except Exception:
+            logger.warning(
+                "Unwritten window stays due",
+                kind=kind,
+                entities=len(entity_ids),
+                exc_info=True,
+            )
+
+    def _count_identified(self, window: _Window[Entity, Lookup]) -> None:
+        """Count the entities that had no MusicBrainz id before this window."""
+        self.tally.identified += sum(
+            self.recipe.mbid_of(found.entity) is None for found in window.identified
+        )
+
+    async def _claim_mappings(self, claims: Sequence[MappingClaim[Entity]]) -> _Claimed:
+        """Map the claimed records, and say which claims were refused.
 
         A claim is refused when another entity already maps the record.
         Splitting or merging the two entities is a decision for their owner,
         not for a trickle-scheduled background pass.
         """
+        if not claims:
+            return _Claimed()
         kind = self.recipe.kind
         connectors = self.recipe.connectors
         assertion = await connectors.claim_mappings([
@@ -434,23 +546,40 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             }
             for claim in claims
         ])
-        self.tally.mappings += len(assertion.created)
-        if not assertion.held:
-            return
-
-        holders = await connectors.find_owners_by_record_ids(
-            list(assertion.held), user_id=self.user_id
-        )
-        for claim in claims:
-            if assertion.held.get(claim.record_id) in {None, claim.entity.id}:
-                continue
-            if claim.service == MUSICBRAINZ:
-                self.tally.shared_mbid += 1
-            self._record_issue(
-                self.recipe.label(claim.entity),
-                f"{claim.service} id {claim.identifier} already maps to "
-                f"{self.recipe.label(holders[claim.record_id])} — mapping left as is",
+        refused = [
+            claim
+            for claim in claims
+            if assertion.held.get(claim.record_id) not in {None, claim.entity.id}
+        ]
+        reported = [
+            claim
+            for claim in refused
+            if claim.service != MUSICBRAINZ or not self.recipe.shares_mbids
+        ]
+        holders = (
+            await connectors.find_owners_by_record_ids(
+                list({claim.record_id for claim in reported}), user_id=self.user_id
             )
+            if reported
+            else {}
+        )
+        return _Claimed(
+            mappings=len(assertion.created),
+            shared_mbid=sum(claim.service == MUSICBRAINZ for claim in refused),
+            refused=[
+                (
+                    self.recipe.label(claim.entity),
+                    self._refusal(claim, holders[claim.record_id]),
+                )
+                for claim in reported
+            ],
+        )
+
+    def _refusal(self, claim: MappingClaim[Entity], holder: Entity) -> str:
+        return (
+            f"{claim.service} id {claim.identifier} already maps to "
+            f"{self.recipe.label(holder)} — mapping left as is"
+        )
 
     def _record_issue(self, subject: str, reason: str) -> None:
         self.tally.issues.append({self.recipe.kind: subject, "reason": reason[:300]})
@@ -481,8 +610,7 @@ def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> Operatio
         metrics.add(
             "ambiguous", tally.ambiguous, "Ambiguous (Several Matches)", significance=5
         )
-    # Only when it happened: two canonical entities on one MBID is rare enough
-    # that a permanent zero row would be noise in every summary.
+    # Only when it happened: a permanent zero row would be noise.
     if tally.shared_mbid:
         metrics.add(
             "shared_mbid", tally.shared_mbid, "Shared MBID (not mapped)", significance=6

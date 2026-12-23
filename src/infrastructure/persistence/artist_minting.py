@@ -62,6 +62,13 @@ class ArtistMintingPort:
             links, user_id=user_id
         )
 
+    async def unjoined(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Sequence[UUID]:
+        """None: a new artist stays, whether a credit took it or not."""
+        del entity_ids, user_id
+        return ()
+
 
 def artist_minter(uow: UnitOfWorkProtocol) -> MinterProtocol[ArtistCreditSource]:
     """The artist instantiation of the minting walk."""

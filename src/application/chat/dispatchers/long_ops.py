@@ -50,6 +50,7 @@ from src.application.chat.dispatchers._targets import (
     quoted,
 )
 from src.application.chat.protocols import ToolContext
+from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
@@ -401,7 +402,8 @@ def _enrich_input_schema(noun: str) -> JsonDict:
             "limit": {
                 "type": "integer",
                 "description": (
-                    f"Cap how many {noun}s are processed (1-10000). Omit for all."
+                    f"Cap how many {noun}s one run processes (1-10000, default "
+                    f"{DEFAULT_ENRICHMENT_LIMIT}). A later run takes the next ones."
                 ),
             },
             "refresh_older_than_days": {
@@ -419,12 +421,17 @@ def _enrich_input_schema(noun: str) -> JsonDict:
 async def _propose_enrichment(
     noun: str, adds: str, tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    # 0 is the "no cap" sentinel -> None (enrich all); a real cap is 1-10000.
+    # 0 is the "not given" sentinel -> None, and the run applies its default.
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=10000)
     refresh_days = opt_int(
         tool_input, "refresh_older_than_days", default=30, minimum=0, maximum=3650
     )
-    scope = f"{limit:,} {noun}{plural(limit)}" if limit else f"every {noun}"
+    # A run without a cap takes the default number of the ones that are due.
+    scope = (
+        f"{limit:,} {noun}{plural(limit)}"
+        if limit
+        else f"the next {DEFAULT_ENRICHMENT_LIMIT:,} {noun}s"
+    )
     operation = f"enrich_{noun}s"
     details: JsonDict = {
         "operation": operation,

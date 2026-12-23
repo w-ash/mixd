@@ -66,7 +66,8 @@ class Minter[
 
         A claim that another transaction won first is refused, and only the
         claim itself can report that. The entity minted for it is deleted, and
-        its links go to the holder.
+        its links go to the holder. One that no track joined is deleted too: a
+        track can be on an album by now that its ``canonicals`` entry lacks.
         """
         intake = mint_intake(self.plan, connector, sources, canonicals)
         if not intake.identifiers:
@@ -111,8 +112,12 @@ class Minter[
         if owners:
             await records.touch_last_seen(connector, list(owners), user_id=user_id)
         linked = await self.port.link(intake, canonicals, owner_ids, user_id=user_id)
+        new = [entity.id for entity in writes.entities if entity.id not in refused]
+        unjoined = await self.port.unjoined(new, user_id=user_id) if new else ()
+        if unjoined:
+            await self.port.discard(unjoined, user_id=user_id)
         return MintSummary(
-            created=len(writes.entities) - len(refused),
+            created=len(new) - len(unjoined),
             reused=len(writes.reused) + len(refused),
             linked=linked,
         )

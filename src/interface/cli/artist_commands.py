@@ -6,6 +6,7 @@ from uuid import UUID
 from rich.table import Table
 import typer
 
+from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.application.use_cases.enrich_artists import EnrichArtistsResult
 from src.application.use_cases.mint_artists import MintArtistsResult
 from src.domain.entities.progress import ProgressEmitter
@@ -194,7 +195,13 @@ def _set_favorite(artist_id: str, *, is_favorited: bool) -> None:
 def enrich_artists(
     limit: Annotated[
         int | None,
-        typer.Option("--limit", "-n", min=1, help="Cap how many artists to process"),
+        typer.Option(
+            "--limit",
+            "-n",
+            min=1,
+            help=f"Artists to process in one run "
+            f"(default: {DEFAULT_ENRICHMENT_LIMIT}). Run again for the next ones",
+        ),
     ] = None,
     refresh_older_than_days: Annotated[
         int,
