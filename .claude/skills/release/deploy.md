@@ -34,7 +34,7 @@ Let the user know what's ready and how to deploy when they choose to:
 
 > Version is committed, landed on `main`, and tagged locally. When you're ready to deploy, run `deploy` in your terminal.
 
-`deploy` runs `scripts/deploy.sh`. What it does, and what to do when it stops: `docs/deployment.md`, "Automated deploys". One deploy of the newest tag carries every release that waits on `main`, so never push an older tag, or `--tags`.
+`deploy` runs `scripts/deploy.sh`. What it does, and what to do when it stops: `docs/deployment.md`, "Automated deploys".
 
 ## Step 10: Close out (user-driven, separate from /release)
 
