@@ -258,6 +258,18 @@ def _album_name(title: str, credit: tuple[str, ...]) -> AlbumName:
     return strip_edition_qualifiers(title).lower(), credit
 
 
+def _title_is_reused(title: str, credit: tuple[str, ...]) -> bool:
+    """Whether the artist can have another work with the title.
+
+    The album is named after its artist, or the title is one that artists use
+    again.
+    """
+    plain = strip_edition_qualifiers(title)
+    return _comparable(plain) in {*credit, " and ".join(credit)} or bool(
+        _REUSED_TITLE.search(plain)
+    )
+
+
 def joins_by_name(description: AlbumDescription) -> bool:
     """Whether the album's name can stand for the album.
 
@@ -269,15 +281,12 @@ def joins_by_name(description: AlbumDescription) -> bool:
       version that its title does not mention.
     - It is named after its artist, or its title is one that artists use again.
     """
-    title = strip_edition_qualifiers(description.title)
     return (
         bool(description.credit)
         and description.formats == frozenset({"album"})
         and "compilation" not in description.versions
         and not _unstated_version(description, description.versions)
-        and _comparable(title)
-        not in {*description.credit, " and ".join(description.credit)}
-        and not _REUSED_TITLE.search(title)
+        and not _title_is_reused(description.title, description.credit)
     )
 
 
@@ -400,11 +409,23 @@ _SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
 def _proved(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
     """The albums of one release group whose own tracks are on a release of it.
 
+    A match stores one of the releases that a recording is on, and that can be
+    any compilation. So a title that artists use again proves nothing here
+    either: two different "Greatest Hits" can hold the same recordings.
+
     A single's tracks are on the LP's release too. So an album that a service
     calls a single or an EP counts only when MusicBrainz calls the group so too,
     and no service calls another of these an album.
     """
-    proved = [one for one in group if one.on_its_release]
+    proved = [
+        one
+        for one in group
+        if one.on_its_release
+        and not _title_is_reused(
+            one.album.title,
+            _whole_credit(credit.credited_name for credit in one.album.artists),
+        )
+    ]
     others = [one for one in proved if not one.service_formats & _SHORT_FORMATS]
     group_is_short = all(one.album.album_type in _SHORT_FORMATS for one in group)
     if group_is_short and not any(one.service_formats for one in others):
@@ -527,14 +548,25 @@ def titles_agree(one: str, other: str) -> bool:
     return _comparable(work_title(one)) == _comparable(work_title(other))
 
 
+def _calls_it_otherwise(formats: frozenset[str], group_type: str | None) -> bool:
+    """Whether MusicBrainz has an album where the services have a single, or back."""
+    if not formats:
+        return False
+    if group_type in _SHORT_FORMATS:
+        return not formats & _SHORT_FORMATS
+    return group_type == "album" and formats <= _SHORT_FORMATS
+
+
 def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> bool:
     """Whether the title and the primary credit both name the release group.
 
     Nothing is fuzzy. A title of one of the editions that led to the group
     agrees too. A live, remix or demo group agrees only when the album's title
     says that it is one, and a title that ends in "- EP" or "- Single" agrees
-    only with a group of that type. An album with no single artist never agrees, because
-    compilations share titles.
+    only with a group of that type. A single or EP group never agrees with what
+    the services call an album, nor an album group with what they call a single:
+    the two often share a title. An album with no single artist never agrees,
+    because compilations share titles.
     """
     if description.primary_artist is None or group.primary_credit is None:
         return False
@@ -543,6 +575,8 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
     if _unstated_version(description, group.secondary_types):
         return False
     if _stated_format(description.title) not in {None, group.album_type}:
+        return False
+    if _calls_it_otherwise(description.formats, group.album_type):
         return False
     return any(
         titles_agree(description.title, title)

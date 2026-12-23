@@ -6,6 +6,7 @@ name or a release group, and the join of two of them.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -83,14 +84,22 @@ class AlbumPlacementRepositoryProtocol(Protocol):
         ...
 
     def release_track(
-        self, track_id: UUID, *, left_by: UUID, user_id: str
+        self,
+        track_id: UUID,
+        *,
+        left_by: UUID,
+        mapped_at: datetime | None,
+        user_id: str,
     ) -> Awaitable[None]:
         """Take a track off the album that a service record took away with it.
 
-        ``left_by`` is the connector track that the track was mapped to. The
-        track stays where another of its services puts it. Its album name goes
-        when it is that record's, and no other of its records gives it too:
-        otherwise the name would lead back to the same album.
+        ``left_by`` is the connector track that the track was mapped to, since
+        ``mapped_at``. The track stays where another of its services puts it.
+        Its album name goes when it is that record's, and no other of its
+        records gives it too: otherwise the name would lead back to the same
+        album. A Last.fm play states no album, so its row copies the track's.
+        One first stored after ``mapped_at`` copied the name that is leaving,
+        and does not count.
         """
         ...
 

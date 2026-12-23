@@ -16,6 +16,7 @@ from sqlalchemy import (
     and_,
     cast as sa_cast,
     exists,
+    false,
     func,
     select,
     text,
@@ -461,10 +462,25 @@ class AlbumPlacementRepository:
 
     @db_operation("release_track")
     async def release_track(
-        self, track_id: UUID, *, left_by: UUID, user_id: str
+        self,
+        track_id: UUID,
+        *,
+        left_by: UUID,
+        mapped_at: datetime | None,
+        user_id: str,
     ) -> None:
         """Take a track off the album that a service record took away with it."""
         track = [DBTrack.id == track_id, DBTrack.user_id == user_id]
+        # The keys that the play resolver stores are all that a play states.
+        copied_the_name = (
+            and_(
+                DBConnectorTrack.connector_name == "lastfm",
+                func.jsonb_exists(DBConnectorTrack.raw_metadata, "track_name"),
+                DBConnectorTrack.created_at > mapped_at,
+            )
+            if mapped_at is not None
+            else false()
+        )
         still_named = (
             exists()
             .where(
@@ -473,6 +489,7 @@ class AlbumPlacementRepository:
                 live_only(DBTrackMapping),
                 DBConnectorTrack.id == DBTrackMapping.connector_track_id,
                 func.lower(DBConnectorTrack.album) == func.lower(DBTrack.album),
+                ~copied_the_name,
             )
             .correlate(DBTrack)
         )

@@ -181,6 +181,7 @@ class ConnectorMapping:
     is_primary: bool = False
     # Freshness signal (not evidence): last import re-encounter of this mapping.
     last_seen_at: datetime | None = None
+    created_at: datetime | None = None
     id: UUID = field(factory=uuid7)
 
 
@@ -194,7 +195,6 @@ class LiveMapping(ConnectorMapping):
     would point at rows that do not exist.
     """
 
-    created_at: datetime | None = None
     updated_at: datetime | None = None
 
 

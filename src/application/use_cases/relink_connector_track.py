@@ -95,9 +95,8 @@ class RelinkConnectorTrackUseCase:
             # 6. The record leaves with the album it states
             await replace_tracks(
                 uow,
-                from_track=old_track_id,
+                mapping=mapping,
                 to_track=command.new_track_id,
-                record_id=mapping.connector_track_id,
                 user_id=command.user_id,
             )
 

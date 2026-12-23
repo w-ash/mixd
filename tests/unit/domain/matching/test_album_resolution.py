@@ -287,6 +287,30 @@ class TestReleaseGroupAgreement:
 
         assert _agreeing(_described(title, "Caribou"), *groups) == [agreeing]
 
+    @pytest.mark.parametrize(
+        ("formats", "agreeing"),
+        [
+            (("album",), ["album", "other", "None"]),
+            (("compilation",), ["album", "other", "None"]),
+            (("single",), ["ep", "single", "other", "None"]),
+            (("ep",), ["ep", "single", "other", "None"]),
+            ((), ["album", "ep", "single", "other", "None"]),
+            # The services do not agree, so neither one decides.
+            (("album", "single"), ["album", "ep", "single", "other", "None"]),
+        ],
+        ids=str,
+    )
+    def test_what_the_services_call_it_tells_an_lp_from_its_single(
+        self, formats: tuple[str, ...], agreeing: list[str]
+    ) -> None:
+        groups = [
+            evolve(_group(str(kind), "Swim", "Caribou"), album_type=kind)
+            for kind in ("album", "ep", "single", "other", None)
+        ]
+        described = evolve(_described("Swim", "Caribou"), formats=frozenset(formats))
+
+        assert _agreeing(described, *groups) == agreeing
+
     def test_a_title_that_only_ends_in_the_word_keeps_it(self) -> None:
         group = _group("rg-1", "Swim", "Caribou")
 
@@ -851,23 +875,29 @@ class TestJoiningByReleaseGroup:
         assert bool(joined) is pair.joins
 
     def test_the_release_their_own_tracks_are_on_proves_it(self) -> None:
-        """No name could join these: OKNOTOK, a format nobody states, Weezer."""
+        """No name could join these: OKNOTOK, and a format nobody states."""
         okc = _on(Edition("OK Computer"), proved=True)
         oknotok = _on(Edition("OK Computer OKNOTOK 1997 2017"), proved=True, added=2)
         unknown = _on(Edition("OK Computer", format=None), proved=True, added=3)
         by_name = _on(Edition("OK Computer (Deluxe)"), added=4)
-        weezer = [
-            _on(Edition("Weezer", ("Weezer",)), "rg-blue", proved=True, added=day)
-            for day in (1, 2)
-        ]
-
         # The one that joins by name does so through the first.
-        assert joined_by_release_group([okc, oknotok, unknown, by_name, *weezer]) == {
+        assert joined_by_release_group([okc, oknotok, unknown, by_name]) == {
             oknotok.album.id: okc.album.id,
             unknown.album.id: okc.album.id,
             by_name.album.id: okc.album.id,
-            weezer[1].album.id: weezer[0].album.id,
         }
+
+    @_pairs(
+        tuple(p for p in ALBUM_PAIRS if p.id.startswith(("reused", "blue", "self")))
+    )
+    def test_a_reused_title_is_not_proved_by_a_shared_recording(
+        self, pair: Pair
+    ) -> None:
+        """Two "Greatest Hits" hold the same songs, and a match stores either."""
+        assert not joined_by_release_group([
+            _on(pair.one, proved=True),
+            _on(pair.other, proved=True),
+        ])
 
     @pytest.mark.parametrize(
         ("group", "one", "other", "join"),

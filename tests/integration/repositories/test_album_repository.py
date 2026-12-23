@@ -626,7 +626,7 @@ class TestCreditArtists:
         placement = library.uow.get_album_placement_repository()
         for track_id in track_ids:
             await placement.release_track(
-                track_id, left_by=uuid7(), user_id=library.user_id
+                track_id, left_by=uuid7(), mapped_at=None, user_id=library.user_id
             )
         moved = await library.albums.set_track_albums(
             dict.fromkeys(track_ids, elsewhere.id), user_id=library.user_id
@@ -859,7 +859,9 @@ class TestTenantIsolation:
 
         assert await placement.find_by_titles(["Swim"], user_id=user_id) == []
         assert await placement.find_by_release_groups(["rg-1"], user_id=user_id) == []
-        await placement.release_track(track.id, left_by=uuid7(), user_id=user_id)
+        await placement.release_track(
+            track.id, left_by=uuid7(), mapped_at=None, user_id=user_id
+        )
         await placement.merge({theirs[1].id: theirs[0].id}, user_id=user_id)
         await stranger.albums.set_credits(
             [evolve(theirs[0], artists=[ArtistCredit("Mine")])], user_id=user_id

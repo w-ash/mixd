@@ -11,7 +11,7 @@ with the tracks that only name an album, when more albums can be told by name.
 
 **Correct.** An album credited by a guess, from the user's own tracks on it,
 takes the credit that its primary edition states. That comes before the search,
-which needs the right artist.
+which needs the right artist, and the format to tell an LP from its single.
 
 **Identify.** A track matched by its ISRC stores the MusicBrainz release it is
 on. When several of the album's tracks are on one that has the album's title,
@@ -34,12 +34,18 @@ against it: see ``joined_by_release_group``. Those that stay apart keep the
 identity, and only the first maps it.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence, Set as AbstractSet
+from collections.abc import (
+    Awaitable,
+    Iterator,
+    Mapping,
+    Sequence,
+    Set as AbstractSet,
+)
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar, Final
 from uuid import UUID
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from src.application.connector_protocols import AlbumPayloadConnector
 from src.application.use_cases._shared.album_placement import (
@@ -73,6 +79,7 @@ from src.domain.matching.album_enrichment import (
     ReleaseGroup,
 )
 from src.domain.matching.album_resolution import (
+    AlbumDescription,
     agreeing_release_groups,
     describe_album,
     joined_by_release_group,
@@ -187,8 +194,10 @@ class _AlbumRecipe:
     )
     # The stored release that led to an album's release group.
     _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
-    # What Spotify said about the window in progress.
-    _payloads: Sequence[AlbumPayload] = field(init=False, default=())
+    # What Spotify said about the window in progress, by album identifier.
+    _payloads: Mapping[str, AlbumPayload] = field(
+        init=False, factory=dict[str, AlbumPayload]
+    )
     # The window's albums whose stored credit is not the one they are given.
     _corrected: Mapping[UUID, Album] = field(init=False, factory=dict[UUID, Album])
     # The window's albums that Spotify did not answer for, and their mark.
@@ -218,7 +227,7 @@ class _AlbumRecipe:
 
     async def search(self, entity: Album) -> Sequence[ReleaseGroup]:
         """The group of the release its tracks are on, else the search hits."""
-        described = describe_album(entity)
+        described = self._described(entity)
         if described.primary_artist is None:
             return ()
         if (stored := self._stored_release(entity)) is not None:
@@ -238,7 +247,7 @@ class _AlbumRecipe:
 
     def agree(self, entity: Album, hit: ReleaseGroup) -> AlbumEvidence | None:
         """Evidence when the group's title and primary credit are the album's."""
-        if not agreeing_release_groups(describe_album(entity), [hit]):
+        if not agreeing_release_groups(self._described(entity), [hit]):
             return None
         return calculate_album_confidence(
             "release_group" if entity.id in self._releases else "stripped_title"
@@ -249,7 +258,7 @@ class _AlbumRecipe:
 
         An album can be on several.
         """
-        self._payloads = ()
+        self._payloads = {}
         self._corrected = {}
         on_spotify = [
             (album.id, edition.record.connector_album_identifier)
@@ -272,11 +281,10 @@ class _AlbumRecipe:
             for album_id, identifier in on_spotify
             if identifier in payloads.unanswered
         }
-        self._payloads = list(payloads.found.values())
+        self._payloads = payloads.found
         self.editions_read += len(payloads.found)
         prepared = [
-            with_stated_credit(album, self._stated_credit(album, payloads))
-            for album in window
+            with_stated_credit(album, self._stated_credit(album)) for album in window
         ]
         self._corrected = {
             after.id: after
@@ -290,19 +298,41 @@ class _AlbumRecipe:
             else (),
         )
 
-    def _stated_credit(
-        self, album: Album, payloads: AlbumPayloads
-    ) -> Sequence[ConnectorArtistCredit]:
-        """What the primary edition with the most of its tracks says it is by."""
+    def _service_editions(self, album: Album) -> Iterator[tuple[ConnectorAlbum, bool]]:
+        """The album's service editions, as Spotify has just stated them.
+
+        The one with the most of its tracks first, with whether it is primary.
+        """
         for edition in self._editions.get(album.id, ()):
             record = edition.record
-            if record.connector_name == SPOTIFY_CONNECTOR and (
-                payload := payloads.found.get(record.connector_album_identifier)
-            ):
-                record = payload.record
-            if edition.is_primary and record.artists:
-                return record.artists
-        return ()
+            if record.connector_name == MUSICBRAINZ:
+                continue
+            if record.connector_name == SPOTIFY_CONNECTOR:
+                payload = self._payloads.get(record.connector_album_identifier)
+                record = payload.record if payload else record
+            yield record, edition.is_primary
+
+    def _described(self, album: Album) -> AlbumDescription:
+        """The album as MusicBrainz is asked about it, with its services' formats."""
+        return evolve(
+            describe_album(album),
+            formats=frozenset(
+                record.format
+                for record, _ in self._service_editions(album)
+                if record.format
+            ),
+        )
+
+    def _stated_credit(self, album: Album) -> Sequence[ConnectorArtistCredit]:
+        """What the primary edition with the most of its tracks says it is by."""
+        return next(
+            (
+                record.artists
+                for record, is_primary in self._service_editions(album)
+                if is_primary and record.artists
+            ),
+            (),
+        )
 
     def preview(self, identified: Sequence[Identified[Album, ReleaseGroup]]) -> int:
         """Every identified album claims its release group."""
@@ -331,7 +361,7 @@ class _AlbumRecipe:
         groups = await self._write_release_groups(identified)
         if self._payloads:
             placed = await self.tracks.store_album_payloads(
-                SPOTIFY_CONNECTOR, self._payloads
+                SPOTIFY_CONNECTOR, list(self._payloads.values())
             )
         window = [*(found.entity.id for found in identified), *unresolved]
         # An earlier window, or another run, can have joined one of them.

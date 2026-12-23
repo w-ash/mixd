@@ -49,6 +49,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
     TrackMapping,
+    ensure_utc,
 )
 from src.domain.entities.album import album_placement
 from src.domain.entities.artist import ConnectorArtist
@@ -396,6 +397,7 @@ class TrackMappingMapper(BaseModelMapper[DBTrackMapping, TrackMapping]):
             origin=origin,
             is_primary=db_model.is_primary,
             last_seen_at=db_model.last_seen_at,
+            created_at=ensure_utc(db_model.created_at),
             superseded_by_id=db_model.superseded_by_id,
             superseded_at=db_model.superseded_at,
             supersession_reason=cast(

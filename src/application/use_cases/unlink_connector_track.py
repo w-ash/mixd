@@ -95,9 +95,8 @@ class UnlinkConnectorTrackUseCase:
             # 5. The record leaves with the album it states
             await replace_tracks(
                 uow,
-                from_track=old_track_id,
+                mapping=mapping,
                 to_track=orphan_track_id,
-                record_id=mapping.connector_track_id,
                 user_id=command.user_id,
             )
 

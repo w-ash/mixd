@@ -16,6 +16,7 @@ from src.application.use_cases._shared.batch_commit import commit_batch
 from src.config import create_matching_config, get_logger
 from src.domain.entities.album import album_placement
 from src.domain.entities.track import Track
+from src.domain.entities.track_mapping import TrackMapping
 from src.domain.matching.album_resolution import AlbumSource, NamedTracks
 from src.domain.repositories.album_placement import UnplacedTrack
 from src.domain.repositories.errors import is_transient_contention
@@ -62,21 +63,25 @@ async def place_library_tracks_by_name(uow: UnitOfWorkProtocol, *, user_id: str)
 async def replace_tracks(
     uow: UnitOfWorkProtocol,
     *,
-    from_track: UUID,
     to_track: UUID | None,
-    record_id: UUID,
+    mapping: TrackMapping,
     user_id: str,
 ) -> None:
-    """Decide the albums of two tracks again after a mapping moved between them.
+    """Decide the albums of two tracks again after a mapping left one of them.
 
-    ``record_id`` is the connector track of that mapping. The first track leaves
+    ``mapping`` is as it was before. The track that had it leaves
     the album that the record put it on or named, unless another of its services
     does so too. Then each of them that is on no album is placed. Runs in the
     caller's transaction, which holds the ingest lock.
     """
     placement = uow.get_album_placement_repository()
-    await placement.release_track(from_track, left_by=record_id, user_id=user_id)
-    track_ids = [from_track, *([to_track] if to_track else ())]
+    await placement.release_track(
+        mapping.track_id,
+        left_by=mapping.connector_track_id,
+        mapped_at=mapping.created_at,
+        user_id=user_id,
+    )
+    track_ids = [mapping.track_id, *([to_track] if to_track else ())]
     _ = await placement.link_stored_albums(user_id=user_id, track_ids=track_ids)
     unplaced = await placement.list_unplaced_tracks(
         user_id=user_id, track_ids=track_ids

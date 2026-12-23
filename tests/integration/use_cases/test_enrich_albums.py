@@ -41,21 +41,25 @@ from tests.fixtures import TEST_USER_ID, make_connector_track
 
 
 class FakeMusicBrainz:
-    """One release group, and a record of what was asked."""
+    """One release group, and a record of what was asked.
+
+    ``others`` are more groups that a search finds.
+    """
 
     def __init__(self, group: ReleaseGroup) -> None:
         self.group = group
+        self.others: list[ReleaseGroup] = []
         self.asked: list[str] = []
 
     async def search_release_groups(
         self, title: str, artist: str
     ) -> list[ReleaseGroup]:
         self.asked.append(f"search {title} by {artist}")
-        return [self.group]
+        return [self.group, *self.others]
 
     async def lookup_release_group(self, mbid: str) -> ReleaseGroup:
         self.asked.append(f"group {mbid}")
-        return self.group
+        return next(g for g in (self.group, *self.others) if g.mbid == mbid)
 
     async def lookup_release(self, mbid: str) -> Release:
         self.asked.append(f"release {mbid}")
@@ -234,7 +238,13 @@ async def test_a_stored_release_identifies_without_a_search(
 async def test_an_older_librarys_editions_become_the_oldest_album(
     db_session, shelf, monkeypatch
 ):
-    """No format was stored, so only this run can tell that they are albums."""
+    """No format was stored, so only this run can tell that they are albums.
+
+    MusicBrainz has the single of the title track too, under the same name. The
+    run asks Spotify first, so it knows which of the two groups is meant.
+    """
+    single = evolve(shelf.group, mbid=str(uuid7()), album_type="single")
+    shelf.musicbrainz.others = [single]
     plain, deluxe, tidal = (f"al-{uuid7()}" for _ in range(3))
     first = await shelf.imports("Sun", plain, "Swim")
     second = await shelf.imports("Kaili", deluxe, "Swim (Deluxe Edition)")
@@ -255,6 +265,7 @@ async def test_an_older_librarys_editions_become_the_oldest_album(
 
     result = await shelf.enrich(spotify, monkeypatch)
 
+    assert result.summary_metrics.get("ambiguous") == 0
     assert result.summary_metrics.get("joined") == 2
     assert result.summary_metrics.get("shared_mbid") == 0
     assert not result.is_failure
@@ -325,26 +336,24 @@ async def test_the_release_their_tracks_are_on_joins_what_no_name_can(
     assert [album.id for album in await shelf.albums()] == [kept]
 
 
-async def test_a_single_keeps_its_page_beside_the_album(db_session, shelf, monkeypatch):
-    """MusicBrainz knows only the LP, so the single ends on the LP's group."""
+@pytest.mark.parametrize("has_single", [True, False])
+async def test_a_single_keeps_its_page_and_its_own_group(
+    db_session, shelf, monkeypatch, has_single
+):
     for title, album_type in (("Sun", "album"), ("Kaili", "single")):
         _ = await shelf.imports(
             title, f"al-{uuid7()}", "Swim", album_metadata={"album_type": album_type}
         )
+    single = evolve(shelf.group, mbid=str(uuid7()), album_type="single")
+    shelf.musicbrainz.others = [single] if has_single else []
 
     result = await shelf.enrich(FakeSpotify(), monkeypatch)
 
-    albums = await shelf.albums()
-    assert [album.release_group_mbid for album in albums] == [shelf.group.mbid] * 2
+    assert [album.release_group_mbid for album in await shelf.albums()] == [
+        shelf.group.mbid,
+        single.mbid if has_single else None,
+    ]
     assert result.summary_metrics.get("joined") == 0
-    assert result.summary_metrics.get("shared_mbid") == 1
-    held = await db_session.scalars(
-        select(DBAlbumMapping.album_id).where(
-            DBAlbumMapping.user_id == shelf.user_id,
-            DBAlbumMapping.connector_name == "musicbrainz",
-        )
-    )
-    assert list(held) == [albums[0].id]
 
 
 async def test_the_edition_states_who_a_compilation_is_by(

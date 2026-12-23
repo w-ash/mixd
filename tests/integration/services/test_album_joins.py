@@ -346,3 +346,51 @@ class TestAMappingThatMoves:
         assert shelves == {
             frozenset({"Airbag", "Airbag (Last.fm)", "Lucky", "Idioteque"})
         }
+
+    @pytest.mark.parametrize("play_came_first", [False, True])
+    async def test_a_play_that_only_copied_the_name_does_not_keep_it(
+        self, db_session: AsyncSession, play_came_first: bool
+    ):
+        """The resolver stores a play with the track's own album name.
+
+        The name is the play's own only when its record made the track.
+        """
+        mapping, holder, _ = await self._library(db_session)
+        uow = get_unit_of_work(db_session)
+        _ = await uow.get_connector_repository().map_track_to_connector(
+            await uow.get_track_repository().get_track_by_id(
+                holder, user_id=TEST_USER_ID
+            ),
+            "lastfm",
+            f"play-{uuid7()}",
+            match_method="lastfm_import",
+            confidence=90,
+            metadata={"artist_name": "Radiohead", "track_name": "Airbag"},
+        )
+        if play_came_first:
+            _ = await db_session.execute(
+                sa.text(
+                    "UPDATE connector_tracks SET created_at = now() - interval '1 day' "
+                    "WHERE raw_metadata ? 'track_name'"
+                )
+            )
+        db_session.expire_all()
+
+        _ = await UnlinkConnectorTrackUseCase().execute(
+            UnlinkConnectorTrackCommand(
+                user_id=TEST_USER_ID, mapping_id=mapping, current_track_id=holder
+            ),
+            get_unit_of_work(db_session),
+        )
+
+        named, placed = (
+            await db_session.execute(
+                sa.text(
+                    "SELECT album, album_id IS NOT NULL FROM tracks WHERE id = :id"
+                ),
+                {"id": holder},
+            )
+        ).one()
+        assert (named, placed) == (
+            ("OK Computer", True) if play_came_first else (None, False)
+        )
