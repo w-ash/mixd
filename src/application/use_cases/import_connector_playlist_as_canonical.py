@@ -50,7 +50,7 @@ from src.config import get_logger
 from src.config.constants import SubOperationOutcome
 from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist_link import PlaylistLink, SyncDirection, SyncStatus
+from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.entities.progress import (
     OperationStatus,
     ProgressEmitter,
@@ -452,18 +452,16 @@ class ImportConnectorPlaylistsAsCanonicalUseCase:
             commit=False,
         )
 
+        # Saving the canonical recorded its link; only the direction is missing.
         link_repo = uow.get_playlist_link_repository()
-        await link_repo.create_link(
-            PlaylistLink(
-                playlist_id=upsert_result.playlist.id,
-                connector_name=command.connector_name,
-                connector_playlist_identifier=cid,
-                connector_playlist_name=cp.name,
-                sync_direction=command.sync_direction,
-                sync_status=SyncStatus.NEVER_SYNCED,
-            ),
-            user_id=command.user_id,
-        )
+        [link] = [
+            link
+            for link in await link_repo.get_links_for_playlist(
+                upsert_result.playlist.id
+            )
+            if link.connector_name == command.connector_name
+        ]
+        _ = await link_repo.update_link_direction(link.id, command.sync_direction)
         # Atomic per item: canonical + link land together (or not at all).
         # ``commit_batch`` (not ``commit``) is the incremental-commit primitive for a
         # batch loop, matching ``sync_likes`` / ``play_import_orchestrator``. Per-item

@@ -39,6 +39,22 @@ from tests.fixtures import (
 )
 
 
+def _uow(**kwargs):
+    """Saving a canonical playlist records its link, so every one has a link."""
+    uow, connector = make_mock_uow_with_connector(**kwargs)
+    uow.get_playlist_link_repository().get_links_for_playlist.side_effect = (
+        lambda playlist_id: [
+            PlaylistLink(
+                id=playlist_id,
+                playlist_id=playlist_id,
+                connector_name="spotify",
+                connector_playlist_identifier="any",
+            )
+        ]
+    )
+    return uow, connector
+
+
 def _cp(identifier: str, name: str = "Chill", snapshot_id: str | None = "snap"):
     return make_connector_playlist(
         connector_playlist_identifier=identifier,
@@ -105,7 +121,7 @@ class TestReimportRoutesThroughEngine:
     async def test_linked_reimport_noop_is_skipped_unchanged(self) -> None:
         """A re-import whose engine diff is a no-op lands in skipped_unchanged —
         based on a REAL fresh diff, and still commits the refreshed base."""
-        uow, _ = make_mock_uow_with_connector()
+        uow, _ = _uow()
         uow.get_playlist_link_repository().list_by_user_connector.return_value = [
             _link("sp1")
         ]
@@ -131,7 +147,7 @@ class TestReimportRoutesThroughEngine:
 
     async def test_linked_reimport_reconciles_as_update(self) -> None:
         """A re-import with a real diff lands in succeeded as an update."""
-        uow, _ = make_mock_uow_with_connector()
+        uow, _ = _uow()
         uow.get_playlist_link_repository().list_by_user_connector.return_value = [
             _link("sp1")
         ]
@@ -167,7 +183,7 @@ class TestReimportRoutesThroughEngine:
     async def test_reimport_failure_isolated_from_first_import(self) -> None:
         """One link's engine failure is captured; a sibling new import still lands."""
         cp = _cp("new1", name="Fresh")
-        uow, connector = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, connector = _uow(get_playlist_return=cp)
         uow.get_playlist_link_repository().list_by_user_connector.return_value = [
             _link("sp1")
         ]
@@ -197,7 +213,7 @@ class TestReimportRoutesThroughEngine:
         get_current_connector_playlists always returns the playlist data,
         so the canonical-upsert loop runs for every resolved id.
         """
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         uow.get_playlist_link_repository().list_by_user_connector.return_value = []
         uow.get_connector_playlist_repository().find_by_identifiers.return_value = [
             _cp("sp1", name="Chill", snapshot_id="cached-snap"),
@@ -213,13 +229,11 @@ class TestReimportRoutesThroughEngine:
         assert list(result.skipped_unchanged) == []
         assert len(result.failed) == 0
 
-        link_repo = uow.get_playlist_link_repository()
-        assert link_repo.create_link.await_count == 3
-        created_ids = [
-            c.args[0].connector_playlist_identifier
-            for c in link_repo.create_link.await_args_list
+        assert [o.connector_playlist_identifier for o in result.succeeded] == [
+            "sp1",
+            "sp2",
+            "sp3",
         ]
-        assert created_ids == ["sp1", "sp2", "sp3"]
         uow.commit_batch.assert_awaited()
 
 
@@ -233,7 +247,7 @@ class TestForce:
     async def test_force_bypasses_cache_for_first_import(self) -> None:
         """No link + fresh cache + force=True → fetch fresh from the connector."""
         cp = _cp("sp1", snapshot_id="fresh")
-        uow, connector = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, connector = _uow(get_playlist_return=cp)
         uow.get_connector_playlist_repository().find_by_identifiers.return_value = [
             _cp("sp1", snapshot_id="cached-snap")
         ]
@@ -247,7 +261,7 @@ class TestForce:
 
     async def test_no_force_uses_fresh_cache_for_first_import(self) -> None:
         """No link + fresh cache + force=False → use cache (no network), still create."""
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         uow.get_connector_playlist_repository().find_by_identifiers.return_value = [
             _cp("sp1", snapshot_id="cached-snap")
         ]
@@ -257,13 +271,12 @@ class TestForce:
 
         connector.get_playlist.assert_not_called()
         assert len(result.succeeded) == 1
-        uow.get_playlist_link_repository().create_link.assert_awaited_once()
 
 
 class TestCreatePath:
-    async def test_new_playlist_creates_canonical_and_link(self) -> None:
+    async def test_new_playlist_sets_the_direction_of_its_link(self) -> None:
         cp = _cp("sp1", name="Chill")
-        uow, connector = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, connector = _uow(get_playlist_return=cp)
 
         with patch(_UPSERT_PATCH, new=AsyncMock(return_value=_create_result("Chill"))):
             result = await _use_case().execute(_cmd(["sp1"]), uow)
@@ -274,23 +287,20 @@ class TestCreatePath:
         assert outcome.connector_playlist_identifier == "sp1"
         assert outcome.resolved == 1
 
-        link_repo = uow.get_playlist_link_repository()
-        link_repo.create_link.assert_awaited_once()
-        link = link_repo.create_link.call_args.args[0]
-        assert link.connector_name == "spotify"
-        assert link.connector_playlist_identifier == "sp1"
-        assert link.sync_direction == SyncDirection.PULL
+        uow.get_playlist_link_repository().update_link_direction.assert_awaited_once_with(
+            outcome.canonical_playlist_id, SyncDirection.PULL
+        )
 
         # Canonical + link commit together, per item.
         uow.commit_batch.assert_awaited()
 
 
 class TestUpdatePath:
-    async def test_existing_canonical_without_link_creates_link_and_updates(
+    async def test_existing_canonical_is_updated(
         self,
     ) -> None:
         cp = _cp("sp1", snapshot_id="fresh")
-        uow, connector = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, connector = _uow(get_playlist_return=cp)
         uow.get_connector_playlist_repository().find_by_identifiers.return_value = [
             _cp("sp1", snapshot_id=None)
         ]
@@ -300,33 +310,30 @@ class TestUpdatePath:
 
         connector.get_playlist.assert_awaited_once()
         assert len(result.succeeded) == 1
-        uow.get_playlist_link_repository().create_link.assert_awaited_once()
         uow.commit_batch.assert_awaited()
 
 
-class TestPerItemLinkCreation:
-    async def test_two_new_playlists_create_one_link_each(self) -> None:
+class TestPerItemCommit:
+    async def test_two_new_playlists_commit_one_by_one(self) -> None:
         cp1 = _cp("sp1", name="A")
         cp2 = _cp("sp2", name="B")
 
         async def fake_get_playlist(pid: str, **_kwargs):
             return cp1 if pid == "sp1" else cp2
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         with patch(_UPSERT_PATCH, new=AsyncMock(return_value=_create_result())):
             result = await _use_case().execute(_cmd(["sp1", "sp2"]), uow)
 
         assert len(result.succeeded) == 2
-        # One link created per item — per-item atomic, not a single batch.
-        link_repo = uow.get_playlist_link_repository()
-        assert link_repo.create_link.await_count == 2
-        created_ids = [
-            c.args[0].connector_playlist_identifier
-            for c in link_repo.create_link.await_args_list
+        assert [o.connector_playlist_identifier for o in result.succeeded] == [
+            "sp1",
+            "sp2",
         ]
-        assert created_ids == ["sp1", "sp2"]
+        # The cache, then each item in its own transaction.
+        assert uow.commit_batch.await_count == 3
 
 
 class TestFailureIsolation:
@@ -336,7 +343,7 @@ class TestFailureIsolation:
                 raise RuntimeError("404 on bad")
             return _cp(pid)
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         with patch(_UPSERT_PATCH, new=AsyncMock(return_value=_create_result())):
@@ -349,7 +356,7 @@ class TestFailureIsolation:
 
     async def test_canonical_upsert_failure_captured(self) -> None:
         cp = _cp("sp1")
-        uow, _ = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, _ = _uow(get_playlist_return=cp)
 
         async def bad_upsert(*args, **kwargs):
             raise RuntimeError("canonical blew up")
@@ -362,7 +369,7 @@ class TestFailureIsolation:
         assert "canonical blew up" in result.failed[0].message
         # Upsert failed before the link existed; the item rolled back its own work
         # so nothing half-written lands.
-        uow.get_playlist_link_repository().create_link.assert_not_called()
+        uow.get_playlist_link_repository().update_link_direction.assert_not_called()
         uow.rollback.assert_awaited()
 
 
@@ -378,14 +385,14 @@ class TestPerItemAtomicity:
         async def fake_get_playlist(pid: str, **_kwargs):
             return cp1 if pid == "sp1" else cp2
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
-        # Item A's link lands; item B's create_link fails *after* A committed —
+        # Item A's link lands; item B's link update fails *after* A committed —
         # the "fails after a prior item's commit" path the rearchitecture targets.
         link_repo = uow.get_playlist_link_repository()
-        link_repo.create_link = AsyncMock(
-            side_effect=[None, RuntimeError("link insert failed")]
+        link_repo.update_link_direction = AsyncMock(
+            side_effect=[None, RuntimeError("link update failed")]
         )
 
         with patch(_UPSERT_PATCH, new=AsyncMock(return_value=_create_result())):
@@ -403,7 +410,7 @@ class TestPerItemAtomicity:
         as failed: the item is durable, so it stays in succeeded only (not in both
         succeeded and failed), and the committed item is never rolled back."""
         cp = _cp("sp1", name="A")
-        uow, _ = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, _ = _uow(get_playlist_return=cp)
 
         # The post-commit terminal emission blows up (e.g. SSE/broker hiccup).
         emit_boom = AsyncMock(side_effect=RuntimeError("SSE broker down"))
@@ -428,7 +435,7 @@ class TestPerItemAtomicity:
         batch: the failure is already recorded, so execute returns a partial result
         instead of letting the emit error escape past _complete_top_op/_record_issues."""
         cp = _cp("sp1", name="A")
-        uow, _ = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, _ = _uow(get_playlist_return=cp)
 
         async def bad_upsert(*args: object, **kwargs: object):
             raise RuntimeError("canonical blew up")
@@ -454,7 +461,7 @@ class TestPerItemAtomicity:
 class TestConnectorThreading:
     async def test_connector_name_resolves_to_provider(self) -> None:
         cp = _cp("sp1")
-        uow, _ = make_mock_uow_with_connector(get_playlist_return=cp)
+        uow, _ = _uow(get_playlist_return=cp)
 
         with patch(_UPSERT_PATCH, new=AsyncMock(return_value=_create_result())):
             _ = await _use_case().execute(_cmd(["sp1"]), uow)
@@ -464,7 +471,7 @@ class TestConnectorThreading:
 
 class TestNoWork:
     async def test_empty_ids_empty_result(self) -> None:
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
 
         with patch(_UPSERT_PATCH, new=AsyncMock()) as upsert_mock:
             result = await _use_case().execute(_cmd([]), uow)
@@ -495,7 +502,7 @@ class TestProgressEmission:
         async def fake_get_playlist(pid: str, **_kwargs):
             return cp1 if pid == "sp1" else cp2
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         emitter = AsyncMock()
@@ -550,7 +557,7 @@ class TestProgressEmission:
                 raise RuntimeError("404 on bad")
             return _cp(pid)
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         emitter = AsyncMock()
@@ -590,7 +597,7 @@ class TestRunIssueRecording:
         async def fake_get_playlist(pid: str, **_kwargs):
             raise RuntimeError("boom")
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
         run_id = uuid7()
 
@@ -610,7 +617,7 @@ class TestRunIssueRecording:
         async def fake_get_playlist(pid: str, **_kwargs):
             raise RuntimeError(f"boom {pid}")
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         with patch(_ISSUE_PATCH, new=AsyncMock()) as issue_mock:
@@ -631,7 +638,7 @@ class TestRunIssueRecording:
         async def fake_get_playlist(pid: str, **_kwargs):
             raise RuntimeError("boom")
 
-        uow, connector = make_mock_uow_with_connector()
+        uow, connector = _uow()
         connector.get_playlist.side_effect = fake_get_playlist
 
         with patch(_ISSUE_PATCH, new=AsyncMock()) as issue_mock:
