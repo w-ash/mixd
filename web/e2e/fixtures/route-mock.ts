@@ -155,8 +155,9 @@ function fulfill(
  *    `status >= 500`, and those retries keep the page from settling.
  *
  * Returns `idle`, which waits until the page has started and finished no request
- * for 500 ms. Unlike `networkidle`, it ignores the calls that a mock holds open,
- * so it also settles a loading state. `unmocked` lists the calls that found no
+ * for 500 ms, and its scripts are idle too: a slow machine can render for longer
+ * than that before the next request. Unlike `networkidle`, it ignores the calls
+ * that a mock holds open, so it also settles a loading state. `unmocked` lists the calls that found no
  * mock, so far.
  */
 export async function installApi(page: Page, mocks: ApiMocks) {
@@ -194,9 +195,16 @@ export async function installApi(page: Page, mocks: ApiMocks) {
   return {
     unmocked,
     idle: async () => {
-      while (inFlight.size > 0 || Date.now() - quietSince < 500) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      let settledAt: number;
+      do {
+        while (inFlight.size > 0 || Date.now() - quietSince < 500) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        settledAt = quietSince;
+        await page.evaluate(
+          () => new Promise((resolve) => requestIdleCallback(resolve)),
+        );
+      } while (inFlight.size > 0 || quietSince !== settledAt);
     },
   };
 }

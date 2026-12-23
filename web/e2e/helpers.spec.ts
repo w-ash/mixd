@@ -94,3 +94,24 @@ test("openPage fails on an API call that has no mock", async ({ page }) => {
     openPage(page, { path: "/settings/tags", theme: "dark", mocks: {} }),
   ).rejects.toThrow(/GET \/tags/);
 });
+
+test("openPage waits for a request that follows slow rendering", async ({
+  page,
+}) => {
+  // The clock is fixed, so an event's own timestamp measures the time.
+  const body = `<script>
+    setTimeout(() => {
+      const now = () => new Event("tick").timeStamp;
+      const end = now() + 1500;
+      while (now() < end);
+      fetch("/api/v1/tags");
+    }, 50);
+  </script>`;
+  await page.route("**/slow", (route) =>
+    route.fulfill({ contentType: "text/html", body }),
+  );
+
+  await expect(
+    openPage(page, { path: "/slow", theme: "dark", mocks: {} }),
+  ).rejects.toThrow(/GET \/tags/);
+});
