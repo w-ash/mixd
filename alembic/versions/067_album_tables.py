@@ -26,6 +26,10 @@ domain sets.
 needs the pg_trgm extension. It is listed in ``_MIGRATION_ONLY_INDEXES`` in the
 schema gate.
 
+A statement here can wait for an import that is running, and every reader of
+``tracks`` then waits behind it. ``lock_timeout`` ends that after a few seconds:
+the migration fails, changes nothing, and can be run again.
+
 Plain DDL, no ``CONCURRENTLY``: the release command runs over the Neon pooler
 URL, where ``autocommit_block`` cannot run (see 049 and 051).
 
@@ -126,12 +130,6 @@ def _create_albums() -> None:
     op.create_index("ix_albums_user_title", "albums", ["user_id", "title"])
     op.create_index("ix_albums_user_enriched_at", "albums", ["user_id", "enriched_at"])
     op.create_index("ix_albums_release_group_mbid", "albums", ["release_group_mbid"])
-    op.create_index(
-        "ix_albums_secondary_types",
-        "albums",
-        ["secondary_types"],
-        postgresql_using="gin",
-    )
     op.execute(sa.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
     op.execute(
         sa.text(
@@ -309,21 +307,9 @@ def _create_connector_album_artists() -> None:
 
 
 def _add_track_columns() -> None:
-    op.add_column(
-        "tracks", sa.Column("album_id", postgresql.UUID(as_uuid=True), nullable=True)
-    )
-    # RESTRICT, as the keys to ``tracks`` since 065: a session that a policy
-    # filters cannot see another user's track, and SET NULL would clear its link.
-    op.create_foreign_key(
-        op.f("fk_tracks_album_id_albums"),
-        "tracks",
-        "albums",
-        ["album_id"],
-        ["id"],
-        ondelete="RESTRICT",
-    )
-    op.create_index("ix_tracks_user_album", "tracks", ["user_id", "album_id"])
-
+    # Both at once, in the order that an import writes them. A read waits
+    # behind this statement, so the lock timeout is what bounds that wait.
+    op.execute(sa.text("LOCK TABLE connector_tracks, tracks IN ACCESS EXCLUSIVE MODE"))
     op.add_column(
         "connector_tracks",
         sa.Column("connector_album_id", postgresql.UUID(as_uuid=True), nullable=True),
@@ -348,8 +334,29 @@ def _add_track_columns() -> None:
         ["connector_album_id", "disc_number", "track_number"],
     )
 
+    op.add_column(
+        "tracks", sa.Column("album_id", postgresql.UUID(as_uuid=True), nullable=True)
+    )
+    # RESTRICT, as the keys to ``tracks`` since 065: a session that a policy
+    # filters cannot see another user's track, and SET NULL would clear its link.
+    op.create_foreign_key(
+        op.f("fk_tracks_album_id_albums"),
+        "tracks",
+        "albums",
+        ["album_id"],
+        ["id"],
+        ondelete="RESTRICT",
+    )
+    op.create_index("ix_tracks_user_album", "tracks", ["user_id", "album_id"])
+
+
+def _fail_fast() -> None:
+    """Give up on a lock that an import holds. Nothing is kept, so run it again."""
+    op.execute(sa.text("SET LOCAL lock_timeout = '5s'"))
+
 
 def upgrade() -> None:
+    _fail_fast()
     _create_albums()
     _create_connector_albums()
     _create_album_mappings()
@@ -365,6 +372,8 @@ def downgrade() -> None:
     policies and indexes with their tables. The pg_trgm extension stays:
     other indexes use it.
     """
+    _fail_fast()
+    op.execute(sa.text("LOCK TABLE connector_tracks, tracks IN ACCESS EXCLUSIVE MODE"))
     for column in ("track_number", "disc_number", "connector_album_id"):
         op.drop_column("connector_tracks", column)
     op.drop_column("tracks", "album_id")

@@ -227,3 +227,27 @@ def test_the_backfill_fails_for_an_owner_that_the_policies_filter(
         ("Lithium", "Nevermind", "Nirvana", "Nevermind (Remastered)")
     ]
     admin.dispose()
+
+
+def test_the_tables_migration_gives_up_on_a_running_import(
+    migration_db: str,
+) -> None:
+    """While it waits, every read of ``tracks`` waits behind it."""
+    cfg = alembic_config()
+    command.upgrade(cfg, _PRE)
+    engine = sa.create_engine(migration_db)
+    with engine.connect() as an_import:
+        _seed(an_import)
+        with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
+            command.upgrade(cfg, _TABLES)
+        an_import.commit()
+
+    assert _names(engine, "SELECT version_num FROM alembic_version") == {_PRE}
+    assert not _ALBUM_TABLES & _tables(engine)
+
+    command.upgrade(cfg, _HEAD)
+
+    assert _library(engine) == [
+        ("Lithium", "Nevermind", "Nirvana", "Nevermind (Remastered)")
+    ]
+    engine.dispose()

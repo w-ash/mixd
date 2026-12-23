@@ -89,12 +89,6 @@ class DBAlbum(BaseEntity):
         Index("ix_albums_user_enriched_at", "user_id", "enriched_at"),
         # Non-unique by design: the MBID is a reference, not a key.
         Index("ix_albums_release_group_mbid", "release_group_mbid"),
-        # Serves the containment test the type filter uses.
-        Index(
-            "ix_albums_secondary_types",
-            "secondary_types",
-            postgresql_using="gin",
-        ),
     )
 
 
