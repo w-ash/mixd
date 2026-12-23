@@ -7,8 +7,6 @@ and that running the same pass again changes nothing, because the artist is
 no longer a candidate.
 """
 
-from uuid import uuid7
-
 from sqlalchemy import func, select
 
 from src.application.use_cases.enrich_artists import (
@@ -240,12 +238,11 @@ class TestWindows:
         self, db_session, captured_sql
     ):
         async def statements_for(artists: int) -> int:
-            user_id = f"enrich-{uuid7()}"
             for i in range(artists):
-                _ = await seed_artist(db_session, user_id, f"{user_id}-{i}")
+                _ = await seed_artist(db_session, TEST_USER_ID, f"{i} of {artists}")
             captured_sql.clear()
             _ = await EnrichArtistsUseCase(provider=KnowsEveryArtist()).execute(
-                EnrichArtistsCommand(user_id=user_id), get_unit_of_work(db_session)
+                EnrichArtistsCommand(user_id=TEST_USER_ID), get_unit_of_work(db_session)
             )
             return len(captured_sql)
 
@@ -254,10 +251,9 @@ class TestWindows:
     async def test_a_window_that_fails_to_write_is_reported_and_done_by_a_rerun(
         self, db_session, monkeypatch
     ):
-        user_id = f"enrich-{uuid7()}"
+        user_id = TEST_USER_ID
         artists = [
-            await seed_artist(db_session, user_id, f"{user_id}-{i:02}")
-            for i in range(27)
+            await seed_artist(db_session, user_id, f"Artist {i:02}") for i in range(27)
         ]
         await db_session.commit()
         real_claim = MappingRepository.claim_mappings

@@ -46,7 +46,7 @@ from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.infrastructure.services.track_merge_service import TrackMergeService
 from tests.fixtures import TEST_USER_ID, make_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_track, seed_db_track
-from tests.fixtures.tenants import PREDICATE, as_owner
+from tests.fixtures.tenants import PREDICATE, RUNS_AS_OWNER, as_owner
 
 
 class TestTrackMergeServiceIntegration:
@@ -126,7 +126,12 @@ class TestTrackMergeServiceIntegration:
             (None, TEST_USER_ID, "loser's"),
             ("winner's", TEST_USER_ID, "winner's"),
             # The repair scripts merge across tenants: an album stays its user's.
-            (None, "another-user", None),
+            pytest.param(
+                None,
+                "another-user",
+                None,
+                marks=pytest.mark.owner_role(RUNS_AS_OWNER),
+            ),
         ],
     )
     async def test_merge_fills_only_a_missing_album(

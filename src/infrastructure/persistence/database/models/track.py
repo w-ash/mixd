@@ -58,9 +58,10 @@ class DBTrack(BaseEntity):
     artists: Mapped[JsonDict] = mapped_column(PgJsonb, nullable=False)
     album: Mapped[str | None] = mapped_column(String())
     # The canonical album. Never written by save_track/to_db, whose full-column
-    # write would clear a link the payload does not carry.
+    # write would clear a link the payload does not carry. RESTRICT: an album
+    # with a track on it is not deleted, also when a policy hides the track.
     album_id: Mapped[UuidType | None] = mapped_column(
-        PgUuidCol(as_uuid=True), ForeignKey("albums.id", ondelete="SET NULL")
+        PgUuidCol(as_uuid=True), ForeignKey("albums.id", ondelete="RESTRICT")
     )
     duration_ms: Mapped[int | None]
     release_date: Mapped[datetime | None]

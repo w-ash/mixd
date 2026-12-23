@@ -32,12 +32,13 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_connector_track, make_spotify_track
+from tests.fixtures import TEST_USER_ID, make_connector_track, make_spotify_track
+from tests.fixtures.tenants import acting_as
 
 
 @pytest.fixture
 def user_id() -> str:
-    return f"album-mint-{uuid7()}"
+    return TEST_USER_ID
 
 
 def _payload(
@@ -185,10 +186,11 @@ class TestTrackIngest:
         other = f"{user_id}-other"
 
         _ = await _ingest(db_session, user_id, _payload("Odessa", al, "Swim"))
-        _ = await _ingest(db_session, other, _payload("Odessa", al, "Swim"))
+        async with acting_as(db_session, other):
+            _ = await _ingest(db_session, other, _payload("Odessa", al, "Swim"))
+            assert await _counts(db_session, other) == [1, 1, 1]
 
         assert await _counts(db_session, user_id) == [1, 1, 1]
-        assert await _counts(db_session, other) == [1, 1, 1]
 
 
 class TestInwardResolver:

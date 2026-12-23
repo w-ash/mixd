@@ -33,7 +33,7 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorAlbum,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_connector_track
+from tests.fixtures import TEST_USER_ID, make_connector_track
 
 
 class FakeMusicBrainz:
@@ -75,7 +75,7 @@ class Shelf:
 
     def __init__(self, session) -> None:
         self.session = session
-        self.user_id = f"enrich-album-{uuid7()}"
+        self.user_id = TEST_USER_ID
         self.group = ReleaseGroup(
             mbid=str(uuid7()),
             title="Swim",

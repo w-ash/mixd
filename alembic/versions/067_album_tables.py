@@ -312,13 +312,15 @@ def _add_track_columns() -> None:
     op.add_column(
         "tracks", sa.Column("album_id", postgresql.UUID(as_uuid=True), nullable=True)
     )
+    # RESTRICT, as the keys to ``tracks`` since 065: a session that a policy
+    # filters cannot see another user's track, and SET NULL would clear its link.
     op.create_foreign_key(
         op.f("fk_tracks_album_id_albums"),
         "tracks",
         "albums",
         ["album_id"],
         ["id"],
-        ondelete="SET NULL",
+        ondelete="RESTRICT",
     )
     op.create_index("ix_tracks_user_album", "tracks", ["user_id", "album_id"])
 

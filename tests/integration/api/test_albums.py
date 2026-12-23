@@ -1,19 +1,31 @@
 """Integration tests for the album API endpoints.
 
 Full request -> route -> use case -> DB -> response, on a fresh database per
-test. ``POST /albums/enrich`` is covered for its launch contract only: the client
-fixture stubs out the background task.
+test. The client fixture drops the task that ``POST /albums/enrich`` starts, so one
+test runs that task itself.
 """
 
+import asyncio
+import contextvars
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid7
 
 import httpx2
+import pytest
 
 from src.application.runner import execute_use_case
+import src.application.use_cases.enrich_albums as enrich_albums_mod
+from src.config.constants import SSEConstants
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit
+from src.domain.matching.album_enrichment import AlbumPayloads, ReleaseGroup
 from src.domain.repositories.connector import ConnectorMappingSpec
+from src.infrastructure.persistence.database.user_context import (
+    get_current_user_id_from_context,
+)
+from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
+import src.interface.api.services.sse_operations as sse_operations_mod
 from tests.fixtures import TEST_USER_ID, make_album, make_track
 
 _COVER = "https://img/640"
@@ -213,7 +225,7 @@ class TestAlbumDetailEndpoint:
 
 
 async def test_no_read_reaches_another_users_album(client: httpx2.AsyncClient) -> None:
-    theirs = await _add_album("Swim", "Odessa", user_id=f"stranger-{uuid7()}")
+    theirs = await _add_album("Swim", "Odessa", user_id="a-stranger")
 
     assert (await client.get(f"/api/v1/albums/{theirs}")).status_code == 404
     listed = (await client.get("/api/v1/albums")).json()
@@ -249,6 +261,57 @@ class TestEnrichAlbumsEndpoint:
         run = (await client.get(f"/api/v1/operation-runs/{started['run_id']}")).json()
         assert run["operation_type"] == "album_enrichment"
         assert run["touched"] == ["operation-runs", "albums"]
+
+    async def test_the_background_run_keeps_its_user(
+        self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """As anyone else the policies hide every album, and the run does nothing."""
+        album_id = await _add_album("Swim", "Odessa")
+        group = ReleaseGroup(
+            mbid="rg-swim",
+            title="Swim",
+            primary_credit="Caribou",
+            album_type="album",
+            secondary_types=frozenset(),
+            first_release_date=None,
+        )
+        musicbrainz = AsyncMock(
+            search_release_groups=AsyncMock(return_value=[group]),
+            lookup_release_group=AsyncMock(return_value=group),
+        )
+        monkeypatch.setattr(
+            DatabaseUnitOfWork, "get_album_enrichment_provider", lambda _: musicbrainz
+        )
+        spotify = AsyncMock(
+            get_album_payloads=AsyncMock(return_value=AlbumPayloads(found={}))
+        )
+        connector_users: list[str] = []
+
+        def _connector(_service: str, _uow: object) -> AsyncMock:
+            connector_users.append(get_current_user_id_from_context())
+            return spotify
+
+        monkeypatch.setattr(
+            enrich_albums_mod, "resolve_album_payload_connector", _connector
+        )
+        launched = []
+        monkeypatch.setattr(
+            sse_operations_mod,
+            "launch_background",
+            lambda _name, factory, **_: launched.append(factory),
+        )
+        monkeypatch.setattr(SSEConstants, "GRACE_PERIOD_SECONDS", 0)
+        started = (await client.post("/api/v1/albums/enrich", json={})).json()
+
+        # A new context, so that the run cannot take its user from the request.
+        (factory,) = launched
+        await asyncio.create_task(factory(), context=contextvars.Context())
+
+        run = (await client.get(f"/api/v1/operation-runs/{started['run_id']}")).json()
+        assert (run["status"], run["counts"]["albums_processed"]) == ("complete", 1)
+        album = (await client.get(f"/api/v1/albums/{album_id}")).json()
+        assert album["release_group_mbid"] == "rg-swim"
+        assert connector_users == [TEST_USER_ID]
 
     async def test_rejects_a_zero_limit(self, client: httpx2.AsyncClient) -> None:
         response = await client.post("/api/v1/albums/enrich", json={"limit": 0})

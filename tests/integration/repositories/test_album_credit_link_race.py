@@ -20,7 +20,7 @@ from src.domain.entities import Album, Artist, ArtistCredit
 from src.infrastructure.persistence.database.models import DBAlbum, DBAlbumArtist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_track
-from tests.integration.lock_probe import racing_sessions, wait_until_blocked
+from tests.fixtures.contention import racing_sessions, wait_until_blocked
 
 pytestmark = pytest.mark.slow
 

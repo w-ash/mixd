@@ -26,7 +26,7 @@ from src.infrastructure.persistence.database.models import DBTrack
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
 from tests.fixtures import TEST_USER_ID
-from tests.integration.lock_probe import racing_sessions
+from tests.fixtures.contention import racing_sessions
 
 pytestmark = pytest.mark.slow
 

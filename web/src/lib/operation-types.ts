@@ -19,6 +19,7 @@ export type RunOperationType =
   | "import_apple_recent"
   | "import_connector_playlists"
   | "apply_assignments_bulk"
+  | "album_enrichment"
   | "artist_enrichment"
   | "artist_minting";
 
@@ -82,6 +83,12 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     countKeys: ["succeeded", "imported"],
     title: (n) =>
       n > 0 ? `Imported ${pluralize(n, "playlist")}` : "Import complete",
+  },
+  album_enrichment: {
+    label: "Album enrichment",
+    countKeys: ["resolved", "albums_processed"],
+    title: (n) =>
+      n > 0 ? `Identified ${pluralize(n, "album")}` : "Enrichment complete",
   },
   artist_enrichment: {
     label: "Artist enrichment",

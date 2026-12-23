@@ -42,7 +42,7 @@ from src.infrastructure.persistence.repositories.artist.connector import (
 from src.infrastructure.persistence.repositories.track.connector import (
     TrackMappingRepository,
 )
-from tests.integration.lock_probe import racing_sessions, wait_until_blocked
+from tests.fixtures.contention import racing_sessions, wait_until_blocked
 
 pytestmark = pytest.mark.slow
 

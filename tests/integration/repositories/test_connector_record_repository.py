@@ -24,12 +24,11 @@ from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
 from sqlalchemy import DateTime, MetaData, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.entities.artist import Artist
 from src.domain.entities.shared import JsonDict
-from src.infrastructure.persistence.database.db_connection import create_session_factory
 from src.infrastructure.persistence.database.models import DBArtist
 from src.infrastructure.persistence.repositories._shared.connector_records import (
     ConnectorRecordRepository,
@@ -40,7 +39,8 @@ from src.infrastructure.persistence.repositories.artist.connector import (
 )
 from src.infrastructure.persistence.repositories.artist.mapper import ArtistMapper
 from src.infrastructure.persistence.repositories.mappers import BaseModelMapper
-from tests.integration.lock_probe import wait_until_blocked
+from tests.fixtures.contention import racing_sessions, wait_until_blocked
+from tests.fixtures.tenants import TEST_USER_ID, as_owner
 
 
 class _ProbeBase(DeclarativeBase):
@@ -132,8 +132,9 @@ class AlbumRecordProbeRepository(
 @async_fixture
 async def repo(db_session: AsyncSession) -> AlbumRecordProbeRepository:
     # The savepoint rollback undoes the DDL.
-    conn = await db_session.connection()
-    await conn.run_sync(_ProbeBase.metadata.create_all)
+    async with as_owner(db_session):
+        conn = await db_session.connection()
+        await conn.run_sync(_ProbeBase.metadata.create_all)
     return AlbumRecordProbeRepository(db_session)
 
 
@@ -255,18 +256,17 @@ class TestUpsertRecords:
 
 @async_fixture
 async def committing_sessions(
-    postgres_url: str, _init_test_schema: None
+    postgres_url: str, _test_engine: AsyncEngine
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """A factory whose sessions really do run in separate transactions."""
-    engine = create_async_engine(postgres_url)
+    """Racing sessions over the probe table, which only the owner can make."""
+    async with _test_engine.begin() as conn:
+        await conn.run_sync(_ProbeBase.metadata.create_all)
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(_ProbeBase.metadata.create_all)
-        yield create_session_factory(engine)
+        async with racing_sessions(postgres_url, user_id=TEST_USER_ID) as factory:
+            yield factory
     finally:
-        async with engine.begin() as conn:
+        async with _test_engine.begin() as conn:
             await conn.run_sync(_ProbeBase.metadata.drop_all)
-        await engine.dispose()
 
 
 @pytest.mark.slow

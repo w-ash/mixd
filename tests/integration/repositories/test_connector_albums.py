@@ -21,7 +21,7 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorArtist,
     DBConnectorTrack,
 )
-from tests.fixtures import make_connector_track, make_track
+from tests.fixtures import TEST_USER_ID, make_connector_track, make_track
 
 
 def _key(prefix: str = "sp") -> str:
@@ -177,7 +177,7 @@ class TestAnAbsentAlbumClearsNothing:
         self, track_repo, key: str, album: ConnectorAlbumPlacement | None
     ) -> ConnectorMappingSpec:
         track = await track_repo.save_track(
-            make_track(user_id=f"album-{uuid7()}", title="Electioneering")
+            make_track(user_id=TEST_USER_ID, title="Electioneering")
         )
         return ConnectorMappingSpec(
             track=track,
@@ -271,7 +271,7 @@ class TestMappingSpecsStoreTheirAlbum:
     ):
         key, album = _key("td"), _key("alb")
         track = await real_track_repository.save_track(
-            make_track(user_id=f"album-{uuid7()}", title="Safe From Harm")
+            make_track(user_id=TEST_USER_ID, title="Safe From Harm")
         )
 
         _ = await real_connector_repository.map_tracks_to_connectors([

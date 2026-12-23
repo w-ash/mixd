@@ -3,7 +3,7 @@
 The canonical album round trip, the listing's sorts, search, artist filter,
 side maps and paging, the ordered track listing across two editions, the artist
 of an unlinked credit, the enrichment queue, track placement, and the tenant
-scoping that *is* the isolation in production.
+scoping that *is* the isolation.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -11,6 +11,7 @@ from uuid import UUID, uuid7
 
 from attrs import define
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from src.domain.entities import (
     Album,
@@ -25,7 +26,8 @@ from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from tests.fixtures import make_track
+from tests.fixtures import make_track, seed_db_track
+from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
 _COVER = {"images": [{"url": "https://img/640", "width": 640, "height": 640}]}
 
@@ -174,12 +176,12 @@ class Library:
 
 @pytest.fixture
 def library(real_unit_of_work) -> Library:
-    return Library(real_unit_of_work, f"album-user-{uuid7()}")
+    return Library(real_unit_of_work, TEST_USER_ID)
 
 
 @pytest.fixture
 def stranger(real_unit_of_work) -> Library:
-    return Library(real_unit_of_work, f"album-stranger-{uuid7()}")
+    return Library(real_unit_of_work, "a-stranger")
 
 
 class TestSaveAndGet:
@@ -710,17 +712,32 @@ class TestSetIdentity:
 
 
 class TestDiscard:
-    async def test_a_discarded_album_frees_its_tracks(self, library):
-        gone, kept = await library.album("Gone"), await library.album("Kept")
-        (track,) = await library.tracks(gone, "Song")
+    async def test_only_the_named_albums_go(self, library):
+        gone, _ = await library.album("Gone"), await library.album("Kept")
 
         await library.albums.discard([gone.id], user_id=library.user_id)
 
         assert await library.listed() == ["Kept"]
-        placed = await library.albums.set_track_albums(
-            {track.id: kept.id}, user_id=library.user_id
+
+    async def test_an_album_that_holds_a_hidden_track_stays(self, library, db_session):
+        """The policy hides the track from the count that precedes a discard."""
+        album = await library.album("Shared by mistake")
+        async with as_owner(db_session):
+            track = await seed_db_track(
+                db_session, user_id="a-stranger", album_id=album.id
+            )
+        counts = await library.albums.count_tracks_by_album(
+            [album.id], user_id=library.user_id
         )
-        assert placed == 1
+        assert counts == {album.id: 0}
+
+        with pytest.raises(IntegrityError, match="fk_tracks_album_id_albums"):
+            async with db_session.begin_nested():
+                await library.albums.discard([album.id], user_id=library.user_id)
+
+        async with as_owner(db_session):
+            await db_session.refresh(track)
+        assert track.album_id == album.id
 
 
 class TestTrackPlacement:
@@ -740,6 +757,7 @@ class TestTrackPlacement:
 
 
 class TestTenantIsolation:
+    @pytest.mark.owner_role(PREDICATE)
     async def test_no_read_reaches_another_tenants_album(self, library, stranger):
         album = await library.album("Shared Name", release_group_mbid=None)
         await library.tracks(album, "Song")
@@ -760,6 +778,7 @@ class TestTenantIsolation:
         assert page["track_counts"] == {mine.id: 0}
         assert await stranger.listed(query="Radiohead") == []
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_no_write_reaches_another_tenants_album(self, library, stranger):
         artist = await library.artist("Radiohead")
         album = await library.album("Theirs")
@@ -785,6 +804,7 @@ class TestTenantIsolation:
         # Still the older of the two: the stranger's touch did not move it.
         assert [a.title for a in due] == ["Theirs", "Touched later"]
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_a_track_and_its_album_must_share_the_tenant(self, library, stranger):
         theirs, mine = await library.album("Theirs"), await stranger.album("Mine")
         (their_track,) = await library.tracks(theirs, "Their song")
@@ -800,6 +820,7 @@ class TestTenantIsolation:
         assert await library.track_order(theirs) == [("Their song", None, None)]
         assert await stranger.track_order(mine) == [("My song", None, None)]
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_a_strangers_links_are_no_evidence(self, library, stranger):
         """Connector editions are shared; what they are mapped to is not."""
         artist = await stranger.artist("Radiohead")
@@ -836,6 +857,7 @@ class TestEditions:
             for edition in editions[album.id]
         ] == [(release, 2), (compilation, 1), (mapped, 0)]
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_users_album_has_none(self, library, stranger):
         album = await library.album("Swim")
         _ = await library.edition(album)

@@ -375,7 +375,7 @@ class TestEnrichmentQueue:
 class TestSetIdentity:
     async def test_each_artist_takes_its_own_identity(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         band, solo, unnamed = await _save_artists(
             repo, user_id, "Band", "Solo", "Unnamed"
         )
@@ -396,7 +396,7 @@ class TestSetIdentity:
 
     async def test_a_statement_without_a_kind_clears_the_stored_kind(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = _user()
+        user_id = TEST_USER_ID
         (artist,) = await _save_artists(repo, user_id, "Reclassified")
         await repo.set_identity(
             [ArtistIdentity(artist.id, "mb", "group")], user_id=user_id
@@ -408,6 +408,7 @@ class TestSetIdentity:
 
         assert await _identities(repo, user_id, artist) == [("mb", None)]
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenants_artist_is_not_written(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
         owner = _user()
@@ -452,6 +453,7 @@ class TestTenantIsolation:
             their_artist.id: 0
         }
 
+    @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenant_cannot_touch_or_discard_an_artist(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
         owner, stranger = _user(), _user()
