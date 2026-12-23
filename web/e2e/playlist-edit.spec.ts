@@ -42,7 +42,9 @@ async function openPlaylist(page: Page, count: number) {
 const expectFirst = (page: Page, titles: string[]) =>
   expect
     .poll(async () =>
-      (await page.locator("tbody a").allTextContents()).slice(0, titles.length),
+      (
+        await page.locator("tbody a[href^='/library/']").allTextContents()
+      ).slice(0, titles.length),
     )
     .toEqual(titles);
 
