@@ -18,17 +18,18 @@ from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
 )
-from src.domain.entities.track import Track, TrackMetric
+from src.domain.entities.track import TrackMetric
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.persistence.database.models import (
+    DBAlbumArtist,
     DBPlaylistTrack,
     DBTrackArtist,
     DBTrackMapping,
 )
 from tests.fixtures import make_connector_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_playlist, seed_many_tracks
-from tests.fixtures.tenants import TEST_USER_ID, as_owner
+from tests.fixtures.tenants import TEST_USER_ID
 
 _WORKFLOW_TRACKS = 50_000
 _PLAYLIST_TRACKS = 10_000
@@ -45,29 +46,23 @@ async def test_playlist_of_new_tracks(
     a changed match replaces every mapping."""
     uow = real_unit_of_work
 
-    async def ingest(prefix: str, size: int) -> list[Track]:
-        return await TrackResolutionService().ingest(
-            "spotify",
-            [
-                make_connector_track(
-                    f"{prefix}{n}",
-                    artist=f"Artist {prefix}{n}",
-                    connector_artist_identifier=f"{prefix}{n}",
-                    album=f"Album {prefix}{n}",
-                    album_identifier=f"{prefix}{n}",
-                )
-                for n in range(size)
-            ],
-            uow,
-            user_id=TEST_USER_ID,
-        )
-
-    # The planner needs statistics, which a library in use has.
-    await ingest("old", 200)
-    async with as_owner(db_session):
-        await db_session.execute(text("ANALYZE"))
-
-    tracks = await ingest("new", _PLAYLIST_TRACKS)
+    # Production's limit. The tables have no statistics, as in a new library.
+    await db_session.execute(text("SET LOCAL statement_timeout = '30s'"))
+    tracks = await TrackResolutionService().ingest(
+        "spotify",
+        [
+            make_connector_track(
+                f"new{n}",
+                artist=f"Artist {n}",
+                connector_artist_identifier=f"artist{n}",
+                album=f"Album {n}",
+                album_identifier=f"album{n}",
+            )
+            for n in range(_PLAYLIST_TRACKS)
+        ],
+        uow,
+        user_id=TEST_USER_ID,
+    )
     await uow.get_playlist_repository().save_playlist(
         Playlist(
             name="Everything",
@@ -80,8 +75,9 @@ async def test_playlist_of_new_tracks(
         return await db_session.scalar(select(func.count()).where(*where))
 
     assert await count(DBPlaylistTrack.track_id.is_not(None)) == 10_000
-    assert await count(DBTrackArtist.artist_id.is_not(None)) == 10_200
-    assert await count(DBTrackMapping.is_primary) == 10_200
+    assert await count(DBTrackArtist.artist_id.is_not(None)) == 10_000
+    assert await count(DBAlbumArtist.artist_id.is_not(None)) == 10_000
+    assert await count(DBTrackMapping.is_primary) == 10_000
 
     await uow.get_connector_repository().map_tracks_to_connectors([
         ConnectorMappingSpec(track, "spotify", f"new{n}", "artist_title", 71)
@@ -93,14 +89,19 @@ async def test_playlist_of_new_tracks(
 
 
 async def test_likes(
-    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
+    db_session: AsyncSession,
+    real_unit_of_work: UnitOfWorkProtocol,
+    captured_sql: list[str],
 ) -> None:
     ids = await seed_many_tracks(db_session, _WORKFLOW_TRACKS)
     repo = real_unit_of_work.get_like_repository()
+    captured_sql.clear()
 
     await repo.save_track_likes_batch(
         [(tid, "spotify", _NOW) for tid in ids], user_id=TEST_USER_ID
     )
+    # A batch that fails is written again row by row, which hides the failure.
+    assert len(captured_sql) < 200
     assert await repo.count_liked_tracks("spotify", user_id=TEST_USER_ID) == 50_000
 
     removed = await repo.delete_track_likes_batch(

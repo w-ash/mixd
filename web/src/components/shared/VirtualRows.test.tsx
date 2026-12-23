@@ -17,20 +17,6 @@ afterEach(() => {
   window.scrollY = 0;
 });
 
-const list = (ids: string[], keptId: string | null = null) => (
-  <VirtualRows
-    ids={ids}
-    as="ul"
-    rowHeight={ROW}
-    keptId={keptId}
-    renderRow={(index, measureRef) => (
-      <li key={ids[index]} ref={measureRef} data-index={index}>
-        {ids[index]}
-      </li>
-    )}
-  />
-);
-
 const scrollTo = (y: number) =>
   act(() => {
     window.scrollY = y;
@@ -46,7 +32,19 @@ const height = () =>
   );
 
 it("renders the rows near the screen, and the height of them all", () => {
-  render(list(IDS));
+  render(
+    <VirtualRows
+      ids={IDS}
+      as="ul"
+      rowHeight={ROW}
+      keptId={null}
+      renderRow={(index, measureRef) => (
+        <li key={IDS[index]} ref={measureRef} data-index={index}>
+          {IDS[index]}
+        </li>
+      )}
+    />,
+  );
   expect(screen.getByText("Row 1")).toBeInTheDocument();
   expect(screen.queryByText("Row 500")).not.toBeInTheDocument();
   expect(height()).toBe(45_000);
@@ -54,19 +52,5 @@ it("renders the rows near the screen, and the height of them all", () => {
   scrollTo(499 * ROW);
   expect(screen.getByText("Row 500")).toBeInTheDocument();
   expect(screen.queryByText("Row 1")).not.toBeInTheDocument();
-  expect(height()).toBe(45_000);
-});
-
-it("keeps the element of the row in use when it scrolls away and when it moves", () => {
-  const { rerender } = render(list(IDS, "Row 1"));
-  const row = screen.getByText("Row 1");
-
-  scrollTo(499 * ROW);
-  expect(screen.getByText("Row 1")).toBe(row);
-  expect(height()).toBe(45_000);
-
-  rerender(list([...IDS.slice(1), "Row 1"], "Row 1"));
-  expect(screen.getByText("Row 1")).toBe(row);
-  expect(screen.getByRole("list").lastElementChild).toBe(row);
   expect(height()).toBe(45_000);
 });

@@ -218,7 +218,6 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
     const entry = entries[index];
     const selected = selection.isSelected(entry.id);
     return {
-      key: entry.id,
       entry,
       total: entries.length,
       selected,
@@ -262,6 +261,7 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                     rowHeight={98}
                     renderRow={(index, measureRef) => (
                       <PlaylistTrackCard
+                        key={ids[index]}
                         {...rowProps(index)}
                         measureRef={measureRef}
                       />
@@ -318,6 +318,7 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                       rowHeight={45}
                       renderRow={(index, measureRef) => (
                         <PlaylistTrackRow
+                          key={ids[index]}
                           {...rowProps(index)}
                           measureRef={measureRef}
                         />

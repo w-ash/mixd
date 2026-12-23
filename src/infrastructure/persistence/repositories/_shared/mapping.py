@@ -524,7 +524,8 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
             for _, successor, owner_id in affected
             if successor is not None
         }
-        written_ids = set(created) | set(superseded.values())
+        successor_ids = set(superseded.values())
+        written_ids = set(created) | successor_ids
         written = tuple(
             self._written_row(row) for row in prepared if row["id"] in written_ids
         )
@@ -532,7 +533,6 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         restorations: tuple[PrimaryCandidate, ...] = ()
         vacated: tuple[tuple[UUID, str], ...] = ()
         if superseded:
-            successor_ids = set(superseded.values())
             successors = [row for row in prepared if row["id"] in successor_ids]
             _ = await insert_rows(
                 self.session, pg_insert(self.model_class).returning(cols.id), successors

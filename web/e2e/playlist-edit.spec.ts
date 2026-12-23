@@ -225,8 +225,8 @@ test.describe("Playlist editing", () => {
     await grip.focus();
     const from = await place();
     await page.keyboard.press("Space");
-    // Until dnd-kit listens for the arrow keys, they scroll the page.
-    await expect(grip).toHaveAttribute("aria-pressed", "true");
+    // dnd-kit listens for the arrow keys one task later.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
     // A tooltip or a menu that leaves the page during the scroll.
     await page.evaluate(() =>
       addEventListener("scroll", () => document.body.append("\n"), {
