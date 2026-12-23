@@ -6,6 +6,20 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2] — 2026-12-22
+
+**Browse your library by album.** Each album has a page with its cover, your tracks from it in disc and track order, and each service's own edition, and links lead between artist, album and track.
+
+- **Albums.** `/albums` searches by title or artist, sorts by title, release date or track count, and narrows to one artist. An album's tracks have the Library's controls: preference, tags, add to playlist, bulk selection, Undo. Artist pages show the artist's newest albums.
+- **Editions.** A remaster, a deluxe edition, or the same album from a second service shares one page when the evidence is strong: the same full credit, title and format, or your own tracks on one MusicBrainz release group. Anything less stays on its own page, because two pages are easier to live with than two different albums on one. Joined pages keep their old links.
+- **Enrichment.** A run looks each album up on MusicBrainz for its type and release date, and accepts only an exact title and artist; a tie is left alone and counted. Spotify fills in the rest, matched or not.
+- **Assistant, CLI and API.** `query_library` lists and opens albums, and refuses a filter it can't apply instead of ignoring it. `mixd albums list|show|enrich`; `GET /albums`, `GET /albums/{id}`, `POST /albums/enrich`, `GET /tracks?album_id=`.
+- **Fixed.** Release dates on track pages could show the day before, or the year before when only the year is known. Imports created artists that no track credits; the ones already in a library stay. Removing or changing a track's service link also corrects its album. A recent-plays import said "Imported 3 recent 3 plays".
+- **Upgrade.** Migrations 067 and 068 run with the deploy and create one album per stored service edition. `mixd albums enrich`, or **Enrich Albums** on the Sync page, does the rest: it joins editions, places tracks that only name an album, and fills covers, track order, album artists and MusicBrainz matches. A run takes 500 albums (`--limit` for more in the CLI), at MusicBrainz's one request a second; stop it at any time, and the next run continues.
+- **Under the hood.** Artists and albums share one connector-record repository, one minting walk, one enrichment loop, and one rule for two claims on a service id: the first keeps it.
+
+→ [details](docs/backlog/v0.12.x.md#v0122-first-class-albums)
+
 ## [0.12.1.6] — 2026-12-22
 
 **Your library stays yours, even when the code slips.** The database itself can now refuse to show or change another person's rows, and service playlists are shown only to the account that can open them. Nothing changes on deploy: enforcement starts when the maintainer creates the app's database role and sets two secrets ([steps](docs/deployment.md#database-roles)).

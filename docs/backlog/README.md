@@ -1,13 +1,14 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.12.1.6
+**Current Version**: 0.12.2
 
-**Next**: **v0.12.2 — First-Class Albums**, opening with its four-item pre-flight (mapping claim policy, connector-record repository, shared minting walk, enrichment skeleton) that lifts the artist mechanisms into generic form before albums instantiate them. **v0.12.1** shipped 2026-09-25 with artists as a first-class entity, and its review follow-ups shipped as revisions through v0.12.1.3; the track-stack pre-flight and the v0.12.0 census that preceded it are in the changelog. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `set_primary_mapping` (`track/connector.py`) catches, logs and returns False with no savepoint; `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **v0.13.0 — Apple Music Integration**: likes, playlists and catalog search at parity with Spotify, and the Apple plays left unresolved in v0.11.0 resolved into the history. **v0.12.2** shipped 2026-12-22 with albums as a first-class entity. Open residue carried forward: matching albums on barcode, for the duplicates that a run can't prove ([Album Identity Resolution](v0.12.x.md#v0122-first-class-albums)); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `set_primary_mapping` (`track/connector.py`) catches, logs and returns False with no savepoint; `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.12.2** (2026-12-22) — First-class albums: browse the albums your tracks are on, open one to see its cover, its tracks in order and each service's edition, and move between artist, album and track; `mixd albums enrich` identifies them on MusicBrainz and fills in the rest from Spotify. [changelog](../../CHANGELOG.md#0122--2026-12-22)
 - **v0.12.1.6** (2026-12-22) — Row-level security that can enforce: the app gets its own database role, limited to one user's rows, while migrations and cross-user work keep the owner's; service playlists are shown only to the account that can open them; first playlist imports and withheld tracks no longer go wrong. [changelog](../../CHANGELOG.md#01216--2026-12-22)
 - **v0.12.1.5** (2026-12-22) — Star, tag, or file tracks from the Library, one or many; move playlist tracks by keyboard, menu, or drag, and edit names in place, all with Undo; search and sort Playlists; approval cards name what they act on; readable contrast and tables that fit. [changelog](../../CHANGELOG.md#01215--2026-12-22)
 - **v0.12.1.4** (2026-12-05) — Dependency-freshness sweep: 71 Python and 34 web packages to current (majors: `anthropic` 2, `sqlalchemy` 2.1, `@xyflow/react` 13, `msw` 3, `jsdom` 31), and `main`'s CI green again after an Apple Music token test expired with the calendar. [changelog](../../CHANGELOG.md#01214--2026-12-05)
@@ -188,7 +189,7 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.11.7** | Interface-layer quality sweep — typed SSE payloads, declarative connect flows and sync-target readiness, one-branch tables, contract fields over frontend guesses | 🚀 Shipped | [details](v0.11.x.md#v0117-interface-layer-quality-sweep) |
 | **v0.12.0** | Entity representation spike — artists/albums across six services, real data (docs-only) | 🚀 Shipped | [details](v0.12.x.md#v0120-entity-representation-spike) |
 | **v0.12.1** | First-class artists | 🚀 Shipped | [details](v0.12.x.md#v0121-first-class-artists) |
-| **v0.12.2** | First-class albums | 🔜 Not Started | [details](v0.12.x.md#v0122-first-class-albums) |
+| **v0.12.2** | First-class albums | 🚀 Shipped | [details](v0.12.x.md#v0122-first-class-albums) |
 | **v0.13.0** | Apple Music integration — library, likes sync, deferred-play re-resolution | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-integration) |
 | **v0.13.1** | Physical media & Discogs | 🔜 Not Started | [details](v0.13.x.md#v0131-physical-media--discogs) |
 | **v0.13.2** | Manual listens | 🔜 Not Started | [details](v0.13.x.md#v0132-manual-listens) |
