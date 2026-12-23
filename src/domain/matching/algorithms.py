@@ -122,11 +122,7 @@ def calculate_title_similarity(
 def _compare_titles(
     title1: str, title2: str, config: MatchingConfig
 ) -> tuple[float | None, ComparisonLevel]:
-    """The similarity of two titles, and the level it falls in.
-
-    The similarity is None when a side has no title: missing is neutral, not
-    a mismatch.
-    """
+    """The similarity of two titles (None when one is missing) and its level."""
     if not (title1 and title2):
         return None, TITLE_MISSING
     similarity = calculate_title_similarity(title1, title2, config)
@@ -171,7 +167,8 @@ def select_best_by_title_similarity[T](
 ) -> SimilarityResult[T] | None:
     """Select the candidate with the highest title similarity to *reference_title*.
 
-    A candidate whose title disagrees loses to every one whose title doesn't.
+    A candidate whose title disagrees loses to every one whose title doesn't,
+    because another song that shares a suffix can score above the right one.
 
     Generic over ``T`` so callers don't need to couple the domain to Pydantic
     models (Spotify) or any other concrete type.
@@ -196,7 +193,6 @@ def select_best_by_title_similarity[T](
         if name is None:
             continue
         sim = calculate_title_similarity(reference_title, name, config)
-        # Another song that shares a suffix can score above the right one.
         rank = (not titles_disagree(reference_title, name, config), sim)
         if rank > best_rank:
             best_rank = rank

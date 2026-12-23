@@ -776,17 +776,24 @@ class TestSavepointPlacement:
 
 
 class TestSearchThatFindsOnlyAnotherSong:
-    async def test_the_wrong_song_is_not_mapped(self):
+    async def test_the_found_song_maps_only_the_track_it_names(self):
         connector = AsyncMock()
         connector.connector_name = "spotify"
         connector.search_track.return_value = [
             _spotify_track_mock("sp_karma", "Karma Police", "Radiohead")
         ]
         provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
-        track = make_track(title="Creep", artist="Radiohead", duration_ms=200_000)
+        requests = [
+            DiscoveryRequest(
+                make_track(title=title, artist="Radiohead", duration_ms=200_000),
+                "Radiohead",
+                title,
+            )
+            for title in ("Creep", "Karma Police")
+        ]
 
-        outcome = await discover_one(
-            provider, track, "Radiohead", "Creep", _make_uow(), user_id="test-user"
+        outcomes = await provider.discover_batch(
+            requests, _make_uow(), user_id="test-user"
         )
 
-        assert isinstance(outcome, Nothing)
+        assert [type(outcome) for outcome in outcomes] == [Nothing, NewMapping]
