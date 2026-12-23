@@ -65,3 +65,10 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           COMMIT_SHA: ${{ github.sha }}
+
+      # Fly's own check does not touch the database.
+      - name: Check the live version and its database
+        run: |
+          body=$(curl -fsS --retry 5 --retry-all-errors --max-time 20 "https://mixd.fly.dev/api/v1/health?deep=true")
+          echo "$body"
+          [ "v$(jq -r .version <<<"$body")" = "$GITHUB_REF_NAME" ]

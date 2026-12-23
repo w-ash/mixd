@@ -147,57 +147,49 @@ GRANT mixd_app TO CURRENT_USER;  -- DROP OWNED needs the role's own rights
 DROP OWNED BY mixd_app;          -- it owns no table; this drops its grants
 ```
 
-**Turn enforcement on.** Use `mixd_app` only with v0.12.1.6 or later. An earlier release runs the deploy busy gate as the app's role, which sees no runs, so a deploy would kill a live import. The SQL is tested on PostgreSQL 17; the steps marked † have not been run on Neon or Fly.
+**Turn enforcement on**, once, after v0.12.1.6 or later is live. The SQL is tested on PostgreSQL 17; the steps marked † have not been run on Neon or Fly.
 
-1. Deploy with the secrets you have. The release command runs migration 063 as the owner. †
-2. Create the login role with the Neon CLI: †
+1. Create the login role. Without `--access`, or in the Neon Console, the role [bypasses row-level security](https://neon.com/docs/manage/roles#the-neonsuperuser-role). †
    ```bash
    npx neon@latest roles create --name mixd_app --access read_write
    ```
-   Do not use the Neon Console, and do not leave out `--access`: both create a role that [bypasses row-level security](https://neon.com/docs/manage/roles#the-neonsuperuser-role).
-3. As the owner, add it to the group: †
+2. In Neon's SQL Editor, as the owner, add it to the group. The query must return `f`. Then run `scripts/sql/cross-tenant-track-references.sql`: every count must be 0, because a track that another user's rows point at can no longer be merged. †
    ```sql
    GRANT mixd_readwrite TO mixd_app;
+   SELECT rolbypassrls FROM pg_roles WHERE rolname = 'mixd_app';
    ```
-4. As the owner, run `scripts/sql/cross-tenant-track-references.sql`. Every count must be 0. A track that another user's rows point at can no longer be merged once the policies apply. †
-5. As `mixd_app`, check that the policies apply. This must return `t`: †
-   ```sql
-   SELECT row_security_active('tracks');
-   ```
-6. Make sure no import is running, because the next step restarts the machine. `busy` must be `false`: †
+3. Stage both secrets. This restarts nothing. †
    ```bash
-   curl -fsS "https://mixd.fly.dev/api/v1/health?busy=true"
+   fly secrets import --stage   # type both lines, then Ctrl+D
+   MIGRATION_DATABASE_URL=<owner URL, direct host>
+   DATABASE_URL=<mixd_app URL, pooled host>
    ```
-7. Set both secrets in one command, so that the app never has one without the other: †
-   ```bash
-   fly secrets set \
-     MIGRATION_DATABASE_URL="<owner URL, direct host>" \
-     DATABASE_URL="<mixd_app URL, pooled host>"
-   ```
-8. Check that `fly logs` shows `Row-level security is enforcing`. Then sign in, open the library, and run an import. †
+4. Run the next `deploy`, which applies them. `fly logs` must then show `Row-level security is enforcing`. Sign in, open the library, and run an import. †
 
-**Roll back** by setting `DATABASE_URL` to the owner's pooled URL again. Do this first if you go back to an earlier release. The role and its grants can stay. †
+**Roll back** by setting `DATABASE_URL` to the owner's pooled URL again. Do this first if you go back to a release before v0.12.1.6, whose deploy gate can't see running imports as `mixd_app`. The role and its grants can stay. †
 
-On another PostgreSQL host, the migrating role needs `CREATEROLE`. If it does not have it, an administrator runs `CREATE ROLE mixd_readwrite NOLOGIN;` before the deploy and does step 3.
+On another PostgreSQL host, the migrating role needs `CREATEROLE`. If it does not have it, an administrator runs `CREATE ROLE mixd_readwrite NOLOGIN;` before the deploy, and does the `GRANT` in step 2.
 
 ### Automated deploys (CI/CD)
 
-Pushing a version tag triggers the full release pipeline:
+`/release` puts a tagged version on `main`. Then:
 
 ```bash
-git tag v0.6.2
-deploy            # pushes main + tags, then watches CI in your terminal
+scripts/deploy.sh
 ```
 
-The `deploy` shell function (defined in `~/.zshrc`) runs `git push origin main --tags` then streams the CI output via `gh run watch`.
+It stops at the first failure and names the run. Fix the cause and run it again.
 
-**What happens:**
-1. CI has already passed on `main` (lint, type check, tests with coverage, frontend build)
-2. GitHub Actions `release.yml` runs:
+1. It pushes `main` and waits for CI: lint, types, tests, and the migrations on a Neon branch.
+2. It pushes the tag, which starts `release.yml`:
    - **Release job** — publishes the tag's `CHANGELOG.md` section as the GitHub Release notes (fails if the entry is missing)
-   - **Deploy job** — waits until no import is running (`scripts/check_deploy_idle.sh`), then runs `flyctl deploy --remote-only` with `BUILD_HASH=$GITHUB_SHA`
-3. Fly.io runs `alembic upgrade head` as the release command (before switching traffic)
-4. Health check at `/api/v1/health` gates the traffic cutover
+   - **Deploy job** — waits until no import is running (`scripts/check_deploy_idle.sh`), then runs `flyctl deploy`
+3. Fly.io runs `alembic upgrade head` as the release command. If it fails, the old version keeps serving.
+4. The health check at `/api/v1/health` gates the traffic cutover, and the job then checks the live version and its database.
+
+**Every pushed `v*` tag deploys its own version.** Several releases can wait on `main`: the newest tag carries them all, so never push an older one, or `--tags`.
+
+**Slow data work** does not belong in a migration, because Fly stops the release command after 5 minutes. Make it a run in the app that can continue where it stopped, as album enrichment does.
 
 The build hash is baked into the frontend at build time (`__BUILD_HASH__` in `vite.config.ts`). It appears on the login page for deploy verification.
 

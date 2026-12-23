@@ -105,7 +105,9 @@ jobs:
         env:
           DB_URL: ${{ steps.neon-branch.outputs.db_url }}
 
+      # Fly stops a release command after 5 minutes, so a slow migration fails here first.
       - name: Run migrations
+        timeout-minutes: 4
         run: uv run alembic upgrade head
 
       - name: Test with coverage

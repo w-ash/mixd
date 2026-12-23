@@ -20,7 +20,7 @@ Ship work usually happens on a `feat/…` branch, so the commit from Step 8 must
      ```
      End on `main` — `deploy` pushes the current branch, and you want that to be `main`.
    - **`main` has diverged** (not fast-forwardable — someone pushed to `main` since the branch was cut): **STOP. Do not force, rebase, or pick a merge strategy on your own.** Show the user both sides (`git log --oneline main..HEAD` and `HEAD..main`) and ask how they want to reconcile (rebase the feature branch onto `main`, or a merge commit). Resume only after they choose.
-3. Never `git push` here — pushing stays with `deploy` (Step 9c), so the user keeps the final go/no-go.
+3. Never `git push` a tag here: a pushed tag deploys. Pushing stays with `deploy` (Step 9c), so the user keeps the final go/no-go.
 
 ### 9b: Tag the deployable commit
 
@@ -34,18 +34,7 @@ Let the user know what's ready and how to deploy when they choose to:
 
 > Version is committed, landed on `main`, and tagged locally. When you're ready to deploy, run `deploy` in your terminal.
 
-### What `deploy` does
-
-`deploy` is a shell function (defined in `~/.zshrc`) that:
-
-1. Guards against missing tags (must run `/release` first)
-2. Pushes the commit and tag to origin together
-3. The `v*` tag triggers `.github/workflows/release.yml`, which runs two jobs:
-   - **GitHub Release**: publishes the tag's `CHANGELOG.md` section as the release notes (fails if the entry from Step 3c is missing)
-   - **Deploy to Fly.io**: first **waits for in-flight imports** — the job polls `/api/v1/health?busy=true` every 30s (up to 30 min) and holds the deploy while an import run or a queued export file is in flight, because a deploy replaces the machine and would kill the run; after 30 min it fails with a clear message (wait for the import or cancel it, then re-run the workflow). Once idle: `flyctl deploy --remote-only` with `BUILD_HASH=$GITHUB_SHA`
-4. Polls for the exact workflow run matching the pushed commit (up to 60s), then streams it via `gh run watch`
-5. Fly.io runs `alembic upgrade head` as the release command (before switching traffic)
-6. Health check at `/api/v1/health` gates the traffic cutover
+`deploy` runs `scripts/deploy.sh`. What it does, and what to do when it stops: `docs/deployment.md`, "Automated deploys". One deploy of the newest tag carries every release that waits on `main`, so never push an older tag, or `--tags`.
 
 ## Step 10: Close out (user-driven, separate from /release)
 
