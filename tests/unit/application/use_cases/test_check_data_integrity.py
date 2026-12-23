@@ -109,7 +109,7 @@ class TestWarnStatus:
         assert dup_check.count == 1
 
     @pytest.mark.asyncio
-    async def test_title_mismatches_cause_warn(self):
+    async def test_title_mismatches_are_listed_but_never_warn(self):
         uow = make_mock_uow()
         uow.get_connector_repository().find_title_mismatches.return_value = [
             {"track_id": 1, "title": "Creep"}
@@ -119,7 +119,7 @@ class TestWarnStatus:
             CheckDataIntegrityCommand(user_id="test-user"), uow
         )
         check = next(c for c in result.checks if c.name == "title_mismatched_mappings")
-        assert (check.status, check.count) == ("warn", 1)
+        assert (check.status, check.count, result.overall_status) == ("pass", 1, "pass")
         assert check.details == [{"track_id": 1, "title": "Creep"}]
 
     @pytest.mark.asyncio

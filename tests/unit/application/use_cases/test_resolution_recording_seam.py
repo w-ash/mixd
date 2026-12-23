@@ -49,7 +49,7 @@ def _match(track, *, connector_id: str, confidence: int, **flags) -> MatchResult
         review_required=flags.get("review_required", False),
         connector_id=connector_id,
         confidence=confidence,
-        match_method="artist_title",
+        match_method=flags.get("match_method", "isrc"),
         service_data={"title": track.title, "artist": "Someone", "duration_ms": 1000},
         evidence=_evidence(confidence),
     )
@@ -116,6 +116,19 @@ class TestMatchingPipelineRouting:
         (candidates,) = remembered.args
         assert [c.connector.identifier for c in candidates] == ["sp_bad"]
         assert remembered.kwargs["connector_name"] == "spotify"
+
+    async def test_a_refused_name_search_does_not_block_a_match_by_identifier(
+        self, uow
+    ):
+        track = make_track(1)
+        refused = _match(
+            track, connector_id="sp_other", confidence=98, match_method="artist_title"
+        )
+
+        await _run_pipeline(uow, EvaluationResult(rejected=[refused]), [track])
+
+        assert "rejected" in _recorded_types(_recorder(uow))
+        _recorder(uow).remember_rejections.assert_not_awaited()
 
     async def test_track_with_no_provider_result_emits_a_no_match_event(self, uow):
         track = make_track(2)

@@ -24,7 +24,8 @@ wait_for() { # workflow file
   exit 1
 }
 
-git push origin main
+# An annotated tag must not go out with main, before CI.
+git push --no-follow-tags origin main
 wait_for ci.yml
 git push origin "$tag"
 wait_for release.yml

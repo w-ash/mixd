@@ -4,7 +4,7 @@ Steps 9–10 of `/release` for mixd.
 
 ## Step 9: Land on main, tag, and deploy
 
-The whole point of `/release` is to leave the release **ready to deploy**, and `deploy` sources from `main` — so a release commit stranded on a feature branch is not shipped. Land it on `main`, tag the deployable commit, then hand off to `deploy`.
+The whole point of `/release` is to leave the release **ready to deploy**, and `scripts/deploy.sh` ships `main` — so a release commit stranded on a feature branch is not shipped. Land it on `main`, tag the deployable commit, then hand off to `deploy`.
 
 ### 9a: Land the release commit on `main`
 
@@ -18,9 +18,9 @@ Ship work usually happens on a `feat/…` branch, so the commit from Step 8 must
      git checkout main
      git merge --ff-only <feature-branch>
      ```
-     End on `main` — `deploy` pushes the current branch, and you want that to be `main`.
+     End on `main`.
    - **`main` has diverged** (not fast-forwardable — someone pushed to `main` since the branch was cut): **STOP. Do not force, rebase, or pick a merge strategy on your own.** Show the user both sides (`git log --oneline main..HEAD` and `HEAD..main`) and ask how they want to reconcile (rebase the feature branch onto `main`, or a merge commit). Resume only after they choose.
-3. Never `git push` a tag here: a pushed tag deploys. Pushing stays with `deploy` (Step 9c), so the user keeps the final go/no-go.
+3. Never `git push` a tag here: a pushed tag deploys. Pushing stays with `scripts/deploy.sh` (Step 9c), so the user keeps the final go/no-go.
 
 ### 9b: Tag the deployable commit
 
@@ -32,9 +32,9 @@ Now that the release commit is on `main`, tag it:
 
 Let the user know what's ready and how to deploy when they choose to:
 
-> Version is committed, landed on `main`, and tagged locally. When you're ready to deploy, run `deploy` in your terminal.
+> Version is committed, landed on `main`, and tagged locally. When you're ready to deploy, run `scripts/deploy.sh`.
 
-`deploy` runs `scripts/deploy.sh`. What it does, and what to do when it stops: `docs/deployment.md`, "Automated deploys".
+What it does, and what to do when it stops: `docs/deployment.md`, "Automated deploys".
 
 ## Step 10: Close out (user-driven, separate from /release)
 

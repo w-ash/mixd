@@ -164,7 +164,7 @@ DROP OWNED BY mixd_app;          -- it owns no table; this drops its grants
    MIGRATION_DATABASE_URL=<owner URL, direct host>
    DATABASE_URL=<mixd_app URL, pooled host>
    ```
-4. Run the next `deploy`, which applies them. `fly logs` must then show `Row-level security is enforcing`. Sign in, open the library, and run an import. †
+4. Ship the next release, which applies them. Without one, run `fly secrets deploy` while no import is running. `fly logs` must then show `Row-level security is enforcing`. Sign in, open the library, and run an import. †
 
 **Roll back** by setting `DATABASE_URL` to the owner's pooled URL again. Do this first if you go back to a release before v0.12.1.6, whose deploy gate can't see running imports as `mixd_app`. The role and its grants can stay. †
 
@@ -185,7 +185,7 @@ It stops at the first failure and names the run. Fix the cause and run it again.
    - **Release job** — publishes the tag's `CHANGELOG.md` section as the GitHub Release notes (fails if the entry is missing)
    - **Deploy job** — waits until no import is running (`scripts/check_deploy_idle.sh`), then runs `flyctl deploy`
 3. Fly.io runs `alembic upgrade head` as the release command. If it fails, the old version keeps serving.
-4. The health check at `/api/v1/health` gates the traffic cutover, and the job then checks the live version and its database.
+4. Fly replaces the machine, and the job then checks the live version and its database. There is one machine, so a version that cannot start is an outage: [go back to an earlier release](#go-back-to-an-earlier-release).
 
 **Every pushed `v*` tag deploys its own version.** Several releases can wait on `main`: the newest tag carries them all, so never push an older one, or `--tags`.
 

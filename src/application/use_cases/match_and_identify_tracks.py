@@ -19,6 +19,7 @@ from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track import Track, TrackList
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.types import (
+    ISRC_GRADE_METHODS,
     EvaluationResult,
     MatchResultsById,
     RawProviderMatch,
@@ -354,8 +355,8 @@ class MatchAndIdentifyTracksUseCase:
     ) -> None:
         """Log and cache the two outcomes the pipeline used to discard.
 
-        Rejections become sticky cannot-link constraints; no-matches become
-        events only. A no-match names no candidate *and* no connector track —
+        Rejections by identifier become sticky cannot-link constraints; a refused
+        name search and a no-match become events only. A no-match names no candidate *and* no connector track —
         the provider returned nothing at all — so there is no row for the
         backoff clock to hang on, and the event is the whole record. The
         backoff half of the cache is driven by the inward resolvers, where a
@@ -366,7 +367,13 @@ class MatchAndIdentifyTracksUseCase:
         recorder = uow.get_resolution_recorder()
         connector = command.connector
 
-        rejections = rejection_candidates(evaluation.rejected)
+        # A refused name search says nothing about a later match by identifier,
+        # and a remembered pair would block that too.
+        rejections = rejection_candidates(
+            match
+            for match in evaluation.rejected
+            if match.match_method in ISRC_GRADE_METHODS
+        )
         decisions = [
             ResolutionDecision(
                 event_type="rejected",

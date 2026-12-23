@@ -96,15 +96,15 @@ class CheckDataIntegrityUseCase:
                 )
             )
 
-            # 6. Name-search matches whose titles disagree — likely another song
-            #    by the artist, so each is for a person to check (warn)
+            # 6. Name-search matches whose titles disagree — often another song by
+            #    the artist, but some are right (informational — never fails)
             mismatches = await connector_repo.find_title_mismatches(
                 user_id=command.user_id
             )
             checks.append(
                 IntegrityCheckResult(
                     name=TITLE_MISMATCH_CHECK,
-                    status=_status_for(len(mismatches), warn_threshold=1),
+                    status="pass",
                     count=len(mismatches),
                     details=mismatches,
                 )

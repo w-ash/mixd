@@ -11,7 +11,7 @@ _GIT = """\
 case $1 in
   describe) echo v1.2.3 ;;
   rev-parse) echo abc123 ;;
-  push) echo "push $3" >>"$FAKES/calls" ;;
+  push) echo "push ${*: -1}" >>"$FAKES/calls" ;;
 esac
 """
 # The run of a workflow has the workflow's name as its id.

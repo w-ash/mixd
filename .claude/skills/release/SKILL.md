@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cuts a mixd release. Reconciles the backlog, runs the full gate with zero tolerance, bumps the version, commits, lands the release on main, and tags it ready for `deploy`.
+description: Cuts a mixd release. Reconciles the backlog, runs the full gate with zero tolerance, bumps the version, commits, lands the release on main, and tags it ready for `scripts/deploy.sh`.
 disable-model-invocation: true
 allowed-tools: Bash Read Edit Grep Glob
 ---
@@ -17,7 +17,7 @@ Recent commits:
   `version-management` rule).
 - Branch: work may sit on a `feat/…` branch; step 9 lands it on `main`. With an open PR on the
   branch, stop: the user merges it, then runs `/release` on `main`.
-- Push: never. The user runs `deploy` (a shell function), which pushes the commit and the tag; the
+- Push: never. The user runs `scripts/deploy.sh`, which waits for CI before it pushes the tag; the
   `v*` tag runs `release.yml`, which publishes the GitHub Release and deploys to Fly.io.
 
 ## Steps
@@ -32,5 +32,5 @@ Recent commits:
      or `fix: v0.7.6.1 — tag rename atomicity`. The prefix carries the nature of the work. No
      `Co-Authored-By` trailer, never `--no-verify`.
 9–10. Read `deploy.md` and follow it: fast-forward `main` to the release commit (stop if `main`
-     has diverged), `git tag v<version>`, and tell the user to run `deploy`. Closing a feature out
+     has diverged), `git tag v<version>`, and tell the user to run `scripts/deploy.sh`. Closing a feature out
      to `✅ Completed` happens only when the user asks, outside `/release`.
