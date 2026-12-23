@@ -307,6 +307,18 @@ class TestTitleGate:
     ):
         assert self._zone(title, service_title) == "accept"
 
+    def test_a_service_that_states_no_title_does_not_disagree(self):
+        raw = _make_raw_match(match_method="artist_title", artist="Radiohead")
+        del raw["service_data"]["title"]
+
+        result = MatchEvaluationService(config=config).evaluate_single_match(
+            make_track(1, title="Creep", artist="Radiohead", duration_ms=240_000),
+            raw,
+            "spotify",
+        )
+
+        assert result.zone == "accept"
+
     @pytest.mark.parametrize("method", ["isrc", "mbid"])
     def test_an_identifier_outranks_a_translated_title(self, method):
         assert self._zone("99 Luftballons", "Neunundneunzig", method) == "accept"

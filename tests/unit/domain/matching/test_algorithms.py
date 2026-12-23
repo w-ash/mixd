@@ -38,6 +38,7 @@ class TestCalculateTitleSimilarity:
             ("Karma Police", "Karma Police (Remix)"),
             # The longer title can sit on either side of the comparison.
             ("Karma Police (Remix)", "Karma Police"),
+            ("Paranoid Android", "Acoustic: Paranoid Android"),
         ],
     )
     def test_a_variation_marker_scores_as_a_variation(self, title1, title2):
@@ -463,3 +464,18 @@ class TestSelectBestByTitleSimilarity:
             config,
         )
         assert result is None
+
+    def test_a_lone_candidate_with_another_title_is_still_the_best(self):
+        """The evaluation refuses it, and so records what the service offered."""
+        result = select_best_by_title_similarity(
+            "Creep", ["Karma Police"], lambda c: c, config
+        )
+        assert result is not None
+        assert result.candidate == "Karma Police"
+
+    def test_equal_candidates_keep_the_order_of_the_service(self):
+        result = select_best_by_title_similarity(
+            "Creep", ["CREEP", "creep"], lambda c: c, config
+        )
+        assert result is not None
+        assert result.candidate == "CREEP"
