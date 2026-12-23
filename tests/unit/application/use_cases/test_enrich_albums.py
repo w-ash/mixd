@@ -6,6 +6,7 @@ loop itself is covered through the artist recipe in ``test_enrich_artists.py``.
 """
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
@@ -143,6 +144,17 @@ class _Run:
         return [
             album_id
             for call in self.albums.mark_enriched.await_args_list
+            if "at" not in call.kwargs
+            for album_id in call.args[0]
+        ]
+
+    @property
+    def retried(self) -> list[tuple[UUID, datetime]]:
+        """The albums marked as of an earlier time, and that time."""
+        return [
+            (album_id, call.kwargs["at"])
+            for call in self.albums.mark_enriched.await_args_list
+            if "at" in call.kwargs
             for album_id in call.args[0]
         ]
 
@@ -291,13 +303,14 @@ class TestIdentification:
         assert "urls" not in group.raw_metadata
 
 
+_A_MINUTE = timedelta(minutes=1)
 _OUTAGE = ServiceUnavailableError("MusicBrainz did not answer: HTTP 503")
 
 
 class TestQueue:
-    """Which albums a run marks enriched, and which it leaves due."""
+    """Which albums a run marks enriched, and which are due again sooner."""
 
-    async def test_an_outage_leaves_an_album_due_and_is_reported(self):
+    async def test_an_outage_makes_an_album_due_again_in_a_day(self):
         lost, found = _album("Lost"), _album()
         run = _Run(lost, found, lookup_release_group=_group())
 
@@ -307,17 +320,31 @@ class TestQueue:
             return [_group()]
 
         run.provider.search_release_groups.side_effect = _search
+        before = datetime.now(UTC)
 
-        result = await run()
+        result = await run(refresh_older_than_days=7)
 
         assert run.enriched == [found.id]
-        run.albums.touch.assert_awaited_once_with([], user_id=TEST_USER_ID)
+        (mark,) = run.retried
+        assert mark[0] == lost.id
+        # A run looks at what is older than 7 days, and in a day this one is.
+        assert timedelta() <= mark[1] - (before - timedelta(days=6)) < _A_MINUTE
         (issue,) = result.resolution_failures
         assert issue["album"] == "Lost"
         assert "MusicBrainz did not answer" in str(issue["reason"])
 
+    async def test_a_retry_mark_is_never_in_the_future(self):
+        """A run that takes every album, however fresh, has a cutoff of now."""
+        run = _Run(_album())
+        run.provider.search_release_groups.side_effect = _OUTAGE
+
+        _ = await run(refresh_older_than_days=0)
+
+        ((_, mark),) = run.retried
+        assert mark <= datetime.now(UTC)
+
     @pytest.mark.parametrize("call", ["lookup_release", "lookup_release_group"])
-    async def test_an_outage_midway_through_an_album_leaves_it_due(self, call: str):
+    async def test_an_outage_midway_through_an_album_is_an_outage_too(self, call: str):
         album = _album()
         run = _Run(
             album,
@@ -331,6 +358,7 @@ class TestQueue:
         _ = await run()
 
         assert (run.enriched, run.identities) == ([], [])
+        assert [album_id for album_id, _ in run.retried] == [album.id]
 
     async def test_a_fault_of_one_album_does_not_hold_its_place_in_the_queue(self):
         album = _album()
@@ -342,25 +370,34 @@ class TestQueue:
         assert run.enriched == [album.id]
         assert result.is_failure
 
-    async def test_an_exhausted_quota_keeps_the_identity_and_the_fill_due(self):
-        filled_later, not_on_spotify = _album(), _album("Up in Flames")
+    @pytest.mark.parametrize(
+        "spotify",
+        [
+            SpotifyQuotaExhaustedError(),
+            RuntimeError("no such connector"),
+            AlbumPayloads(unanswered=frozenset({"al-1"})),
+        ],
+        ids=["quota", "fault", "unanswered"],
+    )
+    async def test_an_album_spotify_did_not_answer_for_is_due_again_in_a_day(
+        self, spotify: AlbumPayloads | Exception
+    ):
+        unfilled, not_on_spotify = _album(), _album("Up in Flames")
         run = _Run(
-            filled_later,
+            unfilled,
             not_on_spotify,
-            editions={filled_later.id: [_edition("spotify", "al-1")]},
-            spotify=SpotifyQuotaExhaustedError(),
+            editions={unfilled.id: [_edition("spotify", "al-1")]},
+            spotify=spotify,
             search_release_groups=[_group()],
             lookup_release_group=_group(),
         )
 
         _ = await run()
 
-        assert run.identities == [(filled_later.id, "rg-swim")]
+        # What MusicBrainz said is kept.
+        assert run.identities == [(unfilled.id, "rg-swim")]
         assert run.enriched == [not_on_spotify.id]
-        # Behind the albums that no run has reached yet.
-        run.albums.touch.assert_awaited_once_with(
-            [filled_later.id], user_id=TEST_USER_ID
-        )
+        assert [album_id for album_id, _ in run.retried] == [unfilled.id]
 
     async def test_each_window_fills_one_spotify_call(self):
         albums = [_album(f"Album {number}") for number in range(40)]

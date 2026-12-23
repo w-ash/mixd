@@ -245,9 +245,12 @@ class AlbumRepositoryProtocol(Protocol):
         ...
 
     def mark_enriched(
-        self, album_ids: Sequence[UUID], *, user_id: str
+        self, album_ids: Sequence[UUID], *, user_id: str, at: datetime | None = None
     ) -> Awaitable[None]:
-        """Stamp ``enriched_at`` on a batch: a run looked at it, whatever it found."""
+        """Stamp ``enriched_at`` on a batch: a run looked at it, whatever it found.
+
+        ``at`` stands in for the present, to make a batch due again sooner.
+        """
         ...
 
 

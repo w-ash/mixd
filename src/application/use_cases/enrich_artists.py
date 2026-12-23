@@ -25,7 +25,7 @@ canonical artists may share an MBID — it is a reference, not a key, and both
 keep the identity and the aliases — but only the first may map it.
 """
 
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Sequence, Set as AbstractSet
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 from uuid import UUID
@@ -187,9 +187,11 @@ class _ArtistRecipe:
                 )
         return None
 
-    async def complete(self, window: Sequence[Artist]) -> Sequence[str]:
+    async def complete(
+        self, window: Sequence[Artist], unanswered: AbstractSet[UUID]
+    ) -> Sequence[str]:
         """Nothing: one MusicBrainz lookup states all that an artist needs."""
-        del window
+        del window, unanswered
         return ()
 
     def preview(self, identified: Sequence[Identified[Artist, ArtistLookup]]) -> int:
@@ -209,14 +211,48 @@ class _ArtistRecipe:
 
         The connector records go first: they are the rows two users' runs
         share, and holding a MusicBrainz record's row is what serializes the
-        replacement of its aliases.
+        replacement of its aliases. An import locks them before its artists
+        too. The artists are locked together before the first of them changes.
         """
+        records: dict[tuple[str, str], ConnectorArtist] = {}
+        cached = 0
+        if identified:
+            records = await self._write_records(identified)
+            cached = await self._write_aliases(identified, records)
+
+        await self.artists.lock(
+            [*(found.entity.id for found in identified), *unresolved], user_id=user_id
+        )
         if unresolved:
             await self.mark_visited(unresolved, user_id=user_id)
-        if not identified:
-            return WindowWrites()
-        records = await self._write_records(identified)
+        if identified:
+            await self.artists.set_identity(
+                [
+                    ArtistIdentity(
+                        artist_id=found.entity.id,
+                        mbid=found.lookup.mbid,
+                        kind=found.lookup.kind,
+                    )
+                    for found in identified
+                ],
+                user_id=user_id,
+            )
+        return WindowWrites(
+            claims=[
+                claim for found in identified for claim in self._claims(found, records)
+            ],
+            filled=cached,
+        )
 
+    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        await self.artists.touch(entity_ids, user_id=user_id)
+
+    async def _write_aliases(
+        self,
+        identified: Sequence[Identified[Artist, ArtistLookup]],
+        records: dict[tuple[str, str], ConnectorArtist],
+    ) -> int:
+        """Replace the aliases of the window's MusicBrainz records, and count them."""
         # Two artists may share an MBID, so aliases are keyed by the record.
         aliases: dict[UUID, list[ArtistAlias]] = {}
         cached = 0
@@ -227,27 +263,7 @@ class _ArtistRecipe:
         _ = await self.aliases.replace_aliases(
             list(aliases), [alias for rows in aliases.values() for alias in rows]
         )
-
-        await self.artists.set_identity(
-            [
-                ArtistIdentity(
-                    artist_id=found.entity.id,
-                    mbid=found.lookup.mbid,
-                    kind=found.lookup.kind,
-                )
-                for found in identified
-            ],
-            user_id=user_id,
-        )
-        return WindowWrites(
-            claims=[
-                claim for found in identified for claim in self._claims(found, records)
-            ],
-            filled=cached,
-        )
-
-    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        await self.artists.touch(entity_ids, user_id=user_id)
+        return cached
 
     async def _write_records(
         self, identified: Sequence[Identified[Artist, ArtistLookup]]

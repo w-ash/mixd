@@ -164,6 +164,10 @@ class ArtistRepositoryProtocol(Protocol):
         """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark."""
         ...
 
+    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Lock a batch until the transaction ends, in the order every batch uses."""
+        ...
+
     def count_tracks_by_artist(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, int]]:

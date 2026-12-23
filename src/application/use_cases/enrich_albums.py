@@ -17,16 +17,16 @@ A Spotify fault costs only that.
 
 **Resume.** ``albums.enriched_at`` is the marker. A run sets it on every album
 it looked at, whatever it found, so each run takes the next albums in line. An
-album stays due when MusicBrainz did not answer for it, or when Spotify's quota
-ran out before its fill.
+album that MusicBrainz or Spotify did not answer for gets an earlier mark, which
+makes it due again a day later.
 
 A release group is a reference, not a key: two canonical albums may share one.
 Both keep the identity, and only the first may map it.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence, Set as AbstractSet
 from datetime import UTC, datetime, timedelta
-from typing import ClassVar
+from typing import ClassVar, Final
 from uuid import UUID
 
 from attrs import define, field
@@ -49,7 +49,6 @@ from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.resolution_event import EntityKind
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import SpotifyQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
     AlbumEnrichmentProviderProtocol,
     AlbumPayload,
@@ -72,6 +71,9 @@ from src.domain.repositories.album import (
 )
 from src.domain.repositories.connector import ConnectorRepositoryProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
+
+# How soon an album is due again when a service did not answer for it.
+_RETRY_AFTER: Final = timedelta(days=1)
 
 
 @define(frozen=True, slots=True)
@@ -154,8 +156,9 @@ class _AlbumRecipe:
     _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
     # What Spotify said about the window in progress.
     _payloads: Sequence[AlbumPayload] = field(init=False, default=())
-    # The window's albums that a later run still has to fill.
-    _unfilled: frozenset[UUID] = field(init=False, default=frozenset())
+    # The window's albums that a service did not answer for, and their mark.
+    _unanswered: AbstractSet[UUID] = field(init=False, default=frozenset[UUID]())
+    _retry_mark: datetime | None = field(init=False, default=None)
 
     async def candidates(
         self, *, user_id: str, older_than: datetime, limit: int
@@ -165,6 +168,8 @@ class _AlbumRecipe:
             older_than=older_than,
             limit=limit,
         )
+        # Never in the future, which would make the album due later, not sooner.
+        self._retry_mark = min(older_than + _RETRY_AFTER, datetime.now(UTC))
         self._editions = await self.albums.find_editions(
             [album.id for album in due], user_id=user_id
         )
@@ -204,10 +209,12 @@ class _AlbumRecipe:
             "release_group" if entity.id in self._releases else "stripped_title"
         )
 
-    async def complete(self, window: Sequence[Album]) -> Sequence[str]:
+    async def complete(
+        self, window: Sequence[Album], unanswered: AbstractSet[UUID]
+    ) -> Sequence[str]:
         """Read the window's Spotify albums. An album can be on several."""
         self._payloads = ()
-        self._unfilled = frozenset()
+        self._unanswered = unanswered
         on_spotify = [
             (album.id, edition.record.connector_album_identifier)
             for album in window
@@ -216,16 +223,19 @@ class _AlbumRecipe:
         ]
         if not on_spotify:
             return ()
+        # Until Spotify answers, and still so if this raises.
+        self._unanswered = unanswered | {album_id for album_id, _ in on_spotify}
         source: AlbumPayloadConnector = resolve_album_payload_connector(
             SPOTIFY_CONNECTOR, self.uow
         )
-        try:
-            payloads = await source.get_album_payloads([
-                identifier for _, identifier in on_spotify
-            ])
-        except SpotifyQuotaExhaustedError as error:
-            self._unfilled = frozenset(album_id for album_id, _ in on_spotify)
-            return [str(error)]
+        payloads = await source.get_album_payloads([
+            identifier for _, identifier in on_spotify
+        ])
+        self._unanswered = unanswered | {
+            album_id
+            for album_id, identifier in on_spotify
+            if identifier in payloads.unanswered
+        }
         self._payloads = list(payloads.found.values())
         self.editions_read += len(payloads.found)
         if not payloads.unanswered:
@@ -288,13 +298,12 @@ class _AlbumRecipe:
         )
 
     async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Mark the albums enriched, but only touch those Spotify still owes a fill."""
+        """Mark the albums enriched, the unanswered ones as of an earlier time."""
         await self.albums.mark_enriched(
-            [i for i in entity_ids if i not in self._unfilled], user_id=user_id
+            [i for i in entity_ids if i not in self._unanswered], user_id=user_id
         )
-        await self.albums.touch(
-            [i for i in entity_ids if i in self._unfilled], user_id=user_id
-        )
+        if again := [i for i in entity_ids if i in self._unanswered]:
+            await self.albums.mark_enriched(again, user_id=user_id, at=self._retry_mark)
 
     def _stored_release(self, album: Album) -> str | None:
         """The MusicBrainz release of this title that most of its tracks are on.

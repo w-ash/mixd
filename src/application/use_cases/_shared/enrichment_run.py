@@ -10,15 +10,15 @@ answers of a window are all held in memory, then written and committed
 together, so the run locks no row while it waits on MusicBrainz. An
 interruption loses only the current window, and those entities are still due on
 the next run. A window that the database refuses is rolled back alone, reported,
-and sent to the back of the queue. An entity that a service outage left
-unanswered stays due.
+and sent to the back of the queue. The recipe is told which entities a service
+outage left unanswered, and decides when they are due again.
 
 A name search never decides anything on its own. A hit counts only when the
 recipe says it agrees exactly, and exactly one hit may agree. A tie leaves the
 entity unidentified, and is counted.
 """
 
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Sequence, Set as AbstractSet
 from datetime import datetime
 from itertools import batched
 from typing import ClassVar, Final, Protocol
@@ -166,11 +166,14 @@ class EnrichmentRecipe[
         """The evidence when a hit's spelling is exactly the entity's, else None."""
         ...
 
-    def complete(self, window: Sequence[Entity]) -> Awaitable[Sequence[str]]:
+    def complete(
+        self, window: Sequence[Entity], unanswered: AbstractSet[UUID]
+    ) -> Awaitable[Sequence[str]]:
         """Read what else a window needs, from any provider, identified or not.
 
         Awaited once a window, after its last lookup and before any write. It
         holds what it read for :meth:`write`, and returns the faults to report.
+        ``unanswered`` are the entities that a MusicBrainz outage left open.
         """
         ...
 
@@ -191,7 +194,7 @@ class EnrichmentRecipe[
         global tables first and in the same order on every run, so that two
         users' runs cannot deadlock. It makes no provider call, and it marks
         every entity it is given as visited: that sends the ``unresolved`` ones,
-        which MusicBrainz did not identify, to the back of the queue too. It
+        which MusicBrainz did not identify, out of the way of the next run. It
         can run twice for one window, so it changes no state of the recipe.
         """
         ...
@@ -199,7 +202,7 @@ class EnrichmentRecipe[
     def mark_visited(
         self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[None]:
-        """Send entities to the back of the queue without any other change."""
+        """Take entities out of the way of the next run, with no other change."""
         ...
 
 
@@ -220,14 +223,15 @@ class _Tally:
 class _Window[Entity: CanonicalEntity, Lookup: MusicBrainzRecord]:
     """What MusicBrainz answered for one window.
 
-    An entity that an outage left unanswered is in neither list.
+    ``unanswered`` are the ``unresolved`` entities that an outage left open.
     """
 
     identified: list[Identified[Entity, Lookup]] = field(factory=list)
     unresolved: list[UUID] = field(factory=list)
+    unanswered: set[UUID] = field(factory=set)
 
     @property
-    def answered(self) -> list[UUID]:
+    def entity_ids(self) -> list[UUID]:
         return [*(found.entity.id for found in self.identified), *self.unresolved]
 
 
@@ -315,7 +319,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                         )
                     )
 
-                await self._complete(entities)
+                await self._complete(entities, window.unanswered)
                 if self.dry_run:
                     self.tally.mappings += self.recipe.preview(window.identified)
                     self._count_identified(window)
@@ -327,8 +331,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
 
         A provider fault is one entity's problem, not the run's: the client
         has already retried what is worth retrying, so the failure is recorded
-        and the loop moves on. An outage says nothing about the entity, so the
-        window leaves it out and it stays due.
+        and the loop moves on.
         """
         found = None
         try:
@@ -345,19 +348,20 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                 self.recipe.label(entity), f"{type(error).__name__}: {error}"
             )
             if isinstance(error, ServiceUnavailableError):
-                self.tally.unresolved += 1
-                return
+                window.unanswered.add(entity.id)
         if found is None:
             self.tally.unresolved += 1
             window.unresolved.append(entity.id)
         else:
             window.identified.append(found)
 
-    async def _complete(self, window: Sequence[Entity]) -> None:
+    async def _complete(
+        self, window: Sequence[Entity], unanswered: AbstractSet[UUID]
+    ) -> None:
         """Let the recipe finish a window. A fault costs only what it would add."""
         kind = self.recipe.kind
         try:
-            faults = await self.recipe.complete(window)
+            faults = await self.recipe.complete(window, unanswered)
         except Exception as error:
             logger.warning(
                 "Window completion failed",
@@ -431,7 +435,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
 
         A failed re-read does not unidentify the entity: the hit still states
         the identity, and the ids come next pass. An outage does, because the
-        entity stays due and the next run asks both questions again.
+        entity is soon due again and both questions are asked then.
         """
         try:
             full = await self.recipe.lookup(hit.mbid)
@@ -495,7 +499,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
     async def _skip(self, window: _Window[Entity, Lookup], error: Exception) -> None:
         """Report a window that was not written, and let later runs pass it."""
         kind = self.recipe.kind
-        entity_ids = window.answered
+        entity_ids = window.entity_ids
         logger.error(
             "Enrichment window not written",
             kind=kind,

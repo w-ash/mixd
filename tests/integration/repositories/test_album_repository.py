@@ -631,6 +631,22 @@ class TestEnrichmentQueue:
         assert await self._queue(library, older_than=soon) == ["Waiting", "New", "Seen"]
         assert await self._queue(library, limit=1) == ["Waiting"]
 
+        # Marked as of a time: due when the cutoff has passed it.
+        long_ago = soon - timedelta(days=29)
+        await library.albums.mark_enriched(
+            [seen.id], user_id=library.user_id, at=long_ago
+        )
+        a_day = timedelta(days=1)
+        assert await self._queue(library, older_than=long_ago - a_day) == [
+            "Waiting",
+            "New",
+        ]
+        assert await self._queue(library, older_than=long_ago + a_day) == [
+            "Waiting",
+            "New",
+            "Seen",
+        ]
+
         # Touched but not marked: still due, behind the others that are.
         await library.albums.touch([waiting.id], user_id=library.user_id)
         assert await self._queue(library) == ["New", "Waiting"]

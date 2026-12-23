@@ -502,6 +502,34 @@ class TestWindowWrites:
             (second.id, "discogs"),
         ]
 
+    async def test_a_window_locks_the_records_then_all_its_artists(self):
+        """The order an import takes them in: the other way round, they deadlock."""
+        known, unknown = make_artist(name="Caribou"), make_artist(name="Nobody")
+        uow, _, artist_repo, connector_repo, alias_repo = build(
+            [unknown, known], provider=provider_knowing([lookup_of("Caribou")])
+        )
+        timeline: list[str] = []
+        record_calls(
+            timeline,
+            "records",
+            connector_repo.upsert_records,
+            connector_repo.ensure_records,
+            alias_repo.replace_aliases,
+        )
+        record_calls(timeline, "lock", artist_repo.lock)
+        record_calls(timeline, "artists", artist_repo.touch, artist_repo.set_identity)
+
+        _ = await EnrichArtistsUseCase().execute(command(), uow)
+
+        assert [event for event, _ in groupby(timeline)] == [
+            "records",
+            "lock",
+            "artists",
+        ]
+        artist_repo.lock.assert_awaited_once_with(
+            [known.id, unknown.id], user_id=TEST_USER_ID
+        )
+
     async def test_the_first_artist_to_name_a_shared_id_describes_its_record(self):
         # Both spellings are one MusicBrainz artist with one Spotify id.
         first = make_artist(name="Totally Enormous Extinct Dinosaurs", id=uuid7())

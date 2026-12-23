@@ -563,7 +563,9 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         )
 
     @db_operation("mark_enriched")
-    async def mark_enriched(self, album_ids: Sequence[UUID], *, user_id: str) -> None:
+    async def mark_enriched(
+        self, album_ids: Sequence[UUID], *, user_id: str, at: datetime | None = None
+    ) -> None:
         """Stamp ``enriched_at`` on a batch."""
         if not album_ids:
             return
@@ -571,7 +573,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         _ = await self.session.execute(
             update(DBAlbum)
             .where(DBAlbum.id == locked.c.id)
-            .values(enriched_at=datetime.now(UTC))
+            .values(enriched_at=at or datetime.now(UTC))
         )
 
     @db_operation("link_credit_artists")
