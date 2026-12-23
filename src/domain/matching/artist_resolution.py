@@ -162,10 +162,11 @@ class ArtistMintingPlan:
     def outstanding(
         self, source: ArtistCreditSource, canonical: Track
     ) -> ArtistCreditSource | None:
-        """The source without the credits the canonical has already linked.
+        """The source's credits that fill an unlinked credit of the canonical.
 
         By name, as the credits are filled. A name credited twice stays while
-        either credit is unlinked.
+        either credit is unlinked. A name that the canonical does not credit
+        is dropped: no track would join the artist minted for it.
         """
         unlinked = {
             normalize_for_comparison(credit.credited_name)
@@ -174,16 +175,12 @@ class ArtistMintingPlan:
         }
         if not unlinked:
             return None
-        settled = {
-            normalize_for_comparison(credit.credited_name)
-            for credit in canonical.artists
-        } - unlinked
         return ArtistCreditSource(
             source.key,
             tuple(
                 credit
                 for credit in source.credits
-                if normalize_for_comparison(credit.credited_name) not in settled
+                if normalize_for_comparison(credit.credited_name) in unlinked
             ),
         )
 

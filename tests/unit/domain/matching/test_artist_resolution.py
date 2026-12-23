@@ -241,6 +241,14 @@ class TestMintIntake:
             _credit("Caribou", "td-1"),
         ) == ["td-1"]
 
+    def test_a_name_the_track_does_not_credit_is_not_claimed(self):
+        """An artist minted for it would be one that no track joins."""
+        assert self._claimed(
+            [ArtistCredit("Caribou")],
+            _credit("Caribou", "sp-1"),
+            _credit("Guest", "sp-guest"),
+        ) == ["sp-1"]
+
     def test_a_fully_linked_track_claims_nothing_under_any_spelling(self):
         assert (
             self._claimed(
