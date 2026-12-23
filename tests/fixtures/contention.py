@@ -9,9 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 async def wait_until_blocked_by(
     blocker_pid: int, writer: asyncio.Task[None], observer: AsyncSession
 ) -> None:
-    """Return when another session waits for a lock that ``blocker_pid`` holds."""
+    """Return when another session waits for a lock that ``blocker_pid`` holds.
+
+    ``pg_locks`` is read anew each time. A transaction sees ``pg_stat_activity``
+    as it was at the first read, so a writer that connects later never appears.
+    """
     waiting = sa.text(
-        "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+        "SELECT count(*) FROM pg_locks "
+        "WHERE NOT granted AND :pid = ANY(pg_blocking_pids(pid))"
     )
     async with asyncio.timeout(10):
         while not await observer.scalar(waiting, {"pid": blocker_pid}):
