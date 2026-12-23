@@ -341,7 +341,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ### 2.4 Play History Feed (v0.10.4)
 
-**Trigger**: User clicks **Library → Plays** in the sidebar (Library is a nav section with children Tracks and Plays; Artists and Albums will nest here in v0.12.x), or follows "View all plays" from a Track Detail page.
+**Trigger**: User clicks **Library → Plays** in the sidebar (Library is a nav section with children Tracks, Plays, Artists and Albums), or follows "View all plays" from a Track Detail page.
 
 **Steps**:
 
@@ -589,6 +589,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 |--------|----------|----------|--------|
 | List checkpoints | `GET /imports/checkpoints` | Checkpoint query | ✅ Implemented (v0.3.1) |
 | Enrich artists | `POST /api/v1/artists/enrich` | `EnrichArtistsUseCase` | ✅ Implemented (v0.12.1) |
+| Enrich albums | `POST /api/v1/albums/enrich` | `EnrichAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 ---
 
@@ -1358,7 +1359,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 8. Artists & Albums
 
-> **Artists shipped in v0.12.1; the album endpoints and pages (8.3, 8.4) are in v0.12.2.** Backlog: [v0.12.x](../backlog/v0.12.x.md).
+> **Artists shipped in v0.12.1, albums (8.3, 8.4) in v0.12.2.** Backlog: [v0.12.x](../backlog/v0.12.x.md).
 
 ### 8.1 Browsing Artists
 

@@ -63,6 +63,13 @@ Every spacing value comes from this scale.
 
 - Same pattern on 2+ pages → shared component. Same action/status = same component everywhere.
 - **Existing primitives**: `ui/` (Button, IconButton, SegmentedControl, Dialog, ResponsiveDialog, Select, Input, Badge, Table, Skeleton, Switch); `shared/` (QueryStates, QueryErrorState, EmptyState, skeletons.tsx — ListRowsSkeleton/BlocksSkeleton/CardGridSkeleton/DetailHeaderSkeleton, CommandSearchList, TrackResultRow, StatusIndicator, ConfirmationDialog, SyncConfirmationDialog, SectionHeader, OperationProgress, ConnectorCard, RunStatusBadge, NodeTypeBadge, TablePagination, DetailFallback, InlineTextEdit, AddToPlaylistDialog, BulkSelectionBar, ListSearchInput, SortSelect, PendingResults, BackLink).
+- **Shared pieces for tracks, artists and albums**:
+  - `shared/CoverArt`: square cover that keeps its size, with an icon when there is no image.
+  - `shared/AlbumLink`: a track's album name, linked when the album has a page.
+  - `library/TrackSelectionBar`: bulk tags, preference and add to playlist for a `TrackTable` selection.
+  - `shared/ConnectorMappingsSection`: the services that know an artist or an album.
+  - `DetailFields` (`shared/detail.tsx`): the row of `DetailField` facts under a detail page's header.
+  - `shared/ViewAllLink`: from a section's few items to the page that has them all.
 - **Four states for every data view** render through `shared/QueryStates` (skeleton → `QueryErrorState` → empty → success) with `shared/skeletons.tsx` primitives — never hand-roll an `isLoading/isError` ladder (killed in v0.8.15). Pass `isLoadingError`, not `isError`: a failed background refresh keeps the loaded data. Pass the loading flag verbatim (`isLoading` vs `isPending` differ on disabled queries) and a caller-derived `isEmpty`. Single-resource detail pages use `shared/DetailFallback`.
 - **Search pickers compose `shared/CommandSearchList`** (owns search state, query, min-2-chars threshold, 3-state ladder; `TrackResultRow` with leading/trailing slots) — don't fork the cmdk scaffold.
 - **Icon-only buttons are `IconButton`**: its label is the accessible name and the tooltip, with a 44 px target on touch. `title=` is only for the full text of something truncated.

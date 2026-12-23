@@ -7,16 +7,17 @@ user-invocable: false
 # Mixd Database Schema Reference
 
 > **Table/column truth is the code**: `src/infrastructure/persistence/database/models/`, one module per aggregate (`base.py` holds `DatabaseModel`/`BaseEntity`; the package `__init__` is the only import path). Verify counts with `grep -c "^class DB" src/infrastructure/persistence/database/models/*.py` before citing them. This skill carries the *semantics* the code can't show at a glance — RLS, cascades, migration-only DDL, session mechanics.
-> Verified 2026-12-22 · migration head `066` · 46 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
+> Verified 2026-12-22 · migration head `068` · 51 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
 
 PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres:17-alpine` in tests. Tables inherit `BaseEntity` → `id` (UUID PK), `created_at`, `updated_at`; exceptions: `workflow_run_nodes` (id only), `oauth_states` (id + created_at only).
 
-## Table inventory (46, by model module)
+## Table inventory (51, by model module)
 
 | Module | Tables |
 |--------|--------|
 | `track.py` | tracks, connector_tracks, track_metrics, track_likes, track_preferences, track_preference_events, track_tags, track_tag_events |
 | `artist.py` | artists, connector_artists, artist_mappings, artist_favorites, track_artists, connector_track_artists, artist_aliases |
+| `album.py` | albums, connector_albums, album_mappings, album_artists, connector_album_artists |
 | `mapping.py` | track_mappings, match_reviews |
 | `resolution.py` | resolution_events, resolution_negatives |
 | `play.py` | track_plays, connector_plays, play_sources |
@@ -32,6 +33,7 @@ PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres
 - **Writing as `default` on a remote database raises** (v0.10.4.1) — `set_rls_user_on_begin` refuses to open a transaction when the contextvar user is `DEFAULT_USER_ID` and `DATABASE_URL` is not localhost, because that combination is always an accident (prod carried three phantom tenants from it, purged 2026-09-06). Cross-tenant maintenance connects as the owner, through `system_runner.py` in the app and `scripts/_owner_target.py` in scripts. Work on tables without a policy, such as the OAuth prune, declares `system_context()`; `execute_use_case(user_id=None)` does so automatically. The guard sees the *declared* user; the other half closed in v0.12.0.2 (migration 055): no `user_id` column carries a default any more, and the domain entities have no `user_id` field default either, so an INSERT that **omits** the column fails with `NotNullViolation` instead of landing in a phantom tenant. `DEFAULT_USER_ID` survives only at the interface edge (CLI helpers, API deps, the `user_context` contextvar) as a local-dev convenience.
 - **Tenancy is not "has a `user_id` column"** — `playlist_tracks`, `workflow_runs`, `workflow_versions`, `workflow_run_nodes` derive theirs through a CASCADE parent. Any query, guard, or cleanup that enumerates tenant data by column membership silently skips them.
 - **connector_tracks / connector_playlists** — shared cache, **no `user_id`, no RLS**. Uniques on `(connector_name, connector_*_identifier)`. A read of `connector_playlists` for a user goes through **user_connector_playlists** (066): a row lets the user see the metadata, and the cached tracks only while its `tracks_snapshot_id` equals the cached `snapshot_id`.
+- **albums / connector_albums** (067) — `albums` is per user; `connector_albums` and `connector_album_artists` are shared cache, no RLS. `tracks.album_id` says which album a track is on, and is never written by `save_track`; `disc_number`/`track_number` are edition facts on `connector_tracks`. `enriched_at` orders the enrichment queue (`ix_albums_user_enriched_at`). `album_mappings` and `artist_mappings` keep no history: the first claimant holds a service id.
 - **track_mappings** — unique `(user_id, connector_track_id, connector_name)`; **partial unique** `(user_id, track_id, connector_name) WHERE is_primary = TRUE`.
 - **track_plays** — immutable events; `source_services` is native `ARRAY(VARCHAR)` (cross-source dedup); unique `(user_id, track_id, service, played_at, ms_played)`; BRIN on `played_at` via `002_pg_opt` only.
 - **connector_plays** — raw plays pre-resolution; `resolved_track_id` nullable FK; `(connector_name, resolved_track_id)` index finds unresolved plays.
@@ -51,6 +53,7 @@ PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres
 Track ──→ TrackMappings ──→ ConnectorTracks            (many-to-many)
 Track ──→ Metrics / Likes / Plays / Preferences / Tags (one-to-many)
 Track ──→ PlaylistTracks ──→ Playlists                 (many-to-many)
+Track ──→ Album (album_id, nullable) ──→ AlbumMappings ──→ ConnectorAlbums
 ConnectorPlay ──→ Track (resolved_track_id, nullable)
 Playlist ──→ PlaylistMappings ──→ ConnectorPlaylists   (+ SyncBase per mapping)
 ConnectorPlaylist ──→ Assignments ──→ AssignmentMembers ──→ Track
@@ -71,7 +74,7 @@ Schedule ──→ Workflow (CASCADE); Run tables ──→ Schedule (SET NULL)
 
 ## Cascade & session patterns
 
-- FKs: `ON DELETE CASCADE` + `passive_deletes=True`; owned collections add `cascade="all, delete-orphan"`. Exceptions: `triggered_by_schedule_id` → SET NULL; the keys to `tracks` from plays, likes, preferences, metrics, tags and their events → RESTRICT (065), so a track merge fails instead of deleting another user's rows.
+- FKs: `ON DELETE CASCADE` + `passive_deletes=True`; owned collections add `cascade="all, delete-orphan"`. Exceptions: `triggered_by_schedule_id` → SET NULL; the keys to `tracks` from plays, likes, preferences, metrics, tags and their events → RESTRICT (065), so a track merge fails instead of deleting another user's rows; `tracks.album_id` → RESTRICT (067), so an album that holds a track, a hidden one too, can't be deleted.
 - Hard deletes only — no soft-delete filtering anywhere.
 - Always `selectinload()`; several relationships are `lazy="raise_on_sql"` (lazy access raises instead of N+1). `model.loaded_list(Attr, Type)` / `loaded_one()` read eager-loaded relationships with zero I/O, returning `[]`/`None` if not loaded.
 - Sessions: `async_sessionmaker(expire_on_commit=False, autoflush=False, autocommit=False)`; per-task sessions from the pool, never shared — MVCC handles concurrency.
