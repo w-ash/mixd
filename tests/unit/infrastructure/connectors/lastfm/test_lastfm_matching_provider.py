@@ -6,6 +6,7 @@ Tests batch lookup, raw match creation, failure classification, and the
 
 from unittest.mock import AsyncMock
 
+from src.config import create_evaluation_service
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.lastfm.conversions import LastFMTrackInfo
 from src.infrastructure.connectors.lastfm.identifiers import make_lastfm_identifier
@@ -223,3 +224,25 @@ class TestLastFMProviderProtocolCompliance:
     def test_has_service_name(self):
         provider, _ = _make_provider()
         assert provider.service_name == "lastfm"
+
+
+class TestLookupThatFindsOnlyAnotherSong:
+    async def test_the_wrong_song_is_not_accepted(self):
+        provider, connector = _make_provider()
+        track = make_track(title="Creep", artist="Radiohead", duration_ms=238_000)
+        connector.get_track_info_batch.return_value = {
+            track.id: _make_lastfm_track_info(
+                title="Karma Police", artist="Radiohead", duration=238_000
+            )
+        }
+
+        result = await provider.fetch_raw_matches_for_tracks([track])
+        evaluation = create_evaluation_service().evaluate_raw_matches(
+            [track], result.matches, "lastfm"
+        )
+
+        assert evaluation.accepted == {}
+        assert evaluation.review_candidates == {}
+        assert [m.service_data["title"] for m in evaluation.rejected] == [
+            "Karma Police"
+        ]

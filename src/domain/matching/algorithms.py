@@ -17,7 +17,11 @@ from .config import MatchingConfig
 from .isrc_validation import assess_isrc_match_reliability, compute_duration_diff_ms
 from .probabilistic import (
     DURATION_MISSING,
+    TITLE_EXACT,
+    TITLE_MISMATCH,
+    TITLE_MISSING,
     AttributeResult,
+    ComparisonLevel,
     calculate_match_weight,
     classify_artist,
     classify_duration,
@@ -25,7 +29,11 @@ from .probabilistic import (
     classify_title,
     weight_to_confidence,
 )
-from .text_normalization import are_phonetic_matches, normalize_for_comparison
+from .text_normalization import (
+    are_phonetic_matches,
+    main_title,
+    normalize_for_comparison,
+)
 from .types import ISRC_GRADE_METHODS, ConfidenceEvidence
 
 # Tokens that mark a title as a variant of another release rather than a
@@ -64,6 +72,18 @@ class ServiceTrackData(TypedDict):
     duration_ms: NotRequired[int | None]
 
 
+def _is_title_variation(lower1: str, lower2: str) -> bool:
+    """Is one lowercase title the other plus a variation marker?
+
+    "Paranoid Android" against "Paranoid Android - Live", either way round.
+    """
+    shorter, longer = sorted((lower1, lower2), key=len)
+    if shorter not in longer:
+        return False
+    remaining = longer.replace(shorter, "")
+    return any(marker in remaining for marker in VARIATION_MARKERS)
+
+
 def calculate_title_similarity(
     title1: str, title2: str, config: MatchingConfig
 ) -> float:
@@ -80,21 +100,15 @@ def calculate_title_similarity(
         return config.identical_similarity_score
 
     # 2. Check if one is contained in the other with variation markers
-    # This catches cases like "Paranoid Android" vs "Paranoid Android - Live"
-    if lower1 in lower2:
-        remaining = lower2.replace(lower1, "").strip("- ()[]").strip().lower()
-        if any(marker in remaining for marker in VARIATION_MARKERS):
-            return config.variation_similarity_score
-    elif lower2 in lower1:
-        remaining = lower1.replace(lower2, "").strip("- ()[]").strip().lower()
-        if any(marker in remaining for marker in VARIATION_MARKERS):
-            return config.variation_similarity_score
+    if _is_title_variation(lower1, lower2):
+        return config.variation_similarity_score
 
-    # 3. Normalize (strip diacritics, equivalences) and check exact match
+    # 3. Normalize (strip diacritics, equivalences) and check exact match.
+    # Spaces don't count: "Twenty-One" and "Twenty One" differ in nothing else.
     norm1 = normalize_for_comparison(title1)
     norm2 = normalize_for_comparison(title2)
 
-    if norm1 == norm2:
+    if norm1.replace(" ", "") == norm2.replace(" ", ""):
         return config.identical_similarity_score
 
     # 4. Phonetic match (Metaphone) — intermediate tier
@@ -103,6 +117,40 @@ def calculate_title_similarity(
 
     # 5. Fuzzy match on normalized text for better cross-service comparison
     return fuzz.token_set_ratio(norm1, norm2) / 100.0
+
+
+def _compare_titles(
+    title1: str, title2: str, config: MatchingConfig
+) -> tuple[float | None, ComparisonLevel]:
+    """The similarity of two titles, and the level it falls in.
+
+    The similarity is None when a side has no title: missing is neutral, not
+    a mismatch.
+    """
+    if not (title1 and title2):
+        return None, TITLE_MISSING
+    similarity = calculate_title_similarity(title1, title2, config)
+    return similarity, classify_title(
+        similarity,
+        is_phonetic_match=similarity == config.phonetic_similarity_score,
+        is_variation=_is_title_variation(title1.lower(), title2.lower()),
+        high_similarity_threshold=config.high_similarity_threshold,
+    )
+
+
+def titles_disagree(title1: str, title2: str, config: MatchingConfig) -> bool:
+    """Do two titles name different songs?
+
+    The main titles decide, so "Creep - Live" and "Karma Police - Live" don't
+    agree on their suffix, and "Creep - Live" and "Creep (Demo)" don't
+    disagree on it. A title that holds every word of the other always agrees
+    ("Untitled #1 (Vaka)" and "Vaka"), and so does a missing one.
+    """
+    _, whole = _compare_titles(title1, title2, config)
+    if whole is TITLE_EXACT:
+        return False
+    _, main = _compare_titles(main_title(title1), main_title(title2), config)
+    return main is TITLE_MISMATCH
 
 
 @define(frozen=True, slots=True)
@@ -123,6 +171,8 @@ def select_best_by_title_similarity[T](
 ) -> SimilarityResult[T] | None:
     """Select the candidate with the highest title similarity to *reference_title*.
 
+    A candidate whose title disagrees loses to every one whose title doesn't.
+
     Generic over ``T`` so callers don't need to couple the domain to Pydantic
     models (Spotify) or any other concrete type.
 
@@ -139,17 +189,20 @@ def select_best_by_title_similarity[T](
         *min_similarity*.
     """
     best: T | None = None
-    best_sim = -1.0
+    best_rank = (False, -1.0)
 
     for candidate in candidates:
         name = get_name(candidate)
         if name is None:
             continue
         sim = calculate_title_similarity(reference_title, name, config)
-        if sim > best_sim:
-            best_sim = sim
+        # Another song that shares a suffix can score above the right one.
+        rank = (not titles_disagree(reference_title, name, config), sim)
+        if rank > best_rank:
+            best_rank = rank
             best = candidate
 
+    _, best_sim = best_rank
     if best is None or best_sim < min_similarity:
         return None
 
@@ -192,26 +245,8 @@ def calculate_confidence(
     service_duration = service_track_data.get("duration_ms")
 
     # ── 1. Title comparison ─────────────────────────────────────────────
-    # None = nothing to compare (missing is neutral, not a mismatch)
-    title_similarity: float | None = None
-    title_is_variation = False
-    title_is_phonetic = False
-
-    if internal_title and service_title:
-        title_similarity = calculate_title_similarity(
-            internal_title, service_title, config
-        )
-        title_is_variation = title_similarity == config.variation_similarity_score
-        title_is_phonetic = (
-            not title_is_variation
-            and title_similarity == config.phonetic_similarity_score
-        )
-
-    title_level = classify_title(
-        title_similarity,
-        is_phonetic_match=title_is_phonetic,
-        is_variation=title_is_variation,
-        high_similarity_threshold=config.high_similarity_threshold,
+    title_similarity, title_level = _compare_titles(
+        internal_title, service_title, config
     )
 
     # ── 2. Artist comparison ────────────────────────────────────────────

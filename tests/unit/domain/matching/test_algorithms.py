@@ -421,6 +421,17 @@ class TestSelectBestByTitleSimilarity:
         assert result is not None
         assert result.candidate == "Creep"
 
+    def test_a_shared_suffix_does_not_outrank_the_right_song(self):
+        """The text of the wrong title is closer: 0.87 against 0.6."""
+        result = select_best_by_title_similarity(
+            "Creep - Live at Reading 1994",
+            ["Karma Police - Live at Reading 1994", "Creep"],
+            lambda c: c,
+            config,
+        )
+        assert result is not None
+        assert result.candidate == "Creep"
+
     def test_threshold_rejection(self):
         result = select_best_by_title_similarity(
             "Paranoid Android",

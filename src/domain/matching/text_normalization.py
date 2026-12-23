@@ -43,6 +43,11 @@ EQUIVALENCE_RULES: Final[tuple[tuple[str, int, str], ...]] = tuple(
 # Leading article to strip for comparison (preserves original for display)
 _LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
 
+# Where the main title ends: a bracket, a spaced dash, or a guest credit
+_MAIN_TITLE_END = re.compile(
+    r"\s*[(\[]|\s+[-\u2013\u2014]\s+|\s+(?:feat|ft|featuring)\b", re.IGNORECASE
+)
+
 # Non-alphanumeric characters to strip (keeps spaces)
 _NON_ALNUM = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -125,6 +130,20 @@ def strip_parentheticals(text: str) -> str:
         flags=re.IGNORECASE,
     )
     return result.strip()
+
+
+def main_title(text: str) -> str:
+    """The title without its suffixes, or all of it when nothing else is left.
+
+    Looser than :func:`strip_parentheticals`, whose result is a stored lookup
+    key: this drops any suffix, not only the known ones.
+
+    >>> main_title("Creep - 2009 Remaster")
+    'Creep'
+    >>> main_title("(Nice Dream)")
+    '(Nice Dream)'
+    """
+    return _MAIN_TITLE_END.split(text, maxsplit=1)[0] or text
 
 
 def are_phonetic_matches(text_a: str, text_b: str) -> bool:

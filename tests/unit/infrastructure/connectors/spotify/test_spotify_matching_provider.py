@@ -6,6 +6,7 @@ and ISRC-to-artist/title fallback behavior.
 
 from unittest.mock import AsyncMock, MagicMock, call
 
+from src.config import create_evaluation_service
 from src.config.constants import SpotifyConstants
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.spotify.client import (
@@ -19,7 +20,7 @@ from src.infrastructure.connectors.spotify.models import (
     SpotifyExternalIds,
     SpotifyTrack,
 )
-from tests.fixtures.factories import make_track
+from tests.fixtures.factories import make_spotify_track, make_track
 
 
 def _make_spotify_track_model(
@@ -324,3 +325,23 @@ class TestSpotifyProviderISRCFallback:
         assert result.matches[track_isrc_success.id]["match_method"] == "isrc"
         assert result.matches[track_isrc_fail.id]["match_method"] == "artist_title"
         assert result.matches[track_no_isrc.id]["match_method"] == "artist_title"
+
+
+class TestSearchThatFindsOnlyAnotherSong:
+    async def test_the_wrong_song_is_not_accepted(self):
+        """The filtered query misses and the widened one finds the artist only."""
+        provider, connector = _make_provider()
+        track = make_track(title="Creep", artist="Radiohead", duration_ms=238_000)
+        other_song = make_spotify_track(
+            "sp_karma", "Karma Police", "Radiohead", duration_ms=238_000
+        )
+        connector.search_track.side_effect = [[], [other_song]]
+
+        result = await provider.fetch_raw_matches_for_tracks([track])
+        evaluation = create_evaluation_service().evaluate_raw_matches(
+            [track], result.matches, "spotify"
+        )
+
+        assert evaluation.accepted == {}
+        assert evaluation.review_candidates == {}
+        assert [match.connector_id for match in evaluation.rejected] == ["sp_karma"]

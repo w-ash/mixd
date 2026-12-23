@@ -18,6 +18,7 @@ from src.domain.matching.algorithms import (
     InternalTrackData,
     ServiceTrackData,
     calculate_confidence,
+    titles_disagree,
 )
 from src.domain.matching.artist_equivalence import (
     EMPTY_EQUIVALENCE,
@@ -113,6 +114,8 @@ class MatchEvaluationService:
         Returns:
             MatchResult with confidence score and business decision
         """
+        service_data = cast(ServiceTrackData, raw_match["service_data"])
+
         # Convert track to format expected by confidence algorithm
         internal_track_data: InternalTrackData = {
             "title": track.title,
@@ -126,7 +129,7 @@ class MatchEvaluationService:
         # Calculate confidence using pure domain algorithm
         confidence, evidence = calculate_confidence(
             internal_track_data,
-            cast(ServiceTrackData, raw_match["service_data"]),
+            service_data,
             raw_match["match_method"],
             self.config,
             artist_equivalence=artist_equivalence,
@@ -134,18 +137,20 @@ class MatchEvaluationService:
 
         # Apply three-zone classification
         match_method = raw_match["match_method"]
-        success = self.should_accept_match(confidence)
-        review_required = not success and self.should_review_match(confidence)
-
-        # ISRC-grade evidence with no duration comparison leaves the
-        # duration-based suspect check structurally unreachable — such a
-        # match cannot auto-accept; a human confirms it instead.
-        if success and match_method in ISRC_GRADE_METHODS and evidence.duration_missing:
-            success = False
-            review_required = True
+        zone = self.zone_of(confidence)
+        if match_method in ISRC_GRADE_METHODS:
+            # ISRC-grade evidence with no duration comparison leaves the
+            # duration-based suspect check structurally unreachable — such a
+            # match cannot auto-accept; a human confirms it instead.
+            if zone == "accept" and evidence.duration_missing:
+                zone = "review"
+        elif titles_disagree(track.title, service_data.get("title", ""), self.config):
+            # A search by name returns songs by that artist, so the artist agrees
+            # whatever the song is, and the score alone would accept any of them.
+            zone = "reject"
 
         # Create updated track with connector mapping if auto-accepted
-        if success:
+        if zone == "accept":
             updated_track = track.with_connector_track_id(
                 connector, raw_match["connector_id"]
             )
@@ -154,8 +159,8 @@ class MatchEvaluationService:
 
         return MatchResult(
             track=updated_track,
-            success=success,
-            review_required=review_required,
+            success=zone == "accept",
+            review_required=zone == "review",
             connector_id=raw_match["connector_id"],
             confidence=confidence,
             match_method=raw_match["match_method"],

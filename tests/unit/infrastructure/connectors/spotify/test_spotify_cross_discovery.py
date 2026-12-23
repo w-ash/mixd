@@ -773,3 +773,20 @@ class TestSavepointPlacement:
         assert outcome.isrc is None
         # The review write ran inside an open savepoint.
         assert queue_depths == [1]
+
+
+class TestSearchThatFindsOnlyAnotherSong:
+    async def test_the_wrong_song_is_not_mapped(self):
+        connector = AsyncMock()
+        connector.connector_name = "spotify"
+        connector.search_track.return_value = [
+            _spotify_track_mock("sp_karma", "Karma Police", "Radiohead")
+        ]
+        provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
+        track = make_track(title="Creep", artist="Radiohead", duration_ms=200_000)
+
+        outcome = await discover_one(
+            provider, track, "Radiohead", "Creep", _make_uow(), user_id="test-user"
+        )
+
+        assert isinstance(outcome, Nothing)

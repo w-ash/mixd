@@ -233,3 +233,22 @@ class TestIsrcBatchCorrelation:
 
         connector.batch_isrc_lookup.assert_awaited_once_with(["USNP12400001"])
         assert set(result.matches) == {t.id for t in tracks}
+
+
+class TestSearchThatFindsOnlyAnotherSong:
+    async def test_the_wrong_song_is_not_accepted(self):
+        connector = AsyncMock()
+        connector.search_recording.return_value = _recording(length=200_000)
+        provider = MusicBrainzProvider(connector_instance=connector)
+        track = make_track(
+            title="Silver Lining", artist="Neon Priest", duration_ms=200_000
+        )
+
+        result = await provider.fetch_raw_matches_for_tracks([track])
+        evaluation = create_evaluation_service().evaluate_raw_matches(
+            [track], result.matches, "musicbrainz"
+        )
+
+        assert evaluation.accepted == {}
+        assert evaluation.review_candidates == {}
+        assert [m.connector_id for m in evaluation.rejected] == ["mbid-rec-0001"]

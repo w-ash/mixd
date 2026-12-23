@@ -216,6 +216,102 @@ class TestEvaluateSingleMatch:
         assert result.review_required is False
 
 
+class TestTitleGate:
+    """A name search returns the artist's songs, so the title has to agree.
+
+    Artist and length agree in every case here, which is the evidence that
+    outweighs a wrong title in the score.
+    """
+
+    def _zone(self, title: str, service_title: str, method: str = "artist_title"):
+        return (
+            MatchEvaluationService(config=config)
+            .evaluate_single_match(
+                make_track(1, title=title, artist="Radiohead", duration_ms=240_000),
+                _make_raw_match(
+                    match_method=method, title=service_title, artist="Radiohead"
+                ),
+                "spotify",
+            )
+            .zone
+        )
+
+    @pytest.mark.parametrize(
+        ("title", "service_title"),
+        [
+            pytest.param("Creep", "Karma Police", id="other_song"),
+            pytest.param("Lucky", "Let Down", id="other_short_song"),
+            pytest.param("Intro", "Outro", id="similarity_equal_to_a_variation"),
+            pytest.param(
+                "Creep - 2009 Remaster",
+                "Karma Police - 2009 Remaster",
+                id="shared_remaster_suffix",
+            ),
+            pytest.param(
+                "Creep - Live at Reading 1994",
+                "Karma Police - Live at Reading 1994",
+                id="shared_live_suffix",
+            ),
+            pytest.param(
+                "Lucky (feat. JAY-Z)", "Umbrella (feat. JAY-Z)", id="shared_guest"
+            ),
+            pytest.param(
+                "Lucky feat. JAY-Z", "Umbrella feat. JAY-Z", id="shared_bare_guest"
+            ),
+            pytest.param("(Nice Dream)", "Karma Police (Live)", id="all_in_brackets"),
+            pytest.param("\u3055\u304f\u3089", "\u591c\u7a7a", id="other_kana_song"),
+            pytest.param("!!!", "Creep", id="symbols_against_words"),
+        ],
+    )
+    def test_another_song_by_the_artist_is_refused(self, title, service_title):
+        assert self._zone(title, service_title) == "reject"
+        assert self._zone(service_title, title) == "reject"
+
+    @pytest.mark.parametrize(
+        ("title", "service_title"),
+        [
+            pytest.param("Creep", "Creep - 2009 Remaster", id="remaster"),
+            pytest.param("Creep", "Creep (Live at Glastonbury)", id="live"),
+            pytest.param("Creep", "Creep Live", id="live_without_separator"),
+            pytest.param(
+                "Creep - 2008 Remaster",
+                "Creep (Live at Glastonbury)",
+                id="different_suffixes",
+            ),
+            pytest.param(
+                "Umbrella ft. JAY-Z", "Umbrella (Radio Edit)", id="guest_and_edit"
+            ),
+            pytest.param("Umbrella", "Umbrella (feat. JAY-Z)", id="guest"),
+            pytest.param("Weird Fishes", "Weird Fishes / Arpeggi", id="medley_part"),
+            pytest.param(
+                "Weird Fishes/Arpeggi", "Weird Fishes / Arpeggi", id="slash_spacing"
+            ),
+            pytest.param("Twenty-One", "TWENTY ONE", id="hyphen_and_case"),
+            pytest.param("Don't Stop", "Dont Stop", id="apostrophe"),
+            pytest.param("D\u00e9j\u00e0 Vu", "Deja Vu", id="accents"),
+            pytest.param("(Nice Dream)", "Nice Dream", id="all_in_brackets"),
+            pytest.param("Untitled #1 (Vaka)", "Vaka", id="other_name_in_brackets"),
+            pytest.param("Colour", "Color", id="phonetic"),
+            pytest.param("4 Minutes", "Four Minutes", id="moderately_alike"),
+            pytest.param("\u2605", "\u2605", id="symbol_only"),
+            pytest.param(
+                "\u3055\u304f\u3089",
+                "\u3055\u304f\u3089 - 2012 Remaster",
+                id="kana_remaster",
+            ),
+            pytest.param("Creep", "", id="no_service_title"),
+        ],
+    )
+    def test_the_same_song_under_another_spelling_is_accepted(
+        self, title, service_title
+    ):
+        assert self._zone(title, service_title) == "accept"
+
+    @pytest.mark.parametrize("method", ["isrc", "mbid"])
+    def test_an_identifier_outranks_a_translated_title(self, method):
+        assert self._zone("99 Luftballons", "Neunundneunzig", method) == "accept"
+
+
 class TestEvaluateRawMatches:
     """Test batch evaluation with three-zone classification."""
 

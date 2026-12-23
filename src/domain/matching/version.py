@@ -38,6 +38,11 @@ wholesale, not a retunable matcher parameter. The boundary is declared here so
 their absence reads as a decision rather than an oversight; moving one of them
 into the lever category means adding it to ``_canonical_serialization``.
 
+The title gate (``algorithms.titles_disagree``) is not hashed either: it only
+refuses, so the rejections remembered before it stay right, and a new hash would
+ask people again about every pair they rejected. A change that makes the gate
+accept more must move the hash, or the pairs it refused stay suppressed.
+
 Album evidence has a version of its own, :func:`album_matcher_version`, over
 its level table and its Last.fm cap, the config and the text equivalences. No
 album level prices a track or an artist, so a retuned one must not expire the

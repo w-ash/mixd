@@ -308,7 +308,7 @@ with asyncio.Runner() as runner:
 ```
 Stage 1: Provider-Based Matching (Service-specific matching via MatchProvider protocol)
 Stage 2: Metadata Similarity Matching (Artist/Title fuzzy matching with rapidfuzz)
-Stage 3: Confidence Scoring (Domain layer evaluates match quality)
+Stage 3: Confidence Scoring (Domain layer evaluates match quality, and refuses a name match whose titles disagree)
 Stage 4: Graceful Degradation (Preserve all data, even unmatched)
 ```
 
