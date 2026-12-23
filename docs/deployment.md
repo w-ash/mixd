@@ -270,7 +270,7 @@ The health check (`GET /api/v1/health`) runs every 30s with a 30s grace period o
 | Database | PostgreSQL 17 via [Neon](https://neon.tech) (pooler endpoint, scale-to-zero) |
 | CI Database | Neon branch per PR (replaces postgres container) |
 | Auth Webhooks | `user.created` event at `/webhooks/neon-auth` |
-| Container | Multi-stage Dockerfile (Python 3.14 + Node 24) |
+| Container | Multi-stage Dockerfile (Python 3.15 + Node 26) |
 
 ## Neon Integration
 

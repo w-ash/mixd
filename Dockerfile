@@ -12,7 +12,7 @@
 # Keep this tag in step with `required-version` in pyproject.toml — uv rejects a
 # uv.lock whose schema is newer than it understands, so a stale tag here fails the
 # `uv sync --locked` below at deploy time, long after CI went green.
-FROM ghcr.io/astral-sh/uv:0.13-python3.14-trixie-slim AS python-builder
+FROM ghcr.io/astral-sh/uv:0.14-python3.15-trixie-slim AS python-builder
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---------------------------------------------------------------------------
 # Stage 2: Node builder
 # ---------------------------------------------------------------------------
-FROM node:24-slim AS node-builder
+FROM node:26-slim AS node-builder
 
 WORKDIR /app/web
 
@@ -58,7 +58,7 @@ RUN pnpm build
 # ---------------------------------------------------------------------------
 # Stage 3: Runtime
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/w-ash/mixd" \
       org.opencontainers.image.description="Personal music metadata hub" \

@@ -4,7 +4,7 @@ Core technology decisions, supporting libraries, and architectural benefits that
 
 ## Core Technology Decisions
 
-### Python 3.14+
+### Python 3.15+
 **Why**: Enhanced typing, performance improvements, modern async patterns
 **Usage**: Modern language features throughout codebase, PEP 749 support
 **Benefits**: Better type safety, cleaner code, future-proofing, improved asyncio

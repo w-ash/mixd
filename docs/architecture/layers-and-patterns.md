@@ -269,7 +269,7 @@ Declarative transformation pipelines.
 
 **Benefits**: Composable operations, visual workflow building, non-technical configuration
 
-### Async Patterns (Python 3.14+)
+### Async Patterns (Python 3.15+)
 
 #### Use Case Runner (CLI + FastAPI shared entry point)
 ```python
@@ -289,7 +289,7 @@ run_async(execute_use_case(...))  # Uses asyncio.run() + ThreadPoolExecutor
 
 #### Multiple Sequential Async Operations
 ```python
-# Python 3.14+ pattern with asyncio.Runner
+# Python 3.15+ pattern with asyncio.Runner
 with asyncio.Runner() as runner:
     tracks = runner.run(fetch_tracks())
     process_tracks(tracks)

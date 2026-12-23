@@ -6,7 +6,7 @@ From clone to running your first workflow in about 10 minutes.
 
 | Tool | Why | Install |
 |------|-----|---------|
-| **Python 3.14+** | Runtime | Managed by `uv` (installed automatically) |
+| **Python 3.15+** | Runtime | Managed by `uv` (installed automatically) |
 | **uv** | Python package manager | `brew install uv` |
 | **OrbStack** (recommended) or Docker Desktop | PostgreSQL for local dev + test containers | `brew install orbstack` |
 | **pnpm** | Web UI package manager | `brew install pnpm` |
@@ -23,7 +23,7 @@ git clone <repository-url> && cd mixd
 uv sync
 ```
 
-`uv sync` installs Python 3.14, all dependencies, and the `mixd` CLI in one step.
+`uv sync` installs Python 3.15, all dependencies, and the `mixd` CLI in one step.
 
 ## 2. Configure credentials
 

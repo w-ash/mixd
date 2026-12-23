@@ -75,7 +75,7 @@ AI assistant + MCP agents─┘  (via shared tool registry)  ← PostgreSQL/SQLA
 
 Workflows are declarative pipelines: **Source → Enrich → Filter → Sort → Select → Destination**. Tracks flow through nodes that compose freely. The pipeline engine — a stdlib-`asyncio` executor — runs each DAG level concurrently and tracks progress; retries live in the connector layer.
 
-**Stack**: Python 3.14, PostgreSQL + SQLAlchemy 2.0 async (psycopg3), attrs, httpx, FastAPI, React 19, Vite 8, Biome, Tailwind CSS v4, Tanstack Query, Anthropic Claude + Model Context Protocol (agentic assistant)
+**Stack**: Python 3.15, PostgreSQL + SQLAlchemy 2.0 async (psycopg3), attrs, httpx, FastAPI, React 19, Vite 8, Biome, Tailwind CSS v4, Tanstack Query, Anthropic Claude + Model Context Protocol (agentic assistant)
 
 ## Quick Start
 
