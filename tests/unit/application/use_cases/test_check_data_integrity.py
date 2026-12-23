@@ -29,11 +29,12 @@ class TestAllChecksPass:
         result = await CheckDataIntegrityUseCase().execute(
             CheckDataIntegrityCommand(user_id="test-user"), uow
         )
-        assert len(result.checks) == 5
+        assert len(result.checks) == 6
         names = {c.name for c in result.checks}
         assert names == {
             "multiple_primary_mappings",
             "missing_primary_mappings",
+            "title_mismatched_mappings",
             "duplicate_tracks",
             "stale_pending_reviews",
             "pending_reviews",
@@ -106,6 +107,20 @@ class TestWarnStatus:
         dup_check = next(c for c in result.checks if c.name == "duplicate_tracks")
         assert dup_check.status == "warn"
         assert dup_check.count == 1
+
+    @pytest.mark.asyncio
+    async def test_title_mismatches_cause_warn(self):
+        uow = make_mock_uow()
+        uow.get_connector_repository().find_title_mismatches.return_value = [
+            {"track_id": 1, "title": "Creep"}
+        ]
+
+        result = await CheckDataIntegrityUseCase().execute(
+            CheckDataIntegrityCommand(user_id="test-user"), uow
+        )
+        check = next(c for c in result.checks if c.name == "title_mismatched_mappings")
+        assert (check.status, check.count) == ("warn", 1)
+        assert check.details == [{"track_id": 1, "title": "Creep"}]
 
     @pytest.mark.asyncio
     async def test_stale_reviews_causes_warn(self):

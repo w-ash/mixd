@@ -286,7 +286,7 @@ mixd reviews resolve --interactive                           # guided walkthroug
 | `mixd connectors auth spotify` | Authenticate with Spotify via browser OAuth |
 | `mixd connectors auth lastfm` | Authenticate with Last.fm via credentials |
 | `mixd stats` | Library statistics and dashboard |
-| `mixd stats --health` | Run data integrity checks |
+| `mixd stats --health` | Run data integrity checks, and list automatic matches whose titles disagree |
 | `mixd stats --matching` | Show match method health report |
 
 ## Output Formats

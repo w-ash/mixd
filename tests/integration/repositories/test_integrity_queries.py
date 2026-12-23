@@ -7,6 +7,7 @@ orphaned connector tracks, duplicate tracks, and stale pending reviews.
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import ReviewStatus
@@ -64,6 +65,8 @@ async def _seed_mapping(
     connector_name: str = "spotify",
     is_primary: bool = True,
     match_method: str = "direct",
+    origin: str = "automatic",
+    **fields: object,
 ) -> int:
     """Insert a track mapping and return its ID."""
     mapping = DBTrackMapping(
@@ -72,9 +75,10 @@ async def _seed_mapping(
         connector_name=connector_name,
         match_method=match_method,
         confidence=100,
-        origin="automatic",
+        origin=origin,
         is_primary=is_primary,
         user_id=TEST_USER_ID,
+        **fields,
     )
     session.add(mapping)
     await session.flush()
@@ -173,6 +177,69 @@ class TestMissingPrimaryViolations:
 
         repo = TrackConnectorRepository(db_session)
         assert await repo.find_missing_primary_violations() == []
+
+
+class TestTitleMismatches:
+    """Automatic name-search mappings whose stored evidence denies the title."""
+
+    async def _seed(
+        self,
+        session: AsyncSession,
+        title_score: float = -2.48,
+        title_similarity: float = 0.24,
+        match_method: str = "artist_title",
+        **fields: object,
+    ) -> int:
+        return await _seed_mapping(
+            session,
+            await _seed_track(session),
+            await _seed_connector_track(session),
+            match_method=match_method,
+            confidence_evidence={
+                "title_score": title_score,
+                "title_similarity": title_similarity,
+            },
+            **fields,
+        )
+
+    async def test_lists_only_live_automatic_name_matches_of_the_user(
+        self, db_session: AsyncSession
+    ):
+        searched = await self._seed(db_session)
+        discovered = await self._seed(db_session, match_method="lastfm_discovery")
+        await self._seed(db_session, match_method="isrc")
+        await self._seed(db_session, origin="manual_override")
+        await self._seed(
+            db_session,
+            superseded_at=datetime.now(UTC),
+            supersession_reason="manual",
+            is_primary=False,
+        )
+
+        repo = TrackConnectorRepository(db_session)
+        rows = await repo.find_title_mismatches(user_id=TEST_USER_ID)
+
+        assert {row["mapping_id"] for row in rows} == {searched, discovered}
+        assert await repo.find_title_mismatches(user_id="someone-else") == []
+
+    @pytest.mark.parametrize(
+        ("title_score", "title_similarity"),
+        [
+            pytest.param(2.3, 0.6, id="variation"),
+            pytest.param(-3.3, 0.8, id="mild_penalty_of_the_older_model"),
+            pytest.param(0.0, 0.0, id="a_side_without_a_title"),
+        ],
+    )
+    async def test_leaves_out_titles_the_evidence_accepts(
+        self, db_session: AsyncSession, title_score: float, title_similarity: float
+    ):
+        await self._seed(db_session, title_score, title_similarity)
+
+        rows = await TrackConnectorRepository(db_session).find_title_mismatches(
+            user_id=TEST_USER_ID
+        )
+
+        assert rows == []
 
 
 class TestDuplicateTracksByFingerprint:

@@ -548,6 +548,17 @@ class ConnectorRepositoryProtocol(Protocol):
         """
         ...
 
+    def find_title_mismatches(
+        self, *, user_id: str
+    ) -> Awaitable[list[dict[str, object]]]:
+        """Find automatic name-search mappings whose titles disagreed when made.
+
+        Returns:
+            List of dicts with track_id, mapping_id, title, connector_name,
+            connector_track_identifier, title_similarity.
+        """
+        ...
+
     def repair_missing_primaries(
         self, *, user_id: str, dry_run: bool = False
     ) -> Awaitable[list[PrimaryVacancyRepair]]:

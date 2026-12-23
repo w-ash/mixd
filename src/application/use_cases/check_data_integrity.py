@@ -5,12 +5,16 @@ tracks, stale reviews) and produces a structured
 report. Read-only — never modifies data.
 """
 
+from typing import Final
+
 from attrs import define
 
 from src.config.constants import IntegrityConstants
 from src.domain.entities import CheckStatus
 from src.domain.entities.integrity import IntegrityCheckResult, IntegrityReport
 from src.domain.repositories.uow import UnitOfWorkProtocol
+
+TITLE_MISMATCH_CHECK: Final = "title_mismatched_mappings"
 
 
 @define(frozen=True, slots=True)
@@ -89,6 +93,20 @@ class CheckDataIntegrityUseCase:
                     name="pending_reviews",
                     status="pass",
                     count=pending_count,
+                )
+            )
+
+            # 6. Name-search matches whose titles disagree — likely another song
+            #    by the artist, so each is for a person to check (warn)
+            mismatches = await connector_repo.find_title_mismatches(
+                user_id=command.user_id
+            )
+            checks.append(
+                IntegrityCheckResult(
+                    name=TITLE_MISMATCH_CHECK,
+                    status=_status_for(len(mismatches), warn_threshold=1),
+                    count=len(mismatches),
+                    details=mismatches,
                 )
             )
 

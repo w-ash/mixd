@@ -61,6 +61,7 @@ from src.domain.entities.track_mapping import (
 )
 from src.domain.exceptions import NotFoundError
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
+from src.domain.matching.types import evidence_number
 from src.domain.repositories.connector import (
     ConnectorMappingSpec,
     FullMappingInfo,
@@ -1788,6 +1789,53 @@ class TrackConnectorRepository:
                 "mapping_count": mapping_count,
             }
             for track_id, connector_name, mapping_count in result
+        ]
+
+    @db_operation("find_title_mismatches")
+    async def find_title_mismatches(self, *, user_id: str) -> list[dict[str, object]]:
+        """Find automatic name-search mappings whose titles disagreed when made.
+
+        Reads the evidence of the match, not the connector track: an accepted
+        match writes the library's own title there. ``title_score`` is below
+        zero only for a mismatch, and the similarity bound leaves out the mild
+        penalties of evidence from before the probabilistic model. That evidence
+        is about whole titles, so two songs that share a long suffix are missed.
+        """
+        stmt = (
+            select(
+                DBTrackMapping.track_id,
+                DBTrackMapping.id,
+                DBTrack.title,
+                DBTrackMapping.connector_name,
+                DBConnectorTrack.connector_track_identifier,
+                DBTrackMapping.confidence_evidence,
+            )
+            .join(DBTrack, DBTrack.id == DBTrackMapping.track_id)
+            .join(
+                DBConnectorTrack,
+                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
+            )
+            .where(
+                DBTrackMapping.user_id == user_id,
+                DBTrackMapping.origin == "automatic",
+                DBTrackMapping.match_method.in_(("artist_title", "lastfm_discovery")),
+                live_only(DBTrackMapping),
+                text("(confidence_evidence->>'title_score')::numeric < 0"),
+                text("(confidence_evidence->>'title_similarity')::numeric < 0.7"),
+            )
+            .order_by(DBTrack.title, DBTrackMapping.id)
+        )
+        result = await self.session.execute(stmt)
+        return [
+            {
+                "track_id": track_id,
+                "mapping_id": mapping_id,
+                "title": title,
+                "connector_name": connector_name,
+                "connector_track_identifier": identifier,
+                "title_similarity": evidence_number(evidence, "title_similarity"),
+            }
+            for track_id, mapping_id, title, connector_name, identifier, evidence in result
         ]
 
     async def repair_missing_primaries(

@@ -251,6 +251,7 @@ def make_mock_connector_repo(**overrides) -> NonCallableMagicMock:
     repo.find_missing_primary_violations.return_value = overrides.pop(
         "find_missing_primary_violations", []
     )
+    repo.find_title_mismatches.return_value = overrides.pop("find_title_mismatches", [])
     repo.get_match_method_stats.return_value = overrides.pop(
         "get_match_method_stats", []
     )

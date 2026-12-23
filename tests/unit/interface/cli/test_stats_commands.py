@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from typer.testing import CliRunner
 
 from src.application.use_cases.get_dashboard_stats import DashboardStatsResult
+from src.domain.entities.integrity import IntegrityCheckResult, IntegrityReport
 from src.interface.cli.app import app
 from tests.fixtures import plain
 
@@ -67,3 +68,39 @@ class TestStatsCommand:
             assert result.exit_code == 0
             assert "spotify" in result.output
             assert "80" in result.output
+
+
+class TestHealthReport:
+    def test_a_title_mismatch_prints_the_ids_that_undo_it(self):
+        report = IntegrityReport(
+            checks=[
+                IntegrityCheckResult(
+                    name="title_mismatched_mappings",
+                    status="warn",
+                    count=1,
+                    details=[
+                        {
+                            "track_id": "track-1",
+                            "mapping_id": "mapping-1",
+                            "title": "Creep [Demo]",
+                            "connector_name": "spotify",
+                            "connector_track_identifier": "sp_karma",
+                            "title_similarity": 0.24,
+                        }
+                    ],
+                )
+            ],
+            overall_status="warn",
+        )
+
+        with patch(
+            "src.application.runner.execute_use_case",
+            new_callable=AsyncMock,
+            return_value=report,
+        ):
+            result = runner.invoke(app, ["stats", "--health"])
+
+        assert result.exit_code == 0
+        output = plain(result.output)
+        assert "Creep [Demo] → spotify:sp_karma (title similarity 0.24)" in output
+        assert "track-1 mapping-1" in output

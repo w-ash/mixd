@@ -1,5 +1,6 @@
 """CLI commands for library statistics and data integrity checks."""
 
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 import typer
@@ -105,6 +106,7 @@ def _run_health_check() -> None:
     async def _health_async():
         from src.application.runner import execute_use_case
         from src.application.use_cases.check_data_integrity import (
+            TITLE_MISMATCH_CHECK,
             CheckDataIntegrityCommand,
             CheckDataIntegrityUseCase,
         )
@@ -131,6 +133,10 @@ def _run_health_check() -> None:
 
         console.print(table)
 
+        for check in result.checks:
+            if check.name == TITLE_MISMATCH_CHECK and check.details:
+                _render_title_mismatches(check.details)
+
         overall_text = STATUS_STYLE.get(result.overall_status, result.overall_status)
         console.print(f"\nOverall: {overall_text} ({result.total_issues} total issues)")
 
@@ -138,6 +144,21 @@ def _run_health_check() -> None:
         run_async(_health_async())
     except Exception as e:
         handle_cli_error(e, "Failed to run integrity checks")
+
+
+def _render_title_mismatches(mismatches: list[dict[str, object]]) -> None:
+    """Print each mapping to check, with the two ids that ``unlink`` takes."""
+    console.print(
+        "\n[bold]Titles that disagree[/bold]. Undo a wrong one with "
+        "'mixd tracks unlink <track> <mapping>'."
+    )
+    for row in mismatches:
+        target = f"{row['connector_name']}:{row['connector_track_identifier']}"
+        console.print(
+            f"[cyan]{escape(str(row['title']))}[/cyan] → {escape(target)} "
+            f"(title similarity {row['title_similarity']})\n"
+            f"  [dim]{row['track_id']} {row['mapping_id']}[/dim]"
+        )
 
 
 def _run_matching_report() -> None:
