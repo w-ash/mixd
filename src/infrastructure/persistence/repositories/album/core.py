@@ -648,7 +648,12 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         """Store the artist that each unlinked credit's evidence agrees on."""
         if not album_ids:
             return 0
-        evidence = _evidenced_artists(user_id, album_ids)
+        found = _evidenced_artists(user_id, album_ids)
+        # Read first: joined into the update, the evidence is worked out per credit.
+        rows = await self.session.execute(select(found.c.credit_id, found.c.artist_id))
+        evidence = uuid_pairs(
+            "evidence", "credit_id", "artist_id", dict(rows.tuples().all())
+        )
         result = await self.session.execute(
             update(DBAlbumArtist)
             .where(

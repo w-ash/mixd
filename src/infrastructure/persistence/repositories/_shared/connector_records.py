@@ -137,7 +137,7 @@ class ConnectorRecordRepository[
     ) -> dict[str, Record]:
         """Insert the absent records, touch the present ones, return the stored rows.
 
-        One statement decides both. ``COALESCE`` reads the row as the conflict
+        The insert decides both. ``COALESCE`` reads the row as the conflict
         finds it, so a value a concurrent writer committed first is kept.
         """
         if not records:

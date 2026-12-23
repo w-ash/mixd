@@ -127,7 +127,7 @@ async def _write_credits(
 ) -> None:
     """Upsert each owner's credit rows, then delete the rows past its last one.
 
-    One statement each for the whole batch. ``kept_with_name`` names a column
+    ``kept_with_name`` names a column
     that a conflicting row keeps while its ``credited_name`` is unchanged, and
     loses otherwise; every other column takes the incoming value.
     """

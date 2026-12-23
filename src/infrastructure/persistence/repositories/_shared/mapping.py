@@ -10,7 +10,7 @@ by a :class:`MappingShape` that names the two entity-specific columns, says
 whether the table carries supersession, and declares who wins a contended key.
 
 The track instantiation (``track/connector.py``) is the one that supersedes;
-its ``assert_mappings`` shape — two statements, a deferred
+its ``assert_mappings`` shape — an upsert, then an insert, a deferred
 self-FK, a 23505 retry — is PG17-verified and reproduced here unchanged.
 Everything the generic does not know about an entity (the
 ``DBTrack.mappings`` identity-map collection) is a hook the instantiation
@@ -356,7 +356,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
           (``superseded_at`` / ``supersession_reason`` / ``superseded_by_id``)
           and the successor inserted live.
 
-        This is two statements in one transaction: an ``ON CONFLICT … DO
+        This is two writes in one transaction: an ``ON CONFLICT … DO
         UPDATE`` restating the partial index predicate (PostgreSQL requires it
         to infer a partial unique index), then a plain insert of exactly the
         successors the first statement named — those keys are free by then,
@@ -532,9 +532,8 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         restorations: tuple[PrimaryCandidate, ...] = ()
         vacated: tuple[tuple[UUID, str], ...] = ()
         if superseded:
-            successors = [
-                row for row in prepared if row["id"] in set(superseded.values())
-            ]
+            successor_ids = set(superseded.values())
+            successors = [row for row in prepared if row["id"] in successor_ids]
             _ = await insert_rows(
                 self.session, pg_insert(self.model_class).returning(cols.id), successors
             )
@@ -573,7 +572,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
     ) -> MappingAssertion:
         """The write for a contended key: insert, touch, or refuse.
 
-        One statement, and no read before it. ``DO UPDATE`` waits for a
+        No read comes before it. ``DO UPDATE`` waits for a
         concurrent writer on the key and then evaluates against the row that
         writer committed, and ``RETURNING`` names that row's owner. So a race
         between two claimants ends as any other refusal does: the first to
@@ -911,6 +910,7 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         batch there is no per-row count to read instead.
         """
         cols = self.columns
+        peer = MappingColumns.of(self.table.alias("peer").c, self.shape)
         promotion_values = batch_table(
             "promotion_values",
             [cols.owner_id, cols.connector_id],
@@ -924,7 +924,14 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
                 cols.connector_id == promotion_values.c[self.shape.connector_id_col],
                 cols.live,
                 cols.electable,
-                self._no_live_primary(),
+                # Read once for the batch, where NOT EXISTS would run per row.
+                tuple_(cols.user_id, cols.owner_id, cols.connector_name).not_in(
+                    select(peer.user_id, peer.owner_id, peer.connector_name).where(
+                        peer.is_primary.is_(True),
+                        peer.live,
+                        in_batch([peer.owner_id], [(c.owner_id,) for c in candidates]),
+                    )
+                ),
             )
             .values(is_primary=True)
             .returning(cols.owner_id, cols.connector_name, cols.connector_id)
