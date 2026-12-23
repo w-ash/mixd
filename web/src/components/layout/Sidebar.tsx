@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  Disc3,
   GitBranch,
   LayoutDashboard,
   Library,
@@ -23,7 +24,7 @@ interface NavItem extends AppLink {
   /**
    * Path prefixes that keep the group expanded and highlighted. Defaults to
    * the group's own `to`, which is only enough while every child lives under
-   * it — Artists does not.
+   * it — Artists and Albums do not.
    */
   matchPaths?: string[];
 }
@@ -41,11 +42,12 @@ const navItems: NavItem[] = [
     to: "/library",
     label: "Library",
     Icon: Library,
-    matchPaths: ["/library", "/artists"],
+    matchPaths: ["/library", "/artists", "/albums"],
     children: [
       { to: "/library", label: "Tracks", Icon: Music, end: true },
       { to: "/library/plays", label: "Plays", Icon: Play },
       { to: "/artists", label: "Artists", Icon: Users },
+      { to: "/albums", label: "Albums", Icon: Disc3 },
     ],
   },
   { to: "/playlists", label: "Playlists", Icon: ListMusic },

@@ -9,6 +9,7 @@ import { Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "#/components/ui/tooltip";
+import { makeAlbumDetail } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   createTestQueryClient,
@@ -17,6 +18,7 @@ import {
   waitFor,
 } from "#/test/test-utils";
 
+import { AlbumDetail } from "./AlbumDetail";
 import { ArtistDetail } from "./ArtistDetail";
 import { PlaylistDetail } from "./PlaylistDetail";
 import { TrackDetail } from "./TrackDetail";
@@ -43,6 +45,15 @@ interface DetailPage {
 const definition = { id: "w", name: "Weekly", description: "", tasks: [] };
 
 const PAGES: DetailPage[] = [
+  {
+    noun: "album",
+    Page: AlbumDetail,
+    route: "albums/:id",
+    path: "/albums/al1",
+    endpoint: "*/api/v1/albums/:id",
+    payload: { ...makeAlbumDetail([], { id: "al1", title: "Low Water" }) },
+    heading: "Low Water",
+  },
   {
     noun: "artist",
     Page: ArtistDetail,

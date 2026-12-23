@@ -1,6 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { useEnrichAlbumsApiV1AlbumsEnrichPost } from "#/api/generated/albums/albums";
 import { useEnrichArtistsApiV1ArtistsEnrichPost } from "#/api/generated/artists/artists";
 import {
   useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet,
@@ -37,7 +38,10 @@ import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
-import { useImportOperation } from "#/hooks/useImportOperation";
+import {
+  type ImportOperation,
+  useImportOperation,
+} from "#/hooks/useImportOperation";
 import type { OperationProgress as OperationProgressState } from "#/hooks/useOperationProgress";
 import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
@@ -647,31 +651,62 @@ function SpotifyHistoryImport() {
 }
 
 /**
- * Resolve every artist in the library against MusicBrainz.
+ * A run that completes the library's artists or albums from public sources.
  *
  * Not keyed to a connector account: MusicBrainz is a public API, so the card
  * carries no sync target and gates only on work already in flight.
  */
-function ArtistEnrichment() {
-  const operation = useImportOperation(
-    useEnrichArtistsApiV1ArtistsEnrichPost(),
-    "artist enrichment",
-  );
-
+function EnrichmentCard({
+  operation,
+  ...card
+}: {
+  operation: ImportOperation<{ data: Record<string, never> }>;
+} & Pick<
+  React.ComponentProps<typeof OperationCard>,
+  "title" | "description" | "operationType"
+>) {
   return (
     <OperationCard
+      {...card}
       connector="musicbrainz"
-      title="Enrich Artists"
-      description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored."
       // No checkpoint: enrichment re-reads whatever has gone stale rather than
       // resuming from a cursor.
       checkpoint={undefined}
       operationId={operation.operationId}
       runId={operation.runId}
-      operationType="artist_enrichment"
       isPending={operation.isPending}
       triggerLabel="Enrich"
       onTrigger={() => operation.trigger({ data: {} })}
+    />
+  );
+}
+
+function ArtistEnrichment() {
+  const operation = useImportOperation(
+    useEnrichArtistsApiV1ArtistsEnrichPost(),
+    "artist enrichment",
+  );
+  return (
+    <EnrichmentCard
+      operation={operation}
+      title="Enrich Artists"
+      description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored."
+      operationType="artist_enrichment"
+    />
+  );
+}
+
+function AlbumEnrichment() {
+  const operation = useImportOperation(
+    useEnrichAlbumsApiV1AlbumsEnrichPost(),
+    "album enrichment",
+  );
+  return (
+    <EnrichmentCard
+      operation={operation}
+      title="Enrich Albums"
+      description="Look albums up on MusicBrainz for their type and release date, and on Spotify for covers and track numbers. Each run takes up to 500 albums, so a large library needs more than one."
+      operationType="album_enrichment"
     />
   );
 }
@@ -776,6 +811,22 @@ export function Sync() {
                   style={{ animationDelay: "0ms" }}
                 >
                   <ArtistEnrichment />
+                </div>
+              </div>
+            </section>
+
+            {/* ── Albums ────────────────────────────────── */}
+            <section className="space-y-3">
+              <SectionHeader
+                title="Albums"
+                description="The records your tracks are on — covers, years, and running order."
+              />
+              <div className="space-y-3">
+                <div
+                  className="animate-fade-up"
+                  style={{ animationDelay: "0ms" }}
+                >
+                  <AlbumEnrichment />
                 </div>
               </div>
             </section>

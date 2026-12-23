@@ -80,6 +80,45 @@ describe("Library", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("links a track row's album to its page, once the album has one", async () => {
+    const [first, second] = makeTracks(2);
+    overrideTracks([{ ...first, album_id: "alb-1" }, second]);
+
+    renderWithProviders(<Library />);
+
+    expect(
+      await screen.findByRole("link", { name: "Album 1" }),
+    ).toHaveAttribute("href", "/albums/alb-1");
+    expect(screen.getByText("Album 2")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Album 2" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("goes to a track's album from its menu, once the album has a page", async () => {
+    const [first, second] = makeTracks(2);
+    overrideTracks([{ ...first, album_id: "alb-1" }, second]);
+    renderWithProviders(<Library />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "More actions for Track 1" }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Go to album" }),
+    ).toHaveAttribute("href", "/albums/alb-1");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Track 2" }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Edit tags…" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Go to album" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders empty state when no tracks exist", async () => {
     overrideTracks([]);
     // The copy names the services that the backend lists.

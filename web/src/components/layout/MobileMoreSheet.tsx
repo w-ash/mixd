@@ -1,4 +1,10 @@
-import { ListMusic, Play, Settings as SettingsIcon, Users } from "lucide-react";
+import {
+  Disc3,
+  ListMusic,
+  Play,
+  Settings as SettingsIcon,
+  Users,
+} from "lucide-react";
 import { NavLink } from "react-router";
 
 import { type AppLink, SETTINGS_LINKS } from "#/components/layout/nav-links";
@@ -14,6 +20,7 @@ const inactiveClass = "text-text hover:bg-surface";
 const SHEET_LINKS: readonly AppLink[] = [
   { to: "/library/plays", label: "Plays", Icon: Play },
   { to: "/artists", label: "Artists", Icon: Users },
+  { to: "/albums", label: "Albums", Icon: Disc3 },
   { to: "/playlists", label: "Playlists", Icon: ListMusic },
   ...SETTINGS_LINKS,
 ];

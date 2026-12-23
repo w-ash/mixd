@@ -1,6 +1,7 @@
 """Album mappers: pure functions of the loaded row, no session, no writes."""
 
 from collections.abc import Sequence
+from operator import itemgetter
 from typing import Final, cast, override
 
 from attrs import define
@@ -42,19 +43,30 @@ STATES_COVER: Final[ColumnElement[bool]] = func.jsonb_path_exists(
 )
 
 
-def cover_url(raw_metadata: JsonDict) -> str | None:
-    """The largest cover image an album payload states, or None.
+def cover_url(raw_metadata: JsonDict, *, min_width: int | None = None) -> str | None:
+    """A cover image that an album payload states, or None.
 
-    A payload lists its images as ``{"url", "width", "height"}`` objects. An
-    image with no stated width ranks last.
+    The largest one, or with ``min_width`` the smallest one at least that wide.
+    When none is that wide, the largest again. A payload lists its images as
+    ``{"url", "width", "height"}`` objects. An image with no stated width ranks
+    last.
     """
     largest_first = sorted(
-        json_mappings(raw_metadata.get("images")),
-        key=lambda image: json_int(image.get("width")),
+        (
+            (json_int(image.get("width")), url)
+            for image in json_mappings(raw_metadata.get("images"))
+            if (url := json_str(image.get("url")))
+        ),
+        key=itemgetter(0),
         reverse=True,
     )
-    urls = (json_str(image.get("url")) for image in largest_first)
-    return next((url for url in urls if url), None)
+    if not largest_first:
+        return None
+    if min_width is not None:
+        wide_enough = [url for width, url in largest_first if width >= min_width]
+        if wide_enough:
+            return wide_enough[-1]
+    return largest_first[0][1]
 
 
 @define(frozen=True, slots=True)

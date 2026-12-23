@@ -57,7 +57,7 @@ class AlbumListingPage(TypedDict):
     total: int | None  # None when the count was skipped (cursor pages)
     track_counts: dict[UUID, int]
     connector_names: dict[UUID, list[str]]
-    # An album whose services state no cover has no key.
+    # Thumbnails. An album whose services state no cover has no key.
     cover_urls: dict[UUID, str]
     # The last row's (sort value, id); None on the last page.
     next_page_key: tuple[object, UUID] | None
@@ -126,11 +126,13 @@ class AlbumRepositoryProtocol(Protocol):
         ...
 
     def get_cover_urls(
-        self, album_ids: Sequence[UUID], *, user_id: str
+        self, album_ids: Sequence[UUID], *, user_id: str, min_width: int | None = None
     ) -> Awaitable[dict[UUID, str]]:
         """The cover art of a batch, from the services' own records.
 
-        A primary edition's cover wins. An album with no cover has no key.
+        The largest image, or with ``min_width`` the smallest one at least that
+        many pixels wide. A primary edition's cover wins. An album with no cover
+        has no key.
         """
         ...
 

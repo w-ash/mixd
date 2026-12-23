@@ -6,6 +6,15 @@
 
 import { cn } from "#/lib/utils";
 
+/** The row of facts under a detail page's header. Holds `DetailField`s. */
+export function DetailFields({ children }: { children: React.ReactNode }) {
+  return (
+    <dl className="mb-6 flex flex-wrap gap-x-4 gap-y-2 lg:gap-x-6">
+      {children}
+    </dl>
+  );
+}
+
 /** Labelled metadata field — a `<dt>`/`<dd>` pair for a detail page's `<dl>`. */
 export function DetailField({
   label,

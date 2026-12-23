@@ -18,7 +18,7 @@ import {
   type ListArtistsApiV1ArtistsGetParams,
 } from "#/api/generated/model";
 import type { TableSort } from "#/components/shared/SortableHead";
-import { type SortState, toSortParam } from "#/hooks/sort-param";
+import { type SortState, servedSorts, toSortParam } from "#/hooks/sort-param";
 import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
 
 /**
@@ -62,13 +62,8 @@ const FAVORITES_PARAM = "favorites";
 /** Params the Dashboard and the toggle both write, and the URL may carry. */
 const TRUTHY = new Set(["1", "true"]);
 
-/** Every sort the API accepts — `favorited_at` is descending-only. */
-const SORT_VALUES: ReadonlySet<string> = new Set(Object.values(ArtistSortBy));
-
 /** `favorited_at_asc` parses cleanly but is not a value the API accepts. */
-function isSortable(sort: ArtistSort): boolean {
-  return SORT_VALUES.has(toSortParam(sort));
-}
+const isSortable = servedSorts(ArtistSortBy);
 
 function toApiSort(sort: ArtistSort): ArtistSortBy {
   return toSortParam(sort) as ArtistSortBy;

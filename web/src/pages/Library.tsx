@@ -2,7 +2,6 @@ import { Bookmark, Music } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
-import type { LibraryTrackSchema } from "#/api/generated/model";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
 import { keepPreviousRows, STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -12,15 +11,12 @@ import {
   LibraryFilterPanel,
 } from "#/components/library/LibraryFilterPanel";
 import { SaveFiltersAsWorkflowDialog } from "#/components/library/SaveFiltersAsWorkflowDialog";
+import { TrackSelectionBar } from "#/components/library/TrackSelectionBar";
 import { TrackTable } from "#/components/library/TrackTable";
 import { useTrackDialogs } from "#/components/library/useTrackDialogs";
-import { BulkSelectionBar } from "#/components/shared/BulkSelectionBar";
-import { BulkTagDialog } from "#/components/shared/BulkTagDialog";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { ListSearchInput } from "#/components/shared/ListSearchInput";
 import { PendingResults } from "#/components/shared/PendingResults";
-import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
-import type { PreferenceState } from "#/components/shared/PreferenceToggle";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ResultCount } from "#/components/shared/ResultCount";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
@@ -31,20 +27,11 @@ import { Hint } from "#/components/ui/tooltip";
 import { useLibraryFilters } from "#/hooks/useLibraryFilters";
 import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
-import { useTrackPreference } from "#/hooks/useTrackPreference";
 import { isConnectable } from "#/lib/connectors";
 import { formatCount, formatList } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 
 const PAGE_SIZE = 50;
-
-/** The preference that all of the tracks have, or `undefined` if they differ. */
-function sharedPreference(
-  tracks: readonly LibraryTrackSchema[],
-): PreferenceState | null | undefined {
-  const [first, ...rest] = new Set(tracks.map((t) => t.preference ?? null));
-  return rest.length === 0 ? first : undefined;
-}
 
 export function Library() {
   const { limit, offset, cursor, total, controls, rememberNextCursor } =
@@ -52,7 +39,6 @@ export function Library() {
   // The selection lives below the tracks query, but the filter-write callback
   // above it has to clear it — the ref bridges the two without re-running.
   const clearSelectionRef = useRef<(() => void) | null>(null);
-  const [bulkTagOpen, setBulkTagOpen] = useState(false);
   const [saveWorkflowOpen, setSaveWorkflowOpen] = useState(false);
 
   // Every filter write clears the selection, so the user can't silently bulk-tag
@@ -112,9 +98,7 @@ export function Library() {
   const trackIds = useMemo(() => tracks.map((t) => t.id), [tracks]);
   const selection = useSelectionSet(trackIds);
   clearSelectionRef.current = selection.clear;
-  const selectedTracks = tracks.filter((t) => selection.isSelected(t.id));
 
-  const setPreference = useTrackPreference();
   const { actions, dialogs } = useTrackDialogs();
 
   // Connectors list for filter dropdown
@@ -276,42 +260,13 @@ export function Library() {
         </PendingResults>
       </QueryStates>
 
-      <BulkTagDialog
-        open={bulkTagOpen}
-        onOpenChange={setBulkTagOpen}
-        trackIds={Array.from(selection.selected)}
-        onTagged={selection.clear}
-      />
       {dialogs}
 
-      {/* Last, because it docks to the bottom of the page. */}
-      <BulkSelectionBar count={selection.size} onClear={selection.clear}>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setBulkTagOpen(true)}
-        >
-          Add tags
-        </Button>
-        <PreferenceMenu
-          align="start"
-          value={sharedPreference(selectedTracks)}
-          onChange={(state) =>
-            setPreference(selectedTracks, state, selection.clear)
-          }
-        >
-          <Button variant="outline" size="sm">
-            Set preference
-          </Button>
-        </PreferenceMenu>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => actions.addToPlaylist(selectedTracks, selection.clear)}
-        >
-          Add to playlist
-        </Button>
-      </BulkSelectionBar>
+      <TrackSelectionBar
+        tracks={tracks}
+        selection={selection}
+        actions={actions}
+      />
     </div>
   );
 }

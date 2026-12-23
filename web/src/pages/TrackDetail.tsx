@@ -6,10 +6,15 @@ import { useGetTrackDetailApiV1TracksTrackIdGet } from "#/api/generated/tracks/t
 import { PageHeader } from "#/components/layout/PageHeader";
 import { TrackPlaysSection } from "#/components/plays/TrackPlaysSection";
 import { AddToPlaylistDialog } from "#/components/shared/AddToPlaylistDialog";
+import { AlbumLink } from "#/components/shared/AlbumLink";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { BackLink } from "#/components/shared/BackLink";
 import { DetailFallback } from "#/components/shared/DetailFallback";
-import { DetailField, DetailSection } from "#/components/shared/detail";
+import {
+  DetailField,
+  DetailFields,
+  DetailSection,
+} from "#/components/shared/detail";
 import { MergeTrackDialog } from "#/components/shared/MergeTrackDialog";
 import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
 import { DetailSkeleton } from "#/components/shared/skeletons";
@@ -22,9 +27,9 @@ import { useTrackTags } from "#/hooks/useTrackTags";
 import {
   decodeHtmlEntities,
   formatCount,
-  formatDate,
   formatDateTime,
   formatDuration,
+  formatReleaseDate,
 } from "#/lib/format";
 
 export function TrackDetail() {
@@ -84,14 +89,18 @@ export function TrackDetail() {
       />
 
       {/* Core metadata */}
-      <dl className="mb-6 flex flex-wrap gap-x-4 gap-y-2 lg:gap-x-6">
-        {track.album && <DetailField label="Album">{track.album}</DetailField>}
+      <DetailFields>
+        {track.album && (
+          <DetailField label="Album">
+            <AlbumLink track={track} />
+          </DetailField>
+        )}
         <DetailField label="Duration">
           {formatDuration(track.duration_ms)}
         </DetailField>
         {track.release_date && (
           <DetailField label="Release Date">
-            {formatDate(track.release_date)}
+            {formatReleaseDate(track.release_date)}
           </DetailField>
         )}
         {track.isrc && (
@@ -99,7 +108,7 @@ export function TrackDetail() {
             <code className="font-mono text-xs">{track.isrc}</code>
           </DetailField>
         )}
-      </dl>
+      </DetailFields>
 
       {/* Preference */}
       <div className="mb-6 flex items-center gap-3">

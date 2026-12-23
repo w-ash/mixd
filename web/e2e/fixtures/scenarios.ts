@@ -5,6 +5,13 @@
  * what differs from {@link populatedApp}. Run it with `--grep "page/state"`.
  */
 import type { Locator, Page } from "@playwright/test";
+import {
+  albumMocks,
+  albumStates,
+  longDiscography,
+  manyAlbums,
+  writableAlbum,
+} from "./albums";
 import { artistMocks } from "./artists";
 import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
@@ -27,6 +34,7 @@ import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
 import {
+  albumIdOf,
   LIBRARY,
   makeTrackDetail,
   trackMocks,
@@ -41,6 +49,7 @@ export const populatedApp: ApiMocks = {
   ...trackMocks,
   ...playMocks,
   ...artistMocks,
+  ...albumMocks,
   ...playlistMocks,
   ...playlistDetailMocks,
   ...workflowMocks,
@@ -91,8 +100,18 @@ const focusSearch = async (page: Page) => {
 };
 
 const openSortMenu = async (page: Page) => {
-  await page.getByRole("combobox", { name: "Sort playlists" }).click();
+  await page.getByRole("combobox", { name: /^Sort/ }).click();
   await page.getByRole("option", { name: "Most tracks" }).waitFor();
+};
+
+const selectWholeAlbum = async (page: Page) => {
+  const boxes = page
+    .getByRole("checkbox", { name: /^Select / })
+    .filter({ visible: true });
+  // A table has one box for them all; the cards have one each.
+  const all = page.getByRole("checkbox", { name: /^Select all/ });
+  if (await all.isVisible()) return all.click();
+  for (const box of await boxes.all()) await box.click();
 };
 
 const hoverSyncStatus = async (page: Page) => {
@@ -351,6 +370,7 @@ const eachState = (
 
 const TRACK = `/library/${LIBRARY[0].id}`;
 const ARTIST = `/artists/${fixtureId("artist", 1)}`;
+const ALBUM = `/albums/${albumIdOf("Tidal Rooms")}`;
 const PLAYLIST = `/playlists/${fixtureId("playlist", 1)}`;
 const REORDER = "PATCH /playlists/{playlist_id}/tracks/reorder";
 const WORKFLOW = `/workflows/${WF_A}`;
@@ -474,6 +494,67 @@ export const SCENARIOS: Scenario[] = [
   }),
   { name: "artists/scope-focused", path: "/artists", act: focusScope },
   ...readStates("artist-detail", ARTIST, "GET /artists/{artist_id}"),
+  {
+    name: "artist-detail/many-albums",
+    path: ARTIST,
+    mocks: longDiscography,
+  },
+  {
+    name: "artist-detail/no-albums",
+    path: ARTIST,
+    mocks: { "GET /albums": paged([]) },
+  },
+
+  ...readStates("albums", "/albums", "GET /albums", {
+    "GET /albums": paged([]),
+  }),
+  { name: "albums/many-pages", path: "/albums?page=2", mocks: manyAlbums },
+  { name: "albums/newest", path: "/albums?sort=release_date_desc" },
+  { name: "albums/search-none", path: "/albums?q=polka" },
+  { name: "albums/search-focused", path: "/albums", act: focusSearch },
+  {
+    name: "albums/by-artist",
+    path: `/albums?artist=${fixtureId("artist", 1)}`,
+  },
+  {
+    name: "albums/by-artist-none",
+    path: `/albums?artist=${fixtureId("artist", 1)}`,
+    mocks: { "GET /albums": paged([]) },
+  },
+  {
+    name: "albums/sort-menu",
+    path: "/albums",
+    widths: [390],
+    act: openSortMenu,
+  },
+  {
+    name: "albums/more-sheet",
+    path: "/albums",
+    widths: MOBILE_SHELL,
+    act: openDialog(/more/i),
+  },
+
+  ...readStates("album-detail", ALBUM, "GET /albums/{album_id}"),
+  ...eachState("album-detail/", albumStates, { path: ALBUM }),
+  {
+    name: "album-detail/not-found",
+    path: ALBUM,
+    mocks: {
+      "GET /albums/{album_id}": errorRes(404, "NOT_FOUND", "No such album"),
+    },
+  },
+  {
+    name: "album-detail/row-menu",
+    path: ALBUM,
+    act: openRowMenu("More actions for"),
+  },
+  { name: "album-detail/all-selected", path: ALBUM, act: selectWholeAlbum },
+  {
+    name: "album-detail/undo-showing",
+    path: ALBUM,
+    mocks: writableAlbum,
+    act: setPreference,
+  },
 
   ...readStates("playlists", "/playlists", "GET /playlists", {
     "GET /playlists": paged([]),

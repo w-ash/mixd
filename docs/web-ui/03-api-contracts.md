@@ -974,7 +974,7 @@ GET    /albums
 ```
 - **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. A cursor page skips the count, so `total` is null on it.
+- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
 
 ```
 GET    /albums/{id}
@@ -982,7 +982,7 @@ GET    /albums/{id}
 ```
 - **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own.
+- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image.
 
 ```
 POST   /albums/enrich

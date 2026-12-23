@@ -1,3 +1,4 @@
+import { PageHeaderFrame } from "#/components/layout/PageHeader";
 import { Skeleton } from "#/components/ui/skeleton";
 import { cn } from "#/lib/utils";
 
@@ -114,23 +115,30 @@ interface DetailHeaderSkeletonProps {
   subtitleWidth?: string;
   /** Keep the row that labelled actions take under the title on phones. */
   hasActions?: boolean;
+  /** The size classes of the page's picture, when it has one. */
+  art?: string;
 }
 
 /** The PageHeader stanza of a detail page, at the height the header takes. */
 export function DetailHeaderSkeleton({
   subtitleWidth = "w-96",
   hasActions = false,
+  art,
 }: DetailHeaderSkeletonProps) {
   return (
-    <div className="mb-8 border-b border-border-muted pb-6">
-      <div className="flex h-9 items-center">
-        <Skeleton className="h-7 w-64" />
+    <PageHeaderFrame
+      art={art && <Skeleton className={cn("rounded-sm", art)} />}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex h-9 items-center">
+          <Skeleton className="h-7 w-64" />
+        </div>
+        <div className="mt-1 flex h-6 items-center">
+          <Skeleton className={cn("h-4", subtitleWidth)} />
+        </div>
       </div>
-      <div className="mt-1 flex h-6 items-center">
-        <Skeleton className={cn("h-4", subtitleWidth)} />
-      </div>
-      {hasActions && <Skeleton className="mt-4 h-11 w-full sm:hidden" />}
-    </div>
+      {hasActions && <Skeleton className="h-11 w-full sm:hidden" />}
+    </PageHeaderFrame>
   );
 }
 

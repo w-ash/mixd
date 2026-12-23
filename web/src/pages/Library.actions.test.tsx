@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
+import type { PreferenceChangeSchema } from "#/api/generated/model/preferenceChangeSchema";
 import { Toaster } from "#/components/ui/sonner";
 import {
   makeLibraryTrack,
   makePlaylistDetail,
   makePlaylistSummary,
 } from "#/test/factories";
+import { preferenceWrites } from "#/test/preference-writes";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -37,12 +39,10 @@ const failed = () =>
     { status: 404 },
   );
 
-type Change = { track_id: string; state: LibraryTrackSchema["preference"] };
-
 /** A library that keeps what is written to it. Returns the preference writes. */
 function installLibrary(...initial: LibraryTrackSchema[]) {
   const tracks = new Map(initial.map((track) => [track.id, track]));
-  const writes: Change[][] = [];
+  const writes: PreferenceChangeSchema[][] = [];
   const edit = (id: unknown, change: Partial<LibraryTrackSchema>) => {
     const track = tracks.get(String(id));
     if (track) tracks.set(track.id, { ...track, ...change });
@@ -75,13 +75,11 @@ function installLibrary(...initial: LibraryTrackSchema[]) {
         playlists: [],
       }),
     ),
-    http.post("*/api/v1/tracks/preferences/batch", async ({ request }) => {
-      const { changes } = (await request.json()) as { changes: Change[] };
+    preferenceWrites((changes) => {
       writes.push(changes);
       for (const { track_id, state } of changes) {
         edit(track_id, { preference: state });
       }
-      return HttpResponse.json({ changed: changes.length, tracks: [] });
     }),
     http.get("*/api/v1/tags", () => HttpResponse.json([])),
     http.post("*/api/v1/tracks/:id/tags", async ({ params, request }) => {
@@ -310,11 +308,9 @@ describe("Library — a page that is not there", () => {
           next_cursor: isFirst && secondPage.length > 0 ? "page-2" : null,
         });
       }),
-      http.post("*/api/v1/tracks/preferences/batch", async ({ request }) => {
-        const { changes } = (await request.json()) as { changes: Change[] };
+      preferenceWrites((changes) => {
         secondPage =
           changes[0].state === "star" ? [{ ...PINE, preference: "star" }] : [];
-        return HttpResponse.json({ changed: 1, tracks: [] });
       }),
     );
   }

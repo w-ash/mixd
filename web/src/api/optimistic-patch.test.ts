@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import { showPendingWrite } from "./optimistic-patch";
+import { createQueryClient } from "./query-client";
 
 type Track = { id: string; title: string; preference: string | null };
 
@@ -65,6 +66,57 @@ describe("showPendingWrite", () => {
       status: 200,
       data: track("a", "star"),
     });
+  });
+
+  it("changes an entity inside another resource, and in an answer older than the write", async () => {
+    const client = createQueryClient();
+    const key = ["/albums/x"];
+    const album = (preference: string | null) => ({
+      status: 200,
+      data: { id: "x", tracks: [{ track: track("a", preference) }] },
+    });
+    const read = () =>
+      client.fetchQuery({
+        queryKey: key,
+        queryFn: async () => album("star"),
+        staleTime: 0,
+      });
+    await read();
+
+    const write = await showPendingWrite<Track>(
+      client,
+      {
+        ...COPIES,
+        isOtherPage: ([path]) => path === "/albums/x",
+      },
+      new Map([["a", set("nah")]]),
+    );
+    expect(client.getQueryData(key)).toEqual(album("nah"));
+
+    await read();
+    expect(client.getQueryData(key)).toEqual(album("nah"));
+
+    write.rollBack();
+    expect(client.getQueryData(key)).toEqual(album("star"));
+  });
+
+  it("leaves a refetch of something else alone", async () => {
+    const client = seededClient();
+    client.setQueryData(["/artists"], { status: 200, data: "old" });
+    const answer = Promise.withResolvers<unknown>();
+    const refetch = client.fetchQuery({
+      queryKey: ["/artists"],
+      queryFn: () => answer.promise,
+    });
+
+    await showPendingWrite<Track>(
+      client,
+      { ...COPIES, isOtherPage: ([path]) => path === "/albums/x" },
+      new Map([["a", set("nah")]]),
+    );
+    answer.resolve({ status: 200, data: "new" });
+
+    expect(await refetch).toEqual({ status: 200, data: "new" });
   });
 
   it("restores a field that holds an array", async () => {

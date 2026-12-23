@@ -361,6 +361,23 @@ class TestSideMaps:
         }
         assert page["cover_urls"] == {both.id: "https://img/640"}
 
+    async def test_a_list_shows_a_thumbnail_and_one_album_its_largest_cover(
+        self, library
+    ):
+        album = await library.album("Kid A")
+        images = [
+            {"url": f"https://img/{width}", "width": width} for width in (640, 300, 64)
+        ]
+        await library.edition(album, raw_metadata={"images": images})
+
+        page = await library.albums.list_albums(user_id=library.user_id)
+        covers = await library.albums.get_cover_urls(
+            [album.id], user_id=library.user_id
+        )
+
+        assert page["cover_urls"] == {album.id: "https://img/300"}
+        assert covers == {album.id: "https://img/640"}
+
     async def test_the_primary_editions_cover_wins(self, library):
         album = await library.album("Kid A")
         await library.edition(album, raw_metadata={"images": [{"url": "primary"}]})

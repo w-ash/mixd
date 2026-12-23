@@ -90,6 +90,12 @@ const Artists = lazy(() =>
 const ArtistDetail = lazy(() =>
   import("./pages/ArtistDetail").then((m) => ({ default: m.ArtistDetail })),
 );
+const Albums = lazy(() =>
+  import("./pages/Albums").then((m) => ({ default: m.Albums })),
+);
+const AlbumDetail = lazy(() =>
+  import("./pages/AlbumDetail").then((m) => ({ default: m.AlbumDetail })),
+);
 const Workflows = lazy(() =>
   import("./pages/Workflows").then((m) => ({ default: m.Workflows })),
 );
@@ -230,6 +236,8 @@ export function App() {
                     <Route path="library/:id" element={page(TrackDetail)} />
                     <Route path="artists" element={page(Artists)} />
                     <Route path="artists/:id" element={page(ArtistDetail)} />
+                    <Route path="albums" element={page(Albums)} />
+                    <Route path="albums/:id" element={page(AlbumDetail)} />
                     <Route
                       path="settings"
                       element={<Navigate to="integrations" replace />}

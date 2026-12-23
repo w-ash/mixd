@@ -12,10 +12,13 @@ import {
 /** The fields that a write changes, from the entity as it was before the write. */
 export type Change<T> = (entity: T) => Partial<T>;
 
+/** Which cached queries can hold the entity. */
 export interface CachedCopies {
   /** Prefix that every cached list of the entity shares. */
   listKey: QueryKey;
   detailKey: (id: string) => QueryKey;
+  /** Other pages that show the entity, such as an album with its tracks. */
+  isOtherPage?: (queryKey: QueryKey) => boolean;
 }
 
 export interface PendingWrite<T> {
@@ -43,20 +46,48 @@ function ledgersOf(queryClient: QueryClient): Map<string, Ledger> {
   return known;
 }
 
-/** The same list or detail response, with `change` applied to each entity in it. */
+type AnyQuery = Query<unknown, unknown, unknown>;
+
+/** Makes a test for the queries that can hold one of the entities with these ids. */
+function holderOf(
+  { listKey, detailKey, isOtherPage }: CachedCopies,
+  ids: Iterable<string>,
+) {
+  const keys = [listKey, ...[...ids].map(detailKey)];
+  return (query: Pick<AnyQuery, "queryKey">): boolean =>
+    keys.some((queryKey) => matchQuery({ queryKey }, query as AnyQuery)) ||
+    (isOtherPage?.(query.queryKey) ?? false);
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.getPrototypeOf(value) === Object.prototype;
+
+/**
+ * A cached response, with `change` applied to each entity in it at any depth.
+ * `change` returns an entity that it does not know as it is. A part of the
+ * response in which nothing changed stays the same object.
+ */
 function mapEntities(
-  cached: unknown,
+  value: unknown,
   change: (entity: Entity) => Entity,
 ): unknown {
-  const body = (cached as { data?: { id?: string; data?: unknown } })?.data;
-  if (Array.isArray(body?.data)) {
-    return {
-      ...(cached as object),
-      data: { ...body, data: body.data.map(change) },
-    };
+  if (Array.isArray(value)) {
+    const mapped = value.map((item) => mapEntities(item, change));
+    return mapped.some((item, i) => item !== value[i]) ? mapped : value;
   }
-  if (body?.id === undefined) return cached;
-  return { ...(cached as object), data: change(body as Entity) };
+  if (!isPlainObject(value)) return value;
+  if (typeof value.id === "string") {
+    const changed = change(value as Entity);
+    if (changed !== value) return changed;
+  }
+  const mapped = Object.entries(value).map(
+    ([field, part]) => [field, mapEntities(part, change)] as const,
+  );
+  return mapped.some(([field, part]) => part !== value[field])
+    ? Object.fromEntries(mapped)
+    : value;
 }
 
 /**
@@ -79,22 +110,20 @@ function shownFields(
   );
 }
 
-type AnyQuery = Query<unknown, unknown, unknown>;
-
 /** Change the entities of one query. The data is as old as it was. */
 function patchQuery(
   queryClient: QueryClient,
   { queryKey, state }: Pick<AnyQuery, "queryKey" | "state">,
   fields: ReadonlyMap<string, Partial<Entity>>,
 ) {
-  queryClient.setQueryData(
-    queryKey,
-    mapEntities(state.data, (entity) => ({
-      ...entity,
-      ...fields.get(entity.id),
-    })),
-    { updatedAt: state.dataUpdatedAt },
-  );
+  const patched = mapEntities(state.data, (entity) => {
+    const patch = fields.get(entity.id);
+    return patch ? { ...entity, ...patch } : entity;
+  });
+  if (patched === state.data) return;
+  queryClient.setQueryData(queryKey, patched, {
+    updatedAt: state.dataUpdatedAt,
+  });
 }
 
 /**
@@ -103,13 +132,9 @@ function patchQuery(
  */
 export function showPendingWritesIn(queryClient: QueryClient, query: AnyQuery) {
   const fields = new Map(
-    [...ledgersOf(queryClient)].flatMap(([id, ledger]) => {
-      const { listKey, detailKey } = ledger.copies;
-      const isCopy = [listKey, detailKey(id)].some((queryKey) =>
-        matchQuery({ queryKey }, query),
-      );
-      return isCopy ? [[id, shownFields(ledger)] as const] : [];
-    }),
+    [...ledgersOf(queryClient)]
+      .filter(([id, { copies }]) => holderOf(copies, [id])(query))
+      .map(([id, ledger]) => [id, shownFields(ledger)]),
   );
   if (fields.size > 0) patchQuery(queryClient, query, fields);
 }
@@ -124,14 +149,12 @@ export async function showPendingWrite<T extends Entity>(
   changes: ReadonlyMap<string, Change<T>>,
 ): Promise<PendingWrite<T>> {
   const known = ledgersOf(queryClient);
-  const filters = [
-    copies.listKey,
-    ...[...changes.keys()].map(copies.detailKey),
-  ].map((queryKey) => ({ queryKey }));
+  const holds = holderOf(copies, changes.keys());
   /** Newest first: an older copy can miss a change made elsewhere. */
   const cachedCopies = () =>
-    filters
-      .flatMap((filter) => queryClient.getQueryCache().findAll(filter))
+    queryClient
+      .getQueryCache()
+      .findAll({ predicate: holds })
       .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
 
   for (const { state } of cachedCopies()) {
@@ -155,7 +178,9 @@ export async function showPendingWrite<T extends Entity>(
     const shown = new Map(
       writes.map(({ id, ledger, change }) => [id, shownFields(ledger, change)]),
     );
-    for (const query of cachedCopies()) patchQuery(queryClient, query, shown);
+    for (const query of cachedCopies()) {
+      patchQuery(queryClient, query, shown);
+    }
   };
   const settle = () => {
     for (const { id, ledger, change } of writes) {
@@ -166,14 +191,9 @@ export async function showPendingWrite<T extends Entity>(
 
   // A read already in flight would land after the write and hide it. One that
   // loads a page for the first time must finish.
-  await Promise.all(
-    filters.map((filter) =>
-      queryClient.cancelQueries({
-        ...filter,
-        predicate: (query) => query.state.data !== undefined,
-      }),
-    ),
-  );
+  await queryClient.cancelQueries({
+    predicate: (query) => holds(query) && query.state.data !== undefined,
+  });
   show();
 
   return {

@@ -1,8 +1,8 @@
 import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeLibraryTrack } from "#/test/factories";
+import { makeAlbumSummary, makeLibraryTrack } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -67,6 +67,20 @@ function overrideTracks(tracks: unknown[] = [], seen: URL[] = []) {
   );
   return seen;
 }
+
+/** Answer the albums section, and capture the queries it fires. */
+function overrideAlbums(albums: unknown[] = [], total = albums.length) {
+  const seen: URL[] = [];
+  server.use(
+    http.get("*/api/v1/albums", ({ request }) => {
+      seen.push(new URL(request.url));
+      return HttpResponse.json({ data: albums, total, limit: 6, offset: 0 });
+    }),
+  );
+  return seen;
+}
+
+beforeEach(() => void overrideAlbums());
 
 function renderArtistDetail(artistId = ARTIST_ID) {
   return renderWithProviders(
@@ -273,6 +287,29 @@ describe("ArtistDetail", () => {
     expect(
       (await screen.findAllByText("Paranoid Android")).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("lists the newest albums, and leads to all of them", async () => {
+    overrideArtist(mockArtist);
+    overrideTracks();
+    const seen = overrideAlbums(
+      [makeAlbumSummary({ id: "kid-a", title: "Kid A", track_count: 1 })],
+      9,
+    );
+    renderArtistDetail();
+
+    expect(await screen.findByRole("link", { name: "Kid A" })).toHaveAttribute(
+      "href",
+      "/albums/kid-a",
+    );
+    expect(
+      screen.getByRole("link", { name: "View all 9 albums" }),
+    ).toHaveAttribute("href", `/albums?artist=${ARTIST_ID}`);
+    expect(Object.fromEntries(seen[0].searchParams)).toEqual({
+      artist_id: ARTIST_ID,
+      sort: "release_date_desc",
+      limit: "6",
+    });
   });
 
   it("counts all of the artist's tracks on the second page", async () => {

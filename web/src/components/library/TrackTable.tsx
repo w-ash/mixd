@@ -1,12 +1,14 @@
 import { CircleDashed, Heart, MoreHorizontal } from "lucide-react";
-import { memo } from "react";
+import { Fragment, memo } from "react";
 import { Link } from "react-router";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
 import type { TrackDialogActions } from "#/components/library/useTrackDialogs";
+import { AlbumLink } from "#/components/shared/AlbumLink";
 import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
+import { GoToAlbumItem } from "#/components/shared/GoToAlbumItem";
 import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
 import {
   PreferenceBadge,
@@ -44,6 +46,7 @@ import {
   type SetTrackPreference,
   useTrackPreference,
 } from "#/hooks/useTrackPreference";
+import type { AlbumPlace } from "#/lib/album";
 import {
   formatArtists,
   formatCount,
@@ -124,9 +127,15 @@ const PreferenceControl = memo(function PreferenceControl({
 interface RowMenuProps {
   track: LibraryTrackSchema;
   actions: TrackDialogActions;
+  /** The list is the album's own page. */
+  onAlbumPage: boolean;
 }
 
-const RowMenu = memo(function RowMenu({ track, actions }: RowMenuProps) {
+const RowMenu = memo(function RowMenu({
+  track,
+  actions,
+  onAlbumPage,
+}: RowMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -145,6 +154,7 @@ const RowMenu = memo(function RowMenu({ track, actions }: RowMenuProps) {
         <DropdownMenuItem onSelect={() => actions.addToPlaylist([track])}>
           Add to playlist…
         </DropdownMenuItem>
+        {!onAlbumPage && <GoToAlbumItem albumId={track.album_id} />}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -152,8 +162,11 @@ const RowMenu = memo(function RowMenu({ track, actions }: RowMenuProps) {
 
 interface TrackCardProps {
   track: LibraryTrackSchema;
+  /** Set on an album's own page, where it takes the place of the album. */
+  place?: AlbumPlace;
   selected: boolean;
-  onSelectedChange?: (next: boolean) => void;
+  /** Omitted in a list with no selection. */
+  onToggle?: SelectionSet["toggle"];
   setPreference: SetTrackPreference;
   actions: TrackDialogActions;
 }
@@ -162,10 +175,11 @@ interface TrackCardProps {
  * Card representation of a track row — used by ResponsiveTable below the
  * @2xl container threshold (typically iPhone / iPad portrait widths).
  */
-function TrackCard({
+const TrackCard = memo(function TrackCard({
   track,
+  place,
   selected,
-  onSelectedChange,
+  onToggle,
   setPreference,
   actions,
 }: TrackCardProps) {
@@ -173,18 +187,22 @@ function TrackCard({
   return (
     <TableCard
       leading={
-        onSelectedChange ? (
+        onToggle ? (
           <Checkbox
             aria-label={`Select ${track.title}`}
             checked={selected}
-            onCheckedChange={(checked) => onSelectedChange(checked === true)}
+            onCheckedChange={(checked) => onToggle(track.id, checked === true)}
             className="mt-1 shrink-0"
           />
         ) : undefined
       }
       trailing={
         <div className="flex flex-col gap-7">
-          <RowMenu track={track} actions={actions} />
+          <RowMenu
+            track={track}
+            actions={actions}
+            onAlbumPage={place !== undefined}
+          />
           <PreferenceControl track={track} setPreference={setPreference} />
         </div>
       }
@@ -208,7 +226,13 @@ function TrackCard({
         <ArtistCredits artists={track.artists} />
       </p>
       <div className="mt-1.5 flex items-center gap-3 text-xs text-text-muted">
-        {track.album && <span className="truncate">{track.album}</span>}
+        {place ? (
+          place.number !== null && (
+            <span className="shrink-0 tabular-nums">#{place.number}</span>
+          )
+        ) : (
+          <AlbumLink track={track} className="truncate" />
+        )}
         <span className="shrink-0 tabular-nums">
           {formatDuration(track.duration_ms)}
         </span>
@@ -236,7 +260,137 @@ function TrackCard({
       )}
     </TableCard>
   );
+});
+
+interface TrackRowProps extends TrackCardProps {
+  index: number;
+  /** The table has a number column. */
+  hasNumber: boolean;
 }
+
+/** One track as a table row. Memoized, so a selection change renders one row. */
+const TrackRow = memo(function TrackRow({
+  track,
+  index,
+  place,
+  hasNumber,
+  selected,
+  onToggle,
+  setPreference,
+  actions,
+}: TrackRowProps) {
+  const backLinkState = useBackLinkState();
+  return (
+    <TableRow className="group relative" style={rowStaggerStyle(index)}>
+      {/* Select */}
+      {onToggle && (
+        <TableCell className="relative w-8 text-center">
+          <RowHoverAccent />
+          <Checkbox
+            aria-label={`Select ${track.title}`}
+            checked={selected}
+            onCheckedChange={(checked) => onToggle(track.id, checked === true)}
+          />
+        </TableCell>
+      )}
+      {/* Number */}
+      {hasNumber && (
+        <TableCell className="text-right tabular-nums text-text-muted text-sm">
+          {place?.number ?? "—"}
+        </TableCell>
+      )}
+      {/* Liked */}
+      <TableCell className="relative w-8 text-center">
+        {!onToggle && <RowHoverAccent />}
+        {track.is_liked && (
+          <Heart
+            className="mx-auto size-3.5 text-status-liked -translate-y-px"
+            aria-label="Liked"
+          />
+        )}
+      </TableCell>
+      {/* Title */}
+      <TableCell fit="flex" className="w-3/5" title={track.title}>
+        <Link
+          to={`/library/${track.id}`}
+          state={backLinkState}
+          viewTransition
+          className="font-medium text-text hover:text-primary transition-colors"
+        >
+          {track.title}
+        </Link>
+      </TableCell>
+      {/* Artist */}
+      <TableCell
+        fit="flex"
+        className="w-2/5 text-text-muted text-sm"
+        title={formatArtists(track.artists)}
+      >
+        <ArtistCredits artists={track.artists} />
+      </TableCell>
+      {/* Album */}
+      {!place && (
+        <TableCell
+          fit="hide-first"
+          className="max-w-48 truncate text-text-muted text-sm"
+          title={track.album ?? undefined}
+        >
+          {track.album ? <AlbumLink track={track} /> : "—"}
+        </TableCell>
+      )}
+      {/* Duration */}
+      <TableCell className="text-right tabular-nums text-text-muted text-sm">
+        {formatDuration(track.duration_ms)}
+      </TableCell>
+      {/* Plays */}
+      <TableCell className="text-right tabular-nums text-text-muted text-sm">
+        {track.total_plays ? formatCount(track.total_plays) : "—"}
+      </TableCell>
+      {/* Last Played */}
+      <TableCell
+        className="text-text-muted text-sm"
+        title={track.last_played ?? undefined}
+      >
+        {track.last_played ? formatRelativeTime(track.last_played) : "—"}
+      </TableCell>
+      {/* Preference */}
+      <TableCell className="text-center">
+        <PreferenceControl track={track} setPreference={setPreference} />
+      </TableCell>
+      {/* Tags */}
+      <TableCell fit="hide-middle">
+        {track.tags && track.tags.length > 0 && (
+          <>
+            <TagRowChips
+              tags={track.tags}
+              cap={1}
+              className="flex-nowrap @min-[75rem]/table:hidden"
+            />
+            <TagRowChips
+              tags={track.tags}
+              className="hidden @min-[75rem]/table:flex"
+            />
+          </>
+        )}
+      </TableCell>
+      {/* Sources */}
+      <TableCell fit="hide-second">
+        <ConnectorIcons
+          names={track.connector_names}
+          labelHidden
+          className="justify-center"
+        />
+      </TableCell>
+      <TableCell className="w-8 text-center">
+        <RowMenu
+          track={track}
+          actions={actions}
+          onAlbumPage={place !== undefined}
+        />
+      </TableCell>
+    </TableRow>
+  );
+});
 
 interface TrackTableProps {
   tracks: LibraryTrackSchema[];
@@ -249,40 +403,55 @@ interface TrackTableProps {
   sort?: TableSort<SortField>;
   /** What the row menu opens, from `useTrackDialogs`. */
   actions: TrackDialogActions;
+  /**
+   * On an album's own page, the place of each track by its id. The number and
+   * the disc headings take over from the Album column.
+   */
+  places?: ReadonlyMap<string, AlbumPlace>;
 }
+
+/** Covers every column, shown or not. */
+const ALL_COLUMNS = 12;
 
 /**
  * Canonical track result list: a full column table on wide content areas, a
- * card list on narrow ones. Shared by the Library and by an artist's tracks so
- * a row reads the same wherever tracks are listed.
+ * card list on narrow ones. Shared by the Library, an artist's tracks, and
+ * an album, so a row reads the same wherever tracks are listed.
  */
 export function TrackTable({
   tracks,
   selection,
   sort,
   actions,
+  places,
 }: TrackTableProps) {
   const setPreference = useTrackPreference();
-  const backLinkState = useBackLinkState();
+  const hasNumbers = tracks.some(({ id }) => places?.get(id)?.number != null);
 
   return (
     <ResponsiveTable
       cards={
         <div className="flex flex-col gap-2">
-          {tracks.map((track) => (
-            <TrackCard
-              key={track.id}
-              track={track}
-              selected={selection?.isSelected(track.id) ?? false}
-              onSelectedChange={
-                selection
-                  ? (checked) => selection.toggle(track.id, checked)
-                  : undefined
-              }
-              setPreference={setPreference}
-              actions={actions}
-            />
-          ))}
+          {tracks.map((track) => {
+            const place = places?.get(track.id);
+            return (
+              <Fragment key={track.id}>
+                {place?.heading && (
+                  <h3 className="mt-3 font-display text-xs font-medium text-text-muted first:mt-0">
+                    {place.heading}
+                  </h3>
+                )}
+                <TrackCard
+                  track={track}
+                  place={place}
+                  selected={selection?.isSelected(track.id) ?? false}
+                  onToggle={selection?.toggle}
+                  setPreference={setPreference}
+                  actions={actions}
+                />
+              </Fragment>
+            );
+          })}
         </div>
       }
       table={
@@ -298,6 +467,7 @@ export function TrackTable({
                   />
                 </TableHead>
               )}
+              {hasNumbers && <TableHead className="text-right">#</TableHead>}
               <TableHead className="w-8">
                 <span className="sr-only">Liked</span>
               </TableHead>
@@ -312,7 +482,7 @@ export function TrackTable({
               <TableHead fit="flex" className="w-2/5">
                 Artist
               </TableHead>
-              <TableHead fit="hide-first">Album</TableHead>
+              {!places && <TableHead fit="hide-first">Album</TableHead>}
               <SortableHead field="duration" sort={sort} className="text-right">
                 Duration
               </SortableHead>
@@ -333,114 +503,34 @@ export function TrackTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {tracks.map((track, index) => (
-              <TableRow
-                key={track.id}
-                className="group relative"
-                style={rowStaggerStyle(index)}
-              >
-                {/* Select */}
-                {selection && (
-                  <TableCell className="w-8 text-center">
-                    <Checkbox
-                      aria-label={`Select ${track.title}`}
-                      checked={selection.isSelected(track.id)}
-                      onCheckedChange={(checked) =>
-                        selection.toggle(track.id, checked === true)
-                      }
-                    />
-                  </TableCell>
-                )}
-                {/* Liked */}
-                <TableCell className="relative w-8 text-center">
-                  <RowHoverAccent />
-                  {track.is_liked && (
-                    <Heart
-                      className="mx-auto size-3.5 text-status-liked -translate-y-px"
-                      aria-label="Liked"
-                    />
+            {tracks.map((track, index) => {
+              const place = places?.get(track.id);
+              return (
+                <Fragment key={track.id}>
+                  {place?.heading && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead
+                        scope="rowgroup"
+                        colSpan={ALL_COLUMNS}
+                        className="pt-4"
+                      >
+                        {place.heading}
+                      </TableHead>
+                    </TableRow>
                   )}
-                </TableCell>
-                {/* Title */}
-                <TableCell fit="flex" className="w-3/5" title={track.title}>
-                  <Link
-                    to={`/library/${track.id}`}
-                    state={backLinkState}
-                    viewTransition
-                    className="font-medium text-text hover:text-primary transition-colors"
-                  >
-                    {track.title}
-                  </Link>
-                </TableCell>
-                {/* Artist */}
-                <TableCell
-                  fit="flex"
-                  className="w-2/5 text-text-muted text-sm"
-                  title={formatArtists(track.artists)}
-                >
-                  <ArtistCredits artists={track.artists} />
-                </TableCell>
-                {/* Album */}
-                <TableCell
-                  fit="hide-first"
-                  className="max-w-48 truncate text-text-muted text-sm"
-                  title={track.album ?? undefined}
-                >
-                  {track.album ?? "—"}
-                </TableCell>
-                {/* Duration */}
-                <TableCell className="text-right tabular-nums text-text-muted text-sm">
-                  {formatDuration(track.duration_ms)}
-                </TableCell>
-                {/* Plays */}
-                <TableCell className="text-right tabular-nums text-text-muted text-sm">
-                  {track.total_plays ? formatCount(track.total_plays) : "—"}
-                </TableCell>
-                {/* Last Played */}
-                <TableCell
-                  className="text-text-muted text-sm"
-                  title={track.last_played ?? undefined}
-                >
-                  {track.last_played
-                    ? formatRelativeTime(track.last_played)
-                    : "—"}
-                </TableCell>
-                {/* Preference */}
-                <TableCell className="text-center">
-                  <PreferenceControl
+                  <TrackRow
                     track={track}
+                    index={index}
+                    place={place}
+                    hasNumber={hasNumbers}
+                    selected={selection?.isSelected(track.id) ?? false}
+                    onToggle={selection?.toggle}
                     setPreference={setPreference}
+                    actions={actions}
                   />
-                </TableCell>
-                {/* Tags */}
-                <TableCell fit="hide-middle">
-                  {track.tags && track.tags.length > 0 && (
-                    <>
-                      <TagRowChips
-                        tags={track.tags}
-                        cap={1}
-                        className="flex-nowrap @min-[75rem]/table:hidden"
-                      />
-                      <TagRowChips
-                        tags={track.tags}
-                        className="hidden @min-[75rem]/table:flex"
-                      />
-                    </>
-                  )}
-                </TableCell>
-                {/* Sources */}
-                <TableCell fit="hide-second">
-                  <ConnectorIcons
-                    names={track.connector_names}
-                    labelHidden
-                    className="justify-center"
-                  />
-                </TableCell>
-                <TableCell className="w-8 text-center">
-                  <RowMenu track={track} actions={actions} />
-                </TableCell>
-              </TableRow>
-            ))}
+                </Fragment>
+              );
+            })}
           </TableBody>
         </Table>
       }

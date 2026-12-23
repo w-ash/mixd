@@ -6,7 +6,11 @@ const matchMethods: Record<string, { label: string; description: string }> = {
   },
   direct: {
     label: "Direct",
-    description: "Matched by ISRC (exact identifier)",
+    description: "Matched by exact identifier",
+  },
+  mbid: {
+    label: "MusicBrainz ID",
+    description: "Matched by MusicBrainz ID (exact identifier)",
   },
   search_fallback: {
     label: "Search",

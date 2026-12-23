@@ -13,8 +13,11 @@ import type {
   PlaylistEntrySchema,
   PlaylistSummarySchema,
 } from "#/api/generated/model";
-// The generated model barrel does not yet re-export the artist schemas, so
-// this comes straight from its generated module.
+// The generated model barrel does not re-export these schemas, so they come
+// straight from their generated modules.
+import type { AlbumDetailSchema } from "#/api/generated/model/albumDetailSchema";
+import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
+import type { AlbumTrackSchema } from "#/api/generated/model/albumTrackSchema";
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
 import { connectorBrand } from "#/lib/connector-brand";
 
@@ -221,6 +224,38 @@ export function makeArtistSummary(
     track_count: 0,
     is_favorited: false,
     connectors: ["spotify"],
+    ...overrides,
+  };
+}
+
+export function makeAlbumSummary(
+  overrides: Partial<AlbumSummarySchema> = {},
+): AlbumSummarySchema {
+  return {
+    id: "019dc000-0000-7000-8000-000000000001",
+    title: "Test Album",
+    artists: [{ name: "Test Artist" }],
+    is_various: false,
+    album_type: null,
+    secondary_types: [],
+    release_date: null,
+    release_group_mbid: null,
+    cover_url: null,
+    track_count: 0,
+    connectors: ["spotify"],
+    ...overrides,
+  };
+}
+
+/** An album that holds `tracks`, and counts them. */
+export function makeAlbumDetail(
+  tracks: AlbumTrackSchema[] = [],
+  overrides: Partial<AlbumDetailSchema> = {},
+): AlbumDetailSchema {
+  return {
+    ...makeAlbumSummary({ track_count: tracks.length }),
+    tracks,
+    connector_mappings: [],
     ...overrides,
   };
 }

@@ -24,6 +24,21 @@ class TestCoverUrl:
         assert cover_url({"images": [unsized, sized]}) == "https://img/64"
         assert cover_url({"images": [unsized]}) == "https://img/any"
 
+    @pytest.mark.parametrize(
+        ("widths", "expected"),
+        [
+            pytest.param([640, 300, 64], 300, id="the smallest that is wide enough"),
+            pytest.param([640, 128], 128, id="exactly wide enough"),
+            pytest.param([None, 640], 640, id="a missing width is not wide enough"),
+            pytest.param([64, 100, None], 100, id="only small ones: the largest"),
+            pytest.param([None], None, id="only a missing width"),
+        ],
+    )
+    def test_a_least_width_picks_the_thumbnail(self, widths, expected) -> None:
+        images = [{"url": f"https://img/{width}", "width": width} for width in widths]
+
+        assert cover_url({"images": images}, min_width=128) == f"https://img/{expected}"
+
     def test_an_image_with_no_url_is_passed_over(self) -> None:
         payload = {"images": [{"width": 640}, {"url": "https://img/300", "width": 300}]}
 

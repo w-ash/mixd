@@ -1,5 +1,3 @@
-import { ArrowRight } from "lucide-react";
-import { Link } from "react-router";
 import {
   useGetPlaysHistogramApiV1PlaysHistogramGet,
   useListPlaysApiV1PlaysGet,
@@ -7,6 +5,7 @@ import {
 import { STALE } from "#/api/query-client";
 import { PlaysBarChart } from "#/components/plays/PlaysBarChart";
 import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
+import { ViewAllLink } from "#/components/shared/ViewAllLink";
 import {
   browserTimezone,
   formatDateTime,
@@ -79,13 +78,9 @@ export function TrackPlaysSection({
         </ul>
       )}
 
-      <Link
-        to={`/library/plays?track_id=${trackId}`}
-        className="inline-flex items-center gap-1 text-sm text-text-muted transition-colors hover:text-primary"
-      >
+      <ViewAllLink to={`/library/plays?track_id=${trackId}`}>
         View all plays
-        <ArrowRight className="size-3.5" aria-hidden="true" />
-      </Link>
+      </ViewAllLink>
     </div>
   );
 }

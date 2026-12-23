@@ -20,6 +20,14 @@ export function toSortParam<F extends string>({
   return `${field}_${dir}`;
 }
 
+/** Accepts only the sorts that the API serves: the values of a generated enum. */
+export function servedSorts(
+  values: Record<string, string>,
+): (sort: SortState<string>) => boolean {
+  const served = new Set(Object.values(values));
+  return (sort) => served.has(toSortParam(sort));
+}
+
 /**
  * Parse `?sort=`, falling back for anything the page or the API rejects.
  *

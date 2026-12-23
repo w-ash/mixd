@@ -27,6 +27,14 @@ type RowState = Partial<
   >
 >;
 
+const albumIds = new Map<string, string>();
+/** One id for each album title, in the order that the rows name them. */
+export const albumIdOf = (title: string): string => {
+  const id = albumIds.get(title) ?? fixtureId("album", albumIds.size + 1);
+  albumIds.set(title, id);
+  return id;
+};
+
 let rowCount = 0;
 function row(
   title: string,
@@ -41,6 +49,7 @@ function row(
     title,
     artists: [artists].flat().map((name) => ({ name })),
     album,
+    album_id: album === null ? null : albumIdOf(album),
     duration_ms: seconds === null ? null : seconds * 1000,
     isrc: null,
     connector_names: ["spotify"],
@@ -230,7 +239,7 @@ const FACETS: TrackFacetsSchema = {
 
 /** Track `index` of an endless catalogue: the library, then numbered reprises. */
 export function catalogTrack(index: number): TrackSummarySchema {
-  const { title, artists, album, duration_ms } =
+  const { title, artists, album, album_id, duration_ms } =
     LIBRARY[index % LIBRARY.length];
   const cycle = Math.floor(index / LIBRARY.length);
   return {
@@ -238,6 +247,7 @@ export function catalogTrack(index: number): TrackSummarySchema {
     title: cycle === 0 ? title : `${title} (Reprise ${cycle})`,
     artists,
     album,
+    album_id,
     duration_ms,
   };
 }
@@ -255,6 +265,7 @@ export function makeTrackDetail(
     title: track.title,
     artists: track.artists,
     album: track.album,
+    album_id: track.album_id,
     duration_ms: track.duration_ms,
     release_date: "2021-10-08",
     isrc: "QZFXT2100417",

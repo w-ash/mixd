@@ -8,17 +8,35 @@ import { pluralize } from "#/lib/pluralize";
  * in others.
  */
 
-/** Format a date string as "Jan 1, 2025". Returns `fallback` for nullish input. */
+/**
+ * Format a moment as "Jan 1, 2025", or "\u2014" for nullish input. Pass `timeZone`
+ * to read it in a specific zone rather than the browser's. A release date is not
+ * a moment: use `formatReleaseDate`.
+ */
 export function formatDate(
   dateStr: string | null | undefined,
-  fallback = "\u2014",
+  options?: { timeZone?: string },
 ): string {
-  if (!dateStr) return fallback;
+  if (!dateStr) return "\u2014";
   return new Date(dateStr).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: options?.timeZone,
   });
+}
+
+/**
+ * Format a release date as "Jan 1, 1997". The API gives it as midnight UTC, which
+ * west of UTC is still the day before.
+ */
+export function formatReleaseDate(dateStr: string): string {
+  return formatDate(dateStr, { timeZone: "UTC" });
+}
+
+/** The year of a release date, for a date that can be known to the year only. */
+export function formatReleaseYear(dateStr: string): string {
+  return String(new Date(dateStr).getUTCFullYear());
 }
 
 /**

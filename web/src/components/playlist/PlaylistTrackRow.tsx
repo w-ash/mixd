@@ -14,6 +14,8 @@ import {
 import { Link } from "react-router";
 
 import type { PlaylistEntrySchema } from "#/api/generated/model";
+import { AlbumLink } from "#/components/shared/AlbumLink";
+import { GoToAlbumItem } from "#/components/shared/GoToAlbumItem";
 import { TableCard } from "#/components/shared/TableCard";
 import { TitleLink } from "#/components/shared/TitleLink";
 import { UnresolvedTag } from "#/components/shared/UnresolvedTag";
@@ -220,9 +222,14 @@ function MoveItems({
 const RowMenu = memo(function RowMenu({
   id,
   title,
+  albumId,
   selected,
   actions,
-}: ControlProps & { selected: boolean; actions: TrackRowActions }) {
+}: ControlProps & {
+  albumId: string | null | undefined;
+  selected: boolean;
+  actions: TrackRowActions;
+}) {
   const [isMounted, setIsMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const buttonId = useId();
@@ -267,6 +274,7 @@ const RowMenu = memo(function RowMenu({
             }}
           >
             <MoveItems id={id} selected={selected} actions={actions} />
+            <GoToAlbumItem albumId={albumId} />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -310,7 +318,14 @@ function controlsOf({
       />
     ),
     reorder: <GripButton title={control.title} grip={grip} />,
-    menu: <RowMenu {...control} selected={selected} actions={actions} />,
+    menu: (
+      <RowMenu
+        {...control}
+        albumId={entry.track.album_id}
+        selected={selected}
+        actions={actions}
+      />
+    ),
     remove: <RemoveButton {...control} onRemove={actions.remove} />,
   };
 }
@@ -363,7 +378,7 @@ const RowCells = memo(function RowCells(props: ContentProps) {
         className="max-w-40 truncate text-text-muted"
         title={track.album ?? undefined}
       >
-        {track.album ?? "—"}
+        {track.album ? <AlbumLink track={track} /> : "—"}
       </TableCell>
       <TableCell className="text-right tabular-nums text-text-muted">
         {formatDuration(track.duration_ms)}
@@ -409,6 +424,7 @@ const CARD_CONTROLS = "-my-1.5 flex flex-col gap-3";
 const CardContent = memo(function CardContent(props: ContentProps) {
   const { entry } = props;
   const { track } = entry;
+  const artists = formatArtists(track.artists);
   const { select, reorder, menu, remove } = controlsOf(props);
   return (
     <TableCard
@@ -434,9 +450,9 @@ const CardContent = memo(function CardContent(props: ContentProps) {
         </EntryTitle>
       </div>
       <p className="truncate text-sm text-text-muted">
-        {[formatArtists(track.artists), track.album]
-          .filter(Boolean)
-          .join(" · ")}
+        {artists}
+        {artists && track.album && " · "}
+        <AlbumLink track={track} />
       </p>
       <div className="mt-1.5 flex items-center gap-3 text-xs whitespace-nowrap tabular-nums text-text-muted">
         <span>

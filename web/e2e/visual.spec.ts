@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { populatedApp } from "./fixtures/scenarios";
+import { albumIdOf } from "./fixtures/tracks";
 import { openPage, THEMES } from "./helpers";
 
 /**
@@ -16,6 +17,8 @@ const ROUTES = [
   { path: "/", slug: "dashboard" },
   { path: "/library", slug: "library" },
   { path: "/artists", slug: "artists" },
+  { path: "/albums", slug: "albums" },
+  { path: `/albums/${albumIdOf("Tidal Rooms")}`, slug: "album-detail" },
   { path: "/playlists", slug: "playlists" },
   { path: "/workflows", slug: "workflows" },
   { path: "/settings/integrations", slug: "settings-integrations" },

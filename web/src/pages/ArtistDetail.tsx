@@ -1,20 +1,23 @@
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { isNotFound } from "#/api/client";
 import { useGetArtistDetailApiV1ArtistsArtistIdGet } from "#/api/generated/artists/artists";
+import { ArtistAlbumsSection } from "#/components/artist/ArtistAlbumsSection";
 import { ArtistTracksSection } from "#/components/artist/ArtistTracksSection";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { BackLink } from "#/components/shared/BackLink";
-import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
-import { DetailFallback } from "#/components/shared/DetailFallback";
-import { DetailField, DetailSection } from "#/components/shared/detail";
-import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
 import {
-  MatchMethodBadge,
-  OpenMappingLink,
-  PrimaryBadge,
-  SMALL_BADGE,
-} from "#/components/shared/MappingBadges";
+  ConnectorMappingsSection,
+  MusicBrainzField,
+} from "#/components/shared/ConnectorMappingsSection";
+import { DetailFallback } from "#/components/shared/DetailFallback";
+import {
+  DetailField,
+  DetailFields,
+  DetailSection,
+} from "#/components/shared/detail";
+import { FavoriteToggle } from "#/components/shared/FavoriteToggle";
+import { SMALL_BADGE } from "#/components/shared/MappingBadges";
 import { DetailSkeleton } from "#/components/shared/skeletons";
 import { Badge } from "#/components/ui/badge";
 import { useArtistFavorite } from "#/hooks/useArtistFavorite";
@@ -34,12 +37,17 @@ function relationLabel(relation: string): string {
   return relation.replace(/_/g, " ");
 }
 
-/** The artist's library tracks — its own query, so it loads independently. */
-function TracksSection({ artistId }: { artistId: string }) {
+/** The artist's albums and tracks — their own queries, so they load independently. */
+function MusicSections({ artistId }: { artistId: string }) {
   return (
-    <DetailSection title="Tracks" className="md:col-span-2">
-      <ArtistTracksSection artistId={artistId} />
-    </DetailSection>
+    <>
+      <DetailSection title="Albums" className="md:col-span-2">
+        <ArtistAlbumsSection artistId={artistId} />
+      </DetailSection>
+      <DetailSection title="Tracks" className="md:col-span-2">
+        <ArtistTracksSection artistId={artistId} />
+      </DetailSection>
+    </>
   );
 }
 
@@ -62,13 +70,13 @@ export function ArtistDetail() {
         noun="artist"
         error={error}
         back={back}
-        // The tracks section mounts under the skeleton rather than after it:
-        // its query is independent of this one, so making it wait would
-        // serialize two requests that can run together.
+        // The music mounts under the skeleton rather than after it: its queries
+        // are independent of this one, so making them wait would serialize
+        // requests that can run together.
         skeleton={
           <div className="space-y-4">
             <DetailSkeleton cards={2} />
-            <TracksSection artistId={artistId} />
+            <MusicSections artistId={artistId} />
           </div>
         }
       />
@@ -97,77 +105,26 @@ export function ArtistDetail() {
       />
 
       {/* Core metadata */}
-      <dl className="mb-6 flex flex-wrap gap-x-4 gap-y-2 lg:gap-x-6">
+      <DetailFields>
         <DetailField label="Kind">
           {artist.kind ? (KIND_LABELS[artist.kind] ?? artist.kind) : "—"}
         </DetailField>
-        <DetailField label="MusicBrainz">
-          {artist.mbid ? (
-            <a
-              href={`https://musicbrainz.org/artist/${artist.mbid}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-mono text-xs text-text transition-colors hover:text-primary"
-            >
-              {artist.mbid}
-            </a>
-          ) : (
-            "—"
-          )}
-        </DetailField>
+        <MusicBrainzField entity="artist" mbid={artist.mbid} />
         <DetailField label="Tracks">
           <span className="tabular-nums">
             {formatCount(trackCount)} track{pluralSuffix(trackCount)}
           </span>
         </DetailField>
-      </dl>
+      </DetailFields>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* Connector mappings — one row per service that knows this artist */}
-        <DetailSection title="Connectors">
-          {mappings.length === 0 ? (
-            <div className="space-y-1">
-              <p className="text-sm text-text-muted">
-                Not mapped on any service yet.
-              </p>
-              <p className="text-xs text-text-faint">
-                Run{" "}
-                <Link
-                  to="/settings/sync"
-                  className="text-text-muted underline underline-offset-2 transition-colors hover:text-primary"
-                >
-                  Enrich Artists
-                </Link>{" "}
-                from the Import Center to look this artist up on MusicBrainz.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {mappings.map((m) => (
-                <ConnectorListItem
-                  key={`${m.connector_name}-${m.connector_artist_identifier}`}
-                  connectorName={m.connector_name}
-                  muted={!m.is_primary}
-                  actions={
-                    m.external_url ? (
-                      <OpenMappingLink url={m.external_url} />
-                    ) : undefined
-                  }
-                >
-                  <span className="text-sm font-medium text-text">
-                    {m.name}
-                  </span>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {m.is_primary && <PrimaryBadge />}
-                    {m.match_method && (
-                      <MatchMethodBadge method={m.match_method} />
-                    )}
-                  </div>
-                </ConnectorListItem>
-              ))}
-            </div>
-          )}
-        </DetailSection>
+        <ConnectorMappingsSection
+          noun="artist"
+          records={mappings.map((m) => ({
+            ...m,
+            identifier: m.connector_artist_identifier,
+          }))}
+        />
 
         {/* Related projects — aliases, other spellings, band membership.
             Absent rather than empty: a connector that said nothing about an
@@ -193,7 +150,7 @@ export function ArtistDetail() {
           </DetailSection>
         )}
 
-        <TracksSection artistId={artistId} />
+        <MusicSections artistId={artistId} />
       </div>
     </div>
   );

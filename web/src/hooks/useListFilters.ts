@@ -58,6 +58,7 @@ export function useListFilters<F extends string>({
   const tableSort: TableSort<F> = {
     ...sort,
     labels: sortLabels,
+    accepts: acceptsSort,
     onSort: (field, dir) => setParam(SORT_PARAM, toSortParam({ field, dir })),
   };
 

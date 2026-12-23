@@ -143,6 +143,27 @@ describe("PlaylistDetail", () => {
     expect(screen.getAllByText(/Feb 20, 2026/).length).toBeGreaterThan(0);
   });
 
+  it("links a track's album to its page, from the row and its menu", async () => {
+    const [entry] = makePlaylistEntries([
+      { title: "Midnight City", artist: "M83", album: "Hurry Up" },
+    ]);
+    setupHandlers(makePlaylistDetail(), [
+      { ...entry, track: { ...entry.track, album_id: "hurry" } },
+    ]);
+
+    renderPlaylistDetail();
+
+    expect(
+      await screen.findByRole("link", { name: "Hurry Up" }),
+    ).toHaveAttribute("href", "/albums/hurry");
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Midnight City" }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Go to album" }),
+    ).toHaveAttribute("href", "/albums/hurry");
+  });
+
   it("shows em-dash for null added_at values", async () => {
     // Every other cell has a value, so the only em-dash left is the Added one.
     const entries = makePlaylistEntries([

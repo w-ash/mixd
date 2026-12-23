@@ -7,7 +7,7 @@ name it; their order is an edition fact and is read from ``connector_tracks``.
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import cast
+from typing import Final, cast
 from uuid import UUID
 
 from attrs import evolve
@@ -86,6 +86,9 @@ from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
     TrackMapper,
 )
+
+# Twice the largest box that a list shows a cover in.
+_THUMBNAIL_PX: Final = 128
 
 
 def _track_counts_subquery(user_id: str) -> Subquery:
@@ -339,7 +342,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
 
     @db_operation("get_cover_urls")
     async def get_cover_urls(
-        self, album_ids: Sequence[UUID], *, user_id: str
+        self, album_ids: Sequence[UUID], *, user_id: str, min_width: int | None = None
     ) -> dict[UUID, str]:
         """The cover art of a batch, a primary edition's first."""
         if not album_ids:
@@ -359,7 +362,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         )
         covers: dict[UUID, str] = {}
         for album_id, raw_metadata in rows:
-            if (url := cover_url(raw_metadata)) is not None:
+            if (url := cover_url(raw_metadata, min_width=min_width)) is not None:
                 _ = covers.setdefault(album_id, url)
         return covers
 
@@ -465,7 +468,9 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             total=page.total,
             track_counts=page.track_counts,
             connector_names=await self._connector_names(album_ids, user_id=user_id),
-            cover_urls=await self.get_cover_urls(album_ids, user_id=user_id),
+            cover_urls=await self.get_cover_urls(
+                album_ids, user_id=user_id, min_width=_THUMBNAIL_PX
+            ),
             next_page_key=page.next_page_key,
         )
 

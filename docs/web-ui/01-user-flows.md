@@ -1358,7 +1358,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 8. Artists & Albums
 
-> **Artists shipped in v0.12.1; the album endpoints (8.3, 8.4) are in v0.12.2, and the album pages are still 🔜 Planned.** Backlog: [v0.12.x](../backlog/v0.12.x.md).
+> **Artists shipped in v0.12.1; the album endpoints and pages (8.3, 8.4) are in v0.12.2.** Backlog: [v0.12.x](../backlog/v0.12.x.md).
 
 ### 8.1 Browsing Artists
 
@@ -1387,7 +1387,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 1. `/artists/:id` shows artist info, connector links (Spotify/Last.fm profile URLs), and all library tracks by the artist (existing track table, pre-filtered).
 2. Heart toggle in the header favorites/unfavorites the artist; state reflects immediately.
-3. "Albums by this artist" section links into flow 8.4 (after v0.12.2).
+3. The Albums section shows the six newest albums credited to the artist, each linked to flow 8.4. With more than six, "View all N albums" opens flow 8.3 filtered to the artist.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1396,6 +1396,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Favorite | `POST /api/v1/artists/{id}/favorite` | `FavoriteArtistUseCase` | ✅ Implemented (v0.12.1) |
 | Unfavorite | `DELETE /api/v1/artists/{id}/favorite` | `FavoriteArtistUseCase` | ✅ Implemented (v0.12.1) |
 | Tracks by artist | `GET /api/v1/tracks?artist_id=` | `ListTracksUseCase` | ✅ Implemented (v0.12.1) |
+| Albums by artist | `GET /api/v1/albums?artist_id=` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
 - Artist with no connector mappings (backfilled from JSON only): sections render, connector links absent.
@@ -1403,12 +1404,13 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ### 8.3 Browsing Albums
 
-**Trigger**: User clicks "Albums" in the sidebar navigation.
+**Trigger**: User clicks "Albums" under Library in the sidebar, or in the More sheet on a phone.
 
 **Steps**:
 
-1. `/albums` list page renders: title, artist(s), track count, release date, album type. Search, sort, paginate.
-2. Optional filter by artist (deep-linked from 8.2's "Albums by this artist").
+1. `/albums` list page renders: cover, title, artist(s), type, release year, track count, connectors. Search by album or artist (`/` focuses the box), sort by title, release date (newest first only) or track count, and paginate. All of it lives in the URL.
+2. Optional filter by artist (`?artist=`, deep-linked from 8.2). A chip names the artist and clears the filter.
+3. Clicking a row opens the album page (8.4), whose back link returns to the same list.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1416,16 +1418,19 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | List/search albums | `GET /api/v1/albums` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
-- Backfilled albums may lack release date/type (string-derived) — columns render as em-dash, sortable nulls-last.
+- Backfilled albums may lack release date/type (string-derived) — columns render as em-dash, sortable nulls-last. On phone cards, what is not known is left out.
+- Only the release year shows: the API does not say whether a date is exact.
+- An album credited to no artist shows "Various Artists".
 
 ### 8.4 Album Detail
 
-**Trigger**: User clicks an album row, or the album link on a track detail page.
+**Trigger**: User clicks an album row, or an album name in the Library, on a track or artist page, or in a playlist; or "Go to album" in a track's row menu.
 
 **Steps**:
 
-1. `/albums/:id` shows the album header (title, artist, date, type, cover art when a connector mapping provides one), ordered track listing (disc/track number), and connector links.
-2. After v0.13.1: "You own this" badge with pressing details. After v0.13.2: "Log a listen" button (flow 9.3) and "Recent listens".
+1. `/albums/:id` shows the album header (cover art when a connector mapping provides one, title, artist), its type, release year and MusicBrainz link, how many of its tracks are in the library and how long they last, those tracks in disc and track order, and each service's edition with its own title.
+2. Track rows are the Library's: preference, tags, add to playlist, bulk selection and Undo work the same way.
+3. After v0.13.1: "You own this" badge with pressing details. After v0.13.2: "Log a listen" button (flow 9.3) and "Recent listens".
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1433,8 +1438,11 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Detail + tracks | `GET /api/v1/albums/{id}` | `GetAlbumDetailUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
-- No cover art available from any connector: placeholder art, no broken image.
-- Multi-disc albums: track listing grouped by disc.
+- No cover art available from any connector, or one that does not load: placeholder art, no broken image.
+- Multi-disc albums: track listing grouped by disc, then "Other tracks" for those with no number.
+- No service states track numbers: no number column; tracks are in title order.
+- Type, year or MusicBrainz id not known yet: the field is left out.
+- No connector mappings: the page points at **Enrich Albums** in the Import Center.
 
 ---
 

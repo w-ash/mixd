@@ -198,6 +198,11 @@ web/
 │   │       ├── ConnectorIcon.test.tsx
 │   │       ├── CreatePlaylistModal.tsx  Dialog with form + mutation
 │   │       ├── CreatePlaylistModal.test.tsx
+│   │       ├── AlbumLink.tsx        A track's album name, linked once the album has a page (v0.12.2)
+│   │       ├── ConnectorMappingsSection.tsx  The services that know an artist or an album (v0.12.2)
+│   │       ├── CoverArt.tsx         Square cover that holds its size without its image (v0.12.2)
+│   │       ├── GoToAlbumItem.tsx    Row-menu item for a track's album (v0.12.2)
+│   │       ├── ViewAllLink.tsx      From a section's few items to the page with them all (v0.12.2)
 │   │       ├── EmptyState.tsx       Icon + heading + description + action slot
 │   │       ├── EmptyState.test.tsx
 │   │       ├── FileUpload.tsx       Drag-and-drop file input (Spotify GDPR upload)
@@ -215,6 +220,16 @@ web/
 │   │   │   ├── PlayFeed.tsx         Virtualized feed: sticky day headers, repeat collapsing
 │   │   │   ├── PlaysHistoryView.tsx Chart + feed over one URL filter model (from/to/service/track_id)
 │   │   │   └── TrackPlaysSection.tsx Compact chart + recent plays for Track Detail
+│   │   ├── album/                   Album pieces shared by the album and artist pages (v0.12.2)
+│   │   │   ├── AlbumArtists.tsx     Credits as links, or "Various Artists"
+│   │   │   ├── AlbumCover.tsx       CoverArt with a record as its placeholder
+│   │   │   └── AlbumCoverLink.tsx   A cover that opens its album
+│   │   ├── artist/
+│   │   │   ├── ArtistAlbumsSection.tsx  Newest albums, with a link to them all (v0.12.2)
+│   │   │   └── ArtistTracksSection.tsx  The artist's tracks in the Library's table
+│   │   ├── library/
+│   │   │   ├── TrackTable.tsx       Track rows for the Library, artist and album pages; `places` numbers an album's
+│   │   │   └── TrackSelectionBar.tsx  Bulk tags, preference and add-to-playlist for a selection (v0.12.2)
 │   │   └── workflow/                Workflow DAG components (v0.4.0+, used in 3 contexts below)
 │   │       ├── nodes/              Custom React Flow node components per category
 │   │       │   ├── SourceNode.tsx
@@ -269,6 +284,8 @@ web/
 │   │   ├── Plays.tsx                Play history feed at /library/plays (v0.10.4)
 │   │   ├── TrackDetail.tsx          Track metadata, mappings, likes, play history (v0.3.2; chart + recent plays v0.10.4)
 │   │   ├── TrackDetail.test.tsx
+│   │   ├── Albums.tsx               Album browsing, search, artist filter (v0.12.2)
+│   │   ├── AlbumDetail.tsx          Cover, facts, ordered tracks, service editions (v0.12.2)
 │   │   ├── Playlists.tsx            List view with table + pagination
 │   │   ├── Playlists.test.tsx
 │   │   ├── PlaylistDetail.tsx       Track table + edit/delete dialogs
@@ -301,9 +318,9 @@ web/
 
 > **Test coverage**: Every page and shared component has a co-located `.test.tsx`/`.test.ts` file. Run with `pnpm --prefix web test`.
 >
-> All pages are implemented: Dashboard, Library, TrackDetail, Playlists, PlaylistDetail, Workflows, WorkflowDetail, WorkflowRunDetail, WorkflowEditor, Imports, Settings. Playlist link management is integrated into PlaylistDetail (not a separate page).
+> All pages are implemented: Dashboard, Library, TrackDetail, Artists, ArtistDetail, Albums, AlbumDetail, Playlists, PlaylistDetail, Workflows, WorkflowDetail, WorkflowRunDetail, WorkflowEditor, Imports, Settings. Playlist link management is integrated into PlaylistDetail (not a separate page).
 >
-> **Future shared components**: `TrackRow.tsx`, `AlbumArt.tsx`, `SearchModal.tsx`. These will be built when their corresponding pages are implemented.
+> **Future shared components**: `SearchModal.tsx`. It will be built when its page is implemented.
 
 ---
 
@@ -358,7 +375,7 @@ The `customFetch` mutator **must** return `{ data: body, status, headers }` — 
 
 **Component layers**:
 - **`ui/`**: shadcn/ui primitives, customized to dark editorial aesthetic (Button, Card, Table, Dialog, Command, etc.)
-- **`shared/`**: Mixd-specific composites reusable across pages (e.g., `TrackRow` in Library, Playlist Detail, Search Modal; `AlbumArt` with glow effect)
+- **`shared/`**: Mixd-specific composites reusable across pages (e.g., `CoverArt` for playlists and albums)
 - **`pages/`**: Route-level, compose ui + shared. Own data fetching via Tanstack Query hooks.
 - Keep components small. Extract when reused, not preemptively.
 

@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "#/components/ui/sonner";
 import { makePlaylistDetail, makePlaylistSummary } from "#/test/factories";
@@ -82,6 +82,33 @@ function renderTrackDetail(trackId = 42) {
 }
 
 describe("TrackDetail", () => {
+  afterEach(() => void vi.unstubAllEnvs());
+
+  it("shows the release day that the API gives, west of UTC", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    overrideTrackDetail({ ...mockTrack, release_date: "1997-01-01T00:00:00Z" });
+
+    renderTrackDetail();
+
+    expect(await screen.findByText("Jan 1, 1997")).toBeInTheDocument();
+  });
+
+  it("links the album to its page, and an album with no page is plain text", async () => {
+    overrideTrackDetail({ ...mockTrack, album_id: "ok" });
+    const { unmount } = renderTrackDetail();
+    expect(
+      await screen.findByRole("link", { name: "OK Computer" }),
+    ).toHaveAttribute("href", "/albums/ok");
+    unmount();
+
+    overrideTrackDetail({ ...mockTrack, album_id: null });
+    renderTrackDetail();
+    expect(await screen.findByText("OK Computer")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "OK Computer" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders loading skeleton initially", () => {
     renderTrackDetail();
     const skeletons = document.querySelectorAll('[data-slot="skeleton"]');

@@ -1,10 +1,11 @@
+import { ListMusic } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ConnectorPlaylistBrowseSchema } from "#/api/generated/model";
 import { cn } from "#/lib/utils";
 
+import { CoverArt } from "./CoverArt";
 import { ImportStatusPill } from "./ImportStatusPill";
-import { PlaylistArtwork } from "./PlaylistArtwork";
 import { PlaylistMeta } from "./PlaylistMeta";
 
 interface ConnectorPlaylistSummaryProps {
@@ -30,7 +31,7 @@ export function ConnectorPlaylistSummary({
   const imported = playlist.import_status === "imported";
   return (
     <span className="relative flex items-center gap-3">
-      <PlaylistArtwork src={playlist.image_url} />
+      <CoverArt src={playlist.image_url} icon={ListMusic} className="size-10" />
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
         <span className="w-full min-w-0 sm:flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

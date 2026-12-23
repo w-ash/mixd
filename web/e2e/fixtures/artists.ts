@@ -7,7 +7,7 @@ import { makeArtistSummary } from "../../src/test/factories";
 import { fixtureId } from "./atoms";
 import { type ApiMocks, json, paged } from "./route-mock";
 
-const ARTISTS: ArtistSummarySchema[] = (
+export const ARTISTS: ArtistSummarySchema[] = (
   [
     ["Mira Solene", { kind: "person", is_favorited: true, track_count: 41 }],
     [
