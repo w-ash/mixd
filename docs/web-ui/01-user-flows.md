@@ -1358,7 +1358,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 8. Artists & Albums
 
-> **Artists shipped in v0.12.1; albums are planned for v0.12.2.** Backlog: [v0.12.x](../backlog/v0.12.x.md). Album endpoints (8.3, 8.4) are still 🔜 Planned.
+> **Artists shipped in v0.12.1; the album endpoints (8.3, 8.4) are in v0.12.2, and the album pages are still 🔜 Planned.** Backlog: [v0.12.x](../backlog/v0.12.x.md).
 
 ### 8.1 Browsing Artists
 
@@ -1413,7 +1413,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| List/search albums | `GET /api/v1/albums` | `ListAlbumsUseCase` | 🔜 Planned (v0.12.2) |
+| List/search albums | `GET /api/v1/albums` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
 - Backfilled albums may lack release date/type (string-derived) — columns render as em-dash, sortable nulls-last.
@@ -1430,7 +1430,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Detail + tracks | `GET /api/v1/albums/{id}` | `GetAlbumDetailUseCase` | 🔜 Planned (v0.12.2) |
+| Detail + tracks | `GET /api/v1/albums/{id}` | `GetAlbumDetailUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
 - No cover art available from any connector: placeholder art, no broken image.

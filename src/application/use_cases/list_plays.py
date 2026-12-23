@@ -6,11 +6,9 @@ from uuid import UUID
 from attrs import define, field
 
 from src.application.pagination import (
-    PageCursor,
     cursor_datetime_bound,
-    cursor_sort_value_from_row,
     decode_cursor,
-    encode_cursor,
+    next_page_cursor,
 )
 from src.application.use_cases._shared.command_validators import as_utc
 from src.config import get_logger
@@ -108,15 +106,6 @@ class ListPlaysUseCase:
                 )
             )
 
-        next_cursor: str | None = None
-        if next_page_key is not None:
-            next_played_at, next_id = next_page_key
-            next_cursor = encode_cursor(
-                PageCursor(
-                    sort_key=PLAY_EVENT_SORT.key,
-                    sort_value=cursor_sort_value_from_row(next_played_at),
-                    last_id=next_id,
-                )
-            )
-
-        return ListPlaysResult(plays=rows, next_cursor=next_cursor)
+        return ListPlaysResult(
+            plays=rows, next_cursor=next_page_cursor(PLAY_EVENT_SORT, next_page_key)
+        )

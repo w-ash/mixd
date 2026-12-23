@@ -10,6 +10,7 @@ half only.
 
 from typing import Protocol
 
+from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.connector import ConnectorDescriptor
 
 
@@ -56,6 +57,13 @@ class ConnectorCatalog(Protocol):
         None when the connector is unregistered, declares no artist link, or
         the identifier is blank — the detail page renders the mapping without
         a link rather than a guessed URL.
+        """
+        ...
+
+    def album_url(self, album: ConnectorAlbum) -> str | None:
+        """Return the service's own web page for one of its album records.
+
+        None when the connector is unregistered or declares no album link.
         """
         ...
 
@@ -109,6 +117,13 @@ class _DiscoveryConnectorCatalog:
         )
 
         return connector_artist_url(name, artist_id)
+
+    def album_url(self, album: ConnectorAlbum) -> str | None:
+        from src.infrastructure.connectors._shared.external_urls import (
+            connector_album_url,
+        )
+
+        return connector_album_url(album)
 
 
 def default_connector_catalog() -> ConnectorCatalog:

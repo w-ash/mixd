@@ -105,6 +105,9 @@ async def list_tracks(
             )
         ),
     ] = None,
+    album_id: Annotated[
+        UUID | None, Query(description="Only tracks on this canonical album.")
+    ] = None,
     min_plays: int | None = Query(
         default=None, ge=1, description="Only tracks with at least this many plays"
     ),
@@ -156,6 +159,7 @@ async def list_tracks(
         tag_mode=tag_mode,
         namespace=namespace,
         artist_id=artist_id,
+        album_id=album_id,
         play_filters=PlayFilters(
             min_plays=min_plays,
             played_within=played_within,

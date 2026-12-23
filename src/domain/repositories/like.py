@@ -79,11 +79,11 @@ class LikeRepositoryProtocol(Protocol):
     def get_liked_status_batch(
         self,
         track_ids: list[UUID],
-        services: list[str],
+        services: list[str] | None = None,
         *,
         user_id: str,
     ) -> Awaitable[dict[UUID, set[str]]]:
-        """Find which of the given services each track is liked on.
+        """Find which services each track is liked on: any, or the given ones.
 
         Returns:
             Mapping of track_id → set of services with a like row. A track

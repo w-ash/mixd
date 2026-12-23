@@ -757,6 +757,7 @@ class TestTenantIsolation:
         assert [a.id for a in due] == [mine.id]
         page = await repo.list_albums(user_id=user_id, query="Shared")
         assert [a.id for a in page["albums"]] == [mine.id]
+        assert page["track_counts"] == {mine.id: 0}
         assert await stranger.listed(query="Radiohead") == []
 
     async def test_no_write_reaches_another_tenants_album(self, library, stranger):

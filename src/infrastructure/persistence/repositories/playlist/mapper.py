@@ -151,6 +151,7 @@ class PlaylistMapper(BaseModelMapper[DBPlaylist, Playlist]):
                 title=track.title,
                 artists=credits,
                 album=track.album,
+                album_id=track.album_id,
                 duration_ms=track.duration_ms,
                 release_date=ensure_utc(track.release_date),
                 isrc=track.isrc,

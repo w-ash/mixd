@@ -7,11 +7,9 @@ from uuid import UUID
 from attrs import define
 
 from src.application.pagination import (
-    PageCursor,
     cursor_datetime_bound,
-    cursor_sort_value_from_row,
     decode_cursor,
-    encode_cursor,
+    next_page_cursor,
 )
 from src.config import get_logger
 from src.domain.entities.operation_run import OperationRun, OperationStatus
@@ -73,15 +71,6 @@ class ListOperationRunsUseCase:
                 status=command.status,
             )
 
-        next_cursor: str | None = None
-        if next_page_key is not None:
-            next_started_at, next_id = next_page_key
-            next_cursor = encode_cursor(
-                PageCursor(
-                    sort_key=OPERATION_RUN_SORT.key,
-                    sort_value=cursor_sort_value_from_row(next_started_at),
-                    last_id=next_id,
-                )
-            )
-
-        return ListOperationRunsResult(runs=runs, next_cursor=next_cursor)
+        return ListOperationRunsResult(
+            runs=runs, next_cursor=next_page_cursor(OPERATION_RUN_SORT, next_page_key)
+        )

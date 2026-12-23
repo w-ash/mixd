@@ -74,6 +74,14 @@ const RULES: readonly Rule[] = [
   { match: /^\/api\/v1\/(albums|artists)\/enrich/ },
 
   // ── resources ───────────────────────────────────────────────────────────
+  // The album page renders its track rows inline, so a like, a preference, a
+  // tag or a merge must refetch it.
+  {
+    match: /^\/api\/v1\/albums/,
+    owns: "albums",
+    alsoReads: ["tracks", "tags"],
+    scoped: true,
+  },
   // No `alsoReads: ["tracks"]`: a track write cannot change an artist's
   // identity or mappings, and the artist page's track list is its own
   // `tracks`-tagged query.

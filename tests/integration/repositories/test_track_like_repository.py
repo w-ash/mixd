@@ -125,6 +125,12 @@ class TestGetLikedStatusBatch:
         )
 
         assert status == {liked.id: {"spotify", "mixd"}}
+        assert (
+            await like_repo.get_liked_status_batch(
+                [liked.id, unliked.id], user_id=user_id
+            )
+            == status
+        )
 
 
 class TestGetUnsyncedLikes:

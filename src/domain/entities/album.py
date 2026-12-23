@@ -23,6 +23,7 @@ from .track import (
     ArtistCredit,
     ConnectorArtistCredit,
     ConnectorTrack,
+    credits_display,
     validate_artist_credits,
     validate_connector_credits,
 )
@@ -84,6 +85,11 @@ class Album:
     release_group_mbid: str | None = field(default=None, kw_only=True)
     id: UUID = field(factory=uuid7, kw_only=True)
 
+    @property
+    def artists_display(self) -> str:
+        """Credited names joined for display. Only a various-artists album has none."""
+        return credits_display(self.artists) or "Various Artists"
+
 
 @define(frozen=True, slots=True)
 class ConnectorAlbum:
@@ -92,7 +98,8 @@ class ConnectorAlbum:
     Global, like :class:`~src.domain.entities.track.ConnectorTrack`: no
     ``user_id``. ``title`` is the service's edition title, unstripped.
     ``family_identifier`` names the work the service files the edition under
-    (a MusicBrainz release group, a Discogs master).
+    (a MusicBrainz release group, a Discogs master). The record of the work
+    itself names its own identifier.
     """
 
     connector_name: str

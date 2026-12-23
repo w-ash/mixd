@@ -10,7 +10,7 @@ internal plumbing). This table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**99 capabilities: 87 covered, 12 excluded.**
+**101 capabilities: 89 covered, 12 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -38,6 +38,7 @@ internal plumbing). This table is generated from
 | EnrichAlbumsUseCase | enrich_albums | covered | — |
 | EnrichArtistsUseCase | enrich_artists | covered | — |
 | FavoriteArtistUseCase | favorite_artist | covered | — |
+| GetAlbumDetailUseCase | query_library | covered | — |
 | GetArtistDetailUseCase | query_library | covered | — |
 | GetDashboardStatsUseCase | query_stats | covered | — |
 | GetDiscogsSnapshotUseCase | get_discogs_snapshot | covered | — |
@@ -61,6 +62,7 @@ internal plumbing). This table is generated from
 | ImportTracksUseCase | import_data | covered | — |
 | InstantiateWorkflowUseCase | manage_workflow | covered | — |
 | ListActiveRunsUseCase | query_workflow_history | covered | — |
+| ListAlbumsUseCase | query_library | covered | — |
 | ListArtistsUseCase | query_library | covered | — |
 | ListConnectorPlaylistsUseCase | query_playlists | covered | — |
 | ListMatchReviewsUseCase | query_stats | covered | — |

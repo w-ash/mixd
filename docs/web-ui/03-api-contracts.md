@@ -167,6 +167,7 @@ GET    /tracks
        ?played_within=<days>          played in the last N days (v0.10.4)
        ?not_played_within=<days>      has plays, none in the last N days (v0.10.4)
        ?artist_id=<uuid>              credits resolved to one canonical artist (v0.12.1)
+       ?album_id=<uuid>               tracks on one canonical album (v0.12.2)
        ?limit=&offset=
        → { data: LibraryTrackSchema[], total, limit, offset }
 ```
@@ -947,15 +948,6 @@ POST   /artists/enrich
 - **Note**: Resolves artist identity against MusicBrainz. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
 
 ```
-POST   /albums/enrich
-       { limit?: int, refresh_older_than_days?: int = 30 }
-       → { operation_id, run_id, ... }   (long operation → SSE)
-```
-- **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
-- **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
-
-```
 POST   /artists/mint
        { limit?: int, dry_run?: bool = false }
        → { operation_id, run_id, ... }   (long operation → SSE)
@@ -963,6 +955,43 @@ POST   /artists/mint
 - **Use case**: `MintArtistsUseCase` via `run_mint_artists`, `operation_type="artist_minting"`
 - **Status**: ✅ Implemented (v0.12.1.1)
 - **Note**: Mints canonical artists from the service artist ids already stored on the library's connector credits — what a library imported before v0.12.1 needs before enrichment has anything to resolve. No network. Resumable: a minted credit leaves the candidate query, so a repeat run continues where the last stopped. Same `touched` families as enrich.
+
+---
+
+## 4c. Albums (v0.12.2)
+
+Canonical albums are per-user entities, and `album_id` on a track names the one
+it is on. An album is the work, not an edition: each service's edition is a
+connector mapping with its own title.
+
+```
+GET    /albums
+       ?search=<substring>            match on title or credited artist name
+       ?artist_id=<uuid>              albums credited to one canonical artist
+       ?sort=<field_dir>              title_asc, title_desc, release_date_desc, track_count_desc, track_count_asc (default: title_asc)
+       ?limit=&offset=&cursor=
+       → { data: AlbumSummarySchema[], total, limit, offset, next_cursor }
+```
+- **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
+- **Status**: ✅ Implemented (v0.12.2)
+- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. A cursor page skips the count, so `total` is null on it.
+
+```
+GET    /albums/{id}
+       → AlbumDetailSchema
+```
+- **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
+- **Status**: ✅ Implemented (v0.12.2)
+- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own.
+
+```
+POST   /albums/enrich
+       { limit?: int, refresh_older_than_days?: int = 30 }
+       → { operation_id, run_id, ... }   (long operation → SSE)
+```
+- **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
+- **Status**: ✅ Implemented (v0.12.2)
+- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ---
 

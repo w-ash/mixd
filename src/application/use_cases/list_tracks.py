@@ -5,23 +5,19 @@ plain listing. This avoids two nearly-identical use cases and maps cleanly to
 `GET /tracks?q=...`.
 """
 
-from collections.abc import Sequence
-from typing import Literal
+from collections.abc import Callable, Sequence
+from typing import Final, Literal
 from uuid import UUID
 
 from attrs import define, field
 
-from src.application.pagination import (
-    PageCursor,
-    cursor_sort_value_from_row,
-    encode_cursor,
-    resolve_cursor,
-)
-from src.config import get_logger
+from src.application.pagination import next_page_cursor, resolve_cursor
+from src.application.use_cases._shared.track_annotations import read_track_annotations
 from src.config.constants import BusinessLimits
 from src.domain.entities import Track
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.tag import normalize_tag
+from src.domain.repositories.keyset import sort_or_default
 from src.domain.repositories.track import (
     DEFAULT_TRACK_SORT,
     NO_PLAY_FILTERS,
@@ -30,11 +26,12 @@ from src.domain.repositories.track import (
     TrackFacets,
     TrackListingPage,
     TrackSortBy,
-    is_track_sort,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
-logger = get_logger(__name__)
+_known_sort: Final[Callable[[str], TrackSortBy]] = sort_or_default(
+    TRACK_SORTS, DEFAULT_TRACK_SORT
+)
 
 
 def _normalize_tags(tags: Sequence[str] | None) -> tuple[str, ...] | None:
@@ -47,16 +44,6 @@ def _normalize_tags(tags: Sequence[str] | None) -> tuple[str, ...] | None:
     if tags is None:
         return None
     return tuple(normalize_tag(t) for t in tags)
-
-
-def _known_sort(value: str) -> TrackSortBy:
-    """Unknown keys take the default sort so programmatic callers never 500.
-
-    This is the one fallback: the API's ``TrackSortBy`` Query type rejects
-    garbage with a 422 before it reaches here, and the repository takes a
-    ``TrackSortBy``.
-    """
-    return value if is_track_sort(value) else DEFAULT_TRACK_SORT
 
 
 @define(frozen=True, slots=True)
@@ -74,6 +61,8 @@ class ListTracksCommand:
     # Every track carrying a credit resolved to this canonical artist — the
     # artist detail page's track table, and ``GET /tracks?artist_id=``.
     artist_id: UUID | None = None
+    # Every track on this canonical album.
+    album_id: UUID | None = None
     play_filters: PlayFilters = NO_PLAY_FILTERS
     sort_by: TrackSortBy = field(default=DEFAULT_TRACK_SORT, converter=_known_sort)
     limit: int = field(default=BusinessLimits.DEFAULT_PAGE_SIZE)
@@ -106,20 +95,11 @@ class ListTracksUseCase:
     ) -> ListTracksResult:
         """Execute the track listing operation.
 
-        Decodes an optional cursor for keyset pagination, delegates to the
-        repository, and encodes the next-page cursor for the response.
+        Resolves an optional cursor to its keyset bounds, reads the page, and
+        encodes the next-page cursor for the response.
         """
-        # Decode cursor if present and valid for the current sort
-        after_value = None
-        after_id = None
         sort = TRACK_SORTS[command.sort_by]
-        has_cursor = False
-
-        if command.cursor:
-            try:
-                after_value, after_id, has_cursor = resolve_cursor(command.cursor, sort)
-            except ValueError:
-                logger.debug("Invalid cursor, falling back to offset")
+        after_value, after_id = resolve_cursor(command.cursor, sort)
 
         async with uow:
             track_repo = uow.get_track_repository()
@@ -133,43 +113,20 @@ class ListTracksUseCase:
                 tag_mode=command.tag_mode,
                 namespace=command.namespace,
                 artist_id=command.artist_id,
+                album_id=command.album_id,
                 play_filters=command.play_filters,
                 sort_by=command.sort_by,
                 limit=command.limit,
                 offset=command.offset,
                 after_value=after_value,
                 after_id=after_id,
-                include_total=not has_cursor,
+                include_total=after_id is None,
                 include_facets=command.include_facets,
             )
 
-            # Encode next-page cursor from repository's raw key
-            next_cursor: str | None = None
-            if page["next_page_key"] is not None:
-                raw_value, last_id = page["next_page_key"]
-                next_cursor = encode_cursor(
-                    PageCursor(
-                        sort_key=sort.key,
-                        sort_value=cursor_sort_value_from_row(raw_value),
-                        last_id=last_id,
-                    )
-                )
-
-            # Batch-fetch preferences and tags for this page of tracks
-            track_ids = [t.id for t in page["tracks"]]
-            prefs = await uow.get_preference_repository().get_preferences(
-                track_ids, user_id=command.user_id
+            annotations = await read_track_annotations(
+                [t.id for t in page["tracks"]], uow, user_id=command.user_id
             )
-            preference_map: dict[UUID, PreferenceState] = {
-                tid: p.state for tid, p in prefs.items()
-            }
-            tags_by_track = await uow.get_tag_repository().get_tags(
-                track_ids, user_id=command.user_id
-            )
-            tag_map: dict[UUID, list[str]] = {
-                tid: [t.tag for t in tag_list]
-                for tid, tag_list in tags_by_track.items()
-            }
 
             return ListTracksResult(
                 tracks=page["tracks"],
@@ -177,8 +134,8 @@ class ListTracksUseCase:
                 limit=command.limit,
                 offset=command.offset,
                 liked_track_ids=page["liked_track_ids"],
-                preference_map=preference_map,
-                tag_map=tag_map,
-                next_cursor=next_cursor,
+                preference_map=annotations.preferences,
+                tag_map=annotations.tags,
+                next_cursor=next_page_cursor(sort, page["next_page_key"]),
                 facets=page["facets"],
             )

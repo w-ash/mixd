@@ -25,6 +25,8 @@ export type ListTracksApiV1TracksGetParams = {
   namespace?: string | null;
   /** Only tracks carrying a credit resolved to this canonical artist. */
   artist_id?: string | null;
+  /** Only tracks on this canonical album. */
+  album_id?: string | null;
   /** Only tracks with at least this many plays */
   min_plays?: number | null;
   /** Only tracks played in the last N days */

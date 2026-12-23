@@ -5,7 +5,7 @@ Application (cursor codec) and infrastructure (ORDER BY + seek) both read the
 same value, so a sort cannot be declared twice and drift.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from attrs import define, evolve, field
@@ -50,3 +50,15 @@ def sorts[K: str](
     another: a cursor is refused under any sort but its own.
     """
     return {name: evolve(sort, key=f"{scope}{name}") for name, sort in entries.items()}
+
+
+def sort_or_default[K: str](
+    registry: Mapping[K, KeysetSort], default: K
+) -> Callable[[str], K]:
+    """A converter to one of the registry's sort names; an unknown one gives ``default``.
+
+    For the listing Commands, so that a programmatic caller never fails on a
+    sort. The API's ``Query`` type rejects an unknown sort before it gets here.
+    """
+    names = {str(name): name for name in registry}
+    return lambda raw: names.get(raw, default)

@@ -65,18 +65,19 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
     async def get_liked_status_batch(
         self,
         track_ids: list[UUID],
-        services: list[str],
+        services: list[str] | None = None,
         *,
         user_id: str,
     ) -> dict[UUID, set[str]]:
-        """Find which of the given services each track is liked on, in 1 query."""
+        """Find which services each track is liked on, in 1 query."""
         if not track_ids:
             return {}
         stmt = select(DBTrackLike.track_id, DBTrackLike.service).where(
             DBTrackLike.track_id.in_(track_ids),
-            DBTrackLike.service.in_(services),
             DBTrackLike.user_id == user_id,
         )
+        if services is not None:
+            stmt = stmt.where(DBTrackLike.service.in_(services))
         rows = (await self.session.execute(stmt)).all()
         result: dict[UUID, set[str]] = {}
         for track_id, service in rows:

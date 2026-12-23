@@ -231,7 +231,7 @@ def _register_commands() -> None:
     app.add_typer(
         album_commands.app,
         name="albums",
-        help="Enrich the albums in your library",
+        help="Browse and enrich the albums in your library",
         rich_help_panel="🎵 Track Operations",
     )
 

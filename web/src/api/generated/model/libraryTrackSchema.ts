@@ -16,6 +16,7 @@ export interface LibraryTrackSchema {
   title: string;
   artists: ArtistCreditSchema[];
   album?: string | null;
+  album_id?: string | null;
   duration_ms?: number | null;
   isrc?: string | null;
   connector_names: string[];

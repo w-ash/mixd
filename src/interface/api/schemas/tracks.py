@@ -66,6 +66,8 @@ class LibraryTrackSchema(BaseModel):
     title: str
     artists: list[ArtistCreditSchema]
     album: str | None = None
+    # The canonical album ``album`` links to, or null while there is none.
+    album_id: UUID | None = None
     duration_ms: int | None = None
     isrc: str | None = None
     connector_names: list[str]
@@ -252,6 +254,7 @@ class TrackDetailSchema(BaseModel):
     title: str
     artists: list[ArtistCreditSchema]
     album: str | None = None
+    album_id: UUID | None = None
     duration_ms: int | None = None
     release_date: datetime | None = None
     isrc: str | None = None
@@ -310,6 +313,7 @@ def to_library_track(
         title=track.title,
         artists=[to_artist_schema(a) for a in track.artists],
         album=track.album,
+        album_id=track.album_id,
         duration_ms=track.duration_ms,
         isrc=track.isrc,
         connector_names=_get_connector_names(track),
@@ -362,6 +366,7 @@ def to_track_detail(result: TrackDetailsResult) -> TrackDetailSchema:
         title=track.title,
         artists=[to_artist_schema(a) for a in track.artists],
         album=track.album,
+        album_id=track.album_id,
         duration_ms=track.duration_ms,
         release_date=track.release_date,
         isrc=track.isrc,

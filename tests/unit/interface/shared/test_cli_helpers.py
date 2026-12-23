@@ -322,6 +322,19 @@ class TestRenderTracksTable:
             str(track.id),
         ]
 
+    def test_a_bracketed_title_prints_as_it_is(self, capsys):
+        from rich.console import Console
+
+        from src.interface.cli.cli_helpers import render_tracks_table
+        from tests.fixtures import make_track
+
+        track = make_track(title="[untitled]", artist="[unknown]")
+        Console(width=200).print(render_tracks_table([track], title="Test"))
+
+        printed = capsys.readouterr().out
+        assert "[untitled]" in printed
+        assert "[unknown]" in printed
+
     def test_extra_column_sits_before_id_with_its_accessor_value(self):
         from src.interface.cli.cli_helpers import render_tracks_table
         from tests.fixtures import make_track

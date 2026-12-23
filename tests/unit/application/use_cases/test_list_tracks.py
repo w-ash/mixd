@@ -4,6 +4,8 @@ Verifies command -> result flow with mocked repositories. The use case
 is a thin coordinator — most logic lives in the repository.
 """
 
+from uuid import uuid7
+
 import pytest
 
 from src.application.pagination import decode_cursor
@@ -67,12 +69,15 @@ class TestListTracksUseCase:
 
     async def test_forwards_all_filters(self, mock_uow) -> None:
         mock_uow.get_track_repository().list_tracks.return_value = _page()
+        artist_id, album_id = uuid7(), uuid7()
 
         command = ListTracksCommand(
             user_id="test-user",
             query="test",
             liked=True,
             connector="spotify",
+            artist_id=artist_id,
+            album_id=album_id,
             sort_by="duration_desc",
             limit=25,
             offset=50,
@@ -88,7 +93,8 @@ class TestListTracksUseCase:
             tags=None,
             tag_mode="and",
             namespace=None,
-            artist_id=None,
+            artist_id=artist_id,
+            album_id=album_id,
             play_filters=PlayFilters(),
             sort_by="duration_desc",
             limit=25,

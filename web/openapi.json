@@ -1806,6 +1806,25 @@
             "description": "Only tracks carrying a credit resolved to this canonical artist."
           },
           {
+            "name": "album_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only tracks on this canonical album.",
+              "title": "Album Id"
+            },
+            "description": "Only tracks on this canonical album."
+          },
+          {
             "name": "min_plays",
             "in": "query",
             "required": false,
@@ -2504,6 +2523,129 @@
         }
       }
     },
+    "/api/v1/albums": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "List Albums",
+        "description": "List albums with optional search, artist filter, sorting, paging.",
+        "operationId": "list_albums_api_v1_albums_get",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Substring match on title or credited artist",
+              "title": "Search"
+            },
+            "description": "Substring match on title or credited artist"
+          },
+          {
+            "name": "artist_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only albums credited to this canonical artist.",
+              "title": "Artist Id"
+            },
+            "description": "Only albums credited to this canonical artist."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumSortBy",
+              "description": "Sort field and direction",
+              "default": "title_asc"
+            },
+            "description": "Sort field and direction"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor for keyset pagination",
+              "title": "Cursor"
+            },
+            "description": "Opaque cursor for keyset pagination"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedAlbumsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/albums/enrich": {
       "post": {
         "tags": [
@@ -2529,6 +2671,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperationStartedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{album_id}": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Get Album Detail",
+        "description": "Get one album with its ordered tracks and its service editions.",
+        "operationId": "get_album_detail_api_v1_albums__album_id__get",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumDetailSchema"
                 }
               }
             }
@@ -5925,6 +6111,333 @@
         "title": "AddTracksRequest",
         "description": "Request body for POST /playlists/{id}/tracks.\n\n``track_ids`` is order-significant and may repeat (manual add allows\nduplicates). ``position`` is a 0-based insert index; omit to append."
       },
+      "AlbumConnectorMappingSchema": {
+        "properties": {
+          "connector_name": {
+            "type": "string",
+            "title": "Connector Name"
+          },
+          "connector_album_identifier": {
+            "type": "string",
+            "title": "Connector Album Identifier"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "is_primary": {
+            "type": "boolean",
+            "title": "Is Primary"
+          },
+          "match_method": {
+            "type": "string",
+            "title": "Match Method"
+          },
+          "confidence": {
+            "type": "integer",
+            "title": "Confidence"
+          },
+          "external_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connector_name",
+          "connector_album_identifier",
+          "title",
+          "is_primary",
+          "match_method",
+          "confidence",
+          "external_url"
+        ],
+        "title": "AlbumConnectorMappingSchema",
+        "description": "One service edition mapped to an album. ``title`` is the edition's own."
+      },
+      "AlbumDetailSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ArtistCreditSchema"
+            },
+            "type": "array",
+            "title": "Artists"
+          },
+          "is_various": {
+            "type": "boolean",
+            "title": "Is Various"
+          },
+          "album_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlbumType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secondary_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Secondary Types"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "release_group_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Group Mbid"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "track_count": {
+            "type": "integer",
+            "title": "Track Count"
+          },
+          "connectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Connectors"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumTrackSchema"
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "connector_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumConnectorMappingSchema"
+            },
+            "type": "array",
+            "title": "Connector Mappings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "artists",
+          "is_various",
+          "album_type",
+          "secondary_types",
+          "release_date",
+          "release_group_mbid",
+          "cover_url",
+          "track_count",
+          "connectors",
+          "tracks",
+          "connector_mappings"
+        ],
+        "title": "AlbumDetailSchema",
+        "description": "Full album detail: the summary plus its ordered tracks and editions."
+      },
+      "AlbumSortBy": {
+        "type": "string",
+        "enum": [
+          "title_asc",
+          "title_desc",
+          "release_date_desc",
+          "track_count_desc",
+          "track_count_asc"
+        ]
+      },
+      "AlbumSummarySchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ArtistCreditSchema"
+            },
+            "type": "array",
+            "title": "Artists"
+          },
+          "is_various": {
+            "type": "boolean",
+            "title": "Is Various"
+          },
+          "album_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlbumType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secondary_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Secondary Types"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "release_group_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Group Mbid"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "track_count": {
+            "type": "integer",
+            "title": "Track Count"
+          },
+          "connectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Connectors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "artists",
+          "is_various",
+          "album_type",
+          "secondary_types",
+          "release_date",
+          "release_group_mbid",
+          "cover_url",
+          "track_count",
+          "connectors"
+        ],
+        "title": "AlbumSummarySchema",
+        "description": "One canonical album in list views.\n\n``cover_url``, ``album_type``, ``release_date`` and ``release_group_mbid``\nare null until a service states them. A various-artists album can have an\nempty ``artists``; ``is_various`` says why. ``secondary_types`` are the\nMusicBrainz ones: compilation, live, remix, dj-mix, soundtrack."
+      },
+      "AlbumTrackSchema": {
+        "properties": {
+          "disc_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disc Number"
+          },
+          "track_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Number"
+          },
+          "track": {
+            "$ref": "#/components/schemas/LibraryTrackSchema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disc_number",
+          "track_number",
+          "track"
+        ],
+        "title": "AlbumTrackSchema",
+        "description": "One library track at its position on the album.\n\nBoth numbers are null for a track whose services state no position."
+      },
+      "AlbumType": {
+        "type": "string",
+        "enum": [
+          "album",
+          "single",
+          "ep",
+          "other"
+        ]
+      },
       "AppleMusicTokenRequest": {
         "properties": {
           "music_user_token": {
@@ -8095,6 +8608,18 @@
             ],
             "title": "Album"
           },
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
           "duration_ms": {
             "anyOf": [
               {
@@ -9169,6 +9694,55 @@
           "error",
           "cancelled"
         ]
+      },
+      "PaginatedAlbumsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumSummarySchema"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedAlbumsResponse",
+        "description": "Standard paginated envelope for ``GET /albums``."
       },
       "PaginatedArtistsResponse": {
         "properties": {
@@ -10980,6 +11554,18 @@
             ],
             "title": "Album"
           },
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
           "duration_ms": {
             "anyOf": [
               {
@@ -11152,6 +11738,18 @@
               }
             ],
             "title": "Album"
+          },
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
           },
           "duration_ms": {
             "anyOf": [

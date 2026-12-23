@@ -17,7 +17,9 @@ from src.application.pagination import (
     cursor_sort_value_to_query,
     decode_cursor,
     encode_cursor,
+    resolve_cursor,
 )
+from src.domain.repositories.album import ALBUM_SORTS
 from src.domain.repositories.keyset import KeysetSort
 from src.domain.repositories.operation_run import OPERATION_RUN_SORT
 from src.domain.repositories.play import PLAY_EVENT_SORT
@@ -25,6 +27,7 @@ from src.domain.repositories.track import TRACK_SORTS
 
 ALL_SORTS: tuple[KeysetSort, ...] = (
     *TRACK_SORTS.values(),
+    *ALBUM_SORTS.values(),
     PLAY_EVENT_SORT,
     OPERATION_RUN_SORT,
 )
@@ -120,6 +123,47 @@ class TestCursorSortValueConversion:
         assert cursor_datetime_bound(PLAY_EVENT_SORT, dt.isoformat()) == dt
         with pytest.raises(ValueError, match="must be a datetime"):
             _ = cursor_datetime_bound(PLAY_EVENT_SORT, None)
+
+
+class TestResolveCursor:
+    """A cursor that cannot be used pages by offset, and never fails the request."""
+
+    def test_a_cursor_of_this_sort_gives_its_bounds(self) -> None:
+        last_id = uuid7()
+        sort = ALBUM_SORTS["track_count_desc"]
+        cursor = encode_cursor(
+            PageCursor(sort_key=sort.key, sort_value=12, last_id=last_id)
+        )
+
+        assert resolve_cursor(cursor, sort) == (12, last_id)
+
+    def test_a_track_cursor_does_not_seek_the_albums(self) -> None:
+        """Both listings have a ``title_asc``, over different rows."""
+        cursor = encode_cursor(
+            PageCursor(
+                sort_key=TRACK_SORTS["title_asc"].key,
+                sort_value="Creep",
+                last_id=uuid7(),
+            )
+        )
+
+        assert resolve_cursor(cursor, ALBUM_SORTS["title_asc"]) == (None, None)
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            b"not json",
+            b'{"c": "title_asc", "v": "x"}',
+            b'{"c": "title_asc", "v": "x", "id": 12345}',
+        ],
+        ids=["not-json", "no-id", "wrong-id-type"],
+    )
+    def test_a_malformed_cursor_is_ignored(self, payload: bytes) -> None:
+        import base64
+
+        cursor = base64.urlsafe_b64encode(payload).decode()
+
+        assert resolve_cursor(cursor, TRACK_SORTS["title_asc"]) == (None, None)
 
 
 def _row_values(sort: KeysetSort) -> st.SearchStrategy[object]:

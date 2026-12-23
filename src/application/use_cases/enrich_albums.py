@@ -362,6 +362,7 @@ def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
         connector_album_identifier=group.mbid,
         title=group.title,
         artists=(),
+        family_identifier=group.mbid,
         raw_metadata=raw_metadata,
     )
 

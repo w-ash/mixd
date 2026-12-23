@@ -18,7 +18,7 @@ for a stored column.
 
 from collections.abc import Awaitable, Mapping, Sequence
 from datetime import datetime
-from typing import Final, Literal, Protocol, TypedDict, TypeIs
+from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from attrs import define
@@ -61,11 +61,6 @@ ARTIST_SORTS: Final[Mapping[ArtistSortBy, KeysetSort]] = sorts({
         "favorited_at", "desc", nullable=True, is_datetime=True, computed=True
     ),
 })
-
-
-def is_artist_sort(value: str) -> TypeIs[ArtistSortBy]:
-    """Narrow a request-supplied sort key to a declared one."""
-    return value in ARTIST_SORTS
 
 
 class ArtistListingPage(TypedDict):
@@ -262,5 +257,4 @@ __all__ = [
     "ArtistMinterProtocol",
     "ArtistRepositoryProtocol",
     "ArtistSortBy",
-    "is_artist_sort",
 ]

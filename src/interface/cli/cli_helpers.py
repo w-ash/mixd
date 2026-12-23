@@ -20,6 +20,7 @@ from typing import Never
 from uuid import UUID
 
 from attrs import define, field
+from rich.markup import escape
 from rich.prompt import Prompt
 from rich.table import Table
 import typer
@@ -277,6 +278,19 @@ def validate_sort[K: str](
     )
 
 
+def parse_entity_id(raw: str, *, entity: str) -> UUID:
+    """The UUID of an ``artist`` or ``album``, or raise ``typer.BadParameter``.
+
+    Both are addressed by id only: names and titles are non-unique by design.
+    """
+    try:
+        return UUID(raw)
+    except ValueError as e:
+        raise typer.BadParameter(
+            f"'{raw}' is not an {entity} UUID — run 'mixd {entity}s list' to find one"
+        ) from e
+
+
 def validate_track_sort(raw: str) -> TrackSortBy:
     """Return a typed ``TrackSortBy`` or raise ``typer.BadParameter``."""
     return validate_sort(raw, TRACK_SORTS, default=DEFAULT_TRACK_SORT)
@@ -492,8 +506,8 @@ def render_tracks_table(
 
     for track in tracks:
         row = [
-            track.title,
-            ", ".join(a.credited_name for a in track.artists),
+            escape(track.title),
+            escape(", ".join(a.credited_name for a in track.artists)),
             *[accessor(track) for _, accessor in extra_columns],
             str(track.id),
         ]

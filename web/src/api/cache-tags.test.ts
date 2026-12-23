@@ -33,6 +33,11 @@ describe("read dependencies", () => {
     expect(tagsForPath("/api/v1/tracks")).toContain("tags");
   });
 
+  it("refetches an album when one of its inline tracks changes", () => {
+    const tags = tagsForPath("/api/v1/albums/abc123");
+    expect(tags).toEqual(["albums", "tracks", "tags", "albums:abc123"]);
+  });
+
   it("keeps the workflow node catalog off the workflow write path", () => {
     expect(tagsForPath("/api/v1/workflows/nodes")).toEqual([
       "workflow-catalog",

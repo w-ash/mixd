@@ -1,7 +1,6 @@
 """CLI commands for browsing, favoriting, minting and enriching artists."""
 
 from typing import Annotated
-from uuid import UUID
 
 from rich.table import Table
 import typer
@@ -19,6 +18,7 @@ from src.domain.repositories.artist import (
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     get_cli_user_id,
+    parse_entity_id,
     run_with_progress,
     validate_sort,
 )
@@ -31,16 +31,6 @@ app = typer.Typer(
     help="Browse and curate the artists in your library",
     rich_help_panel="🎵 Track Operations",
 )
-
-
-def _parse_artist_id(value: str) -> UUID:
-    """Artists are addressed by id only — names are non-unique by design."""
-    try:
-        return UUID(value)
-    except ValueError as e:
-        raise typer.BadParameter(
-            f"'{value}' is not an artist UUID — run 'mixd artists list' to find one"
-        ) from e
 
 
 @app.command(name="list")
@@ -105,7 +95,7 @@ def show_artist(
     """Show one artist with its connector links and related projects."""
     from src.application.use_cases.get_artist_detail import run_get_artist_detail
 
-    parsed = _parse_artist_id(artist_id)
+    parsed = parse_entity_id(artist_id, entity="artist")
     try:
         with brand_status("Loading artist..."):
             result = run_async(
@@ -168,7 +158,7 @@ def _set_favorite(artist_id: str, *, is_favorited: bool) -> None:
     """Shared body of ``favorite`` / ``unfavorite`` — one message vocabulary."""
     from src.application.use_cases.favorite_artist import run_favorite_artist
 
-    parsed = _parse_artist_id(artist_id)
+    parsed = parse_entity_id(artist_id, entity="artist")
     verb = "Favoriting" if is_favorited else "Unfavoriting"
     try:
         with brand_status(f"{verb} artist..."):

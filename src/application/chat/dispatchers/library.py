@@ -1,7 +1,7 @@
 """Read tool: query the user's track library.
 
 ``query_library`` is the assistant's single window onto a user's library. An
-``entity`` discriminator picks tracks (the default) or artists — per the
+``entity`` discriminator picks tracks (the default), artists or albums — per the
 file-header parity contract, entities are added here rather than as a read tool
 each, because the upfront tool set caps at ten. Within tracks it then
 fans a ``scope`` discriminator over the existing library query paths — the
@@ -30,6 +30,10 @@ from src.application.chat.dispatchers._common import (
 )
 from src.application.chat.protocols import ToolContext
 from src.application.runner import execute_use_case
+from src.application.use_cases.get_album_detail import (
+    GetAlbumDetailCommand,
+    GetAlbumDetailUseCase,
+)
 from src.application.use_cases.get_artist_detail import (
     GetArtistDetailCommand,
     GetArtistDetailUseCase,
@@ -50,20 +54,47 @@ from src.application.use_cases.get_track_details import (
     GetTrackDetailsCommand,
     GetTrackDetailsUseCase,
 )
+from src.application.use_cases.list_albums import (
+    ListAlbumsCommand,
+    ListAlbumsUseCase,
+)
 from src.application.use_cases.list_artists import (
     ListArtistsCommand,
     ListArtistsUseCase,
 )
 from src.application.use_cases.list_tracks import ListTracksCommand, ListTracksUseCase
+from src.domain.entities.album import Album
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError, ToolExecutionError
+from src.domain.repositories.album import ALBUM_SORTS, DEFAULT_ALBUM_SORT
 from src.domain.repositories.artist import ARTIST_SORTS, DEFAULT_ARTIST_SORT
 
-_ENTITIES: tuple[str, ...] = ("tracks", "artists")
+_ENTITIES: tuple[str, ...] = ("tracks", "artists", "albums")
 _SCOPES: tuple[str, ...] = ("all", "liked", "preferred", "played")
 _ARTIST_SORTS: tuple[str, ...] = tuple(ARTIST_SORTS)
+_ALBUM_SORTS: tuple[str, ...] = tuple(ALBUM_SORTS)
 _PREFERENCE_STATES: tuple[str, ...] = ("hmm", "nah", "yah", "star")
+
+# What each read takes, by scope for tracks and by entity for the others.
+_ACCEPTED: Mapping[str, tuple[str, ...]] = {
+    "all": (
+        "query",
+        "connector",
+        "preference",
+        "tags",
+        "artist_id",
+        "album_id",
+        "track_id",
+        "limit",
+        "cursor",
+    ),
+    "liked": ("connector", "limit"),
+    "preferred": ("state", "limit"),
+    "played": ("connector", "days_back", "limit"),
+    "artists": ("query", "artist_id", "favorites_only", "sort", "limit", "cursor"),
+    "albums": ("query", "artist_id", "album_id", "sort", "limit", "cursor"),
+}
 
 QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
     "type": "object",
@@ -76,14 +107,28 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
                 "canonical artists and accepts 'query', 'favorites_only', "
                 "'sort', 'limit', 'cursor' — or 'artist_id' for one artist's "
                 "detail (connector links, track count, related projects). "
-                "'scope' and the track-only filters are ignored for artists."
+                "'albums' lists the user's canonical albums and accepts 'query', "
+                "'artist_id' (only albums credited to that artist), 'sort', "
+                "'limit', 'cursor' — or 'album_id' for one album's detail "
+                "(tracks in disc and track order, service editions). 'scope' is "
+                "for tracks only. An argument that the chosen entity or scope does "
+                "not accept is an error."
             ),
         },
         "artist_id": {
             "type": "string",
             "description": (
                 "With entity 'artists', an artist UUID to fetch its detail view "
-                "instead of a listing."
+                "instead of a listing. With entity 'albums', or 'tracks' in scope "
+                "'all', keep only the rows credited to that artist."
+            ),
+        },
+        "album_id": {
+            "type": "string",
+            "description": (
+                "With entity 'albums', an album UUID to fetch its detail view "
+                "instead of a listing. With entity 'tracks' in scope 'all', keep "
+                "only the tracks on that album."
             ),
         },
         "favorites_only": {
@@ -92,8 +137,12 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         },
         "sort": {
             "type": "string",
-            "enum": list(_ARTIST_SORTS),
-            "description": ("Entity 'artists' only: ordering (default 'name_asc')."),
+            "enum": list(dict.fromkeys((*_ARTIST_SORTS, *_ALBUM_SORTS))),
+            "description": (
+                f"Ordering. Entity 'artists': {', '.join(_ARTIST_SORTS)} (default "
+                f"'{DEFAULT_ARTIST_SORT}'). Entity 'albums': "
+                f"{', '.join(_ALBUM_SORTS)} (default '{DEFAULT_ALBUM_SORT}')."
+            ),
         },
         "scope": {
             "type": "string",
@@ -112,14 +161,15 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "With scope 'all', a track UUID to fetch the full detail view "
                 "(play stats, playlist memberships, connector mappings, tags) "
-                "instead of a listing. Ignored for other scopes."
+                "instead of a listing."
             ),
         },
         "query": {
             "type": "string",
             "description": (
                 "Free-text search: over title/artist/album for tracks (scope "
-                "'all'), over the artist name for entity 'artists'."
+                "'all'), over the artist name for entity 'artists', over the title "
+                "and the credited artists for entity 'albums'."
             ),
         },
         "connector": {
@@ -159,13 +209,13 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         },
         "limit": {
             "type": "integer",
-            "description": "Max tracks to return (1-500, default 50).",
+            "description": "Max rows to return (1-500, default 50).",
         },
         "cursor": {
             "type": "string",
             "description": (
-                "Scope 'all' only: the 'next_cursor' from a previous call, to "
-                "page forward."
+                "Scope 'all', and entities 'artists' and 'albums': the "
+                "'next_cursor' from a previous call, to page forward."
             ),
         },
     },
@@ -207,29 +257,57 @@ def _optional_days_back(args: Mapping[str, JsonValue], key: str) -> int | None:
     return opt_int(args, key, default=1, minimum=1, maximum=3650)
 
 
+def _refuse_unused(tool_input: Mapping[str, JsonValue], read: str) -> None:
+    """Refuse the arguments that ``read`` does not take.
+
+    A dropped filter gives a wider answer than the question, and the model
+    would present it as the narrow one.
+    """
+    accepted = _ACCEPTED[read]
+    selectors = ("entity", "scope") if read in _SCOPES else ("entity",)
+    unused = [
+        key
+        for key, value in tool_input.items()
+        if value is not None and key not in accepted and key not in selectors
+    ]
+    if unused:
+        raise ToolExecutionError(
+            f"{', '.join(map(repr, unused))} cannot be used with '{read}', which "
+            f"accepts only: {', '.join(accepted)}."
+        )
+
+
 async def handle_query_library(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     """Query the library, dispatching on ``entity`` then ``scope``."""
     entity = opt_choice(tool_input, "entity", _ENTITIES, "tracks")
+    read = (
+        opt_choice(tool_input, "scope", _SCOPES, "all")
+        if entity == "tracks"
+        else entity
+    )
+    _refuse_unused(tool_input, read)
     limit = opt_int(tool_input, "limit", default=50)
 
-    if entity == "artists":
+    if read == "artists":
         artist_id = opt_uuid(tool_input, "artist_id")
         if artist_id is not None:
             return await _artist_detail(artist_id, ctx)
         return await _list_artists(tool_input, ctx, limit)
-
-    scope = opt_choice(tool_input, "scope", _SCOPES, "all")
-
-    if scope == "all":
+    if read == "albums":
+        album_id = opt_uuid(tool_input, "album_id")
+        if album_id is not None:
+            return await _album_detail(album_id, ctx)
+        return await _list_albums(tool_input, ctx, limit)
+    if read == "all":
         track_id = opt_uuid(tool_input, "track_id")
         if track_id is not None:
             return await _track_detail(track_id, ctx)
         return await _list_tracks(tool_input, ctx, limit)
-    if scope == "liked":
+    if read == "liked":
         return await _liked_tracks(tool_input, ctx, limit)
-    if scope == "preferred":
+    if read == "preferred":
         return await _preferred_tracks(tool_input, ctx, limit)
     return await _played_tracks(tool_input, ctx, limit)
 
@@ -243,6 +321,8 @@ async def _list_tracks(
         connector=opt_str(tool_input, "connector"),
         preference=_optional_preference(tool_input, "preference"),
         tags=_optional_tags(tool_input, "tags"),
+        artist_id=opt_uuid(tool_input, "artist_id"),
+        album_id=opt_uuid(tool_input, "album_id"),
         limit=limit,
         cursor=opt_str(tool_input, "cursor"),
     )
@@ -417,6 +497,102 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
     }
 
 
+def _project_album(
+    album: Album, *, track_count: int, connectors: JsonValue
+) -> JsonDict:
+    """Compact model-facing view of an Album. Ids stay raw; free text is marked."""
+    return {
+        "album_id": str(album.id),
+        "title": user_text(album.title),
+        "artists": [
+            {
+                "name": user_text(credit.credited_name),
+                "artist_id": str(credit.artist_id) if credit.artist_id else None,
+            }
+            for credit in album.artists
+        ],
+        "is_various": album.is_various,
+        "album_type": album.album_type,
+        "secondary_types": [*sorted(album.secondary_types)],
+        "release_date": iso(album.release_date),
+        "release_group_mbid": album.release_group_mbid,
+        "track_count": track_count,
+        "connectors": connectors,
+    }
+
+
+async def _list_albums(
+    tool_input: Mapping[str, JsonValue], ctx: ToolContext, limit: int
+) -> JsonValue:
+    command = ListAlbumsCommand(
+        user_id=ctx.user_id,
+        search=opt_str(tool_input, "query"),
+        artist_id=opt_uuid(tool_input, "artist_id"),
+        sort_by=opt_choice(tool_input, "sort", _ALBUM_SORTS, DEFAULT_ALBUM_SORT),
+        limit=limit,
+        cursor=opt_str(tool_input, "cursor"),
+    )
+    result = await execute_use_case(
+        lambda uow: ListAlbumsUseCase().execute(command, uow),
+        user_id=ctx.user_id,
+    )
+    return {
+        "albums": [
+            _project_album(
+                album,
+                track_count=result.track_counts.get(album.id, 0),
+                connectors=[*result.connector_names.get(album.id, [])],
+            )
+            for album in result.albums
+        ],
+        "total": result.total,
+        "next_cursor": result.next_cursor,
+    }
+
+
+async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
+    command = GetAlbumDetailCommand(user_id=ctx.user_id, album_id=album_id)
+    try:
+        result = await execute_use_case(
+            lambda uow: GetAlbumDetailUseCase().execute(command, uow),
+            user_id=ctx.user_id,
+        )
+    except NotFoundError as e:
+        raise ToolExecutionError(
+            f"No album with id {album_id} — call query_library with entity "
+            "'albums' to find real album ids."
+        ) from e
+
+    detail = _project_album(
+        result.album,
+        track_count=len(result.tracks),
+        connectors=[
+            {
+                "connector": m.connector_name,
+                "identifier": m.connector_album_identifier,
+                "title": user_text(m.title),
+                "is_primary": m.is_primary,
+                "url": m.external_url,
+            }
+            for m in result.connector_mappings
+        ],
+    )
+    detail["tracks"] = [
+        {
+            "disc_number": entry.disc_number,
+            "track_number": entry.track_number,
+            **project_track(
+                entry.track,
+                liked=entry.track.id in result.liked_track_ids,
+                preference=result.annotations.preferences.get(entry.track.id),
+                tags=result.annotations.tags.get(entry.track.id),
+            ),
+        }
+        for entry in result.tracks
+    ]
+    return detail
+
+
 SPECS: list[dict[str, object]] = [
     {
         "name": "query_library",
@@ -427,8 +603,10 @@ SPECS: list[dict[str, object]] = [
             "or recently played slices (scope 'liked'/'preferred'/'played'). "
             "entity 'artists': list or search artists, or inspect one artist "
             "(artist_id) for its connector links, track count and related "
-            "projects. Use it whenever you need real track or artist ids, "
-            "names, or counts instead of guessing."
+            "projects. entity 'albums': list or search albums, or inspect one "
+            "album (album_id) for its ordered tracks and service editions. Use "
+            "it whenever you need real track, artist or album ids, names, or "
+            "counts instead of guessing."
         ),
         "input_schema": QUERY_LIBRARY_INPUT_SCHEMA,
         "dispatch": handle_query_library,
@@ -444,6 +622,9 @@ SPECS: list[dict[str, object]] = [
             # entity='artists' — the listing and the artist_id detail view.
             "ListArtistsUseCase",
             "GetArtistDetailUseCase",
+            # entity='albums' — the listing and the album_id detail view.
+            "ListAlbumsUseCase",
+            "GetAlbumDetailUseCase",
         ),
         "kind": "read",
         # Hot set: library search is the most common read — loaded upfront rather

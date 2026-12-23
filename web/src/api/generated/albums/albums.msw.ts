@@ -16,6 +16,10 @@ import type {
 } from 'msw';
 
 import type {
+  AlbumDetailSchema
+} from '../model/albumDetailSchema.ts';
+
+import type {
   EnrichAlbumsRequest
 } from '../model/enrichAlbumsRequest.ts';
 
@@ -23,12 +27,30 @@ import type {
   OperationStartedResponse
 } from '../model/operationStartedResponse.ts';
 
+import type {
+  PaginatedAlbumsResponse
+} from '../model/paginatedAlbumsResponse.ts';
+
 import {
-  getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock
+  getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock,
+  getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock,
+  getListAlbumsApiV1AlbumsGetResponseMock
 } from './albums.faker.ts';
 
-export { getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock } from './albums.faker.ts';
+export { getListAlbumsApiV1AlbumsGetResponseMock, getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock, getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock } from './albums.faker.ts';
 
+
+export const getListAlbumsApiV1AlbumsGetMockHandler = (overrideResponse?: PaginatedAlbumsResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedAlbumsResponse> | PaginatedAlbumsResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/albums', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListAlbumsApiV1AlbumsGetResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, EnrichAlbumsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
   return http.post<PathParams, EnrichAlbumsRequest>('*/api/v1/albums/enrich', async (info: Parameters<HttpResponseResolver<PathParams, EnrichAlbumsRequest>>[0]) => {
@@ -41,6 +63,20 @@ export const getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler = (overrideResponse
       })
   }, options)
 }
+
+export const getGetAlbumDetailApiV1AlbumsAlbumIdGetMockHandler = (overrideResponse?: AlbumDetailSchema | ((info: Parameters<HttpResponseResolver<{ albumId: string }>>[0]) => Promise<AlbumDetailSchema> | AlbumDetailSchema), options?: RequestHandlerOptions) => {
+  return http.get<{ albumId: string }>('*/api/v1/albums/:albumId', async (info: Parameters<HttpResponseResolver<{ albumId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getAlbumsMock = () => [
-  getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler()
+  getListAlbumsApiV1AlbumsGetMockHandler(),
+  getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler(),
+  getGetAlbumDetailApiV1AlbumsAlbumIdGetMockHandler()
 ]

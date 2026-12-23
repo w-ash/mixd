@@ -12,7 +12,7 @@ from typing import override
 from attrs import define, field
 
 from src.config import get_logger
-from src.domain.entities import ConnectorTrack
+from src.domain.entities import ConnectorAlbum, ConnectorTrack
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.base import BaseAPIConnector
@@ -101,6 +101,13 @@ class MusicBrainzConnector(BaseAPIConnector):
         return convert_musicbrainz_track_to_connector(track_data)
 
 
+def _album_url(album: ConnectorAlbum) -> str:
+    """The page of a release, or of a release group: a group is its own family."""
+    mbid = album.connector_album_identifier
+    entity = "release-group" if album.family_identifier == mbid else "release"
+    return f"https://musicbrainz.org/{entity}/{mbid}"
+
+
 def get_connector_config() -> ConnectorConfig:
     """MusicBrainz connector configuration."""
     from src.infrastructure.connectors.musicbrainz.status import (
@@ -121,4 +128,5 @@ def get_connector_config() -> ConnectorConfig:
         # Mappings store the recording MBID, which addresses this page directly.
         "track_url": lambda mbid: f"https://musicbrainz.org/recording/{mbid}",
         "artist_url": lambda mbid: f"https://musicbrainz.org/artist/{mbid}",
+        "album_url": _album_url,
     }

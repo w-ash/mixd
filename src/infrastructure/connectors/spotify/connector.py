@@ -337,6 +337,9 @@ def get_connector_config() -> ConnectorConfig:
         "supports_play_polling": True,
         "track_url": lambda track_id: f"https://open.spotify.com/track/{track_id}",
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
+        "album_url": lambda album: (
+            f"https://open.spotify.com/album/{album.connector_album_identifier}"
+        ),
         "playlist_url": lambda playlist_id: (
             f"https://open.spotify.com/playlist/{playlist_id}"
         ),

@@ -15,6 +15,7 @@ from uuid import UUID
 from attrs import define
 
 from src.config import get_logger
+from src.domain.entities.shared import SortKey
 from src.domain.repositories.keyset import KeysetSort
 
 logger = get_logger(__name__)
@@ -143,23 +144,43 @@ def cursor_datetime_bound(sort: KeysetSort, sort_value: str | float | None) -> d
 
 
 def resolve_cursor(
-    cursor: str, sort: KeysetSort
-) -> tuple[str | int | float | datetime | None, UUID | None, bool]:
-    """Decode a cursor and resolve the keyset bounds for the active sort.
+    cursor: str | None, sort: KeysetSort
+) -> tuple[SortKey | None, UUID | None]:
+    """The keyset bounds ``(after_value, after_id)`` a request's cursor states.
 
-    Holds the fallible decode/convert so a caller's ``try``/``except
-    ValueError`` stays narrow while covering both raising calls
-    (``decode_cursor`` and ``cursor_sort_value_to_query``); on ``ValueError``
-    the caller falls back to offset paging. Returns ``(after_value, after_id,
-    has_cursor)``; a cursor minted under another sort key yields
-    ``(None, None, False)`` so the read falls back to page one rather than
-    seeking from the wrong end.
+    ``(None, None)`` pages by offset: for no cursor, a malformed one, or one
+    that another sort made, which would seek from the wrong end.
     """
-    page_cursor = decode_cursor(cursor)
-    if page_cursor.sort_key != sort.key:
-        logger.debug(
-            f"Cursor sort key mismatch: cursor={page_cursor.sort_key}, current={sort.key}"
+    if not cursor:
+        return None, None
+    try:
+        page_cursor = decode_cursor(cursor)
+        if page_cursor.sort_key != sort.key:
+            logger.debug(
+                f"Cursor sort key mismatch: cursor={page_cursor.sort_key}, current={sort.key}"
+            )
+            return None, None
+        after_value = cursor_sort_value_to_query(sort, page_cursor.sort_value)
+    except ValueError, TypeError:
+        logger.debug("Invalid cursor, falling back to offset")
+        return None, None
+    return after_value, page_cursor.last_id
+
+
+def next_page_cursor(
+    sort: KeysetSort, page_key: tuple[object, UUID] | None
+) -> str | None:
+    """The encoded cursor for the page after ``page_key``, a page's last row.
+
+    None on the last page, where the repository gives no key.
+    """
+    if page_key is None:
+        return None
+    value, last_id = page_key
+    return encode_cursor(
+        PageCursor(
+            sort_key=sort.key,
+            sort_value=cursor_sort_value_from_row(value),
+            last_id=last_id,
         )
-        return None, None, False
-    after_value = cursor_sort_value_to_query(sort, page_cursor.sort_value)
-    return after_value, page_cursor.last_id, True
+    )

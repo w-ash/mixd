@@ -6,14 +6,27 @@
  * OpenAPI spec version: 0.12.1.4
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
+
+import type {
+  AlbumDetailSchema
+} from '../model/albumDetailSchema.ts';
 
 import type {
   EnrichAlbumsRequest
@@ -24,8 +37,16 @@ import type {
 } from '../model/hTTPValidationError.ts';
 
 import type {
+  ListAlbumsApiV1AlbumsGetParams
+} from '../model/listAlbumsApiV1AlbumsGetParams.ts';
+
+import type {
   OperationStartedResponse
 } from '../model/operationStartedResponse.ts';
+
+import type {
+  PaginatedAlbumsResponse
+} from '../model/paginatedAlbumsResponse.ts';
 
 import { customFetch } from '../../client.ts';
 import { withCacheTags } from '../../cache-tags-mutator.ts';
@@ -53,6 +74,160 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
+
+export type listAlbumsApiV1AlbumsGetResponse200 = {
+  data: PaginatedAlbumsResponse
+  status: 200
+}
+
+export type listAlbumsApiV1AlbumsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listAlbumsApiV1AlbumsGetResponseSuccess = (listAlbumsApiV1AlbumsGetResponse200) & {
+  headers: Headers;
+};
+export type listAlbumsApiV1AlbumsGetResponseError = (listAlbumsApiV1AlbumsGetResponse422) & {
+  headers: Headers;
+};
+
+export type listAlbumsApiV1AlbumsGetResponse = (listAlbumsApiV1AlbumsGetResponseSuccess | listAlbumsApiV1AlbumsGetResponseError)
+
+export const getListAlbumsApiV1AlbumsGetUrl = (params?: ListAlbumsApiV1AlbumsGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/albums?${stringifiedParams}` : `/api/v1/albums`
+}
+
+/**
+ * List albums with optional search, artist filter, sorting, paging.
+ * @summary List Albums
+ */
+export const listAlbumsApiV1AlbumsGet = async (params?: ListAlbumsApiV1AlbumsGetParams, options?: Parameters<typeof customFetch>[1]): Promise<listAlbumsApiV1AlbumsGetResponse> => {
+
+  return customFetch<listAlbumsApiV1AlbumsGetResponse>(getListAlbumsApiV1AlbumsGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAlbumsApiV1AlbumsGetQueryKey = (params?: ListAlbumsApiV1AlbumsGetParams,) => {
+    return [
+    `/api/v1/albums`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAlbumsApiV1AlbumsGetQueryOptions = <TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAlbumsApiV1AlbumsGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>> = ({ signal }) => listAlbumsApiV1AlbumsGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAlbumsApiV1AlbumsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>>
+export type ListAlbumsApiV1AlbumsGetQueryError = HTTPValidationError
+
+
+/**
+ * List albums with optional search, artist filter, sorting, paging.
+ * @summary List Albums
+ */
+export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
+ params: undefined |  ListAlbumsApiV1AlbumsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List albums with optional search, artist filter, sorting, paging.
+ * @summary List Albums
+ */
+export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
+ params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List albums with optional search, artist filter, sorting, paging.
+ * @summary List Albums
+ */
+export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
+ params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List albums with optional search, artist filter, sorting, paging.
+ * @summary List Albums
+ */
+export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError = HTTPValidationError>(
+ params?: ListAlbumsApiV1AlbumsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlbumsApiV1AlbumsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAlbumsApiV1AlbumsGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
 
 
 export type enrichAlbumsApiV1AlbumsEnrichPostResponse200 = {
@@ -149,3 +324,135 @@ export const useEnrichAlbumsApiV1AlbumsEnrichPost = <TError = HTTPValidationErro
       > => {
       return useMutation(useEnrichAlbumsApiV1AlbumsEnrichPostMutationOptions(options), queryClient);
     }
+    export type getAlbumDetailApiV1AlbumsAlbumIdGetResponse200 = {
+  data: AlbumDetailSchema
+  status: 200
+}
+
+export type getAlbumDetailApiV1AlbumsAlbumIdGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getAlbumDetailApiV1AlbumsAlbumIdGetResponseSuccess = (getAlbumDetailApiV1AlbumsAlbumIdGetResponse200) & {
+  headers: Headers;
+};
+export type getAlbumDetailApiV1AlbumsAlbumIdGetResponseError = (getAlbumDetailApiV1AlbumsAlbumIdGetResponse422) & {
+  headers: Headers;
+};
+
+export type getAlbumDetailApiV1AlbumsAlbumIdGetResponse = (getAlbumDetailApiV1AlbumsAlbumIdGetResponseSuccess | getAlbumDetailApiV1AlbumsAlbumIdGetResponseError)
+
+export const getGetAlbumDetailApiV1AlbumsAlbumIdGetUrl = (albumId: string,) => {
+
+
+
+
+  return `/api/v1/albums/${albumId}`
+}
+
+/**
+ * Get one album with its ordered tracks and its service editions.
+ * @summary Get Album Detail
+ */
+export const getAlbumDetailApiV1AlbumsAlbumIdGet = async (albumId: string, options?: Parameters<typeof customFetch>[1]): Promise<getAlbumDetailApiV1AlbumsAlbumIdGetResponse> => {
+
+  return customFetch<getAlbumDetailApiV1AlbumsAlbumIdGetResponse>(getGetAlbumDetailApiV1AlbumsAlbumIdGetUrl(albumId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryKey = (albumId: string,) => {
+    return [
+    `/api/v1/albums/${albumId}`
+    ] as const;
+    }
+
+
+export const getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryOptions = <TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryKey(albumId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>> = ({ signal }) => getAlbumDetailApiV1AlbumsAlbumIdGet(albumId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: albumId !== null && albumId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAlbumDetailApiV1AlbumsAlbumIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>>
+export type GetAlbumDetailApiV1AlbumsAlbumIdGetQueryError = HTTPValidationError
+
+
+/**
+ * Get one album with its ordered tracks and its service editions.
+ * @summary Get Album Detail
+ */
+export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
+ albumId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one album with its ordered tracks and its service editions.
+ * @summary Get Album Detail
+ */
+export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
+ albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one album with its ordered tracks and its service editions.
+ * @summary Get Album Detail
+ */
+export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
+ albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Get one album with its ordered tracks and its service editions.
+ * @summary Get Album Detail
+ */
+export function useGetAlbumDetailApiV1AlbumsAlbumIdGet<TData = Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError = HTTPValidationError>(
+ albumId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlbumDetailApiV1AlbumsAlbumIdGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAlbumDetailApiV1AlbumsAlbumIdGetQueryOptions(albumId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

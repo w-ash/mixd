@@ -20,6 +20,7 @@ export interface TrackDetailSchema {
   title: string;
   artists: ArtistCreditSchema[];
   album?: string | null;
+  album_id?: string | null;
   duration_ms?: number | null;
   release_date?: string | null;
   isrc?: string | null;

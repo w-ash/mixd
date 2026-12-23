@@ -19,6 +19,7 @@ from uuid import UUID, uuid7
 
 import attrs
 
+from src.domain.entities.album import Album
 from src.domain.entities.artist import Artist, ArtistAlias, ConnectorArtist
 from src.domain.entities.playlist import (
     ConnectorPlaylist,
@@ -393,6 +394,17 @@ def make_artist(
 ) -> Artist:
     """Build an :class:`Artist` with sensible defaults."""
     return Artist(name=name, user_id=user_id, **kwargs)
+
+
+def make_album(
+    title: str = "Test Album",
+    artist: str = "Test Artist",
+    user_id: str = TEST_USER_ID,
+    **kwargs,
+) -> Album:
+    """Build an :class:`Album` with sensible defaults."""
+    kwargs.setdefault("artists", [ArtistCredit(credited_name=artist)])
+    return Album(title=title, user_id=user_id, **kwargs)
 
 
 def make_connector_artist(

@@ -124,6 +124,9 @@ def get_connector_config() -> ConnectorConfig:
         # Mappings store the numeric Tidal track id (conversions.py).
         "track_url": lambda track_id: f"https://tidal.com/browse/track/{track_id}",
         "artist_url": lambda artist_id: f"https://tidal.com/browse/artist/{artist_id}",
+        "album_url": lambda album: (
+            f"https://tidal.com/browse/album/{album.connector_album_identifier}"
+        ),
         "playlist_url": lambda playlist_id: (
             f"https://tidal.com/browse/playlist/{playlist_id}"
         ),

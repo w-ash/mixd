@@ -52,6 +52,8 @@ class TrackSummarySchema(BaseModel):
     title: str
     artists: list[ArtistCreditSchema]
     album: str | None = None
+    # The canonical album ``album`` links to, or null while there is none.
+    album_id: UUID | None = None
     duration_ms: int | None = None
 
 
@@ -240,6 +242,7 @@ def _to_track_summary(track: Track) -> TrackSummarySchema:
         title=track.title,
         artists=[to_artist_schema(a) for a in track.artists],
         album=track.album,
+        album_id=track.album_id,
         duration_ms=track.duration_ms,
     )
 

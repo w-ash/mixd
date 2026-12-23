@@ -182,7 +182,8 @@ class TestIdentification:
         assert claim["match_method"] == "mbid"
         assert claim["confidence_evidence"]["level"] == "release_group"
         ((_, (group,)),) = (c.args for c in run.records.upsert_records.await_args_list)
-        assert group.connector_album_identifier == "rg-swim"
+        # A release names its group here, and a group names itself.
+        assert group.family_identifier == group.connector_album_identifier == "rg-swim"
         assert group.raw_metadata["urls"] == ["https://www.discogs.com/master/1"]
         ((_, (edition,)),) = (
             c.args for c in run.records.ensure_records.await_args_list

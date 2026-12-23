@@ -9,17 +9,13 @@ from the repository rather than being re-read per row — the list page renders
 all three on every row.
 """
 
+from collections.abc import Callable
+from typing import Final
 from uuid import UUID
 
 from attrs import define, field
 
-from src.application.pagination import (
-    PageCursor,
-    cursor_sort_value_from_row,
-    encode_cursor,
-    resolve_cursor,
-)
-from src.config import get_logger
+from src.application.pagination import next_page_cursor, resolve_cursor
 from src.config.constants import BusinessLimits
 from src.domain.entities.artist import Artist
 from src.domain.repositories.artist import (
@@ -27,20 +23,13 @@ from src.domain.repositories.artist import (
     DEFAULT_ARTIST_SORT,
     ArtistListingPage,
     ArtistSortBy,
-    is_artist_sort,
 )
+from src.domain.repositories.keyset import sort_or_default
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
-logger = get_logger(__name__)
-
-
-def _known_sort(value: str) -> ArtistSortBy:
-    """Unknown keys take the default sort so programmatic callers never 500.
-
-    The API's ``ArtistSortBy`` Query type rejects garbage with a 422 before it
-    reaches here; the repository takes an ``ArtistSortBy``.
-    """
-    return value if is_artist_sort(value) else DEFAULT_ARTIST_SORT
+_known_sort: Final[Callable[[str], ArtistSortBy]] = sort_or_default(
+    ARTIST_SORTS, DEFAULT_ARTIST_SORT
+)
 
 
 @define(frozen=True, slots=True)
@@ -78,16 +67,8 @@ class ListArtistsUseCase:
         self, command: ListArtistsCommand, uow: UnitOfWorkProtocol
     ) -> ListArtistsResult:
         """Execute the artist listing operation."""
-        after_value = None
-        after_id = None
         sort = ARTIST_SORTS[command.sort_by]
-        has_cursor = False
-
-        if command.cursor:
-            try:
-                after_value, after_id, has_cursor = resolve_cursor(command.cursor, sort)
-            except ValueError:
-                logger.debug("Invalid cursor, falling back to offset")
+        after_value, after_id = resolve_cursor(command.cursor, sort)
 
         async with uow:
             page: ArtistListingPage = await uow.get_artist_repository().list_artists(
@@ -99,26 +80,15 @@ class ListArtistsUseCase:
                 offset=command.offset,
                 after_value=after_value,
                 after_id=after_id,
-                include_total=not has_cursor,
+                include_total=after_id is None,
             )
-
-            next_cursor: str | None = None
-            if page["next_page_key"] is not None:
-                raw_value, last_id = page["next_page_key"]
-                next_cursor = encode_cursor(
-                    PageCursor(
-                        sort_key=sort.key,
-                        sort_value=cursor_sort_value_from_row(raw_value),
-                        last_id=last_id,
-                    )
-                )
 
             return ListArtistsResult(
                 artists=page["artists"],
                 total=page["total"],
                 limit=command.limit,
                 offset=command.offset,
-                next_cursor=next_cursor,
+                next_cursor=next_page_cursor(sort, page["next_page_key"]),
                 track_counts=page["track_counts"],
                 favorited_ids=page["favorited_ids"],
                 connector_names=page["connector_names"],

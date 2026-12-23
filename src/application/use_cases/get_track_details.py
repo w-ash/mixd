@@ -10,6 +10,7 @@ from uuid import UUID
 
 from attrs import Factory, define, field
 
+from src.application.use_cases._shared.track_annotations import read_track_annotations
 from src.domain.entities import Playlist, Track, TrackLike
 from src.domain.entities.preference import PreferenceState
 from src.domain.repositories.connector import FullMappingInfo
@@ -159,15 +160,9 @@ class GetTrackDetailsUseCase:
                 track_id, user_id=command.user_id
             )
 
-            prefs = await uow.get_preference_repository().get_preferences(
-                [track_id], user_id=command.user_id
+            annotations = await read_track_annotations(
+                [track_id], uow, user_id=command.user_id
             )
-            pref = prefs.get(track_id)
-
-            tags_by_track = await uow.get_tag_repository().get_tags(
-                [track_id], user_id=command.user_id
-            )
-            tag_names = [t.tag for t in tags_by_track.get(track_id, [])]
 
             return TrackDetailsResult(
                 track=track,
@@ -175,6 +170,6 @@ class GetTrackDetailsUseCase:
                 like_status=_build_like_status(likes),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
-                preference=pref.state if pref else None,
-                tags=tag_names,
+                preference=annotations.preferences.get(track_id),
+                tags=annotations.tags.get(track_id, []),
             )

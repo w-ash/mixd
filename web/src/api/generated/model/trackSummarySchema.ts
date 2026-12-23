@@ -15,5 +15,6 @@ export interface TrackSummarySchema {
   title: string;
   artists: ArtistCreditSchema[];
   album?: string | null;
+  album_id?: string | null;
   duration_ms?: number | null;
 }

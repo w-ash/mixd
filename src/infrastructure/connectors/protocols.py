@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from attrs import define
 
+from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.connector import (
     Capability,
     ConnectorAuthMethod,
@@ -54,6 +55,9 @@ type DisconnectHook = Callable[[str], Awaitable[None]]
 # address a page; a connector whose ids never do (Last.fm's ``artist::title``
 # composites, Apple's storefront-scoped catalog ids) declares no hook at all.
 type ExternalUrlFn = Callable[[str], str | None]
+# The album twin takes the record: a MusicBrainz id alone does not say whether
+# it names a release or a release group, and each has its own page.
+type AlbumUrlFn = Callable[[ConnectorAlbum], str | None]
 
 
 @define(frozen=True, slots=True)
@@ -95,8 +99,8 @@ class ConnectorConfig(TypedDict):
     interface keys its enable/teardown calls off this flag — configs cannot
     reference application code.
 
-    ``track_url``, ``playlist_url`` and ``artist_url`` turn a stored identifier
-    into the connector's own web page for that track, playlist or artist, so
+    ``track_url``, ``playlist_url``, ``artist_url`` and ``album_url`` turn a
+    stored identifier into the connector's own web page for that entity, so
     every surface that offers an "open on <service>" link reads one
     declaration instead of a switch of its own. ``validate_token`` is the live validator for a BYO credential: it
     proves the secret before it is stored, and declaring it is what makes a
@@ -123,4 +127,5 @@ class ConnectorConfig(TypedDict):
     track_url: NotRequired[ExternalUrlFn]
     playlist_url: NotRequired[ExternalUrlFn]
     artist_url: NotRequired[ExternalUrlFn]
+    album_url: NotRequired[AlbumUrlFn]
     validate_token: NotRequired[Callable[[str], Awaitable[StoredToken]]]

@@ -6,7 +6,7 @@ connector-side record and its mappings are the generic connector-record seam.
 
 from collections.abc import Awaitable, Mapping, Sequence
 from datetime import datetime
-from typing import Final, Literal, Protocol, TypedDict, TypeIs
+from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from attrs import define
@@ -45,11 +45,6 @@ ALBUM_SORTS: Final[Mapping[AlbumSortBy, KeysetSort]] = sorts(
     # Tracks sort by title too, and artists by track count.
     scope="album_",
 )
-
-
-def is_album_sort(value: str) -> TypeIs[AlbumSortBy]:
-    """Narrow a request-supplied sort key to a declared one."""
-    return value in ALBUM_SORTS
 
 
 class AlbumListingPage(TypedDict):
@@ -268,5 +263,4 @@ __all__ = [
     "AlbumRepositoryProtocol",
     "AlbumSortBy",
     "AlbumTrack",
-    "is_album_sort",
 ]

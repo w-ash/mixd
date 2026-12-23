@@ -4,7 +4,7 @@ Split from the former monolithic ``interfaces.py``.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence
-from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict, TypeIs
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from attrs import define
@@ -121,11 +121,6 @@ TRACK_SORTS: Final[Mapping[TrackSortBy, KeysetSort]] = sorts({
         "last_played_at", "asc", nullable=True, is_datetime=True
     ),
 })
-
-
-def is_track_sort(value: str) -> TypeIs[TrackSortBy]:
-    """Narrow a request-supplied sort key to a declared one."""
-    return value in TRACK_SORTS
 
 
 class TrackListingPage(TypedDict):
