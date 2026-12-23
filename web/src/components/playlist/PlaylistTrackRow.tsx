@@ -1,5 +1,5 @@
 import { useSortable } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { CSS, useCombinedRefs } from "@dnd-kit/utilities";
 import { GripVertical, MoreHorizontal, X } from "lucide-react";
 import {
   createContext,
@@ -61,6 +61,10 @@ interface TrackRowProps {
   /** Another row of the same selection is being dragged. */
   isCarried: boolean;
   actions: TrackRowActions;
+  /** How many tracks the playlist has. */
+  total: number;
+  /** From `VirtualRows`, for the outer element. */
+  measureRef: (row: HTMLElement | null) => void;
 }
 
 type Grip = Pick<
@@ -68,7 +72,8 @@ type Grip = Pick<
   "attributes" | "listeners" | "setActivatorNodeRef"
 >;
 
-interface ContentProps extends Omit<TrackRowProps, "isCarried"> {
+interface ContentProps
+  extends Pick<TrackRowProps, "entry" | "selected" | "actions"> {
   grip: Grip;
   isDragging: boolean;
 }
@@ -400,17 +405,22 @@ const RowCells = memo(function RowCells(props: ContentProps) {
 export const PlaylistTrackRow = memo(function PlaylistTrackRow(
   props: TrackRowProps,
 ) {
-  const { isCarried: _, ...content } = props;
+  const { entry, selected, actions, measureRef } = props;
   const { rowProps, ...drag } = useSortableRow(props);
+  const ref = useCombinedRefs(rowProps.ref, measureRef);
   return (
     <TableRow
       {...rowProps}
+      ref={ref}
+      data-index={entry.position - 1}
+      // The header is the first row.
+      aria-rowindex={entry.position + 1}
       className={cn(
         rowProps.className,
         drag.isDragging && "bg-surface-elevated",
       )}
     >
-      <RowCells {...content} {...drag} />
+      <RowCells {...drag} entry={entry} selected={selected} actions={actions} />
     </TableRow>
   );
 });
@@ -469,14 +479,27 @@ const CardContent = memo(function CardContent(props: ContentProps) {
 export const PlaylistTrackCard = memo(function PlaylistTrackCard(
   props: TrackRowProps,
 ) {
-  const { isCarried: _, ...content } = props;
+  const { entry, selected, actions, total, measureRef } = props;
   const { rowProps, ...drag } = useSortableRow(props);
   return (
-    <div
-      {...rowProps}
-      className={cn(rowProps.className, "rounded-md outline-offset-0")}
+    <li
+      ref={measureRef}
+      data-index={entry.position - 1}
+      aria-posinset={entry.position}
+      aria-setsize={total}
+      className="pb-2 last:pb-0"
     >
-      <CardContent {...content} {...drag} />
-    </div>
+      <div
+        {...rowProps}
+        className={cn(rowProps.className, "rounded-md outline-offset-0")}
+      >
+        <CardContent
+          {...drag}
+          entry={entry}
+          selected={selected}
+          actions={actions}
+        />
+      </div>
+    </li>
   );
 });

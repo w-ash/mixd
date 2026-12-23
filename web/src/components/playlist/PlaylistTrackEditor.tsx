@@ -19,6 +19,7 @@ import {
 import {
   type KeyboardEvent,
   memo,
+  type SyntheticEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,15 +29,10 @@ import {
 import type { PlaylistEntrySchema } from "#/api/generated/model";
 import { BulkSelectionBar } from "#/components/shared/BulkSelectionBar";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
+import { VirtualRows } from "#/components/shared/VirtualRows";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "#/components/ui/table";
+import { Table, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
 import {
   type MoveTarget,
@@ -58,7 +54,11 @@ import {
 // Constants, because the sensors must keep their identity: it reaches every row.
 /** A short pull starts the drag, so a click on the grip only focuses it. */
 const POINTER_OPTIONS = { activationConstraint: { distance: 5 } };
-const KEYBOARD_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+/** A smooth scroll drops each key press that comes before it ends. */
+const KEYBOARD_OPTIONS = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  scrollBehavior: "auto" as const,
+};
 
 const SCREEN_READER_INSTRUCTIONS = {
   draggable:
@@ -66,6 +66,10 @@ const SCREEN_READER_INSTRUCTIONS = {
     "To carry it further, press Space, use the arrow keys, and press Space again. " +
     "Press Escape to cancel.",
 };
+
+/** The entry whose row holds `target`. An open menu is outside its row. */
+const idAt = (target: EventTarget) =>
+  (target as Element).closest<HTMLElement>("[data-entry-id]")?.dataset.entryId;
 
 interface PlaylistTrackEditorProps {
   entries: PlaylistEntrySchema[];
@@ -89,6 +93,8 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
   /** Where the dragged block would land, if it is over another place. */
   const [landing, setLanding] = useState<number | null>(null);
   const [positioningId, setPositioningId] = useState<string | null>(null);
+  /** The row last focused or pressed: the only one that can move. */
+  const [usedId, setUsedId] = useState<string | null>(null);
   const listRef = useRef<HTMLElement>(null);
   const movedId = useRef<string | null>(null);
 
@@ -176,15 +182,16 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
     if (target) onMove(blockOf(target.from), target);
   }
 
+  const markUsed = ({ target }: SyntheticEvent) =>
+    setUsedId((id) => idAt(target) ?? id);
+
   function handleKeyDown(event: KeyboardEvent) {
     const isStep = event.key === "ArrowUp" || event.key === "ArrowDown";
     if (!isStep || !event.altKey || draggedId) return;
-    const row = (event.target as Element).closest<HTMLElement>(
-      "[data-entry-id]",
-    );
-    if (!row?.dataset.entryId) return;
+    const id = idAt(event.target);
+    if (!id) return;
     event.preventDefault();
-    moveRow(row.dataset.entryId, event.key === "ArrowUp" ? "up" : "down");
+    moveRow(id, event.key === "ArrowUp" ? "up" : "down");
   }
 
   const place = (event: Pick<DragOverEvent, "active" | "over">) => {
@@ -207,10 +214,13 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
   };
 
   const isBlockDragged = draggedId !== null && selection.isSelected(draggedId);
-  const rowProps = (entry: PlaylistEntrySchema) => {
+  const rowProps = (index: number) => {
+    const entry = entries[index];
     const selected = selection.isSelected(entry.id);
     return {
+      key: entry.id,
       entry,
+      total: entries.length,
       selected,
       isCarried: isBlockDragged && selected && entry.id !== draggedId,
       actions,
@@ -233,22 +243,35 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
         screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
       }}
     >
-      <section ref={listRef} aria-label="Tracks" onKeyDown={handleKeyDown}>
+      <section
+        ref={listRef}
+        aria-label="Tracks"
+        onKeyDown={handleKeyDown}
+        onFocus={markUsed}
+        onPointerDown={markUsed}
+      >
         <SelectionSizeContext value={selection.size}>
           <LandingContext value={landing}>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <ResponsiveTable
                 cards={
-                  <div className="flex flex-col gap-2">
-                    {entries.map((entry) => (
-                      <PlaylistTrackCard key={entry.id} {...rowProps(entry)} />
-                    ))}
-                  </div>
+                  <VirtualRows
+                    ids={ids}
+                    keptId={usedId}
+                    as="ul"
+                    rowHeight={98}
+                    renderRow={(index, measureRef) => (
+                      <PlaylistTrackCard
+                        {...rowProps(index)}
+                        measureRef={measureRef}
+                      />
+                    )}
+                  />
                 }
                 table={
-                  <Table>
+                  <Table aria-rowcount={entries.length + 1}>
                     <TableHeader>
-                      <TableRow>
+                      <TableRow aria-rowindex={1}>
                         <TableHead className="w-8">
                           <Checkbox
                             checked={selection.headerChecked}
@@ -257,16 +280,30 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                           />
                         </TableHead>
                         <TableHead className="w-8" />
-                        <TableHead className="text-right">#</TableHead>
+                        {/* Room for every number, name and date, because only
+                            the rows near the screen can hold a column open. */}
+                        <TableHead
+                          className="text-right"
+                          style={{
+                            minWidth: `${1 + 0.52 * String(entries.length).length}rem`,
+                          }}
+                        >
+                          #
+                        </TableHead>
                         <TableHead fit="flex" className="w-3/5">
                           Title
                         </TableHead>
                         <TableHead fit="flex" className="w-2/5">
                           Artists
                         </TableHead>
-                        <TableHead fit="hide-second">Album</TableHead>
+                        <TableHead fit="hide-second" className="min-w-40">
+                          Album
+                        </TableHead>
                         <TableHead className="text-right">Duration</TableHead>
-                        <TableHead fit="hide-second" className="text-right">
+                        <TableHead
+                          fit="hide-second"
+                          className="min-w-26 text-right"
+                        >
                           Added
                         </TableHead>
                         <TableHead>
@@ -274,11 +311,18 @@ export const PlaylistTrackEditor = memo(function PlaylistTrackEditor({
                         </TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
-                      {entries.map((entry) => (
-                        <PlaylistTrackRow key={entry.id} {...rowProps(entry)} />
-                      ))}
-                    </TableBody>
+                    <VirtualRows
+                      ids={ids}
+                      keptId={usedId}
+                      as="tbody"
+                      rowHeight={45}
+                      renderRow={(index, measureRef) => (
+                        <PlaylistTrackRow
+                          {...rowProps(index)}
+                          measureRef={measureRef}
+                        />
+                      )}
+                    />
                   </Table>
                 }
               />

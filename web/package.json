@@ -55,6 +55,7 @@
     "@jalez/react-flow-smart-edge": "^4.0.0",
     "@neondatabase/auth": "0.7.0-beta",
     "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-virtual": "^3.15.4",
     "@xyflow/react": "^13.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
