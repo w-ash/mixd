@@ -232,9 +232,9 @@ SPECS: list[dict[str, object]] = [
             "unified playlists, or pass a playlist_id for one playlist's detail "
             "and a page of its tracks (limit/offset). source='connector' with a "
             "connector name lists that service's playlists and whether each is "
-            "imported yet. accessible=false marks one that the user's account has "
-            "no access to any more: its name is only an id, and it can't be "
-            "imported."
+            "imported yet. accessible=false marks one that has not been seen in "
+            "the user's account, so its name is only an id. The user may still "
+            "have access: applying its assignment checks again."
         ),
         "input_schema": QUERY_PLAYLISTS_INPUT_SCHEMA,
         "dispatch": handle_query_playlists,

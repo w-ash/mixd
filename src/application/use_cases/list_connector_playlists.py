@@ -71,8 +71,9 @@ class ConnectorPlaylistView:
     is_public: bool
     import_status: ImportStatus
     current_assignments: list[ActiveAssignmentSummary] = field(factory=list)
-    # False when the account no longer shows the playlist. The view then has only
-    # the service's identifier and the assignments that the user can remove.
+    # False when the playlist has not been seen in the account. The view then has
+    # only the service's identifier and the user's assignments. Applying one asks
+    # the service again.
     accessible: bool = True
 
 

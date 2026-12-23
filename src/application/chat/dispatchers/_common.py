@@ -31,6 +31,7 @@ from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track import Track
 from src.domain.exceptions import (
     NotFoundError,
+    PlaylistAccessRefusedError,
     PlaylistTracksUnavailableError,
     ServiceUnavailableError,
     ToolExecutionError,
@@ -226,17 +227,21 @@ async def commit[TResult](
     definition a deploy tightened rules on) surfaces as a ``ToolExecutionError``
     the model can act on rather than a raw failure. Each call site supplies its
     own ``not_found`` sentence and ``invalid_prefix`` (the ``ValueError`` text is
-    appended as ``f"{invalid_prefix}: {e}"``). When a music service withholds the
-    data or does not answer, its own message is the reason.
+    appended as ``f"{invalid_prefix}: {e}"``). When a music service refuses or
+    withholds the data, or does not answer, its own message is the reason.
     """
     try:
         return await execute_use_case(factory, user_id=user_id)
+    except (
+        PlaylistAccessRefusedError,  # also a NotFoundError, so it comes first
+        PlaylistTracksUnavailableError,
+        ServiceUnavailableError,
+    ) as e:
+        raise ToolExecutionError(str(e)) from e
     except NotFoundError as e:
         raise ToolExecutionError(not_found) from e
     except ValueError as e:
         raise ToolExecutionError(f"{invalid_prefix}: {e}") from e
-    except (PlaylistTracksUnavailableError, ServiceUnavailableError) as e:
-        raise ToolExecutionError(str(e)) from e
 
 
 # --- entity projection ------------------------------------------------------

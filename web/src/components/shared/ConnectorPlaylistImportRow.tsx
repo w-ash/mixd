@@ -46,8 +46,9 @@ interface ConnectorPlaylistImportRowProps {
  * Re-apply and remove act on this playlist only, so their mutations live here
  * and their pending state is per-row.
  *
- * A playlist that the account has no access to any more is listed for its
- * assignments. Removing them is the only action that works on it.
+ * A playlist that Mixd has not seen in the account is listed for its
+ * assignments. Re-apply asks the service for it, which brings the row back if the
+ * account can still open it.
  */
 export function ConnectorPlaylistImportRow({
   playlist,
@@ -107,7 +108,7 @@ export function ConnectorPlaylistImportRow({
         ? `${assignment.action_value} removed from '${playlist.name}'`
         : `Rating removed from '${playlist.name}'`;
       const description = "Tags you've added directly in Mixd are untouched.";
-      // An assignment can only be made on a playlist that the account can open.
+      // An assignment can only be made on a playlist seen in the account.
       if (!playlist.accessible) {
         toasts.success(message, { description });
         return;
@@ -193,18 +194,16 @@ export function ConnectorPlaylistImportRow({
               <DropdownMenuItem onSelect={() => onAssign("rate", playlist)}>
                 {ratingAssignment ? "Update rating…" : "Rate tracks…"}
               </DropdownMenuItem>
-              {hasAssignments && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => reApply.mutate()}
-                    disabled={reApply.isPending}
-                  >
-                    Re-apply
-                  </DropdownMenuItem>
-                </>
-              )}
+              {hasAssignments && <DropdownMenuSeparator />}
             </>
+          )}
+          {hasAssignments && (
+            <DropdownMenuItem
+              onSelect={() => reApply.mutate()}
+              disabled={reApply.isPending}
+            >
+              Re-apply
+            </DropdownMenuItem>
           )}
           {tagAssignments.map((a) => (
             <DropdownMenuItem

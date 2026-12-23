@@ -20,8 +20,8 @@ interface ConnectorPlaylistSummaryProps {
  * On phones the name takes the full width and the status goes under it. "Not
  * imported" is the usual case, so there it is left to screen readers.
  *
- * A playlist that the account can't open has no facts to show and can't be
- * imported, so the row says that instead.
+ * A playlist that Mixd has not seen in the account has no facts to show and can't
+ * be picked, so the row says that instead.
  */
 export function ConnectorPlaylistSummary({
   playlist,

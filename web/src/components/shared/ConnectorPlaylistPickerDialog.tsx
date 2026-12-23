@@ -41,8 +41,8 @@ import { SearchInput } from "./SearchInput";
  * header checkbox still speaks only for the rows on screen. It resets on
  * close and emits via onConfirm.
  *
- * A playlist that the account has no access to any more can't be picked. Import
- * mode still lists it, so that the user can remove its assignments.
+ * A playlist that Mixd has not seen in the account can't be picked. Import mode
+ * still lists it, so that the user can re-apply or remove its assignments.
  */
 
 const STATUS_FILTERS = [

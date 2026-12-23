@@ -208,7 +208,7 @@ describe("ConnectorPlaylistImportRow", () => {
     );
   });
 
-  it("only removes assignments when the account has lost the playlist", async () => {
+  it("offers only re-apply and a final remove for a playlist not in the account", async () => {
     const deleted: string[] = [];
     server.use(
       http.delete("*/api/v1/playlist-assignments/:id", ({ params }) => {
@@ -227,6 +227,7 @@ describe("ConnectorPlaylistImportRow", () => {
 
     await openMenu();
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Re-apply",
       "Remove tag: mood:chill",
     ]);
     await userEvent.click(

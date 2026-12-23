@@ -94,8 +94,8 @@ class ConnectorPlaylistBrowseSchema(BaseModel):
     is_public: bool
     import_status: Literal["not_imported", "imported"]
     current_assignments: list[ActiveAssignmentSchema]
-    # False: the account no longer shows the playlist, and ``name`` is only the
-    # provider's identifier. The assignments are there to be removed.
+    # False: not seen in the user's account, and ``name`` is only the provider's
+    # identifier. Applying an assignment asks the provider again.
     accessible: bool
 
 

@@ -18,7 +18,11 @@ from src.application.chat.dispatchers._common import (
 )
 from src.domain.entities.pending_action import PendingAction
 from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import ServiceUnavailableError, ToolExecutionError
+from src.domain.exceptions import (
+    PlaylistAccessRefusedError,
+    ServiceUnavailableError,
+    ToolExecutionError,
+)
 
 
 def _action(description: str = "Delete tag 'gym'") -> PendingAction:
@@ -69,6 +73,20 @@ async def test_commit_tells_the_model_that_the_service_did_not_answer() -> None:
     with (
         patch("src.application.chat.dispatchers._common.execute_use_case", _fail),
         pytest.raises(ToolExecutionError, match="Spotify did not answer"),
+    ):
+        await commit(AsyncMock(), "alice", not_found="gone", invalid_prefix="bad")
+
+
+async def test_commit_says_that_a_refused_assignment_is_saved() -> None:
+    # A refusal is also a NotFoundError, but the target was found and saved.
+    async def _fail(_factory: object, *, user_id: str) -> None:
+        refusal = PlaylistAccessRefusedError("spotify", "sp1")
+        refusal.args = (f"The assignment is saved but not applied. {refusal}",)
+        raise refusal
+
+    with (
+        patch("src.application.chat.dispatchers._common.execute_use_case", _fail),
+        pytest.raises(ToolExecutionError, match="saved but not applied"),
     ):
         await commit(AsyncMock(), "alice", not_found="gone", invalid_prefix="bad")
 

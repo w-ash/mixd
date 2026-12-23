@@ -2,6 +2,7 @@ import { delay, HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConnectorPlaylistBrowseSchema } from "#/api/generated/model";
+import { Toaster } from "#/components/ui/sonner";
 import {
   makeConnectorMetadata,
   makeConnectorPlaylistBrowse,
@@ -288,6 +289,63 @@ describe("ConnectorPlaylistPickerDialog", () => {
     expect(onConfirm).toHaveBeenCalledWith([
       { id: "sp1", name: "Chill Vibes" },
     ]);
+  });
+
+  describe("Re-apply on a playlist that is not in the account", () => {
+    const ASSIGNED = {
+      current_assignments: [
+        {
+          assignment_id: "aaaaaaaa-0000-0000-0000-000000000001",
+          action_type: "add_tag" as const,
+          action_value: "mood:chill",
+        },
+      ],
+    };
+
+    const reApply = async () => {
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "More actions for Unavailable playlist",
+        }),
+      );
+      await userEvent.click(screen.getByRole("menuitem", { name: "Re-apply" }));
+    };
+
+    it("brings the playlist back when the service returns it", async () => {
+      mockList([{ ...LOST, ...ASSIGNED }]);
+      server.use(
+        http.post("*/api/v1/playlist-assignments/:id/apply", () => {
+          mockList([{ ...LOST, ...ASSIGNED, accessible: true, name: "Road" }]);
+          return HttpResponse.json({ tags_applied: 3, preferences_applied: 0 });
+        }),
+      );
+      setup();
+
+      await reApply();
+
+      expect(await screen.findByText("Road")).toBeInTheDocument();
+      expect(screen.queryByText("Not in your account")).not.toBeInTheDocument();
+    });
+
+    it("gives the reason and keeps the assignment when the service refuses", async () => {
+      const reason = "spotify playlist sp9 does not exist";
+      mockList([{ ...LOST, ...ASSIGNED }]);
+      server.use(
+        http.post("*/api/v1/playlist-assignments/:id/apply", () =>
+          HttpResponse.json(
+            { error: { code: "NOT_FOUND", message: reason } },
+            { status: 404 },
+          ),
+        ),
+      );
+      renderWithProviders(<Toaster />);
+      setup();
+
+      await reApply();
+
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+      expect(screen.getByText("mood:chill")).toBeInTheDocument();
+    });
   });
 
   it("shows empty-state when API returns no playlists", async () => {
