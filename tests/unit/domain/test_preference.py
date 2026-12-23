@@ -1,7 +1,7 @@
 """Tests for preference domain entities.
 
 Validates PREFERENCE_ORDER ranking, the intentional absence of a preferred_at
-default, and the shared preference-change conflict rule.
+default, the shared preference-change conflict rule, and the batch plan.
 """
 
 from datetime import UTC, datetime
@@ -13,6 +13,7 @@ from src.domain.entities.preference import (
     PREFERENCE_ORDER,
     PreferenceEvent,
     TrackPreference,
+    plan_preference_changes,
     resolve_preference_change,
 )
 
@@ -111,3 +112,50 @@ class TestResolvePreferenceChange:
     def test_same_source_downgrade_rejected(self) -> None:
         existing = self._pref("star", "service_import")
         assert resolve_preference_change(existing, "yah", "service_import") is False
+
+
+class TestPlanPreferenceChanges:
+    """The preferences to store and the events to log for a batch."""
+
+    def test_each_actual_change_has_one_event(self) -> None:
+        new, lowered, cleared, same, never_set = (uuid7() for _ in range(5))
+        formed = datetime(2024, 5, 1, tzinfo=UTC)
+        existing = {
+            track_id: TrackPreference(
+                user_id="u",
+                track_id=track_id,
+                state="star",
+                source="manual",
+                preferred_at=datetime(2020, 1, 1, tzinfo=UTC),
+            )
+            for track_id in (lowered, cleared, same)
+        }
+
+        # The tracks that change nothing come first: they must not end the batch.
+        to_set, events = plan_preference_changes(
+            {
+                never_set: (None, formed),
+                same: ("star", formed),
+                new: ("yah", formed),
+                lowered: ("nah", formed),
+                cleared: (None, formed),
+            },
+            existing,
+            user_id="u",
+            source="manual",
+        )
+
+        assert [
+            (p.user_id, p.track_id, p.state, p.source, p.preferred_at) for p in to_set
+        ] == [
+            ("u", new, "yah", "manual", formed),
+            ("u", lowered, "nah", "manual", formed),
+        ]
+        assert [
+            (e.user_id, e.track_id, e.old_state, e.new_state, e.source, e.preferred_at)
+            for e in events
+        ] == [
+            ("u", new, None, "yah", "manual", formed),
+            ("u", lowered, "star", "nah", "manual", formed),
+            ("u", cleared, "star", None, "manual", formed),
+        ]
