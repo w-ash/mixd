@@ -6,6 +6,19 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.1.6] — 2026-12-22
+
+**Your library stays yours, even when the code slips.** The database itself can now refuse to show or change another person's rows, and service playlists are shown only to the account that can open them. Nothing changes on deploy: enforcement starts when the maintainer creates the app's database role and sets two secrets ([steps](docs/deployment.md#database-roles)).
+
+- **Enforcement.** The app can connect as its own role, which the row-level security policies limit to one user. Migrations, maintenance scripts, and the few jobs that must see everyone keep the owner role, through one named path. Startup logs whether the policies apply.
+- **Service playlists.** The import picker and the assistant list only the playlists your own account has shown them. An assignment on a playlist outside your account asks the service again, and a refusal is reported and never clears the tags it added. Disconnecting or changing an account removes its playlists.
+- **Fixed.** The first import of a service playlist could fail on a duplicate link. Tracks that a service withholds were read as an empty playlist. Match reviews with a high weight were dropped, so more of them will appear. Merging tracks keeps their tags. Batch tagging refuses tracks that aren't yours. A workflow's Spotify step runs as the workflow's owner.
+- **Safer merges.** A track that someone else's history still points at can't be deleted by a merge.
+- **Upgrade.** Migrations 063 to 066 run with the deploy. The list of service playlists starts empty and fills the first time you open the picker or apply assignments.
+- **Under the hood.** The integration suite runs on the real migrations, as the app's role.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-1)
+
 ## [0.12.1.5] — 2026-12-22
 
 **Act on music where you see it.** Star, tag, or file a track from the Library without opening it, one track or a whole selection; shape a playlist by drag, keyboard, or menu; and take almost any of it back with Undo or Cmd/Ctrl+Z.
