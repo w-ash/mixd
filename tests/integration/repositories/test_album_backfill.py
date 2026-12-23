@@ -76,7 +76,34 @@ _TITLES = (
 )
 
 
+async def _seed_connector_album(
+    session: AsyncSession, title: str, *, connector: str = "spotify"
+) -> DBConnectorAlbum:
+    album = DBConnectorAlbum(
+        connector_name=connector,
+        connector_album_identifier=f"alb-{uuid7()}",
+        title=title,
+        raw_metadata={},
+    )
+    session.add(album)
+    await session.flush()
+    return album
+
+
 async def _seed_track(
+    session: AsyncSession,
+    album: str,
+    names: tuple[str, ...] = ("Radiohead",),
+    *,
+    user_id: str = TEST_USER_ID,
+    **track: Any,
+) -> UUID:
+    """A track alone on a service album of this title."""
+    edition = await _seed_connector_album(session, album)
+    return await _seed_linked_track(session, edition, *names, user_id=user_id, **track)
+
+
+async def _seed_unlinked_track(
     session: AsyncSession,
     album: str | None,
     names: tuple[str, ...] = ("Radiohead",),
@@ -173,25 +200,16 @@ class TestTheSqlAgreesWithTheDomain:
 
 
 class TestWhichTracksShareAnAlbum:
-    async def test_editions_by_one_artist_are_one_album(
-        self, db_session: AsyncSession
-    ) -> None:
-        # The service spells the artist two ways; the normalized name agrees.
-        plain = await _seed_track(
-            db_session, "Nevermind", ("Nirvana",), artist_normalized="nirvana"
-        )
-        remaster = await _seed_track(
-            db_session,
-            "NEVERMIND (Remastered)",
-            ("NIRVANA", "Butch Vig"),
-            artist_normalized="nirvana",
-        )
+    async def test_two_editions_are_two_albums(self, db_session: AsyncSession) -> None:
+        """No stored payload says that the second is not the single."""
+        plain = await _seed_track(db_session, "Nevermind", ("Nirvana",))
+        remaster = await _seed_track(db_session, "Nevermind (Remastered)", ("Nirvana",))
 
         await _backfill(db_session)
 
-        album = await _album_of(db_session, plain)
-        assert album is not None
-        assert await _album_of(db_session, remaster) == album
+        albums = [await _album_of(db_session, track) for track in (plain, remaster)]
+        assert [album and album[1] for album in albums] == ["Nevermind", "Nevermind"]
+        assert albums[0] != albums[1]
 
     async def test_one_title_by_two_artists_is_two_albums(
         self, db_session: AsyncSession
@@ -240,7 +258,6 @@ class TestWhichTracksShareAnAlbum:
     @pytest.mark.parametrize(
         ("album", "names"),
         [
-            (None, ("A",)),
             ("  ", ("A",)),
             ("\t", ("A",)),
             ("\u00a0", ("A",)),
@@ -248,7 +265,7 @@ class TestWhichTracksShareAnAlbum:
         ],
     )
     async def test_a_track_with_no_title_or_no_credit_gets_no_album(
-        self, db_session: AsyncSession, album: str | None, names: tuple[str, ...]
+        self, db_session: AsyncSession, album: str, names: tuple[str, ...]
     ) -> None:
         track = await _seed_track(db_session, album, names)
 
@@ -257,30 +274,18 @@ class TestWhichTracksShareAnAlbum:
         assert await _album_of(db_session, track) is None
 
 
-async def _seed_connector_album(
-    session: AsyncSession, title: str, *, connector: str = "spotify"
-) -> DBConnectorAlbum:
-    album = DBConnectorAlbum(
-        connector_name=connector,
-        connector_album_identifier=f"alb-{uuid7()}",
-        title=title,
-        raw_metadata={},
-    )
-    session.add(album)
-    await session.flush()
-    return album
-
-
 async def _seed_linked_track(
     session: AsyncSession,
     connector_album: DBConnectorAlbum,
-    artist: str,
-    *,
+    *artists: str,
     is_primary: bool = True,
+    user_id: str = TEST_USER_ID,
     **track: Any,
 ) -> UUID:
     """A track whose live mapping reaches a connector track on this album."""
-    track_id = await _seed_track(session, "Track's own album", (artist,), **track)
+    track_id = await _seed_unlinked_track(
+        session, "Track's own album", artists, user_id=user_id, **track
+    )
     connector_track = await seed_db_connector_track(
         session,
         connector_name=connector_album.connector_name,
@@ -288,7 +293,7 @@ async def _seed_linked_track(
     )
     session.add(
         DBTrackMapping(
-            user_id=TEST_USER_ID,
+            user_id=user_id,
             track_id=track_id,
             connector_track_id=connector_track.id,
             connector_name=connector_track.connector_name,
@@ -374,51 +379,55 @@ class TestOneServiceAlbumIsOneAlbum:
         assert second is not None
         assert first[0] != second[0]
 
-    async def test_a_track_with_no_service_album_joins_the_edition_it_names(
-        self, db_session: AsyncSession
-    ) -> None:
-        edition = await _seed_connector_album(db_session, "Kid A (Remastered)")
+    async def test_a_name_alone_is_no_album(self, db_session: AsyncSession) -> None:
+        """Nor is a second id, which can be of a compilation."""
+        edition = await _seed_connector_album(db_session, "Kid A")
         linked = await _seed_linked_track(db_session, edition, "Radiohead")
-        unlinked = await _seed_track(db_session, "Kid A")
-
-        await _backfill(db_session)
-
-        album = await _album_of(db_session, linked)
-        assert album is not None
-        assert await _album_of(db_session, unlinked) == album
-
-    async def test_only_the_primary_mapping_places_a_track(
-        self, db_session: AsyncSession
-    ) -> None:
-        """A second id can sit on a compilation the track is not filed under."""
+        named = await _seed_unlinked_track(db_session, "Kid A")
         compilation = await _seed_connector_album(db_session, "Best Of")
-        track = await _seed_linked_track(
+        aside = await _seed_linked_track(
             db_session, compilation, "Radiohead", is_primary=False
         )
 
         await _backfill(db_session)
 
-        album = await _album_of(db_session, track)
-        assert album is not None
-        assert album[1] == "Track's own album"
-        assert await _mappings(db_session, album[0]) == set()
+        assert await _album_of(db_session, linked) is not None
+        assert await _album_of(db_session, named) is None
+        assert await _album_of(db_session, aside) is None
 
-
-class TestAlbumMappings:
-    async def test_each_edition_is_mapped_and_the_larger_one_is_primary(
+    async def test_a_matched_musicbrainz_release_is_no_album(
         self, db_session: AsyncSession
     ) -> None:
-        deluxe = await _seed_connector_album(db_session, "Kid A (Deluxe)")
-        plain = await _seed_connector_album(db_session, "Kid A")
-        apple = await _seed_connector_album(db_session, "Kid A", connector="apple")
-        for edition in (deluxe, plain, plain, apple):
-            track = await _seed_linked_track(db_session, edition, "Radiohead")
+        """It is one of the releases that the recording is on."""
+        release = await _seed_connector_album(
+            db_session, "Now 45", connector="musicbrainz"
+        )
+        track = await _seed_linked_track(db_session, release, "Radiohead")
 
         await _backfill(db_session)
 
-        album = await _album_of(db_session, track)
-        assert album is not None
-        assert await _mappings(db_session, album[0]) == {
+        assert await _album_of(db_session, track) is None
+
+
+class TestAlbumMappings:
+    async def test_the_larger_edition_of_an_album_is_primary(
+        self, db_session: AsyncSession
+    ) -> None:
+        """Their tracks are on one album already, which is what joins them."""
+        deluxe = await _seed_connector_album(db_session, "Kid A (Deluxe)")
+        plain = await _seed_connector_album(db_session, "Kid A")
+        apple = await _seed_connector_album(db_session, "Kid A", connector="apple")
+        album = DBAlbum(user_id=TEST_USER_ID, title="Kid A")
+        db_session.add(album)
+        await db_session.flush()
+        for edition in (deluxe, plain, plain, apple):
+            await _seed_linked_track(
+                db_session, edition, "Radiohead", album_id=album.id
+            )
+
+        await _backfill(db_session)
+
+        assert await _mappings(db_session, album.id) == {
             (plain.id, "spotify", True),
             (deluxe.id, "spotify", False),
             (apple.id, "apple", True),
@@ -489,9 +498,10 @@ class TestAlbumCredits:
             ),
             {"id": artist_id, "user": TEST_USER_ID},
         )
-        track = await _seed_track(db_session, "Swim", ("Caribou", "Koushik"))
-        await _seed_track(db_session, "Swim", ("Caribou",), artist_id=artist_id)
-        await _seed_track(db_session, "Swim", ("Caribou",))
+        edition = await _seed_connector_album(db_session, "Swim")
+        track = await _seed_linked_track(db_session, edition, "Caribou", "Koushik")
+        await _seed_linked_track(db_session, edition, "Caribou", artist_id=artist_id)
+        await _seed_linked_track(db_session, edition, "Caribou")
 
         await _backfill(db_session)
 
@@ -520,7 +530,8 @@ class TestRerun:
         self, db_session: AsyncSession
     ) -> None:
         relinked = await _seed_track(db_session, "Kid A")
-        placed = await _seed_track(db_session, "Amnesiac")
+        edition = await _seed_connector_album(db_session, "Amnesiac")
+        placed = await _seed_linked_track(db_session, edition, "Radiohead")
         await _backfill(db_session)
         amnesiac = await _album_of(db_session, placed)
         assert amnesiac is not None
@@ -533,7 +544,7 @@ class TestRerun:
             sa.text("UPDATE albums SET title = 'Amnesiac!' WHERE id = :id"),
             {"id": amnesiac[0]},
         )
-        new = await _seed_track(db_session, "Amnesiac (Special Edition)")
+        new = await _seed_linked_track(db_session, edition, "Radiohead")
 
         await _backfill(db_session)
 

@@ -1,19 +1,22 @@
-"""One library, put on albums three ways: imported, backfilled, and placed by a run.
+"""Which albums join: on an import, in the SQL of migration 068, and in a run.
 
-An import decides in Python, and migration 068 in SQL. The enrichment run gives
-stored rows to the import's code. The awkward titles below must come out alike.
+The pairs are the domain rule's own table. An import must decide them as the
+rule does, through real rows. The SQL and the run read what an older release
+stored, which never says what is an album and what is a single: both must keep
+every pair apart.
 """
 
-from collections.abc import Sequence
-from itertools import starmap
-from typing import Final
 from uuid import UUID, uuid7
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.track_resolution import TrackResolutionService
-from src.application.use_cases._shared.album_placement import place_library_tracks
+from src.application.use_cases._shared.album_placement import (
+    place_library_tracks,
+    place_library_tracks_by_name,
+)
 from src.application.use_cases.relink_connector_track import (
     RelinkConnectorTrackCommand,
     RelinkConnectorTrackUseCase,
@@ -22,126 +25,45 @@ from src.application.use_cases.unlink_connector_track import (
     UnlinkConnectorTrackCommand,
     UnlinkConnectorTrackUseCase,
 )
-from src.domain.entities import ConnectorTrack
+from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
 from src.infrastructure.persistence.database.backfills import (
     backfill_albums_sql,
     backfill_connector_albums_sql,
     backfill_connector_track_albums_sql,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, make_connector_track
+from tests.fixtures import TEST_USER_ID
+from tests.fixtures.album_pairs import ALBUM_PAIRS, Edition, Pair
 from tests.fixtures.tenants import as_owner
 
-# (artist, service album id, album title, stated format, track titles). No id is
-# a track that only names its album.
-_LIBRARY: Final[Sequence[tuple[str, str | None, str, str | None, str]]] = (
-    # Editions of one album, and a track that names it.
-    ("Radiohead", "okc", "OK Computer", None, "Airbag"),
-    ("Radiohead", "okc-deluxe", "OK Computer (Deluxe Edition)", None, "Lull"),
-    ("Radiohead", "okc-2017", "ok computer - Remastered 2017", "album", "Lucky"),
-    ("Radiohead", None, "OK Computer", None, "Electioneering"),
-    ("Sigur R\u00f3s", "ab", "\u00c1g\u00e6tis byrjun", None, "Starálfur"),
-    (
-        "Sigur R\u00f3s",
-        "ab-2",
-        "\u00c1G\u00c6TIS BYRJUN (Remaster)",
-        None,
-        "Olsen Olsen",
-    ),
-    # The LP and its single, and a track that can mean either.
-    ("Caribou", "swim", "Swim", "album", "Kaili"),
-    ("Caribou", "swim-single", "Swim", "single", "Leave House"),
-    ("Caribou", None, "Swim", None, "Bowls"),
-    # Two services that do not say, and one has only the title track.
-    ("Blur", "parklife", "Parklife", None, "Girls & Boys"),
-    ("Blur", "parklife-2", "Parklife", None, "Parklife (Edit)"),
-    ("Blur", "parklife-3", "Parklife (Special Edition)", "album", "Parklife"),
-    ("Blur", None, "Parklife", None, "End of a Century"),
-    # Named after the artist.
-    ("Weezer", "blue", "Weezer", "album", "Buddy Holly"),
-    ("Weezer", "green", "Weezer", "album", "Hash Pipe"),
-    ("The Beatles", "white", "The Beatles", None, "Blackbird"),
-    (
-        "The Beatles",
-        "white-2018",
-        "The Beatles (2018 Mix / Super Deluxe)",
-        None,
-        "Piggies",
-    ),
-    # Titles that artists use again.
-    ("Queen", "gh1", "Greatest Hits", None, "Bohemian Rhapsody"),
-    ("Queen", "gh2", "Greatest Hits (Remastered)", None, "Radio Ga Ga"),
-    ("Erykah Badu", "live1", "Live", None, "Tyrone"),
-    ("Erykah Badu", "live2", "Live", None, "Rimshot"),
-    ("Aphex Twin", "comp1", "Classics", "compilation", "Digeridoo"),
-    ("Aphex Twin", "comp2", "Classics", "compilation", "Flaphead"),
-    # A re-recording and its own edition; a concert and the studio album.
-    ("Taylor Swift", "1989", "1989 (Deluxe)", "album", "Style"),
-    ("Taylor Swift", "1989tv", "1989 (Taylor's Version)", "album", "Clean"),
-    ("Taylor Swift", "1989tvd", "1989 (Taylor's Version) [Deluxe]", "album", "Slut!"),
-    ("The Who", "leeds", "Leeds", None, "Tattoo"),
-    ("The Who", "leeds-live", "Leeds (Live / Remastered)", None, "Fortune Teller"),
-    # Various artists: two of each, so that nobody has most of the tracks.
-    ("Beck", "now45", "Now 45", None, "Loser"),
-    ("Feist", "now45", "Now 45", None, "Mushaboom"),
-    ("Moby", "now45-us", "Now 45", None, "Porcelain"),
-    ("Tycho", "now45-us", "Now 45", None, "Awake"),
-)
 
-_ALBUMS: Final = {
-    frozenset(tracks)
-    for tracks in (
-        ("Airbag", "Lull", "Lucky", "Electioneering"),
-        ("Starálfur", "Olsen Olsen"),
-        ("Kaili",),
-        ("Leave House",),
-        ("Girls & Boys", "Parklife"),
-        ("Parklife (Edit)",),
-        ("Buddy Holly",),
-        ("Hash Pipe",),
-        ("Blackbird",),
-        ("Piggies",),
-        ("Bohemian Rhapsody",),
-        ("Radio Ga Ga",),
-        ("Tyrone",),
-        ("Rimshot",),
-        ("Digeridoo",),
-        ("Flaphead",),
-        ("Style",),
-        ("Clean", "Slut!"),
-        ("Tattoo",),
-        ("Fortune Teller",),
-        ("Loser", "Mushaboom"),
-        ("Porcelain", "Awake"),
+def _payload(track: str, edition: Edition, album_id: str | None) -> ConnectorTrack:
+    """One track of a service album; without an id it only names the album."""
+    credits = tuple(
+        ConnectorArtistCredit(credited_name=name, connector_artist_identifier=own_id)
+        for name, own_id in zip(edition.artists, edition.ids(), strict=True)
     )
-}
-_UNPLACED: Final = {"Bowls", "End of a Century"}
-
-
-def _payload(
-    artist: str,
-    album_id: str | None,
-    album: str,
-    album_type: str | None,
-    title: str,
-    *,
-    connector: str = "spotify",
-    run: str = "",
-) -> ConnectorTrack:
-    return make_connector_track(
-        f"trk-{uuid7()}",
-        connector,
-        title=title,
-        artist=artist,
-        connector_artist_identifier=f"ar-{artist}{run}",
-        album=album,
-        album_identifier=f"{album_id}{run}" if album_id else None,
-        album_metadata={"album_type": album_type} if album_type else {},
-        # What a release before albums stored.
-        raw_metadata={"album": {"id": f"{album_id}{run}", "name": album}}
+    return ConnectorTrack(
+        connector_name=edition.service,
+        connector_track_identifier=f"trk-{uuid7()}",
+        title=track,
+        artists=credits,
+        album=edition.title,
+        album_identifier=album_id,
+        album_artists=credits if edition.states_credit and album_id else (),
+        album_metadata=edition.metadata() if album_id else {},
+        # What an older release stored: the album's id and title, and no format.
+        raw_metadata={"album": {"id": album_id, "name": edition.title}}
         if album_id
         else {},
     )
+
+
+_OKC = Edition("OK Computer")
+
+
+def _lastfm(track: str, title: str = "OK Computer") -> ConnectorTrack:
+    return _payload(track, Edition(title, service="lastfm"), None)
 
 
 async def _import(session: AsyncSession, *payloads: ConnectorTrack) -> None:
@@ -170,69 +92,91 @@ async def _shelves(session: AsyncSession) -> tuple[set[frozenset[str]], set[str]
 
 
 async def _forget_albums(session: AsyncSession) -> None:
-    """Leave the rows as a release before albums does, payload formats aside."""
+    """Leave the rows as a release before albums does: no service album, no format."""
     async with as_owner(session):
         for statement in (
             "UPDATE tracks SET album_id = NULL",
-            "UPDATE connector_tracks SET connector_album_id = NULL",
             "DELETE FROM albums",
+            "DELETE FROM connector_albums",
         ):
             _ = await session.execute(sa.text(statement))
     session.expire_all()
 
 
-async def test_an_import_the_backfill_and_a_run_agree(db_session: AsyncSession):
-    await _import(db_session, *starmap(_payload, _LIBRARY))
-    imported = await _shelves(db_session)
-
-    await _forget_albums(db_session)
-    async with as_owner(db_session):
+async def _backfill(session: AsyncSession) -> None:
+    async with as_owner(session):
         every_row = {"connector_track_ids": None}
         for statement in (
             backfill_connector_albums_sql(),
             backfill_connector_track_albums_sql(),
         ):
-            _ = await db_session.execute(sa.text(statement), every_row)
-        _ = await db_session.execute(sa.text(backfill_albums_sql()))
-    backfilled = await _shelves(db_session)
+            _ = await session.execute(sa.text(statement), every_row)
+        _ = await session.execute(sa.text(backfill_albums_sql()))
+    session.expire_all()
+
+
+_TOGETHER = ({frozenset({"One", "Other"})}, set())
+_APART = ({frozenset({"One"}), frozenset({"Other"})}, set())
+
+
+@pytest.mark.parametrize("pair", ALBUM_PAIRS, ids=lambda pair: pair.id)
+async def test_a_pair_joins_on_an_import_and_never_without_a_format(
+    db_session: AsyncSession, pair: Pair
+):
+    await _import(db_session, _payload("One", pair.one, "al-one"))
+    await _import(db_session, _payload("Other", pair.other, "al-other"))
+
+    assert await _shelves(db_session) == (_TOGETHER if pair.joins else _APART)
+
+    await _forget_albums(db_session)
+    await _backfill(db_session)
+
+    assert await _shelves(db_session) == _APART
+
+    await _forget_albums(db_session)
+    _ = await place_library_tracks(get_unit_of_work(db_session), user_id=TEST_USER_ID)
+
+    assert await _shelves(db_session) == _APART
+
+
+async def test_the_backfill_and_a_run_place_the_same_tracks(db_session: AsyncSession):
+    await _import(
+        db_session,
+        _payload("Airbag", _OKC, "okc"),
+        _payload("Lucky", _OKC, "okc"),
+        _payload("Loser", Edition("Now 45", ("Beck",)), "now"),
+        _payload("Mushaboom", Edition("Now 45", ("Feist",)), "now"),
+        _payload("Idioteque", Edition("Kid A"), None),
+    )
+    expected = (
+        {frozenset({"Airbag", "Lucky"}), frozenset({"Loser", "Mushaboom"})},
+        # Nothing but a name puts it on an album.
+        {"Idioteque"},
+    )
+    await _forget_albums(db_session)
+    await _backfill(db_session)
+    assert await _shelves(db_session) == expected
 
     await _forget_albums(db_session)
     uow = get_unit_of_work(db_session)
-    placed = await place_library_tracks(uow, user_id=TEST_USER_ID)
-    by_a_run = await _shelves(db_session)
 
-    assert imported == (_ALBUMS, _UNPLACED)
-    assert backfilled == imported
-    assert by_a_run == imported
-    assert placed == len(_LIBRARY) - len(_UNPLACED)
+    assert await place_library_tracks(uow, user_id=TEST_USER_ID) == 4
+    assert await _shelves(db_session) == expected
     # Nothing is left to do.
     assert await place_library_tracks(uow, user_id=TEST_USER_ID) == 0
+    assert await place_library_tracks_by_name(uow, user_id=TEST_USER_ID) == 0
 
 
 class TestOneAlbumPage:
     """The story: Spotify, its deluxe edition, Tidal, and Last.fm."""
 
     async def test_every_service_leads_to_one_album(self, db_session: AsyncSession):
-        run = f"-{uuid7()}"
-        for payload in (
-            _payload("Radiohead", "sp", "OK Computer", "album", "Airbag", run=run),
-            _payload(
-                "Radiohead", "sp-d", "OK Computer (Deluxe)", "album", "Lull", run=run
-            ),
-            _payload(
-                "Radiohead",
-                "td",
-                "OK Computer",
-                "album",
-                "Lucky",
-                connector="tidal",
-                run=run,
-            ),
-            _payload(
-                "Radiohead", None, "OK Computer", None, "Let Down", connector="lastfm"
-            ),
-        ):
-            await _import(db_session, payload)
+        deluxe = Edition("OK Computer (Deluxe Edition)", released="2009")
+        tidal = Edition("OK Computer", service="tidal", states_credit=False)
+        await _import(db_session, _payload("Airbag", _OKC, "sp"))
+        await _import(db_session, _payload("Lull", deluxe, "sp-deluxe"))
+        await _import(db_session, _payload("Lucky", tidal, "td"))
+        await _import(db_session, _lastfm("Let Down"))
 
         assert await _shelves(db_session) == (
             {frozenset({"Airbag", "Lull", "Lucky", "Let Down"})},
@@ -251,22 +195,15 @@ class TestOneAlbumPage:
         ]
 
     async def test_a_name_alone_mints_no_album(self, db_session: AsyncSession):
-        await _import(
-            db_session,
-            _payload(
-                "Radiohead", None, "OK Computer", None, "Let Down", connector="lastfm"
-            ),
-        )
+        await _import(db_session, _lastfm("Let Down"))
         uow = get_unit_of_work(db_session)
-        assert await place_library_tracks(uow, user_id=TEST_USER_ID) == 0
+        assert await place_library_tracks_by_name(uow, user_id=TEST_USER_ID) == 0
 
         assert await _shelves(db_session) == (set(), {"Let Down"})
 
         # The album comes later, and the next run finds the track.
-        await _import(
-            db_session, _payload("Radiohead", "sp", "OK Computer", "album", "Airbag")
-        )
-        assert await place_library_tracks(uow, user_id=TEST_USER_ID) == 1
+        await _import(db_session, _payload("Airbag", _OKC, "sp"))
+        assert await place_library_tracks_by_name(uow, user_id=TEST_USER_ID) == 1
         assert await _shelves(db_session) == (
             {frozenset({"Airbag", "Let Down"})},
             set(),
@@ -284,25 +221,22 @@ class TestAMappingThatMoves:
         return found
 
     async def _library(self, session: AsyncSession) -> tuple[UUID, UUID, UUID]:
-        """Two tracks on one album, and one on none: a mapping and both tracks."""
+        """Two tracks on one album, and one on none: a mapping and both tracks.
+
+        A track takes its album name from the record that made it. After that
+        record leaves, the name would lead back to the same album.
+        """
         await _import(
             session,
-            _payload("Radiohead", "okc", "OK Computer", "album", "Airbag"),
-            _payload("Radiohead", "okc", "OK Computer", "album", "Lucky"),
+            _payload("Airbag", _OKC, "okc"),
+            _payload("Lucky", _OKC, "okc"),
         )
-        await _import(
-            session,
-            _payload("Radiohead", None, "Kid A", None, "Idioteque", connector="lastfm"),
-        )
+        await _import(session, _lastfm("Idioteque", "Kid A"))
         assert await _shelves(session) == (
             {frozenset({"Airbag", "Lucky"})},
             {"Idioteque"},
         )
         holder = await self._track(session, "Airbag")
-        # So that only the service record says which album it is on.
-        _ = await session.execute(
-            sa.text("UPDATE tracks SET album = NULL WHERE id = :id"), {"id": holder}
-        )
         mapping = await session.scalar(
             sa.text("SELECT id FROM track_mappings WHERE track_id = :id"),
             {"id": holder},
@@ -323,10 +257,13 @@ class TestAMappingThatMoves:
             get_unit_of_work(db_session),
         )
 
-        assert await _shelves(db_session) == (
-            {frozenset({"Lucky", "Idioteque"})},
-            {"Airbag"},
+        expected = ({frozenset({"Lucky", "Idioteque"})}, {"Airbag"})
+        assert await _shelves(db_session) == expected
+        # Nor does the next run put it back.
+        _ = await place_library_tracks_by_name(
+            get_unit_of_work(db_session), user_id=TEST_USER_ID
         )
+        assert await _shelves(db_session) == expected
 
     async def test_an_unlink_gives_the_album_to_the_new_track(
         self, db_session: AsyncSession
@@ -355,10 +292,8 @@ class TestAMappingThatMoves:
         self, db_session: AsyncSession
     ):
         mapping, holder, target = await self._library(db_session)
-        tidal = _payload(
-            "Radiohead", "td", "OK Computer", "album", "No Surprises", connector="tidal"
-        )
-        await _import(db_session, tidal)
+        tidal = Edition("OK Computer", service="tidal", states_credit=False)
+        await _import(db_session, _payload("No Surprises", tidal, "td"))
         _ = await db_session.execute(
             sa.text(
                 "UPDATE track_mappings SET track_id = :holder "
@@ -382,3 +317,32 @@ class TestAMappingThatMoves:
             {frozenset({"Airbag", "Lucky", "Idioteque", "No Surprises"})},
             set(),
         )
+
+    async def test_a_name_that_another_service_gives_too_keeps_the_track(
+        self, db_session: AsyncSession
+    ):
+        mapping, holder, target = await self._library(db_session)
+        await _import(db_session, _lastfm("Airbag (Last.fm)"))
+        _ = await db_session.execute(
+            sa.text(
+                "UPDATE track_mappings SET track_id = :holder WHERE track_id = "
+                "(SELECT id FROM tracks WHERE title = 'Airbag (Last.fm)')"
+            ),
+            {"holder": holder},
+        )
+        db_session.expire_all()
+
+        _ = await RelinkConnectorTrackUseCase().execute(
+            RelinkConnectorTrackCommand(
+                user_id=TEST_USER_ID,
+                mapping_id=mapping,
+                new_track_id=target,
+                current_track_id=holder,
+            ),
+            get_unit_of_work(db_session),
+        )
+
+        shelves, _ = await _shelves(db_session)
+        assert shelves == {
+            frozenset({"Airbag", "Airbag (Last.fm)", "Lucky", "Idioteque"})
+        }

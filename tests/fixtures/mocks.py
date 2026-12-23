@@ -349,7 +349,7 @@ def _every_row_is_there(repo: NonCallableMagicMock) -> None:
 def make_mock_album_placement_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`AlbumPlacementRepositoryProtocol`."""
     repo = protocol_mock(AlbumPlacementRepositoryProtocol)
-    for method in ("link_stored_albums", "place_by_name", "release_unsupported_tracks"):
+    for method in ("link_stored_albums", "place_by_name"):
         getattr(repo, method).return_value = overrides.pop(method, 0)
     for method in (
         "list_unplaced_tracks",

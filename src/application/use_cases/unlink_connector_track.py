@@ -51,6 +51,9 @@ class UnlinkConnectorTrackUseCase:
         async with uow:
             connector_repo = uow.get_connector_repository()
             track_repo = uow.get_track_repository()
+            # Before any row: an import holds this lock while it writes tracks
+            # and albums, and so does this.
+            await track_repo.acquire_ingest_lock(command.user_id)
 
             # 1. Fetch and validate mapping (existence + URL tamper guard)
             mapping = await require_owned_mapping(
@@ -94,6 +97,7 @@ class UnlinkConnectorTrackUseCase:
                 uow,
                 from_track=old_track_id,
                 to_track=orphan_track_id,
+                record_id=mapping.connector_track_id,
                 user_id=command.user_id,
             )
 

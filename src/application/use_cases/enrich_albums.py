@@ -6,7 +6,8 @@ the slow half. ``enrichment_run`` owns the loop. This module supplies the album
 recipe.
 
 **Place.** A run starts with the user's tracks that are on no album. It mints
-and joins albums for them as an import does, so a run alone completes a library.
+albums for them as an import does, so a run alone completes a library. It ends
+with the tracks that only name an album, when more albums can be told by name.
 
 **Correct.** An album credited by a guess, from the user's own tracks on it,
 takes the credit that its primary edition states. That comes before the search,
@@ -27,9 +28,10 @@ it looked at, whatever it found, so each run takes the next albums in line. An
 album that MusicBrainz or Spotify did not answer for gets an earlier mark, which
 makes it due again a day later.
 
-**Join.** Two of the user's albums on one release group become one: the one that
-the user has had for longest. An album that a service calls a single stays apart
-from the LP with its title. Both keep the identity, and only the first maps it.
+**Join.** Two of the user's albums on one release group become the one that the
+user has had for longest, if their own tracks prove the group or nothing speaks
+against it: see ``joined_by_release_group``. Those that stay apart keep the
+identity, and only the first maps it.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence, Set as AbstractSet
@@ -40,7 +42,10 @@ from uuid import UUID
 from attrs import define, field
 
 from src.application.connector_protocols import AlbumPayloadConnector
-from src.application.use_cases._shared.album_placement import place_library_tracks
+from src.application.use_cases._shared.album_placement import (
+    place_library_tracks,
+    place_library_tracks_by_name,
+)
 from src.application.use_cases._shared.connector_resolver import (
     resolve_album_payload_connector,
 )
@@ -144,6 +149,10 @@ class EnrichAlbumsUseCase:
                 dry_run=command.dry_run,
                 progress_emitter=progress_emitter,
             )
+            if not command.dry_run:
+                placed += await place_library_tracks_by_name(
+                    uow, user_id=command.user_id
+                )
         for key, count, label in (
             ("tracks_on_albums", placed, "Tracks Put on Albums"),
             ("editions_read", recipe.editions_read, "Spotify Editions Read"),

@@ -9,7 +9,8 @@ No provider call is awaited between a window's first write and its commit. The
 answers of a window are all held in memory, then written and committed
 together, so the run locks no row while it waits on MusicBrainz. An
 interruption loses only the current window, and those entities are still due on
-the next run. A window that the database refuses is rolled back alone, reported,
+the next run. So are those of a window that waited too long for another
+transaction. A window that the database refuses is rolled back alone, reported,
 and sent to the back of the queue. The recipe is told which entities a service
 outage left unanswered, and decides when they are due again.
 
@@ -515,7 +516,10 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             self._record_issue(subject, reason)
 
     async def _skip(self, window: _Window[Entity, Lookup], error: Exception) -> None:
-        """Report a window that was not written, and let later runs pass it."""
+        """Report a window that was not written, and let later runs pass it.
+
+        Contention says nothing about the rows, so such a window stays due.
+        """
         kind = self.recipe.kind
         entity_ids = window.entity_ids
         logger.error(
@@ -528,6 +532,8 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             f"{len(entity_ids)} {kind}s",
             f"not written: {type(error).__name__}: {error}",
         )
+        if is_transient_contention(error):
+            return
         try:
             async with self.uow.savepoint():
                 await self.recipe.mark_visited(

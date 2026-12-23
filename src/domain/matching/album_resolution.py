@@ -6,26 +6,28 @@ remix album is a different work. The rule errs toward two albums: a wrong split
 can be joined later by its release group, and a wrong merge cannot be undone.
 
 **Joining by name.** An import mints an album from the service's own album id
-and never from a title. A second service album joins the first when both have
-one name, which is the title without its edition and the primary credit, and
-:func:`joins_by_name` allows it for both. It refuses what often shares a name
-with another work: singles and EPs, self-titled albums, collections, and albums
-with no single artist. Those stay apart until MusicBrainz says otherwise.
+and never from a title. A second service album joins the first only when both
+have one name (the title without its edition, and the whole credit),
+:func:`joins_by_name` allows it for both, and nothing says that they are two
+works. A wrong join deletes an album and cannot be undone, and a duplicate can
+be joined later, so every doubt keeps them apart.
 
-Migration 068 carries a frozen SQL copy of :func:`strip_edition_qualifiers` and
-:func:`joins_by_name` in ``persistence/database/backfills.py``.
-``tests/integration/repositories/test_album_backfill.py`` and
-``tests/integration/services/test_album_joins.py`` pin the copies to them.
+Migration 068 joins nothing: the payloads it reads do not say what is an album
+and what is a single. It carries a frozen SQL copy of
+:func:`strip_edition_qualifiers` in ``persistence/database/backfills.py``, and
+``tests/integration/repositories/test_album_backfill.py`` pins the two to each
+other.
 
 **MusicBrainz.** A release group is an album's only when the title without its
 edition and the primary credit are both equal. No identity is better than a
-wrong one. Two albums on one release group are one album, unless a service
-calls just one of them a single: see :func:`joined_by_release_group`.
+wrong one. A release group that a name search found is no more than a name, so
+two albums on one join by the same rule: see :func:`joined_by_release_group`.
 """
 
 from collections import Counter, defaultdict
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from datetime import datetime
+from itertools import combinations, starmap
 import re
 from typing import Final, override
 from uuid import UUID
@@ -125,19 +127,28 @@ def _comparable(text: str) -> str:
 class AlbumDescription:
     """An album as the identity question sees it.
 
-    ``artists`` is empty when the album has no single artist. ``formats`` is
-    what MusicBrainz and the services call the album ("album", "single", "ep",
-    "compilation"), and is empty when none of them says. ``versions`` are its
-    MusicBrainz secondary types. ``only_title_track`` is set when each of the
-    user's tracks on it is named after it.
+    ``artists`` is empty when the album has no single artist. The rest is what
+    :func:`joins_by_name` and :func:`_are_two_works` weigh, and each is empty when
+    it is not known:
+
+    - ``credit``: every credited name, comparable. ``artists`` can be a guess
+      from the user's tracks. This is not.
+    - ``formats``: what the services call the album ("album", "single"), and
+      MusicBrainz after them.
+    - ``versions``: the MusicBrainz secondary types.
+    - ``plain_years``: the release years of the editions that do not say in
+      their title that they are one.
+    - ``artist_ids``: the primary artist, as pairs of a service and its id.
     """
 
     title: str
     artists: tuple[ArtistCredit, ...] = ()
+    credit: tuple[str, ...] = ()
     formats: frozenset[str] = frozenset()
     versions: frozenset[str] = frozenset()
     release_group: str | None = None
-    only_title_track: bool = False
+    plain_years: frozenset[int] = frozenset()
+    artist_ids: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def primary_artist(self) -> str | None:
@@ -146,13 +157,16 @@ class AlbumDescription:
 
 
 def describe_album(album: Album) -> AlbumDescription:
-    """A canonical album, as the identity question sees it."""
-    return AlbumDescription(
-        title=album.title,
-        artists=album.artists,
-        formats=frozenset({album.album_type} if album.album_type else ()),
-        versions=album.secondary_types,
-        release_group=album.release_group_mbid,
+    """A canonical album, as MusicBrainz is asked about it."""
+    return AlbumDescription(title=album.title, artists=album.artists)
+
+
+def _plain_years(records: Iterable[ConnectorAlbum]) -> frozenset[int]:
+    return frozenset(
+        year
+        for record in records
+        if (year := record.release_year) is not None
+        and strip_edition_qualifiers(record.title) == " ".join(record.title.split())
     )
 
 
@@ -160,24 +174,53 @@ def describe_album(album: Album) -> AlbumDescription:
 class ShelvedAlbum:
     """An album that a user has, with what the services and its tracks say of it.
 
-    ``service_formats`` is what the services call its editions, MusicBrainz
-    aside. ``tracks`` counts the user's tracks on it.
+    ``editions`` are the service albums mapped to it, MusicBrainz aside.
+    ``line_up`` is the credit that all of the user's tracks on it have, and empty
+    when they differ. ``track_artist_ids`` are the services' ids of its tracks'
+    primary artists. ``on_its_release`` is set when several of its tracks are
+    stored on a MusicBrainz release of its release group: that is proof, where
+    the hit of a name search is only a name.
     """
 
     album: Album
     created_at: datetime
     tracks: int
-    service_formats: frozenset[str]
-    only_title_track: bool
+    editions: tuple[ConnectorAlbum, ...] = ()
+    line_up: tuple[str, ...] = ()
+    track_artist_ids: frozenset[tuple[str, str]] = frozenset()
+    on_its_release: bool = False
+
+    @property
+    def service_formats(self) -> frozenset[str]:
+        """What the services call its editions."""
+        return frozenset(e.format for e in self.editions if e.format)
 
     @property
     def description(self) -> AlbumDescription:
         """The album, as the identity question sees it."""
-        described = describe_album(self.album)
-        return evolve(
-            described,
-            formats=described.formats | self.service_formats,
-            only_title_track=self.only_title_track,
+        stated = [edition for edition in self.editions if edition.artists]
+        names = (
+            [credit.credited_name for credit in self.album.artists]
+            if stated
+            else self.line_up
+        )
+        formats = self.service_formats
+        if formats and self.album.album_type:
+            formats |= {self.album.album_type}
+        return AlbumDescription(
+            title=self.album.title,
+            artists=self.album.artists,
+            credit=_whole_credit(names),
+            formats=formats,
+            versions=self.album.secondary_types,
+            release_group=self.album.release_group_mbid,
+            plain_years=_plain_years(self.editions),
+            artist_ids=frozenset(
+                (edition.connector_name, identifier)
+                for edition in stated
+                if (identifier := edition.artists[0].connector_artist_identifier)
+            )
+            or self.track_artist_ids,
         )
 
 
@@ -186,61 +229,88 @@ class ShelvedAlbum:
 # ---------------------------------------------------------------------------
 
 
-type AlbumName = tuple[str, str]
-"""The title without its edition, and the primary credit, both comparable."""
+type AlbumName = tuple[str, tuple[str, ...]]
+"""The title without its edition, and the whole credit, both comparable."""
 
-# Titles that one artist gives to more than one work.
+# Titles that one artist gives to more than one work. The list cannot be
+# complete: it only saves a duplicate from resting on the other rules alone.
 _REUSED_TITLE: Final = re.compile(
-    r"\b(?:greatest|best of|hits|anthology|collections?|essentials?|singles|gold)\b"
-    r"|^(?:live|(?:mtv )?unplugged|acoustic|demos?|remix(?:es|ed)?|instrumentals?|"
-    r"untitled|b-sides|sessions?)$",
+    r"\b(?:greatest|best of|hits|anthology|collections?|essentials?|singles|gold|"
+    r"remixes|christmas|(?:peel|bbc|radio) sessions?|ao vivo|en vivo|"
+    r"grandes [e\u00e9]xitos|original album (?:classics|series)|audiotree|"
+    r"live (?:at|from|in|on))\b"
+    r"|\u30d9\u30b9\u30c8"  # "best", which Japanese joins to the next word
+    r"|^(?:live|(?:mtv )?unplugged|acoustic|demos?|remix(?:ed)?|instrumentals?|"
+    r"untitled|b-sides|sessions?|split(?: (?:ep|lp|single|7\"))?)$",
     re.IGNORECASE,
 )
 
 
-def album_name(title: str, credit: str | None) -> AlbumName | None:
-    """The name that two editions of one album share, or None without a credit."""
-    if credit is None or is_various_artists(credit):
-        return None
-    return strip_edition_qualifiers(title).lower(), _comparable(credit)
+def _whole_credit(names: Iterable[str]) -> tuple[str, ...]:
+    """Every credited name, comparable. Empty for a various-artists credit."""
+    names = tuple(names)
+    if any(is_various_artists(name) for name in names):
+        return ()
+    return tuple(_comparable(name) for name in names)
 
 
-def named_after(track_title: str, album_title: str) -> bool:
-    """Whether a track is the album's title track, or a version of it."""
-    return track_title.lower().startswith(strip_edition_qualifiers(album_title).lower())
+def _album_name(title: str, credit: tuple[str, ...]) -> AlbumName:
+    return strip_edition_qualifiers(title).lower(), credit
 
 
 def joins_by_name(description: AlbumDescription) -> bool:
-    """Whether another album with the same name is the same work.
+    """Whether the album's name can stand for the album.
 
-    A duplicate can be joined later and a wrong join cannot be undone, so an
-    album that can share its name with another work is refused:
+    It cannot when the album may share it with another work of the same artist:
 
-    - It has no single artist, or it is named after its artist.
-    - Its title is one that artists use again ("Greatest Hits", "Live").
-    - MusicBrainz or a service calls it a single, an EP or a compilation, or
-      MusicBrainz calls it a live, remix or demo version that its title does
-      not mention.
-    - Nobody says what it is, and the user has only its title track. That is
-      how the title track's single looks.
+    - Its whole credit is not known, or it has no single artist.
+    - No service says that it is an album, or MusicBrainz or a service calls it
+      something else: a single, an EP, a compilation, or a live, remix or demo
+      version that its title does not mention.
+    - It is named after its artist, or its title is one that artists use again.
     """
-    credit = description.primary_artist
-    if credit is None:
-        return False
     title = strip_edition_qualifiers(description.title)
-    if title.lower() in {credit.lower(), _comparable(credit)}:
-        return False
-    if _REUSED_TITLE.search(title):
-        return False
-    if description.formats - {"album"} or "compilation" in description.versions:
-        return False
-    if _unstated_version(description, description.versions):
-        return False
-    return bool(description.formats) or not description.only_title_track
+    return (
+        bool(description.credit)
+        and description.formats == frozenset({"album"})
+        and "compilation" not in description.versions
+        and not _unstated_version(description, description.versions)
+        and _comparable(title)
+        not in {*description.credit, " and ".join(description.credit)}
+        and not _REUSED_TITLE.search(title)
+    )
 
 
-def _name_of(description: AlbumDescription) -> AlbumName | None:
-    return album_name(description.title, description.primary_artist)
+def _are_two_works(one: AlbumDescription, other: AlbumDescription) -> bool:
+    """Whether anything says that two albums with one name are different works.
+
+    - They are on different release groups.
+    - One service files them under different artists.
+    - They came out in different years, and neither title says "edition". A
+      piece recorded twice and a new film's score look like this. So does a
+      plain reissue, which stays a duplicate.
+    """
+    if (
+        one.release_group
+        and other.release_group
+        and one.release_group != other.release_group
+    ):
+        return True
+    services = {service for service, _ in one.artist_ids} & {
+        service for service, _ in other.artist_ids
+    }
+    if any(
+        not {pair for pair in one.artist_ids if pair[0] == service} & other.artist_ids
+        for service in services
+    ):
+        return True
+    return bool(one.plain_years and other.plain_years) and not (
+        one.plain_years & other.plain_years
+    )
+
+
+def _any_two_works(descriptions: Iterable[AlbumDescription]) -> bool:
+    return any(starmap(_are_two_works, combinations(descriptions, 2)))
 
 
 def settle_names(
@@ -251,23 +321,24 @@ def settle_names(
 
     ``described`` are service albums that no album holds yet, and ``shelved``
     the user's albums that may have their names. A name decides nothing when
-    two of the user's albums can be meant, or when the albums that have it are
-    on different release groups.
+    two of the user's albums can be meant, or when two of all the albums that
+    have it are different works.
     """
     reached: dict[Hashable, list[Album]] = defaultdict(list)
-    groups: dict[Hashable, set[str]] = defaultdict(set)
+    namesakes: dict[Hashable, list[AlbumDescription]] = defaultdict(list)
     for one in shelved:
-        name = _name_of(one.description)
-        if name is None or not joins_by_name(one.description):
-            continue
-        reached[name].append(one.album)
-        if one.album.release_group_mbid:
-            groups[name].add(one.album.release_group_mbid)
+        description = one.description
+        if joins_by_name(description):
+            name = _album_name(description.title, description.credit)
+            reached[name].append(one.album)
+            namesakes[name].append(description)
     for item in described:
-        if item.name_key is not None and item.description.release_group:
-            groups[item.name_key].add(item.description.release_group)
-    contested = {name for name, albums in reached.items() if len(albums) > 1} | {
-        name for name, mbids in groups.items() if len(mbids) > 1
+        if item.name_key is not None:
+            namesakes[item.name_key].append(item.description)
+    contested = {
+        name
+        for name, descriptions in namesakes.items()
+        if len(reached.get(name, ())) > 1 or _any_two_works(descriptions)
     }
     return (
         [
@@ -293,18 +364,27 @@ def placements_by_name(
     """The album (value) that each track (key) names, when only one has the name.
 
     A name states no format, so an LP and its single are two albums with one
-    name, and the track gets neither. Ordered by track.
+    name, and the track gets neither. A track credits one name here, so the
+    album must be by that artist alone. Ordered by track.
     """
-    by_name: dict[AlbumName, list[ShelvedAlbum]] = defaultdict(list)
+    by_name: dict[AlbumName, list[AlbumDescription]] = defaultdict(list)
+    ids: dict[AlbumName, UUID] = {}
     for one in shelved:
-        if (name := _name_of(one.description)) is not None:
-            by_name[name].append(one)
+        if one.album.artists:
+            primary = _whole_credit([one.album.artists[0].credited_name])
+            name = _album_name(one.album.title, primary)
+            by_name[name].append(one.description)
+            ids[name] = one.album.id
     placements: dict[UUID, UUID] = {}
     for tracks in named:
-        name = album_name(tracks.title, tracks.credit)
-        albums = by_name.get(name, []) if name else []
-        if len(albums) == 1 and joins_by_name(albums[0].description):
-            placements.update(dict.fromkeys(tracks.track_ids, albums[0].album.id))
+        name = _album_name(tracks.title, _whole_credit([tracks.credit]))
+        albums = by_name.get(name, [])
+        if (
+            len(albums) == 1
+            and albums[0].credit == name[1]
+            and joins_by_name(albums[0])
+        ):
+            placements.update(dict.fromkeys(tracks.track_ids, ids[name]))
     return dict(sorted(placements.items()))
 
 
@@ -317,19 +397,28 @@ def placements_by_name(
 _SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
 
 
-def _one_work(group: Sequence[ShelvedAlbum]) -> Sequence[ShelvedAlbum]:
-    """The albums of one release group that are safe to join.
+def _proved(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
+    """The albums of one release group whose own tracks are on a release of it.
 
-    A title track's single has the album's title and artist, so it can carry
-    the album's release group by mistake. An album that a service calls a
-    single or an EP counts only when MusicBrainz calls the group so too, and
-    no service calls another of these an album.
+    A single's tracks are on the LP's release too. So an album that a service
+    calls a single or an EP counts only when MusicBrainz calls the group so too,
+    and no service calls another of these an album.
     """
-    others = [one for one in group if not one.service_formats & _SHORT_FORMATS]
+    proved = [one for one in group if one.on_its_release]
+    others = [one for one in proved if not one.service_formats & _SHORT_FORMATS]
     group_is_short = all(one.album.album_type in _SHORT_FORMATS for one in group)
     if group_is_short and not any(one.service_formats for one in others):
-        return group
+        return proved
     return others
+
+
+def _namesakes(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
+    """The albums of one release group that join by the rule for names."""
+    named = [one for one in group if joins_by_name(one.description)]
+    descriptions = [one.description for one in named]
+    if len({one.credit for one in descriptions}) > 1 or _any_two_works(descriptions):
+        return []
+    return named
 
 
 def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]:
@@ -344,13 +433,19 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
             groups[one.album.release_group_mbid].append(one)
     joined: dict[UUID, UUID] = {}
     for group in groups.values():
-        by_seniority = sorted(
-            _one_work(group),
-            key=lambda one: (one.created_at, -one.tracks, one.album.id),
+        proved, named = _proved(group), _namesakes(group)
+        works = (
+            [[*proved, *(one for one in named if one not in proved)]]
+            if any(one in proved for one in named)
+            else [proved, named]
         )
-        joined.update({
-            one.album.id: by_seniority[0].album.id for one in by_seniority[1:]
-        })
+        for work in works:
+            by_seniority = sorted(
+                work, key=lambda one: (one.created_at, -one.tracks, one.album.id)
+            )
+            joined.update({
+                one.album.id: by_seniority[0].album.id for one in by_seniority[1:]
+            })
     return joined
 
 
@@ -520,7 +615,6 @@ class AlbumClaim:
     """A payload that puts its track on a connector album."""
 
     key: str
-    track_title: str
     identifier: str
     album_artists: tuple[ConnectorArtistCredit, ...]
     track_artists: tuple[ConnectorArtistCredit, ...]
@@ -551,12 +645,43 @@ class AlbumIntake:
             identifier: _album_credits(group) for identifier, group in claims.items()
         }
 
-    def only_title_track(self, record: ConnectorAlbum) -> bool:
-        """Whether each claimed track of a service album is named after it."""
-        return all(
-            named_after(claim.track_title, record.title)
+    def describe(
+        self, record: ConnectorAlbum, artists: Sequence[ConnectorArtistCredit]
+    ) -> AlbumDescription:
+        """A claimed service album, with the credits that its new album gets."""
+        claims = [
+            claim
             for claim in self.claims
             if claim.identifier == record.connector_album_identifier
+        ]
+        stated = next((c.album_artists for c in claims if c.album_artists), ())
+        line_ups = {
+            tuple(credit.credited_name for credit in claim.track_artists)
+            for claim in claims
+        }
+        names = (
+            [credit.credited_name for credit in stated]
+            if stated
+            # Without an album credit, only what all of its tracks agree on.
+            else next(iter(line_ups))
+            if len(line_ups) == 1
+            else ()
+        )
+        primaries = stated[:1] or [
+            claim.track_artists[0] for claim in claims if claim.track_artists
+        ]
+        return AlbumDescription(
+            title=record.title,
+            artists=_canonical_credits(artists),
+            credit=_whole_credit(names),
+            formats=frozenset({record.format} if record.format else ()),
+            release_group=record.release_group_mbid,
+            plain_years=_plain_years([record]),
+            artist_ids=frozenset(
+                (record.connector_name, credit.connector_artist_identifier)
+                for credit in primaries
+                if credit.connector_artist_identifier
+            ),
         )
 
 
@@ -638,7 +763,6 @@ class AlbumMintingPlan:
                 canonicals[source.key].id,
                 AlbumClaim(
                     key=source.key,
-                    track_title=canonicals[source.key].title,
                     identifier=placement.album_identifier,
                     album_artists=placement.artists,
                     track_artists=source.track_artists,
@@ -658,19 +782,13 @@ class AlbumMintingPlan:
         for identifier in intake.identifiers:
             if (record := stored.get(identifier)) is None:
                 continue
-            description = AlbumDescription(
-                title=record.title,
-                artists=_canonical_credits(credits[identifier]),
-                formats=frozenset({record.format} if record.format else ()),
-                release_group=record.release_group_mbid,
-                only_title_track=intake.only_title_track(record),
-            )
+            description = intake.describe(record, credits[identifier])
             described.append(
                 Described(
                     key=identifier,
                     description=description,
                     strong_id=str(record.id),
-                    name_key=_name_of(description)
+                    name_key=_album_name(description.title, description.credit)
                     if joins_by_name(description)
                     else None,
                 )

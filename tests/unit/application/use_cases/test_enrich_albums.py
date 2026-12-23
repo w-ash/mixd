@@ -505,6 +505,8 @@ class TestWindowWrite:
         assert run.records.claim_mappings.await_count == 2
         (issue,) = result.resolution_failures
         assert "Deadlock" in str(issue["reason"])
+        # Marked only by the writes that were rolled back, so they stay due.
+        assert run.albums.mark_enriched.await_count == 2
 
     async def test_a_mark_that_fails_too_does_not_end_the_run(self):
         albums = [_album() for _ in range(21)]
@@ -708,8 +710,7 @@ class TestJoin:
                 album=evolve(album, release_group_mbid="rg-swim", album_type="album"),
                 created_at=datetime(2026, 1, day, tzinfo=UTC),
                 tracks=1,
-                service_formats=frozenset(),
-                only_title_track=False,
+                on_its_release=True,
             )
             for day, album in enumerate(albums, 1)
         ]
@@ -732,7 +733,7 @@ class TestJoin:
             {second.id: first.id}, user_id=TEST_USER_ID
         )
         # An import takes its own lock first, then the records, then the albums.
-        assert timeline == ["ingest", "records", "lock", "merge"]
+        assert timeline == ["ingest", "ingest", "records", "lock", "merge"]
         ((claim,),) = run.records.claim_mappings.await_args.args
         assert claim["album_id"] == first.id
         ((event,),) = run.uow.get_resolution_recorder().record.await_args.args
@@ -755,13 +756,14 @@ class TestJoin:
         run.records.claim_mappings.assert_not_awaited()
 
     async def test_a_window_that_joins_nothing_never_holds_up_an_import(self):
+        """Only the placement before the run does."""
         run = _Run(
             _album(), search_release_groups=[_group()], lookup_release_group=_group()
         )
 
         _ = await run()
 
-        run.uow.get_track_repository().acquire_ingest_lock.assert_not_awaited()
+        run.uow.get_track_repository().acquire_ingest_lock.assert_awaited_once()
         run.placement.merge.assert_not_awaited()
 
 
@@ -773,19 +775,25 @@ class TestPlacingFirst:
 
         run.placement.link_stored_albums.assert_not_awaited()
 
-    async def test_tracks_are_on_albums_before_the_run_picks_its_albums(self):
+    async def test_ids_place_before_the_run_and_names_after_it(self):
+        """The run is what learns which albums a name may lead to."""
         run = _Run()
         run.placement.list_named_only_tracks.return_value = [
             NamedTracks("Swim", "Caribou", (uuid7(),))
         ]
         run.placement.place_by_name.return_value = 1
         timeline: list[str] = []
-        record_calls(timeline, "place", run.placement.place_by_name)
+        record_calls(timeline, "by id", run.placement.link_stored_albums)
+        record_calls(timeline, "by name", run.placement.place_by_name)
         record_calls(timeline, "pick", run.albums.list_needing_enrichment)
+        record_calls(
+            timeline, "ingest", run.uow.get_track_repository().acquire_ingest_lock
+        )
 
         result = await run()
 
-        assert timeline == ["place", "pick"]
+        # Each write takes turns with an import.
+        assert timeline == ["ingest", "by id", "pick", "ingest", "by name"]
         assert result.summary_metrics.get("tracks_on_albums") == 1
 
     async def test_a_busy_database_leaves_the_tracks_for_the_next_run(self):

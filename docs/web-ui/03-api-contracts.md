@@ -991,7 +991,7 @@ POST   /albums/enrich
 ```
 - **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Puts the tracks that are on no album on theirs, joins albums that are one release group, and fills covers, barcodes, track positions and credits from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ---
 

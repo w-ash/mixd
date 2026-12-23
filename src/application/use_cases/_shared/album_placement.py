@@ -30,16 +30,29 @@ _BATCH_TRACKS: Final = 500
 async def place_library_tracks(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
     """Place every track of the user that is on no album, and count them.
 
-    Commits each batch. A batch that waits too long for an import is left for
-    the next run.
+    Only those that a service puts on one of its albums. Commits each batch. A
+    batch that waits too long for an import is left for the next run.
     """
     placement = uow.get_album_placement_repository()
-    run = partial(_commit_unless_contended, uow)
+    run = partial(_commit_unless_contended, uow, user_id=user_id)
     _ = await run(partial(placement.link_stored_albums, user_id=user_id))
     placed = 0
     for batch in _whole_albums(await placement.list_unplaced_tracks(user_id=user_id)):
         placed += await run(partial(_mint, uow, batch, user_id=user_id))
-    named = await placement.list_named_only_tracks(user_id=user_id)
+    return placed
+
+
+async def place_library_tracks_by_name(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
+    """Place the user's tracks that only name an album, and count them.
+
+    A name leads only to an album that a service calls one, so this comes after
+    a run has asked. Commits each batch, as :func:`place_library_tracks` does.
+    """
+    run = partial(_commit_unless_contended, uow, user_id=user_id)
+    placed = 0
+    named = await uow.get_album_placement_repository().list_named_only_tracks(
+        user_id=user_id
+    )
     for start in range(0, len(named), _BATCH_TRACKS):
         batch = named[start : start + _BATCH_TRACKS]
         placed += await run(partial(_place_named, uow, batch, user_id=user_id))
@@ -51,16 +64,18 @@ async def replace_tracks(
     *,
     from_track: UUID,
     to_track: UUID | None,
+    record_id: UUID,
     user_id: str,
 ) -> None:
     """Decide the albums of two tracks again after a mapping moved between them.
 
-    The first track leaves its album when none of the services it still has
-    puts it there. Then each of them that is on no album is placed. Runs in the
-    caller's transaction.
+    ``record_id`` is the connector track of that mapping. The first track leaves
+    the album that the record put it on or named, unless another of its services
+    does so too. Then each of them that is on no album is placed. Runs in the
+    caller's transaction, which holds the ingest lock.
     """
     placement = uow.get_album_placement_repository()
-    _ = await placement.release_unsupported_tracks([from_track], user_id=user_id)
+    await placement.release_track(from_track, left_by=record_id, user_id=user_id)
     track_ids = [from_track, *([to_track] if to_track else ())]
     _ = await placement.link_stored_albums(user_id=user_id, track_ids=track_ids)
     unplaced = await placement.list_unplaced_tracks(
@@ -74,12 +89,17 @@ async def replace_tracks(
 
 
 async def _commit_unless_contended(
-    uow: UnitOfWorkProtocol, write: Callable[[], Awaitable[int]]
+    uow: UnitOfWorkProtocol, write: Callable[[], Awaitable[int]], *, user_id: str
 ) -> int:
-    """One write and its commit; 0 when another transaction held it up too long."""
+    """One write and its commit; 0 when another transaction held it up too long.
+
+    An import writes a track before it asks for an album, and this the other
+    way round. So the two take turns, under the import's own lock.
+    """
     written = 0
     try:
         async with uow.savepoint():
+            await uow.get_track_repository().acquire_ingest_lock(user_id)
             written = await write()
     except Exception as error:
         if not is_transient_contention(error):

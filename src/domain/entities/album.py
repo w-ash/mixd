@@ -12,6 +12,7 @@ tracks on one service and 16 on another. It travels on
 
 from collections.abc import Mapping
 from datetime import datetime
+import re
 from typing import Final, Literal, TypeIs, cast, get_args
 from uuid import UUID, uuid7
 
@@ -39,6 +40,9 @@ ALBUM_TYPES: Final[frozenset[AlbumType]] = frozenset(
     get_args(cast("object", AlbumType.__value__))
 )
 """Runtime membership test for :data:`AlbumType`, derived from the alias."""
+
+
+_YEAR: Final = re.compile(r"[1-9][0-9]{3}")
 
 
 def is_album_type(value: str) -> TypeIs[AlbumType]:
@@ -119,6 +123,12 @@ class ConnectorAlbum:
     def format(self) -> str | None:
         """What the service calls it, in lower case: "album", "single", "ep"."""
         return json_str(self.raw_metadata.get("album_type")).lower() or None
+
+    @property
+    def release_year(self) -> int | None:
+        """The year of the date that the service states ("1997", "1997-05-21")."""
+        stated = _YEAR.match(json_str(self.raw_metadata.get("release_date")))
+        return int(stated[0]) if stated else None
 
     @property
     def release_group_mbid(self) -> str | None:

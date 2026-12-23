@@ -1445,6 +1445,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 - Type, year or MusicBrainz id not known yet: the field is left out.
 - No connector mappings: the page points at **Enrich Albums** in the Import Center.
 - The album was joined to another one: its old address shows the album that stayed.
+- Two editions of one album: each has a page of its own until **Enrich Albums** has read what they are and joined them.
 
 ---
 

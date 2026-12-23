@@ -8,8 +8,10 @@ Set-based statements, no batching:
   does not apply. No stored payload has album artists, cover art or a track
   position, and an import skips the tracks the library already has. The
   enrichment run fills those.
-* **Canonical side.** Mint one album per user and album identity, credit it,
-  map the connector albums to it, and set ``tracks.album_id``.
+* **Canonical side.** Mint one album per user and service album, credit it, map
+  the service album to it, and set ``tracks.album_id``. Two editions are two
+  albums here, because no stored payload says whether it is an album or a
+  single. The enrichment run asks, and joins them.
 
 The statements live in ``src.infrastructure.persistence.database.backfills``
 so that the integration tests can run them over rows of their own.

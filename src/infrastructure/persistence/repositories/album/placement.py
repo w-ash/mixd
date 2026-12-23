@@ -11,7 +11,6 @@ from uuid import UUID
 
 from attrs import evolve
 from sqlalchemy import (
-    Boolean,
     ColumnElement,
     Text,
     and_,
@@ -22,10 +21,16 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID as PGUUID, distinct_on
+from sqlalchemy.dialects.postgresql import (
+    ARRAY,
+    UUID as PGUUID,
+    aggregate_order_by,
+    distinct_on,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.track import ConnectorTrack, Track
 from src.domain.matching.album_resolution import (
     NamedTracks,
@@ -43,6 +48,7 @@ from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumMapping,
     DBConnectorAlbum,
+    DBConnectorArtist,
     DBConnectorTrack,
     DBConnectorTrackArtist,
     DBTrack,
@@ -54,7 +60,10 @@ from src.infrastructure.persistence.repositories.album.connector import (
     AlbumMappingRepository,
 )
 from src.infrastructure.persistence.repositories.album.core import AlbumRepository
-from src.infrastructure.persistence.repositories.album.mapper import AlbumMapper
+from src.infrastructure.persistence.repositories.album.mapper import (
+    AlbumMapper,
+    ConnectorAlbumMapper,
+)
 from src.infrastructure.persistence.repositories.base_repo import rows_affected
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 from src.infrastructure.persistence.repositories.track.connector import (
@@ -252,62 +261,164 @@ class AlbumPlacementRepository:
         if not rows:
             return []
         album_ids = [row.id for row in rows]
-        on_album = {
-            album_id: (count, only_title_track)
-            for album_id, count, only_title_track in await self.session.execute(
-                select(
-                    DBAlbum.id,
-                    func.count(),
-                    # The SQL side of ``named_after``: the title is stripped.
-                    func.bool_and(
-                        func.starts_with(
-                            func.lower(DBTrack.title), func.lower(DBAlbum.title)
-                        ),
-                        type_=Boolean(),
-                    ),
-                )
-                .join(
-                    DBTrack,
-                    and_(DBTrack.album_id == DBAlbum.id, DBTrack.user_id == user_id),
-                )
-                .where(DBAlbum.id.in_(album_ids), DBAlbum.user_id == user_id)
-                .group_by(DBAlbum.id)
-            )
-        }
-        formats: dict[UUID, set[str]] = {}
-        stated = cast(
-            "ColumnElement[str | None]",
-            func.lower(
-                func.jsonb_extract_path_text(
-                    DBConnectorAlbum.raw_metadata, "album_type"
-                )
-            ),
-        )
-        for album_id, service_format in await self.session.execute(
-            select(DBAlbumMapping.album_id, stated)
-            .join(
-                DBConnectorAlbum,
-                DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
-            )
-            .where(
-                DBAlbumMapping.album_id.in_(album_ids),
-                DBAlbumMapping.user_id == user_id,
-                DBAlbumMapping.connector_name != _MUSICBRAINZ,
-            )
-            .distinct()
-        ):
-            if service_format:
-                formats.setdefault(album_id, set()).add(service_format)
+        editions = await self._service_editions(album_ids, user_id=user_id)
+        line_ups = await self._line_ups(album_ids, user_id=user_id)
+        artist_ids = await self._track_artist_ids(editions)
+        proved = await self._on_their_release(album_ids, user_id=user_id)
         return [
             ShelvedAlbum(
                 album=await AlbumMapper.to_domain(row),
                 created_at=row.created_at,
-                tracks=on_album.get(row.id, (0, False))[0],
-                service_formats=frozenset(formats.get(row.id, ())),
-                only_title_track=on_album.get(row.id, (0, False))[1],
+                tracks=line_ups.get(row.id, (0, ()))[0],
+                editions=tuple(editions.get(row.id, ())),
+                line_up=line_ups.get(row.id, (0, ()))[1],
+                track_artist_ids=frozenset(artist_ids.get(row.id, ())),
+                on_its_release=row.id in proved,
             )
             for row in rows
         ]
+
+    async def _service_editions(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, list[ConnectorAlbum]]:
+        """The service albums mapped to each album, with their own credits."""
+        rows = (
+            await self.session.execute(
+                select(DBAlbumMapping.album_id, DBConnectorAlbum)
+                .join(
+                    DBConnectorAlbum,
+                    DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
+                )
+                .where(
+                    DBAlbumMapping.album_id.in_(album_ids),
+                    DBAlbumMapping.user_id == user_id,
+                    DBAlbumMapping.connector_name != _MUSICBRAINZ,
+                )
+                .order_by(DBAlbumMapping.id)
+            )
+        ).all()
+        credits = await self.albums.connector_credits({record.id for _, record in rows})
+        editions: dict[UUID, list[ConnectorAlbum]] = {}
+        for album_id, record in rows:
+            editions.setdefault(album_id, []).append(
+                evolve(
+                    await ConnectorAlbumMapper.to_domain(record),
+                    artists=credits.get(record.id, ()),
+                )
+            )
+        return editions
+
+    async def _line_ups(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, tuple[int, tuple[str, ...]]]:
+        """Each album's track count, and the credit if all of its tracks share one."""
+        names = func.array_agg(
+            aggregate_order_by(DBTrackArtist.credited_name, DBTrackArtist.position),
+            type_=ARRAY(Text()),
+        )
+        credited = (
+            select(DBTrack.album_id, names.label("names"))
+            .outerjoin(
+                DBTrackArtist,
+                and_(
+                    DBTrackArtist.track_id == DBTrack.id,
+                    DBTrackArtist.user_id == user_id,
+                ),
+            )
+            .where(DBTrack.album_id.in_(album_ids), DBTrack.user_id == user_id)
+            .group_by(DBTrack.id)
+            .subquery()
+        )
+        rows = await self.session.execute(
+            select(
+                cast("ColumnElement[UUID]", credited.c.album_id),
+                func.count(),
+                func.count(credited.c.names.distinct()),
+                cast(
+                    "ColumnElement[list[str | None]]",
+                    func.min(credited.c.names, type_=ARRAY(Text())),
+                ),
+            ).group_by(credited.c.album_id)
+        )
+        return {
+            album_id: (
+                tracks,
+                # A track without a credit has a line-up of one NULL.
+                tuple(name for name in line_up if name) if line_ups == 1 else (),
+            )
+            for album_id, tracks, line_ups, line_up in rows
+        }
+
+    async def _track_artist_ids(
+        self, editions: Mapping[UUID, Sequence[ConnectorAlbum]]
+    ) -> dict[UUID, set[tuple[str, str]]]:
+        """The services' ids of the primary artists on each album's editions."""
+        album_of = {
+            edition.id: album_id
+            for album_id, held in editions.items()
+            for edition in held
+        }
+        rows = await self.session.execute(
+            select(
+                DBConnectorTrack.connector_album_id,
+                DBConnectorArtist.connector_name,
+                DBConnectorArtist.connector_artist_identifier,
+            )
+            .join(
+                DBConnectorTrackArtist,
+                and_(
+                    DBConnectorTrackArtist.connector_track_id == DBConnectorTrack.id,
+                    DBConnectorTrackArtist.position == 0,
+                ),
+            )
+            .join(
+                DBConnectorArtist,
+                DBConnectorArtist.id == DBConnectorTrackArtist.connector_artist_id,
+            )
+            .where(DBConnectorTrack.connector_album_id.in_(album_of))
+            .distinct()
+        )
+        artist_ids: dict[UUID, set[tuple[str, str]]] = {}
+        for record_id, connector, identifier in rows:
+            if record_id is not None:
+                artist_ids.setdefault(album_of[record_id], set()).add((
+                    connector,
+                    identifier,
+                ))
+        return artist_ids
+
+    async def _on_their_release(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> set[UUID]:
+        """The albums with several tracks on one release of their release group.
+
+        One track is not enough: a title track is on its single too.
+        """
+        rows = await self.session.execute(
+            select(DBAlbum.id)
+            .join(DBTrack, DBTrack.album_id == DBAlbum.id)
+            .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
+            .join(
+                DBConnectorTrack,
+                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
+            )
+            .join(
+                DBConnectorAlbum,
+                DBConnectorAlbum.id == DBConnectorTrack.connector_album_id,
+            )
+            .where(
+                DBAlbum.id.in_(album_ids),
+                DBAlbum.user_id == user_id,
+                DBTrack.user_id == user_id,
+                DBTrackMapping.user_id == user_id,
+                live_only(DBTrackMapping),
+                DBConnectorAlbum.connector_name == _MUSICBRAINZ,
+                DBConnectorAlbum.family_identifier == DBAlbum.release_group_mbid,
+            )
+            .group_by(DBAlbum.id, DBConnectorAlbum.id)
+            .having(func.count(DBTrack.id.distinct()) > 1)
+        )
+        return set(rows.scalars())
 
     @db_operation("list_named_only_tracks")
     async def list_named_only_tracks(
@@ -348,13 +459,36 @@ class AlbumPlacementRepository:
             placements_by_name(named, shelved), user_id=user_id
         )
 
-    @db_operation("release_unsupported_tracks")
-    async def release_unsupported_tracks(
-        self, track_ids: Sequence[UUID], *, user_id: str
-    ) -> int:
-        """Take a track off its album when none of its services puts it there."""
-        if not track_ids:
-            return 0
+    @db_operation("release_track")
+    async def release_track(
+        self, track_id: UUID, *, left_by: UUID, user_id: str
+    ) -> None:
+        """Take a track off the album that a service record took away with it."""
+        track = [DBTrack.id == track_id, DBTrack.user_id == user_id]
+        still_named = (
+            exists()
+            .where(
+                DBTrackMapping.track_id == DBTrack.id,
+                DBTrackMapping.user_id == user_id,
+                live_only(DBTrackMapping),
+                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
+                func.lower(DBConnectorTrack.album) == func.lower(DBTrack.album),
+            )
+            .correlate(DBTrack)
+        )
+        _ = await self.session.execute(
+            update(DBTrack)
+            .where(
+                *track,
+                func.lower(DBTrack.album)
+                == select(func.lower(DBConnectorTrack.album))
+                .where(DBConnectorTrack.id == left_by)
+                .scalar_subquery(),
+                ~still_named,
+            )
+            .values(album=None, updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session="fetch")
+        )
         supported = (
             exists()
             .where(
@@ -369,18 +503,11 @@ class AlbumPlacementRepository:
             )
             .correlate(DBTrack)
         )
-        return rows_affected(
-            await self.session.execute(
-                update(DBTrack)
-                .where(
-                    DBTrack.id.in_(track_ids),
-                    DBTrack.user_id == user_id,
-                    DBTrack.album_id.is_not(None),
-                    ~supported,
-                )
-                .values(album_id=None, updated_at=datetime.now(UTC))
-                .execution_options(synchronize_session="fetch")
-            )
+        _ = await self.session.execute(
+            update(DBTrack)
+            .where(*track, DBTrack.album_id.is_not(None), ~supported)
+            .values(album_id=None, updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session="fetch")
         )
 
     @db_operation("merge")

@@ -174,41 +174,30 @@ def backfill_connector_track_albums_sql() -> str:
 def backfill_albums_sql() -> str:
     r"""Mint ``albums``, credit and map them, and place the tracks on them.
 
-    One service album id is always one album. A track whose live primary
-    mapping names a connector album takes that album's title and credit; any
-    other track uses its own album title and primary credit. The credit of a
-    connector album is the primary artist of more than half of the user's
-    tracks on it. Without such a majority, or with a Various Artists one, the
-    album ``is_various`` and has no credit. The sentinel list is
+    One service album id is one album. A track whose live primary mapping names
+    a connector album goes on that album. Its title is the service's without
+    its edition, by the SQL twin of
+    ``domain.matching.album_resolution.strip_edition_qualifiers``, which
+    ``tests/integration/repositories/test_album_backfill.py`` pins to it. Its
+    credit is the primary artist of more than half of the user's tracks on it.
+    Without such a majority, or with a Various Artists one, the album
+    ``is_various`` and has no credit. The sentinel list is
     ``VARIOUS_ARTISTS_SENTINELS``.
 
-    Which album a track gets, first match wins:
+    Nothing joins by name. The stored payloads do not say what is an album and
+    what is a single, so two editions are two albums until the enrichment run
+    learns enough to join them. A track that only names an album gets none: the
+    run places it once an album is known to have the name.
 
-    1. The album its connector album is mapped to.
-    2. The album most of the connector album's placed tracks are on, then the
-       oldest of those.
-    3. The album its name names: the title without its edition, and the credit.
-       ``joins`` says whether a connector album may join others by name, and is
-       the SQL twin of ``domain.matching.album_resolution.joins_by_name``. The
-       nested ``regexp_replace`` is that of ``strip_edition_qualifiers``.
-       ``tests/integration/repositories/test_album_backfill.py`` and
-       ``tests/integration/services/test_album_joins.py`` pin the twins to
-       each other.
-    4. For a connector album that may not join, its own.
-
-    A track with only a name gets no album when a connector album that has the
-    name may not join by it: which of them it means is not known.
-
-    A new album's id is a hash of 3 or 4, so a re-run finds the album the
-    first run made. ``title`` is the shortest stripped title of its editions;
-    each edition's own title stays on ``connector_albums``. The release date
-    is left NULL, because a track's date is its edition's.
+    Which album a track gets, first match wins: the one its connector album is
+    mapped to; the one most of the connector album's placed tracks are on, then
+    the oldest of those; a new one. The id of a new one is a hash of the
+    service's id, so a re-run finds it. The release date is left NULL, because a
+    track's date is its edition's.
 
     Each connector album gets one mapping, priced as the import prices a
-    service id ("direct"). The edition with the most tracks is primary.
-
-    Only a NULL ``tracks.album_id`` is filled. A track with no album title or
-    no credit stays without an album.
+    service id ("direct"). The edition with the most tracks is primary. Only a
+    NULL ``tracks.album_id`` is filled.
     """
     return r"""
         WITH pattern AS (
@@ -227,49 +216,32 @@ def backfill_albums_sql() -> str:
             ) AS words
         ),
         linked AS MATERIALIZED (
-            SELECT t.id AS track_id, t.user_id, t.album_id,
-                   edition.connector_album_id, edition.connector_name,
-                   edition.connector_album_identifier, edition.format,
-                   named.title AS stated_title, lower(t.title) AS track_title,
+            SELECT DISTINCT ON (t.id)
+                   t.id AS track_id, t.user_id, t.album_id,
+                   ca.id AS connector_album_id, ca.connector_name,
+                   ca.connector_album_identifier,
                    ta.artist_id, ta.credited_name,
                    COALESCE(
                        NULLIF(t.artist_normalized, ''), lower(ta.credited_name)
                    ) AS artist_key
             FROM tracks t
             JOIN track_artists ta ON ta.track_id = t.id AND ta.position = 0
-            LEFT JOIN (
-                SELECT DISTINCT ON (m.track_id)
-                       m.track_id, m.user_id, ca.id AS connector_album_id,
-                       ca.connector_name, ca.connector_album_identifier, ca.title,
-                       lower(NULLIF(ca.raw_metadata->>'album_type', '')) AS format
-                FROM track_mappings m
-                JOIN connector_tracks ct ON ct.id = m.connector_track_id
-                JOIN connector_albums ca ON ca.id = ct.connector_album_id
-                WHERE m.is_primary AND m.superseded_at IS NULL
-                  -- A match stores one of the releases a recording is on.
-                  AND m.connector_name <> 'musicbrainz'
-                ORDER BY m.track_id, m.confidence DESC, m.id
-            ) AS edition
-              ON edition.track_id = t.id AND edition.user_id = t.user_id
-            CROSS JOIN LATERAL (
-                -- Every character Python's ``str.split`` calls whitespace: which
-                -- of them ``\s`` matches depends on the database's locale.
-                SELECT btrim(regexp_replace(
-                    COALESCE(edition.title, t.album),
-                    '[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a'
-                    '\u2028\u2029\u202f\u205f\u3000]+',
-                    ' ', 'g'
-                )) AS title
-            ) AS named
-            WHERE named.title <> ''
+            JOIN track_mappings m
+              ON m.track_id = t.id AND m.user_id = t.user_id
+             AND m.is_primary AND m.superseded_at IS NULL
+             -- A match stores one of the releases a recording is on.
+             AND m.connector_name <> 'musicbrainz'
+            JOIN connector_tracks ct ON ct.id = m.connector_track_id
+            JOIN connector_albums ca ON ca.id = ct.connector_album_id
+            ORDER BY t.id, m.confidence DESC, m.id
         ),
-        stripped AS MATERIALIZED (
-            SELECT stated.title AS stated_title, COALESCE(
+        titled AS MATERIALIZED (
+            SELECT ca.id AS connector_album_id, COALESCE(
                        NULLIF(
                            btrim(
                                regexp_replace(
                                    regexp_replace(
-                                       stated.title,
+                                       spaced.title,
                                        '\s*[(\[]\s*' || pattern.qualifier
                                            || '\s*[)\]]',
                                        '', 'gi'
@@ -281,101 +253,74 @@ def backfill_albums_sql() -> str:
                            ),
                            ''
                        ),
-                       stated.title
+                       spaced.title
                    ) AS title
-            FROM (SELECT DISTINCT stated_title AS title FROM linked) AS stated
+            FROM connector_albums ca
             CROSS JOIN pattern
+            CROSS JOIN LATERAL (
+                -- Every character Python's ``str.split`` calls whitespace: which
+                -- of them ``\s`` matches depends on the database's locale.
+                SELECT btrim(regexp_replace(
+                    ca.title,
+                    '[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a'
+                    '\u2028\u2029\u202f\u205f\u3000]+',
+                    ' ', 'g'
+                )) AS title
+            ) AS spaced
+            WHERE spaced.title <> ''
+              AND ca.id IN (SELECT connector_album_id FROM linked)
         ),
         counted AS (
-            SELECT linked.*, stripped.title, lower(stripped.title) AS name,
+            SELECT linked.*, titled.title,
                    count(*) OVER (
                        PARTITION BY user_id, connector_album_id, artist_key
                    ) AS by_artist,
                    count(*) OVER (
                        PARTITION BY user_id, connector_album_id
-                   ) AS edition_size,
-                   bool_and(starts_with(track_title, lower(stripped.title))) OVER (
-                       PARTITION BY user_id, connector_album_id
-                   ) AS only_title_track
-            FROM linked JOIN stripped USING (stated_title)
+                   ) AS edition_size
+            FROM linked JOIN titled USING (connector_album_id)
         ),
         credited AS (
             SELECT counted.*,
-                   CASE WHEN connector_album_id IS NULL THEN artist_key
-                        ELSE max(artist_key) FILTER (
-                            WHERE by_artist * 2 > edition_size
-                        ) OVER (PARTITION BY user_id, connector_album_id)
-                   END AS credit_key
+                   max(artist_key) FILTER (WHERE by_artist * 2 > edition_size) OVER (
+                       PARTITION BY user_id, connector_album_id
+                   ) AS credit_key
             FROM counted
-        ),
-        judged AS (
-            SELECT credited.*, v.is_various,
-                   CASE WHEN connector_album_id IS NOT NULL THEN
-                       NOT v.is_various
-                       AND name <> credit_key
-                       -- Named after its artist, as the service spells the name.
-                       AND NOT bool_or(
-                           artist_key = credit_key AND name = lower(credited_name)
-                       ) OVER (PARTITION BY user_id, connector_album_id)
-                       AND title !~* (
-                           '\y(greatest|best of|hits|anthology|collections?|'
-                           'essentials?|singles|gold)\y'
-                           '|^(live|(mtv )?unplugged|acoustic|demos?|'
-                           'remix(es|ed)?|instrumentals?|untitled|b-sides|'
-                           'sessions?)$'
-                       )
-                       AND COALESCE(format, 'album') = 'album'
-                       AND (format IS NOT NULL OR NOT only_title_track)
-                   END AS joins
-            FROM credited
-            CROSS JOIN LATERAL (
-                SELECT credit_key IS NULL OR credit_key IN (
-                    'various artists', 'various', 'va', 'v/a', 'v.a.',
-                    'verschiedene interpreten'
-                ) AS is_various
-            ) AS v
         ),
         owners AS (
             SELECT DISTINCT ON (linked.user_id, linked.connector_album_id)
                    linked.user_id, linked.connector_album_id, linked.album_id
             FROM linked
             JOIN albums a ON a.id = linked.album_id
-            WHERE linked.connector_album_id IS NOT NULL
             GROUP BY linked.user_id, linked.connector_album_id, linked.album_id,
                      a.created_at
             ORDER BY linked.user_id, linked.connector_album_id, count(*) DESC,
                      a.created_at, linked.album_id
         ),
         placed AS MATERIALIZED (
-            SELECT j.track_id, j.user_id, j.connector_album_id, j.connector_name,
-                   j.edition_size, j.artist_id, j.credited_name, j.title,
-                   j.is_various,
-                   j.artist_key = j.credit_key AS holds_credit,
-                   j.album_id IS NULL AND NOT (
-                       j.connector_album_id IS NULL
-                       AND COALESCE(bool_or(NOT j.joins) OVER (
-                           PARTITION BY j.user_id, j.name, j.credit_key
-                       ), FALSE)
-                   ) AS unplaced,
+            SELECT c.track_id, c.user_id, c.connector_album_id, c.connector_name,
+                   c.edition_size, c.artist_id, c.credited_name, c.title,
+                   c.artist_key = c.credit_key AS holds_credit,
+                   c.album_id IS NULL AS unplaced,
                    am.id IS NULL AS unmapped,
+                   c.credit_key IS NULL OR c.credit_key IN (
+                       'various artists', 'various', 'va', 'v/a', 'v.a.',
+                       'verschiedene interpreten'
+                   ) AS is_various,
                    COALESCE(
                        am.album_id,
                        owners.album_id,
-                       md5(CASE
-                           WHEN j.joins IS FALSE THEN jsonb_build_array(
-                               j.user_id, 'edition', j.connector_name,
-                               j.connector_album_identifier
-                           )
-                           ELSE jsonb_build_array(j.user_id, j.name, j.credit_key)
-                       END::text)::uuid
+                       md5(jsonb_build_array(
+                           c.user_id, c.connector_name, c.connector_album_identifier
+                       )::text)::uuid
                    ) AS album_id
-            FROM judged j
+            FROM credited c
             LEFT JOIN album_mappings am
-              ON am.user_id = j.user_id
-             AND am.connector_album_id = j.connector_album_id
+              ON am.user_id = c.user_id
+             AND am.connector_album_id = c.connector_album_id
             LEFT JOIN owners
-              ON owners.user_id = j.user_id
-             AND owners.connector_album_id = j.connector_album_id
+              ON owners.user_id = c.user_id
+             AND owners.connector_album_id = c.connector_album_id
         ),
         minted AS (
             INSERT INTO albums (
@@ -387,7 +332,7 @@ def backfill_albums_sql() -> str:
                    now(), now()
             FROM placed
             WHERE unplaced
-            ORDER BY album_id, length(title), title
+            ORDER BY album_id
             ON CONFLICT (id) DO NOTHING
             RETURNING id
         ),
@@ -428,7 +373,7 @@ def backfill_albums_sql() -> str:
                 SELECT DISTINCT user_id, album_id, connector_album_id,
                        connector_name, edition_size
                 FROM placed
-                WHERE unmapped AND connector_album_id IS NOT NULL
+                WHERE unmapped
             ) AS e
             ON CONFLICT (user_id, connector_album_id) DO NOTHING
         )

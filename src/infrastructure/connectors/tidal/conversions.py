@@ -43,9 +43,14 @@ def tidal_album_placement(detail: TidalTrackDetail) -> ConnectorAlbumPlacement:
         album_identifier=detail.album_id,
         title=detail.album_title,
         artists=(),
-        raw_metadata=(
-            {"album_type": detail.album_type.lower()} if detail.album_type else {}
-        ),
+        raw_metadata={
+            key: value
+            for key, value in (
+                ("album_type", (detail.album_type or "").lower()),
+                ("release_date", detail.album_release_date),
+            )
+            if value
+        },
         disc_number=None,
         track_number=None,
     )

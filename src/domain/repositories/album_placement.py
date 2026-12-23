@@ -82,12 +82,15 @@ class AlbumPlacementRepositoryProtocol(Protocol):
         """
         ...
 
-    def release_unsupported_tracks(
-        self, track_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[int]:
-        """Take a track off its album when none of its services puts it there.
+    def release_track(
+        self, track_id: UUID, *, left_by: UUID, user_id: str
+    ) -> Awaitable[None]:
+        """Take a track off the album that a service record took away with it.
 
-        For tracks that lost a mapping. Returns how many have no album now.
+        ``left_by`` is the connector track that the track was mapped to. The
+        track stays where another of its services puts it. Its album name goes
+        when it is that record's, and no other of its records gives it too:
+        otherwise the name would lead back to the same album.
         """
         ...
 

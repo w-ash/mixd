@@ -114,8 +114,8 @@ class TidalTrackDetail:
     successor pointer, ``None`` when the id is current. ``album_id`` is the
     first album of the track's ``albums`` relationship, ``None`` when the
     document carries no album linkage. ``album_title`` is the title of that
-    album's side-loaded resource (``include=albums``), and ``album_type`` is
-    its format there ("ALBUM", "EP", "SINGLE").
+    album's side-loaded resource (``include=albums``), ``album_type`` its
+    format there ("ALBUM", "EP", "SINGLE"), and ``album_release_date`` its date.
     """
 
     track: TidalTrack
@@ -125,6 +125,7 @@ class TidalTrackDetail:
     album_id: str | None = None
     album_title: str | None = None
     album_type: str | None = None
+    album_release_date: str | None = None
 
 
 def tidal_track_detail_from_document(
@@ -187,4 +188,5 @@ def tidal_track_detail_from_document(
         album_id=album_id,
         album_title=album.title if album else None,
         album_type=album.album_type if album else None,
+        album_release_date=album.release_date if album else None,
     )

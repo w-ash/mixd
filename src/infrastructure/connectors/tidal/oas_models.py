@@ -111,6 +111,7 @@ class TidalAlbumAttributes(TidalOasModel):
     title: str
     # ALBUM | EP | SINGLE. Optional, so that a page without it still parses.
     album_type: str | None = None
+    release_date: str | None = None
 
 
 class TidalAlbumResource(JsonApiResource):
