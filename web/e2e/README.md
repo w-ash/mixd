@@ -114,6 +114,10 @@ docker run --rm --platform linux/amd64 -e CI=true \
            && pnpm exec playwright test --update-snapshots"
 ```
 
+After a change that every page shows, such as a sidebar item, pass
+`--update-snapshots=all`: the default rewrites only the images that fail, and a small
+change stays under the 0.5% threshold.
+
 Run from the repo root (`$PWD` is mounted at `/work`). `--platform linux/amd64` is
 load-bearing on Apple Silicon: CI runs on amd64, and the arm64 image's Chromium renders the
 background grain 1–3 levels apart on nearly every pixel. That shifts pixelmatch's
