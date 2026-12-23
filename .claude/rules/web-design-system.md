@@ -64,6 +64,7 @@ Every spacing value comes from this scale.
 - Same pattern on 2+ pages → shared component. Same action/status = same component everywhere.
 - **Existing primitives**: `ui/` (Button, IconButton, SegmentedControl, Dialog, ResponsiveDialog, Select, Input, Badge, Table, Skeleton, Switch); `shared/` (QueryStates, QueryErrorState, EmptyState, skeletons.tsx — ListRowsSkeleton/BlocksSkeleton/CardGridSkeleton/DetailHeaderSkeleton, CommandSearchList, TrackResultRow, StatusIndicator, ConfirmationDialog, SyncConfirmationDialog, SectionHeader, OperationProgress, ConnectorCard, RunStatusBadge, NodeTypeBadge, TablePagination, DetailFallback, InlineTextEdit, AddToPlaylistDialog, BulkSelectionBar, ListSearchInput, SortSelect, PendingResults, BackLink).
 - **Shared pieces for tracks, artists and albums**:
+  - `shared/VirtualRows`: the body of a long list or table that scrolls with the page; it renders the rows near the screen.
   - `shared/CoverArt`: square cover that keeps its size, with an icon when there is no image.
   - `shared/AlbumLink`: a track's album name, linked when the album has a page.
   - `library/TrackSelectionBar`: bulk tags, preference and add to playlist for a `TrackTable` selection.

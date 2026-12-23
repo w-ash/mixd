@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.1] — 2026-12-23
+
+**Matches you can trust, playlists that keep up, and a deploy in one command.** mixd no longer mistakes one song for another by the same artist, and a playlist of thousands of tracks edits as fast as a short one. This deploy also carries v0.12.1.5, v0.12.1.6 and v0.12.2, below.
+
+- **Matching.** A match found by artist and title is refused when the titles name different songs ("Creep" and "Karma Police" could match before). `mixd stats --health` lists older automatic matches whose titles disagree, and `mixd tracks unlink` undoes a wrong one.
+- **Long playlists.** Every move, selection, and Undo shows within 75 ms, at 5,000 tracks too; dropping a track took up to 0.8 s. The browser's find-in-page and printing now cover only the rows near the screen.
+- **Large batches.** Tagging more than about 6,500 tracks at once failed, and so did other writes of that size. They now work at their documented limits, everyday saves are two to three times faster, and an import of 10,000 new tracks finishes in seconds rather than failing.
+- **Deploys.** `scripts/deploy.sh` waits for CI before it releases, never cuts off a running import, and checks the live version and its database afterwards ([how](docs/deployment.md#automated-deploys-cicd)).
+- **Dependencies.** Python 3.15, Node 26, uv 0.14, Playwright 1.66, and every package at its latest stable release.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2] — 2026-12-22
 
 **Browse your library by album.** Each album has a page with its cover, your tracks from it in disc and track order, and each service's own edition, and links lead between artist, album and track.

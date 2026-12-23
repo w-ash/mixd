@@ -430,7 +430,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Delete | `DELETE /playlists/{id}` | `DeleteCanonicalPlaylistUseCase` | ✅ Implemented (v0.3.0) |
 
 **Edge cases**:
-- Very large playlist (>1,000 tracks): Move to position (Flow 3.5) reaches any place without a long drag.
+- Very large playlist (>1,000 tracks): Only the rows near the screen are on the page, so moves stay fast, and the browser's find-in-page and printing cover only those. Move to position (Flow 3.5) reaches any place without a long drag.
 - Concurrent edit: If another operation (workflow, sync) modifies the playlist while user is viewing, stale data is possible. Tanstack Query's stale-while-revalidate handles this, but destructive operations should re-fetch before applying.
 
 ---
