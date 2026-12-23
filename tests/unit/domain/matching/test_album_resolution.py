@@ -691,7 +691,10 @@ def _joins(edition: Edition, *shelved: ShelvedAlbum, family: str | None = None) 
 
 
 def _pairs(pairs: tuple[Pair, ...]) -> pytest.MarkDecorator:
-    return pytest.mark.parametrize("pair", pairs, ids=lambda pair: pair.id)
+    # mutmut selects tests by name, and pytest escapes a non-ASCII name anew each time.
+    return pytest.mark.parametrize(
+        "pair", pairs, ids=lambda pair: pair.id.encode("ascii", "replace").decode()
+    )
 
 
 _SWIM = Edition("Swim", ("Caribou",))
