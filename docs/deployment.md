@@ -216,6 +216,25 @@ fly deploy --build-arg BUILD_HASH=$(git rev-parse --short HEAD)
 
 This builds the Dockerfile on Fly's remote builders, runs migrations, and switches traffic.
 
+### Go back to an earlier release
+
+An earlier release does not know the migrations that came after it, so its release command fails and Fly keeps the current release:
+
+```
+FAILED: Can't locate revision identified by '068_backfill_albums'
+```
+
+Skip that command and deploy the earlier image. The newer tables and columns stay, and the app does not read them: †
+
+```bash
+fly releases --image                                    # find the image
+fly deploy --image <earlier image> --skip-release-command
+```
+
+First check each newer migration. This works when it only adds tables, columns or indexes, as 067 and 068 do. For one that changes or drops what the earlier release uses, run `alembic downgrade <the earlier release's last revision>` from the current release before you deploy. A downgrade deletes the data of the tables it drops, and 067's deletes every album. `alembic heads` in the earlier release prints that revision.
+
+When you deploy the newer release again, its release command finds nothing to do. Tracks that the earlier release imported are on no album; `mixd albums enrich` puts them on theirs.
+
 ### Secrets management
 
 ```bash
