@@ -307,9 +307,6 @@ def _create_connector_album_artists() -> None:
 
 
 def _add_track_columns() -> None:
-    # Both at once, in the order that an import writes them. A read waits
-    # behind this statement, so the lock timeout is what bounds that wait.
-    op.execute(sa.text("LOCK TABLE connector_tracks, tracks IN ACCESS EXCLUSIVE MODE"))
     op.add_column(
         "connector_tracks",
         sa.Column("connector_album_id", postgresql.UUID(as_uuid=True), nullable=True),
@@ -350,13 +347,20 @@ def _add_track_columns() -> None:
     op.create_index("ix_tracks_user_album", "tracks", ["user_id", "album_id"])
 
 
-def _fail_fast() -> None:
-    """Give up on a lock that an import holds. Nothing is kept, so run it again."""
+def _take_turns_with_imports() -> None:
+    """Lock the two tables that change, or give up on an import that holds them.
+
+    Before anything else, and in the order that an import writes them: a foreign
+    key to ``artists`` locks that table too, and an import can hold it. A read
+    waits behind this statement, and the timeout is what bounds that wait.
+    Nothing is kept, so run it again.
+    """
     op.execute(sa.text("SET LOCAL lock_timeout = '5s'"))
+    op.execute(sa.text("LOCK TABLE connector_tracks, tracks IN ACCESS EXCLUSIVE MODE"))
 
 
 def upgrade() -> None:
-    _fail_fast()
+    _take_turns_with_imports()
     _create_albums()
     _create_connector_albums()
     _create_album_mappings()
@@ -372,8 +376,7 @@ def downgrade() -> None:
     policies and indexes with their tables. The pg_trgm extension stays:
     other indexes use it.
     """
-    _fail_fast()
-    op.execute(sa.text("LOCK TABLE connector_tracks, tracks IN ACCESS EXCLUSIVE MODE"))
+    _take_turns_with_imports()
     for column in ("track_number", "disc_number", "connector_album_id"):
         op.drop_column("connector_tracks", column)
     op.drop_column("tracks", "album_id")
