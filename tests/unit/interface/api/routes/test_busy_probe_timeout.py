@@ -1,7 +1,7 @@
 """The deploy busy probe answers in time when the owner host does not.
 
-``release.yml`` stops waiting after 10 seconds and reads no answer as "idle",
-so a slow answer lets a deploy kill a live import.
+The deploy gate stops waiting after 10 seconds. An answer before that puts the
+reason, ``busy_probe_error``, in the deploy log.
 """
 
 import asyncio

@@ -46,47 +46,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: release
     timeout-minutes: 50
+    # One deploy at a time: a second tag waits for the first deploy to end.
+    concurrency: fly-deploy
 
     steps:
       - uses: actions/checkout@v7
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
 
-      # Every Fly deploy strategy replaces machines and SIGTERMs background
-      # work, so a deploy landing mid-import kills the run (bluegreen protects
-      # traffic only). Poll the public busy indicator until the app is idle.
-      # Two halves in one field: `busy` covers active operation runs AND
-      # queued-not-started export files (which have no run row yet).
-      # Fail-open on an unreachable endpoint: an app that isn't serving can't
-      # be running an import, and a hard-down app must never be able to block
-      # its own fix from deploying.
+      # A deploy replaces the machine, which kills a running import. The rule and
+      # the way out of a refusal: docs/deployment.md, "When a deploy is refused".
       - name: Wait for in-flight imports to drain
-        run: |
-          deadline=$(( $(date +%s) + 1800 ))
-          while :; do
-            body=$(curl -fsS --max-time 10 "https://mixd.fly.dev/api/v1/health?busy=true" || true)
-            if [ -z "$body" ]; then
-              echo "Health endpoint unreachable — nothing can be in flight; proceeding"
-              break
-            fi
-            if [ "$(echo "$body" | jq -r '.busy')" != "true" ]; then
-              # `busy` excludes running rows older than the reaper's 12h bound
-              # (REAP_AGE_BOUND) as reaper-dead — surface that exclusion
-              # instead of deploying over it silently.
-              stale=$(echo "$body" | jq -r '.stale_running_operation_runs // 0')
-              if [ "$stale" -gt 0 ]; then
-                echo "::warning::Gate passed while $stale stale running row(s) were excluded as reaper-dead — if an import is genuinely still running past 12h, abort now."
-              fi
-              echo "No import in flight ($body) — proceeding with deploy"
-              break
-            fi
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "::error::An import is still in flight after 30 minutes — deploy refused so it isn't killed mid-run. Wait for it to finish (or cancel it in the UI), then re-run this workflow."
-              exit 1
-            fi
-            echo "Import in flight ($body) — retrying in 30s"
-            sleep 30
-          done
+        run: scripts/check_deploy_idle.sh
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
       - run: flyctl deploy --remote-only --build-arg "BUILD_HASH=$COMMIT_SHA"
         env:

@@ -13,7 +13,7 @@ expensive. The default answers the first. Pass ``?deep=true`` to also answer the
 second — for manual diagnostics, not for an automated probe on a timer.
 
 ``?busy=true`` answers a third question — "is an import in flight?" — for the
-pre-deploy gate in ``.github/workflows/release.yml`` (every Fly deploy strategy
+pre-deploy gate in ``scripts/check_deploy_idle.sh`` (every Fly deploy strategy
 replaces machines and would kill a run mid-import). It costs one count query,
 so like ``deep`` it is for on-demand callers, never a probe on a timer. This
 endpoint is auth-exempt (``_EXEMPT_API_PATHS``), which is precisely what lets
@@ -40,7 +40,7 @@ from src.infrastructure.persistence.database.db_connection import get_engine
 logger = get_logger(__name__)
 router = APIRouter(tags=["health"])
 
-# The deploy gate drops the request after 10 seconds and reads that as "idle".
+# Shorter than the 10 seconds that the deploy gate waits, so it gets the reason.
 _BUSY_PROBE_TIMEOUT_SECONDS = 5
 
 
@@ -74,8 +74,8 @@ async def _probe_busy() -> dict[str, bool | int | str]:
     queue registered yet either). Any one alone reads "idle" at the wrong
     moment. ``stale_running_operation_runs`` is reporting, not busyness: rows
     older than the reaper's 12h bound are excluded from ``busy`` as
-    reaper-dead (see ``count_running_runs``), and release.yml warns when the
-    gate passes with a nonzero stale count.
+    reaper-dead (see ``count_running_runs``), and the gate warns when it
+    passes with a nonzero stale count.
     """
     from src.application.services.operation_run_reaper import count_running_runs
     from src.application.system_runner import execute_system_use_case
@@ -95,15 +95,8 @@ async def _probe_busy() -> dict[str, bool | int | str]:
         async with asyncio.timeout(_BUSY_PROBE_TIMEOUT_SECONDS):
             counts = await asyncio.shield(count_task)
     except Exception as exc:
-        # Two distinct failure modes, two distinct answers. An UNREACHABLE
-        # endpoint means the app is not serving, so it cannot be importing —
-        # release.yml's ``|| true`` fails open on that, correctly. A SERVING
-        # app whose count query errors proves nothing about in-flight work, so
-        # a 500 here — which the workflow's ``-f`` also reads as "unreachable"
-        # — would deploy over a live import. Fail closed instead: report busy,
-        # let the gate retry on its 30s cadence, and let a persistent DB
-        # outage surface at the 30-minute deadline with the gate's message.
-        # A count that never answers reaches the same place through the timeout.
+        # A failed or slow count proves nothing about in-flight work, so report
+        # busy. The gate tries again, and its log shows ``busy_probe_error``.
         logger.warning(
             "Busy probe: run count query failed — reporting busy (fail-closed)",
             error=str(exc),

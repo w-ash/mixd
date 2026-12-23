@@ -195,7 +195,7 @@ The `deploy` shell function (defined in `~/.zshrc`) runs `git push origin main -
 1. CI has already passed on `main` (lint, type check, tests with coverage, frontend build)
 2. GitHub Actions `release.yml` runs:
    - **Release job** — publishes the tag's `CHANGELOG.md` section as the GitHub Release notes (fails if the entry is missing)
-   - **Deploy job** — runs `flyctl deploy --remote-only` with `BUILD_HASH=$GITHUB_SHA`
+   - **Deploy job** — waits until no import is running (`scripts/check_deploy_idle.sh`), then runs `flyctl deploy --remote-only` with `BUILD_HASH=$GITHUB_SHA`
 3. Fly.io runs `alembic upgrade head` as the release command (before switching traffic)
 4. Health check at `/api/v1/health` gates the traffic cutover
 
@@ -206,9 +206,18 @@ The build hash is baked into the frontend at build time (`__BUILD_HASH__` in `vi
 fly tokens create deploy -x 999999h
 ```
 
+#### When a deploy is refused
+
+A deploy replaces the machine, which kills a running import. The deploy job therefore asks every 30 seconds, and goes ahead only when `/api/v1/health?busy=true` answers `busy: false` or Fly shows no running machine. A timeout or an error page counts as "not idle". After 30 minutes it refuses. The job's log shows each answer:
+
+- **`busy: true`**: wait for the import, or cancel it in the UI. With a `busy_probe_error`, the app cannot count its runs; see [Database roles](#database-roles).
+- **No answer**: the app hangs. While the job waits, run `fly machine list`, then `fly machine stop <id>`; the job goes ahead at its next check. This ends any import that is still running.
+
+To start a refused job again, choose **Re-run failed jobs** on the run in GitHub. "Re-run all jobs" fails, because the GitHub Release exists already.
+
 ### Manual deploy
 
-Deploy from your local machine without tagging:
+Deploy from your local machine without tagging. Nothing checks for a running import:
 
 ```bash
 fly deploy --build-arg BUILD_HASH=$(git rev-parse --short HEAD)

@@ -182,9 +182,8 @@ class TestBusyProbe:
         self, client: httpx2.AsyncClient
     ) -> None:
         # Fail-closed: a SERVING app whose count query errors proves nothing
-        # about in-flight work. A 500 here reads as "unreachable" to
-        # release.yml's ``curl -fsS ... || true`` and would deploy over a live
-        # import — so the probe answers 200 busy=true and lets the gate retry.
+        # about in-flight work, so the probe answers 200 busy=true with the
+        # reason, and the gate retries.
         with patch(
             "src.application.services.operation_run_reaper.count_running_runs",
             new=AsyncMock(side_effect=TimeoutError("connection pool exhausted")),
