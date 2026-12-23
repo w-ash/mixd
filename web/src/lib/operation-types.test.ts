@@ -43,4 +43,20 @@ describe("OPERATION_TYPES", () => {
     expect(spec.title(2)).toBe("Imported 2 scrobbles");
     expect(spec.title(0)).toBe("Import complete");
   });
+
+  it.each(["import_spotify_recent", "import_apple_recent"] as const)(
+    "%s gives the count of recent plays once",
+    (type) => {
+      expect(OPERATION_TYPES[type].title(1)).toBe("Imported 1 recent play");
+      expect(OPERATION_TYPES[type].title(3)).toBe("Imported 3 recent plays");
+    },
+  );
+
+  it("says how many albums an enrichment run identified", () => {
+    const { countKeys, title } = OPERATION_TYPES.album_enrichment;
+    expect(countKeys[0]).toBe("resolved");
+    expect(title(1)).toBe("Identified 1 album");
+    expect(title(12)).toBe("Identified 12 albums");
+    expect(title(0)).toBe("Enrichment complete");
+  });
 });

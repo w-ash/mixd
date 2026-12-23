@@ -1,11 +1,9 @@
 import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
 import type { AlbumTrackSchema } from "#/api/generated/model/albumTrackSchema";
 
+/** The types that a capital first letter does not name. */
 const TYPE_LABELS: Record<string, string> = {
-  album: "Album",
-  single: "Single",
   ep: "EP",
-  other: "Other",
   "dj-mix": "DJ mix",
 };
 

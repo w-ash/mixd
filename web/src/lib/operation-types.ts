@@ -66,17 +66,13 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     label: "Spotify recent plays import",
     countKeys: ["track_plays", "connector_plays", "raw_plays"],
     title: (n) =>
-      n > 0
-        ? `Imported ${n} recent ${pluralize(n, "play")}`
-        : "Already up to date",
+      n > 0 ? `Imported ${pluralize(n, "recent play")}` : "Already up to date",
   },
   import_apple_recent: {
     label: "Apple Music recent plays import",
     countKeys: ["track_plays", "connector_plays", "raw_plays"],
     title: (n) =>
-      n > 0
-        ? `Imported ${n} recent ${pluralize(n, "play")}`
-        : "Already up to date",
+      n > 0 ? `Imported ${pluralize(n, "recent play")}` : "Already up to date",
   },
   import_connector_playlists: {
     label: "Playlist import",
