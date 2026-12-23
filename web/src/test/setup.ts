@@ -23,6 +23,10 @@ globalThis.ResizeObserver = class {
   unobserve() {}
   disconnect() {}
 };
+globalThis.IntersectionObserver = class {
+  observe() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
 Element.prototype.scrollIntoView = () => {};
 window.scrollTo = () => {};
 // HTMLDialogElement imperative API polyfill for jsdom.

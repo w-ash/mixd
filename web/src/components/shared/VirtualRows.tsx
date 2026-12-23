@@ -12,6 +12,19 @@ import {
 
 import { TableBody } from "#/components/ui/table";
 
+/**
+ * Ask for the scroll position again when empty space comes on screen. The
+ * browser can restore the position, after Back, without a scroll event.
+ */
+function resyncOnScreen(space: HTMLElement | null) {
+  if (!space) return;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) window.dispatchEvent(new Event("scroll"));
+  });
+  observer.observe(space);
+  return () => observer.disconnect();
+}
+
 /** Rows rendered above and below the screen. */
 const OVERSCAN = 20;
 
@@ -80,9 +93,9 @@ export function VirtualRows({
     if (height < 1) return null;
     const key = `space-${end}`;
     return as === "ul" ? (
-      <li key={key} inert style={{ height }} />
+      <li key={key} ref={resyncOnScreen} inert style={{ height }} />
     ) : (
-      <tr key={key} inert>
+      <tr key={key} ref={resyncOnScreen} inert>
         <td style={{ height }} />
       </tr>
     );
