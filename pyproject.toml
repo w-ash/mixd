@@ -474,8 +474,13 @@ only_mutate = ["src/domain/*"]
 pytest_add_cli_args_test_selection = ["tests/unit/domain/"]
 # test_status_matrix_export imports scripts/ and reads the web fixture it renders.
 also_copy = ["scripts/", "web/src/test/fixtures/"]
+# TestHostileTitles runs the module in a new process, which has no wrapper patches.
 # -n 0 overrides addopts' `-n auto`: mutmut runs tests in-process and forces -x.
-pytest_add_cli_args = ["-n", "0", "--hypothesis-profile", "mutmut"]
+pytest_add_cli_args = [
+    "-n", "0",
+    "--hypothesis-profile", "mutmut",
+    "--deselect", "tests/unit/domain/matching/test_album_resolution.py::TestHostileTitles",
+]
 mutate_only_covered_lines = true
 
 # Layer-boundary enforcement (import-linter 2.13+).
