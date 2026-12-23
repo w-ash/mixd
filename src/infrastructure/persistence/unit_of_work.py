@@ -23,6 +23,7 @@ from src.domain.repositories.album import (
     AlbumConnectorRepositoryProtocol,
     AlbumRepositoryProtocol,
 )
+from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
@@ -87,6 +88,9 @@ from src.infrastructure.persistence.repositories.album.connector import (
     AlbumConnectorRepository,
 )
 from src.infrastructure.persistence.repositories.album.core import AlbumRepository
+from src.infrastructure.persistence.repositories.album.placement import (
+    AlbumPlacementRepository,
+)
 from src.infrastructure.persistence.repositories.artist.aliases import (
     ArtistAliasRepository,
 )
@@ -262,6 +266,10 @@ class DatabaseUnitOfWork:
         """Get canonical album repository using this unit of work's transaction."""
         return AlbumRepository(self._session)
 
+    def get_album_placement_repository(self) -> AlbumPlacementRepositoryProtocol:
+        """Get the repository that decides which album a stored track is on."""
+        return AlbumPlacementRepository(self._session)
+
     def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
         """Get the connector-album cache and album mapping seam."""
         return AlbumConnectorRepository(self._session)
@@ -274,9 +282,9 @@ class DatabaseUnitOfWork:
         *,
         user_id: str,
         config: MatchingConfig,
-    ) -> None:
+    ) -> int:
         """Mint the artists and albums that a batch of payloads names by id."""
-        await mint_canonicals(
+        return await mint_canonicals(
             self, connector, payloads, canonicals, user_id=user_id, config=config
         )
 

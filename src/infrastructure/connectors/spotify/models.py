@@ -71,6 +71,8 @@ class SpotifyAlbum(SpotifyBaseModel):
     artists: NullSafeList[SpotifyArtist] = Field(default_factory=list)
     release_date: str | None = Field(default=None)
     release_date_precision: str = Field(default="day")  # "year" | "month" | "day"
+    # "album" | "single" | "compilation". An EP is a "single".
+    album_type: str | None = Field(default=None)
     # Cover art. Kept out of ``model_dump()``, so that a track's stored payload
     # does not repeat it; ``spotify_album_dump`` adds it for the album record.
     images: NullSafeList[dict[str, str | int | None]] = Field(

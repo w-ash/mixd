@@ -5,6 +5,7 @@ undone, so every doubtful qualifier stays in the title.
 """
 
 from datetime import UTC, datetime
+from operator import itemgetter
 import subprocess
 import sys
 from uuid import UUID, uuid7
@@ -22,9 +23,16 @@ from src.domain.matching.album_resolution import (
     AlbumIntake,
     AlbumMintingPlan,
     AlbumSource,
+    NamedTracks,
+    ShelvedAlbum,
     agreeing_release_groups,
     album_links,
+    joined_by_release_group,
+    placements_by_name,
+    settle_names,
     strip_edition_qualifiers,
+    tracks_named_only,
+    with_stated_credit,
 )
 from src.domain.matching.minting import MintWrites, mint_intake, mint_writes
 from tests.fixtures import TEST_USER_ID, make_track
@@ -362,12 +370,17 @@ def _writes(
     intake: AlbumIntake,
     stored: dict[str, ConnectorAlbum],
     owners: dict[UUID, Album] | None = None,
+    *,
+    shelved: list[ShelvedAlbum] | None = None,
 ) -> MintWrites[Album]:
+    plan = AlbumMintingPlan()
+    described, name_owners = settle_names(plan.describe(intake, stored), shelved or [])
     return mint_writes(
-        AlbumMintingPlan(),
-        intake,
+        plan,
+        described,
         stored,
         owners or {},
+        name_owners=name_owners,
         connector="spotify",
         user_id=TEST_USER_ID,
         config=CONFIG,
@@ -565,3 +578,311 @@ class TestAlbumCredits:
 
         assert [credit.credited_name for credit in album.artists] == credited
         assert album.is_various is is_various
+
+
+def _shelved(
+    title: str,
+    artist: str | None = "Caribou",
+    *,
+    formats: tuple[str, ...] = (),
+    only_title_track: bool = False,
+    tracks: int = 3,
+    added: int = 1,
+    **album: object,
+) -> ShelvedAlbum:
+    """An album the user has. ``added`` is the day it came."""
+    return ShelvedAlbum(
+        album=Album(
+            title=title,
+            user_id=TEST_USER_ID,
+            artists=[ArtistCredit(credited_name=artist)] if artist else [],
+            is_various=artist is None,
+            **album,
+        ),
+        created_at=datetime(2026, 1, added, tzinfo=UTC),
+        tracks=tracks,
+        service_formats=frozenset(formats),
+        only_title_track=only_title_track,
+    )
+
+
+def _joined(
+    title: str,
+    shelved: list[ShelvedAlbum],
+    *,
+    artist: str = "Caribou",
+    album_type: str | None = None,
+    track_title: str = "Kaili",
+    family: str | None = None,
+) -> UUID | None:
+    """The album that a new service album joins, or None when it mints its own."""
+    record = ConnectorAlbum(
+        connector_name="musicbrainz" if family else "spotify",
+        connector_album_identifier="al-new",
+        title=title,
+        artists=(),
+        family_identifier=family,
+        raw_metadata={"album_type": album_type} if album_type else {},
+    )
+    writes = _writes(
+        _intake(
+            [_source("t1", "al-new", title, track_artist=artist)],
+            {"t1": make_track(title=track_title)},
+        ),
+        {"al-new": record},
+        shelved=shelved,
+    )
+    # Joined or minted, the record is mapped to what its tracks go on.
+    (row,) = writes.mapping_rows
+    assert row["album_id"] == writes.owner_ids["al-new"]
+    return None if writes.entities else writes.owner_ids["al-new"]
+
+
+class TestJoiningByName:
+    @pytest.mark.parametrize(
+        ("title", "artist", "album_type"),
+        [
+            ("OK Computer (Deluxe Edition)", "Radiohead", "album"),
+            ("ok computer - Remastered", "RADIOHEAD", None),
+            ("OK Computer", "Radiohead", "Album"),
+        ],
+    )
+    def test_an_edition_joins_the_album_the_user_has(
+        self, title: str, artist: str, album_type: str | None
+    ) -> None:
+        shelved = _shelved("OK Computer", "Radiohead", formats=("album",))
+
+        joined = _joined(title, [shelved], artist=artist, album_type=album_type)
+
+        assert joined == shelved.album.id
+
+    @pytest.mark.parametrize(
+        ("title", "artist"),
+        [
+            # Another work says so in its title.
+            ("OK Computer (Live)", "Radiohead"),
+            ("OK Computer (Remixes)", "Radiohead"),
+            ("OK Computer (Demos)", "Radiohead"),
+            ("OK Computer (Radiohead's Version)", "Radiohead"),
+            ("OK Computer - Single", "Radiohead"),
+            ("OK Computer", "Tribute Band"),
+        ],
+    )
+    def test_another_work_is_an_album_of_its_own(self, title: str, artist: str) -> None:
+        shelved = [_shelved("OK Computer", "Radiohead")]
+
+        assert _joined(title, shelved, artist=artist) is None
+
+    @pytest.mark.parametrize(
+        ("title", "artist"),
+        [
+            # An artist can name more than one album after itself.
+            ("Weezer", "Weezer"),
+            ("The Beatles (Remastered)", "The Beatles"),
+            ("Beatles", "The Beatles"),
+            # And give one of these titles to more than one.
+            ("Greatest Hits", "Queen"),
+            ("The Best of Blur", "Blur"),
+            ("Gold (Deluxe Edition)", "ABBA"),
+            ("Live", "Erykah Badu"),
+            ("MTV Unplugged", "Nirvana"),
+            ("Remixes", "Four Tet"),
+        ],
+    )
+    def test_a_title_that_artists_use_again_never_joins(
+        self, title: str, artist: str
+    ) -> None:
+        shelved = [_shelved(strip_edition_qualifiers(title), artist)]
+
+        assert _joined(title, shelved, artist=artist) is None
+
+    @pytest.mark.parametrize("title", ["Alive", "Live at Leeds", "Golden", "Goldfrapp"])
+    def test_a_title_that_only_contains_such_a_word_joins(self, title: str) -> None:
+        shelved = _shelved(title)
+
+        assert _joined(title, [shelved]) == shelved.album.id
+
+    @pytest.mark.parametrize("album_type", ["single", "ep", "compilation", "other"])
+    def test_only_an_album_joins(self, album_type: str) -> None:
+        """The single of the title track has the album's title and artist."""
+        lp = _shelved("Swim", formats=("album",))
+        single = _shelved("Swim", formats=(album_type,))
+        known = _shelved("Swim", album_type="single")
+
+        assert _joined("Swim", [lp], album_type=album_type) is None
+        assert _joined("Swim", [single], album_type="album") is None
+        assert _joined("Swim", [known], album_type="album") is None
+        # The single beside it does not make the LP a guess.
+        assert _joined("Swim", [lp, single], album_type="album") == lp.album.id
+
+    def test_an_unknown_format_with_only_the_title_track_may_be_a_single(self) -> None:
+        unknown = _shelved("Swim", only_title_track=True)
+        known = _shelved("Swim", only_title_track=True, formats=("album",))
+
+        assert _joined("Swim", [_shelved("Swim")], track_title="Swim (Edit)") is None
+        assert _joined("Swim", [unknown]) is None
+        assert _joined("Swim", [known]) == known.album.id
+
+    @pytest.mark.parametrize("version", ["live", "remix", "demo", "compilation"])
+    def test_a_version_that_the_title_does_not_mention_never_joins(
+        self, version: str
+    ) -> None:
+        shelved = _shelved("Swim", secondary_types={version})
+
+        assert _joined("Swim", [shelved]) is None
+
+    def test_two_albums_with_the_name_are_a_doubt(self) -> None:
+        shelved = [_shelved("Swim"), _shelved("Swim")]
+
+        assert _joined("Swim (Deluxe)", shelved) is None
+
+    def test_another_release_group_is_another_work(self) -> None:
+        shelved = _shelved("Swim", release_group_mbid="rg-1")
+
+        assert _joined("Swim", [shelved], family="rg-2") is None
+        assert _joined("Swim", [shelved], family="rg-1") == shelved.album.id
+
+    def test_a_various_artists_album_never_joins(self) -> None:
+        shelved = [_shelved("Now 45", None)]
+
+        assert _joined("Now 45", shelved, artist="Various Artists") is None
+
+    def test_the_editions_of_one_batch_join_each_other(self) -> None:
+        writes = _writes(
+            _intake([
+                _source("t1", "al-1", "Nevermind"),
+                _source("t2", "al-2", "Nevermind (Deluxe)"),
+            ]),
+            _stored(**{"al-1": "Nevermind", "al-2": "Nevermind (Deluxe)"}),
+        )
+
+        (album,) = writes.entities
+        assert writes.owner_ids == {"al-1": album.id, "al-2": album.id}
+        assert [
+            (row["album_id"], row["match_method"], row["confidence_evidence"]["level"])
+            for row in sorted(writes.mapping_rows, key=itemgetter("match_method"))
+        ] == [
+            (album.id, "artist_title", "stripped_title"),
+            (album.id, "direct", "connector_id"),
+        ]
+
+
+class TestPlacingByName:
+    def _placed(self, title: str, credit: str, *shelved: ShelvedAlbum) -> bool:
+        track = uuid7()
+        placements = placements_by_name([NamedTracks(title, credit, (track,))], shelved)
+        assert placements in ({}, {track: shelved[0].album.id if shelved else None})
+        return bool(placements)
+
+    def test_a_track_goes_on_the_one_album_with_the_name(self) -> None:
+        other = _shelved("Swim", "Someone Else")
+
+        assert self._placed("SWIM (Deluxe)", "caribou", _shelved("Swim"), other)
+
+    def test_two_albums_with_the_name_or_none_place_nothing(self) -> None:
+        lp, single = _shelved("Swim"), _shelved("Swim", formats=("single",))
+
+        assert not self._placed("Swim", "Caribou")
+        assert not self._placed("Swim", "Caribou", lp, single)
+        assert not self._placed("Swim", "Caribou", single)
+        assert not self._placed("Weezer", "Weezer", _shelved("Weezer", "Weezer"))
+
+    def test_only_a_track_without_a_service_album_names_one(self) -> None:
+        by_id, by_name = make_track(album="Swim"), make_track(album="Swim")
+        placed = make_track(album="Swim", album_id=uuid7())
+        silent = make_track(album=None)
+        canonicals = {"id": by_id, "name": by_name, "placed": placed, "none": silent}
+        sources = [
+            _source("id", "al-1", "Swim"),
+            *(_source(key, None, None) for key in ("name", "placed", "none")),
+        ]
+
+        assert [
+            named.track_ids
+            for named in tracks_named_only("spotify", sources, canonicals)
+        ] == [(by_name.id,)]
+        # A name is the only id that Last.fm has.
+        assert [
+            named.track_ids
+            for named in tracks_named_only("lastfm", sources, canonicals)
+        ] == [(by_id.id, by_name.id)]
+
+
+class TestJoiningByReleaseGroup:
+    @staticmethod
+    def _on(mbid: str | None, album_type: str = "album", **fields) -> ShelvedAlbum:
+        return _shelved(
+            "Swim", release_group_mbid=mbid, album_type=album_type, **fields
+        )
+
+    def test_the_album_the_user_had_first_stays(self) -> None:
+        newer = self._on("rg-1", added=2, tracks=9)
+        older = self._on("rg-1", added=1, tracks=1)
+        other = self._on("rg-2", added=3)
+        unidentified = self._on(None, added=4)
+
+        assert joined_by_release_group([newer, older, other, unidentified]) == {
+            newer.album.id: older.album.id
+        }
+
+    def test_of_two_from_one_moment_the_larger_stays(self) -> None:
+        small, large = self._on("rg-1", tracks=1), self._on("rg-1", tracks=9)
+
+        assert joined_by_release_group([small, large]) == {
+            small.album.id: large.album.id
+        }
+
+    @pytest.mark.parametrize(
+        ("group", "one", "other", "join"),
+        [
+            ("album", ("album",), ("album",), True),
+            ("album", ("album",), (), True),
+            ("album", (), (), True),
+            # The single took the LP's group, because it has the LP's title.
+            ("album", ("album",), ("single",), False),
+            ("album", (), ("single",), False),
+            ("album", ("single",), ("single",), False),
+            ("ep", ("single",), ("ep",), True),
+            ("single", (), ("single",), True),
+            ("ep", ("album",), ("single",), False),
+        ],
+    )
+    def test_a_single_never_joins_an_album(
+        self, group: str, one: tuple[str, ...], other: tuple[str, ...], join: bool
+    ) -> None:
+        joined = joined_by_release_group([
+            self._on("rg-1", group, formats=one),
+            self._on("rg-1", group, formats=other),
+        ])
+
+        assert bool(joined) is join
+
+
+class TestTheCreditTheEditionStates:
+    def test_a_compilation_stops_being_an_album_of_the_one_saved_artist(self) -> None:
+        album = _shelved("Now 45", "Caribou").album
+
+        stated = with_stated_credit(album, [_credit("Various Artists")])
+
+        assert (stated.artists, stated.is_various) == ((), True)
+
+    def test_an_even_split_gets_the_artist_it_is_by(self) -> None:
+        album = _shelved("Lux Prima", None).album
+
+        stated = with_stated_credit(
+            album, [_credit("Karen O"), _credit("Danger Mouse")]
+        )
+
+        assert [credit.credited_name for credit in stated.artists] == [
+            "Karen O",
+            "Danger Mouse",
+        ]
+        assert stated.is_various is False
+
+    @pytest.mark.parametrize("stated", [[], [_credit("CARIBOU")]])
+    def test_the_same_name_or_none_changes_nothing(
+        self, stated: list[ConnectorArtistCredit]
+    ) -> None:
+        album = _shelved("Swim").album
+
+        assert with_stated_credit(album, stated) is album

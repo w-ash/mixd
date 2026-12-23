@@ -108,10 +108,22 @@ class MappingClaim[Entity: CanonicalEntity]:
 
 @define(frozen=True, slots=True)
 class WindowWrites[Entity: CanonicalEntity]:
-    """What a recipe wrote for one window, and the mappings to claim for it."""
+    """What a recipe wrote for one window, and the mappings to claim for it.
+
+    ``joined`` counts the entities that became part of another one.
+    """
 
     claims: Sequence[MappingClaim[Entity]] = ()
     filled: int = 0
+    joined: int = 0
+
+
+@define(frozen=True, slots=True)
+class Prepared[Entity: CanonicalEntity]:
+    """A window ready for its lookups, and the faults to report."""
+
+    window: Sequence[Entity]
+    faults: Sequence[str] = ()
 
 
 class EnrichmentRecipe[
@@ -166,14 +178,11 @@ class EnrichmentRecipe[
         """The evidence when a hit's spelling is exactly the entity's, else None."""
         ...
 
-    def complete(
-        self, window: Sequence[Entity], unanswered: AbstractSet[UUID]
-    ) -> Awaitable[Sequence[str]]:
-        """Read what else a window needs, from any provider, identified or not.
+    def prepare(self, window: Sequence[Entity]) -> Awaitable[Prepared[Entity]]:
+        """Read what else a window needs, from any provider but MusicBrainz.
 
-        Awaited once a window, after its last lookup and before any write. It
-        holds what it read for :meth:`write`, and returns the faults to report.
-        ``unanswered`` are the entities that a MusicBrainz outage left open.
+        Awaited once a window, before its first lookup. It holds what it read
+        for :meth:`write`, and can correct the entities that are looked up.
         """
         ...
 
@@ -186,6 +195,7 @@ class EnrichmentRecipe[
         identified: Sequence[Identified[Entity, Lookup]],
         unresolved: Sequence[UUID],
         *,
+        unanswered: AbstractSet[UUID],
         user_id: str,
     ) -> Awaitable[WindowWrites[Entity]]:
         """Write what a window learned and return the mappings to claim.
@@ -196,11 +206,16 @@ class EnrichmentRecipe[
         every entity it is given as visited: that sends the ``unresolved`` ones,
         which MusicBrainz did not identify, out of the way of the next run. It
         can run twice for one window, so it changes no state of the recipe.
+        ``unanswered`` are the unresolved that a MusicBrainz outage left open.
         """
         ...
 
     def mark_visited(
-        self, entity_ids: Sequence[UUID], *, user_id: str
+        self,
+        entity_ids: Sequence[UUID],
+        *,
+        unanswered: AbstractSet[UUID],
+        user_id: str,
     ) -> Awaitable[None]:
         """Take entities out of the way of the next run, with no other change."""
         ...
@@ -216,6 +231,7 @@ class _Tally:
     unresolved: int = 0
     ambiguous: int = 0
     shared_mbid: int = 0
+    joined: int = 0
     issues: list[JsonDict] = field(factory=list)
 
 
@@ -307,7 +323,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         ) as operation_id:
             for entities in batched(candidates, self.recipe.window_size, strict=False):
                 window = _Window[Entity, Lookup]()
-                for entity in entities:
+                for entity in await self._prepare(entities):
                     self.tally.processed += 1
                     await self._look_up(entity, window)
                     await emitter.emit_progress(
@@ -319,7 +335,6 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
                         )
                     )
 
-                await self._complete(entities, window.unanswered)
                 if self.dry_run:
                     self.tally.mappings += self.recipe.preview(window.identified)
                     self._count_identified(window)
@@ -355,23 +370,22 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         else:
             window.identified.append(found)
 
-    async def _complete(
-        self, window: Sequence[Entity], unanswered: AbstractSet[UUID]
-    ) -> None:
-        """Let the recipe finish a window. A fault costs only what it would add."""
+    async def _prepare(self, window: Sequence[Entity]) -> Sequence[Entity]:
+        """Let the recipe prepare a window. A fault costs only what it would add."""
         kind = self.recipe.kind
         try:
-            faults = await self.recipe.complete(window, unanswered)
+            prepared = await self.recipe.prepare(window)
         except Exception as error:
             logger.warning(
-                "Window completion failed",
+                "Window preparation failed",
                 kind=kind,
                 entities=len(window),
                 exc_info=True,
             )
-            faults = [f"{type(error).__name__}: {error}"]
-        for fault in faults:
+            prepared = Prepared(window, [f"{type(error).__name__}: {error}"])
+        for fault in prepared.faults:
             self._record_issue(f"{len(window)} {kind}s", fault)
+        return prepared.window
 
     async def _identify(self, entity: Entity) -> Identified[Entity, Lookup] | None:
         """The MusicBrainz statement to act on, or ``None``.
@@ -481,7 +495,10 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         try:
             async with self.uow.savepoint():
                 written = await self.recipe.write(
-                    window.identified, window.unresolved, user_id=self.user_id
+                    window.identified,
+                    window.unresolved,
+                    unanswered=window.unanswered,
+                    user_id=self.user_id,
                 )
                 claimed = await self._claim_mappings(written.claims)
         except Exception as error:
@@ -491,6 +508,7 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             return
         self._count_identified(window)
         self.recipe.filled += written.filled
+        self.tally.joined += written.joined
         self.tally.mappings += claimed.mappings
         self.tally.shared_mbid += claimed.shared_mbid
         for subject, reason in claimed.refused:
@@ -512,7 +530,9 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         )
         try:
             async with self.uow.savepoint():
-                await self.recipe.mark_visited(entity_ids, user_id=self.user_id)
+                await self.recipe.mark_visited(
+                    entity_ids, unanswered=window.unanswered, user_id=self.user_id
+                )
         except Exception:
             logger.warning(
                 "Unwritten window stays due",
@@ -619,6 +639,8 @@ def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> Operatio
         metrics.add(
             "shared_mbid", tally.shared_mbid, "Shared MBID (not mapped)", significance=6
         )
+    if tally.joined:
+        metrics.add("joined", tally.joined, f"Joined to Another {noun}", significance=6)
     if tally.issues:
         kept: list[JsonValue] = [dict(issue) for issue in tally.issues[:_MAX_ISSUES]]
         metrics.add("errors", len(tally.issues), "Errors", significance=7)

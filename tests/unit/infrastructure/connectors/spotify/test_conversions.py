@@ -109,6 +109,7 @@ class TestAlbumPlacement:
         "album": {
             "id": "alb1",
             "name": "OK Computer",
+            "album_type": "album",
             "artists": [{"id": "a1", "name": "Radiohead"}],
         },
         "disc_number": 2,

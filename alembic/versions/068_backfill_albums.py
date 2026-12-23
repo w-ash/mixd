@@ -52,13 +52,17 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # An import holds the rows that it wrote until it commits. No reader waits
+    # behind this migration, but other imports do.
+    op.execute(sa.text("SET LOCAL lock_timeout = '30s'"))
     # 067 made the columns and the table these statements join on. Without
     # statistics for them the planner expects a handful of rows and may pick a
     # nested loop over the whole library.
     op.execute(sa.text("ANALYZE connector_tracks, tracks"))
-    _ = op.get_bind().execute(sa.text(backfill_connector_albums_sql()))
+    every_row = {"connector_track_ids": None}
+    _ = op.get_bind().execute(sa.text(backfill_connector_albums_sql()), every_row)
     op.execute(sa.text("ANALYZE connector_albums"))
-    _ = op.get_bind().execute(sa.text(backfill_connector_track_albums_sql()))
+    _ = op.get_bind().execute(sa.text(backfill_connector_track_albums_sql()), every_row)
 
     op.execute(sa.text("SET LOCAL row_security = off"))
     _ = op.get_bind().execute(sa.text(backfill_albums_sql()))

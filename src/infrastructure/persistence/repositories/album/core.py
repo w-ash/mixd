@@ -5,13 +5,14 @@ The listing, its paging and its track counts are the shared
 name it; their order is an edition fact and is read from ``connector_tracks``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, cast
 from uuid import UUID
 
 from attrs import evolve
 from sqlalchemy import (
+    Boolean,
     ColumnElement,
     DateTime,
     String,
@@ -42,6 +43,7 @@ from sqlalchemy.orm import aliased
 
 from src.domain.entities.album import Album
 from src.domain.entities.shared import SortKey
+from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.repositories.album import (
     ALBUM_SORTS,
     DEFAULT_ALBUM_SORT,
@@ -59,6 +61,7 @@ from src.infrastructure.persistence.database.models import (
     DBArtistMapping,
     DBConnectorAlbum,
     DBConnectorAlbumArtist,
+    DBConnectorArtist,
     DBConnectorTrack,
     DBTrack,
     DBTrackArtist,
@@ -71,6 +74,7 @@ from src.infrastructure.persistence.repositories._shared.credits import (
     write_canonical_credits,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
+from src.infrastructure.persistence.repositories._shared.values import uuid_pairs
 from src.infrastructure.persistence.repositories.album.connector import (
     ALBUM_MAPPING_SHAPE,
 )
@@ -381,7 +385,12 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         if not album_ids:
             return {}
         held = union_all(
-            select(DBTrack.album_id, DBConnectorTrack.connector_album_id, DBTrack.id)
+            select(
+                DBTrack.album_id,
+                DBConnectorTrack.connector_album_id,
+                DBTrack.id,
+                false().label("is_primary"),
+            )
             .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
             .join(
                 DBConnectorTrack,
@@ -397,27 +406,73 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 DBAlbumMapping.album_id,
                 DBAlbumMapping.connector_album_id,
                 sa_cast(null(), PGUUID(as_uuid=True)),
+                DBAlbumMapping.is_primary,
             ).where(
                 DBAlbumMapping.album_id.in_(album_ids),
                 DBAlbumMapping.user_id == user_id,
             ),
         ).subquery()
         tracks = func.count(held.c.id.distinct())
-        rows = await self.session.execute(
-            select(
-                cast("ColumnElement[UUID]", held.c.album_id), DBConnectorAlbum, tracks
+        rows = (
+            await self.session.execute(
+                select(
+                    cast("ColumnElement[UUID]", held.c.album_id),
+                    DBConnectorAlbum,
+                    tracks,
+                    func.bool_or(held.c.is_primary, type_=Boolean()),
+                )
+                .join(
+                    DBConnectorAlbum, DBConnectorAlbum.id == held.c.connector_album_id
+                )
+                .group_by(held.c.album_id, DBConnectorAlbum.id)
+                .order_by(tracks.desc(), DBConnectorAlbum.id)
             )
-            .join(DBConnectorAlbum, DBConnectorAlbum.id == held.c.connector_album_id)
-            .group_by(held.c.album_id, DBConnectorAlbum.id)
-            .order_by(tracks.desc(), DBConnectorAlbum.id)
-        )
+        ).all()
+        credits = await self.connector_credits({record.id for _, record, _, _ in rows})
         mapper = ConnectorAlbumMapper()
         editions: dict[UUID, list[AlbumEdition]] = {}
-        for album_id, record, count in rows:
+        for album_id, row, count, is_primary in rows:
+            record = evolve(
+                await mapper.to_domain(row), artists=credits.get(row.id, ())
+            )
             editions.setdefault(album_id, []).append(
-                AlbumEdition(await mapper.to_domain(record), count)
+                AlbumEdition(record, count, is_primary=is_primary)
             )
         return editions
+
+    async def connector_credits(
+        self, record_ids: Collection[UUID]
+    ) -> dict[UUID, list[ConnectorArtistCredit]]:
+        """The services' own credits of a batch of their albums."""
+        rows = await self.session.execute(
+            select(
+                DBConnectorAlbumArtist.connector_album_id,
+                DBConnectorAlbumArtist.credited_name,
+                DBConnectorArtist.connector_artist_identifier,
+                DBConnectorAlbumArtist.join_phrase,
+                DBConnectorAlbumArtist.role,
+            )
+            .outerjoin(
+                DBConnectorArtist,
+                DBConnectorArtist.id == DBConnectorAlbumArtist.connector_artist_id,
+            )
+            .where(DBConnectorAlbumArtist.connector_album_id.in_(record_ids))
+            .order_by(
+                DBConnectorAlbumArtist.connector_album_id,
+                DBConnectorAlbumArtist.position,
+            )
+        )
+        credits: dict[UUID, list[ConnectorArtistCredit]] = {}
+        for record_id, name, identifier, join_phrase, role in rows:
+            credits.setdefault(record_id, []).append(
+                ConnectorArtistCredit(
+                    credited_name=name,
+                    connector_artist_identifier=identifier,
+                    join_phrase=join_phrase,
+                    role=role,
+                )
+            )
+        return credits
 
     @db_operation("list_needing_enrichment")
     async def list_needing_enrichment(
@@ -601,32 +656,47 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         )
         return rows_affected(result)
 
+    @db_operation("set_credits")
+    async def set_credits(self, albums: Sequence[Album], *, user_id: str) -> None:
+        """Replace the credits and ``is_various`` of a batch."""
+        owned: set[UUID] = set()
+        for is_various in (False, True):
+            changed = [a.id for a in albums if a.is_various is is_various]
+            if changed:
+                owned |= set(
+                    await self.session.scalars(
+                        update(DBAlbum)
+                        .where(DBAlbum.id.in_(changed), DBAlbum.user_id == user_id)
+                        .values(is_various=is_various, updated_at=datetime.now(UTC))
+                        .returning(DBAlbum.id)
+                    )
+                )
+        await write_canonical_credits(
+            self.session,
+            DBAlbumArtist.album_id,
+            {
+                album.id: (user_id, album.artists)
+                for album in albums
+                if album.id in owned
+            },
+        )
+
     @db_operation("set_track_albums")
     async def set_track_albums(
-        self,
-        placements: Mapping[UUID, UUID],
-        *,
-        user_id: str,
-        replace: bool = False,
+        self, placements: Mapping[UUID, UUID], *, user_id: str
     ) -> int:
-        """Put each track on its album; both must belong to the user."""
+        """Put each track with no album on its album; both must belong to the user."""
         if not placements:
             return 0
-        placed = sa_values(
-            sa_column("track_id", PGUUID(as_uuid=True)),
-            sa_column("album_id", PGUUID(as_uuid=True)),
-            name="track_placements",
-        ).data(list(placements.items()))
+        placed = uuid_pairs("track_placements", "track_id", "album_id", placements)
         stmt = (
             update(DBTrack)
             .where(
                 DBTrack.id == placed.c.track_id,
                 DBTrack.user_id == user_id,
+                DBTrack.album_id.is_(None),
                 DBAlbum.id == placed.c.album_id,
                 DBAlbum.user_id == user_id,
-                DBTrack.album_id.is_distinct_from(placed.c.album_id)
-                if replace
-                else DBTrack.album_id.is_(None),
             )
             .values(album_id=placed.c.album_id, updated_at=datetime.now(UTC))
         )

@@ -80,11 +80,12 @@ class AlbumEdition:
     """A service album that a canonical album is on.
 
     ``tracks`` counts the canonical album's tracks there: none for an edition
-    that is only mapped.
+    that is only mapped. ``is_primary`` is False for one that is not mapped.
     """
 
     record: ConnectorAlbum
     tracks: int
+    is_primary: bool = False
 
 
 @define(frozen=True, slots=True)
@@ -169,7 +170,8 @@ class AlbumRepositoryProtocol(Protocol):
     ) -> Awaitable[dict[UUID, list[AlbumEdition]]]:
         """The service albums that each album is mapped to or its tracks are on.
 
-        The one that holds the most of the album's tracks comes first.
+        The one that holds the most of the album's tracks comes first. Each
+        record carries the service's own album credits.
         """
         ...
 
@@ -197,7 +199,7 @@ class AlbumRepositoryProtocol(Protocol):
     def discard(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
         """Delete a batch of canonical albums. Their credits and mappings go too.
 
-        Their tracks stay, on no album.
+        An album that a track is on is not deleted: the statement fails.
         """
         ...
 
@@ -220,25 +222,34 @@ class AlbumRepositoryProtocol(Protocol):
         """
         ...
 
-    def set_track_albums(
-        self,
-        placements: Mapping[UUID, UUID],
-        *,
-        user_id: str,
-        replace: bool = False,
-    ) -> Awaitable[int]:
-        """Put each track (key) on its album (value), and return how many moved.
+    def set_credits(self, albums: Sequence[Album], *, user_id: str) -> Awaitable[None]:
+        """Replace the credits and ``is_various`` of a batch with the ones it has.
 
-        Only a track with no album is placed, unless ``replace`` is set.
+        A credit whose name does not change keeps its artist.
         """
         ...
 
-    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Move ``updated_at`` on a batch without changing anything else."""
+    def set_track_albums(
+        self, placements: Mapping[UUID, UUID], *, user_id: str
+    ) -> Awaitable[int]:
+        """Put each track (key) on its album (value), and return how many moved.
+
+        Only a track with no album is placed.
+        """
         ...
 
-    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Lock a batch until the transaction ends, in the order every batch uses."""
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[int]:
+        """Move ``updated_at`` on a batch without changing anything else.
+
+        Returns how many of the batch are there. They stay locked.
+        """
+        ...
+
+    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[set[UUID]]:
+        """Lock a batch until the transaction ends, in the order every batch uses.
+
+        Returns the ids that are there.
+        """
         ...
 
     def mark_enriched(

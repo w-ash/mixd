@@ -90,7 +90,6 @@ def _uow(
     artist_connectors.find_records = AsyncMock(side_effect=_find)
     artist_connectors.find_owners_by_record_ids = AsyncMock(side_effect=_owners)
     uow.get_artist_repository().save_artists = AsyncMock(side_effect=list)
-    uow.get_artist_repository().touch = AsyncMock(return_value=None)
     uow.get_track_repository().set_credit_artist_ids = AsyncMock(side_effect=_fill)
     return uow
 

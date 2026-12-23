@@ -18,7 +18,7 @@ from uuid import UUID, uuid7
 import attrs
 from attrs import define, field, validators
 
-from .shared import JsonDict, JsonValue
+from .shared import JsonDict, JsonValue, json_str
 from .track import (
     ArtistCredit,
     ConnectorArtistCredit,
@@ -114,6 +114,16 @@ class ConnectorAlbum:
     raw_metadata: JsonDict = field(factory=dict)
     last_updated: datetime | None = None
     id: UUID = field(factory=uuid7)
+
+    @property
+    def format(self) -> str | None:
+        """What the service calls it, in lower case: "album", "single", "ep"."""
+        return json_str(self.raw_metadata.get("album_type")).lower() or None
+
+    @property
+    def release_group_mbid(self) -> str | None:
+        """The release group it is filed under. Only a MusicBrainz record has one."""
+        return self.family_identifier if self.connector_name == "musicbrainz" else None
 
 
 @define(frozen=True, slots=True, kw_only=True)

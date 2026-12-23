@@ -9,6 +9,7 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.use_cases._shared.album_placement import replace_tracks
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -86,6 +87,14 @@ class RelinkConnectorTrackUseCase:
             # 5. New track: promote highest-confidence mapping if no primary
             await connector_repo.ensure_primary_for_connector(
                 command.new_track_id, connector_name
+            )
+
+            # 6. The record leaves with the album it states
+            await replace_tracks(
+                uow,
+                from_track=old_track_id,
+                to_track=command.new_track_id,
+                user_id=command.user_id,
             )
 
             await uow.commit()

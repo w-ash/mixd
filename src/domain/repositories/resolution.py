@@ -177,6 +177,15 @@ class ResolutionEventRepositoryProtocol(Protocol):
         """Every event naming this mapping, newest first — "why do we believe this"."""
         ...
 
+    def find_successor(
+        self, entity_id: UUID, *, entity_kind: EntityKind, user_id: str
+    ) -> Awaitable[UUID | None]:
+        """The entity that one that is gone became part of, or None.
+
+        That one can be gone too, and then has a successor of its own.
+        """
+        ...
+
 
 class ResolutionNegativeRepositoryProtocol(Protocol):
     """Storage for the two negative-cache mechanisms."""

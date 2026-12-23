@@ -77,6 +77,25 @@ def _to_mapping_info(
     )
 
 
+async def _find_album(
+    album_id: UUID, uow: UnitOfWorkProtocol, *, user_id: str
+) -> Album:
+    """The album at an id, or the one that it became part of."""
+    albums = uow.get_album_repository()
+    events = uow.get_resolution_event_repository()
+    current: UUID | None = album_id
+    seen: set[UUID] = set()
+    while current is not None and current not in seen:
+        album = await albums.get_album_by_id(current, user_id=user_id)
+        if album is not None:
+            return album
+        seen.add(current)
+        current = await events.find_successor(
+            current, entity_kind="album", user_id=user_id
+        )
+    raise NotFoundError(f"Album {album_id} not found")
+
+
 @define(slots=True)
 class GetAlbumDetailUseCase:
     """Assemble one album's detail view.
@@ -92,16 +111,17 @@ class GetAlbumDetailUseCase:
     ) -> GetAlbumDetailResult:
         """Read the album and everything the detail page hangs off it.
 
+        An album that became part of another answers with that one, so an old
+        link still opens a page.
+
         Raises:
             NotFoundError: The album does not exist, or belongs to another user.
         """
-        album_id, user_id = command.album_id, command.user_id
+        user_id = command.user_id
         async with uow:
             albums = uow.get_album_repository()
-            album = await albums.get_album_by_id(album_id, user_id=user_id)
-            if album is None:
-                raise NotFoundError(f"Album {album_id} not found")
-
+            album = await _find_album(command.album_id, uow, user_id=user_id)
+            album_id = album.id
             tracks = await albums.get_album_tracks(album_id, user_id=user_id)
             track_ids = [entry.track.id for entry in tracks]
             likes = await uow.get_like_repository().get_liked_status_batch(

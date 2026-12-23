@@ -553,26 +553,27 @@ class LastfmInwardResolver(InwardTrackResolver):
 
         Last.fm's artist identifier is the name string: the mapping write
         cached its connector rows, and nothing is minted from them (a name
-        is capped evidence, never identity). A cross-discovered Spotify
-        mapping carries real ids and mints like any Spotify payload.
+        is capped evidence, never identity). Its album name can put a track on
+        an album that the user has. A cross-discovered Spotify mapping carries
+        real ids and mints like any Spotify payload.
         """
-        payloads = [
-            AlbumSource(
-                write.identifier,
-                write.spotify_mapping.album,
-                write.spotify_mapping.credits,
-            )
-            for write in writes
-            if write.spotify_mapping is not None
-        ]
-        if payloads:
-            await uow.mint_canonicals(
-                "spotify",
-                payloads,
-                canonicals,
-                user_id=user_id,
-                config=self._match_evaluation_service.config,
-            )
+        payloads: dict[str, list[AlbumSource]] = {"spotify": [], "lastfm": []}
+        for write in writes:
+            if (spotify := write.spotify_mapping) is not None:
+                payloads["spotify"].append(
+                    AlbumSource(write.identifier, spotify.album, spotify.credits)
+                )
+            else:
+                payloads["lastfm"].append(AlbumSource(write.identifier, None, ()))
+        for connector, sources in payloads.items():
+            if sources:
+                _ = await uow.mint_canonicals(
+                    connector,
+                    sources,
+                    canonicals,
+                    user_id=user_id,
+                    config=self._match_evaluation_service.config,
+                )
 
     @staticmethod
     def _mapping_batch(

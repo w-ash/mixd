@@ -155,12 +155,18 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark."""
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[int]:
+        """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark.
+
+        Returns how many of the batch are there. They stay locked.
+        """
         ...
 
-    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Lock a batch until the transaction ends, in the order every batch uses."""
+    def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[set[UUID]]:
+        """Lock a batch until the transaction ends, in the order every batch uses.
+
+        Returns the ids that are there.
+        """
         ...
 
     def count_tracks_by_artist(

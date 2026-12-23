@@ -690,6 +690,54 @@ class MappingRepository[DBM: DatabaseModel, M](BaseRepository[DBM, M]):
         await self.record_assertion(assertion)
         return assertion
 
+    @db_operation("move_to_owners")
+    async def move_to_owners(
+        self, owners: Mapping[UUID, UUID], *, user_id: str
+    ) -> None:
+        """Move every mapping of an entity (key) to the entity it is part of (value).
+
+        For entities that turned out to be one, on a table without
+        supersession: the decision about each record stands, and only its owner
+        has another id. The new owner keeps its primary mappings. Where it has
+        none for a connector, the best of the moved ones takes the place.
+        """
+        cols = self.columns
+        rows = await self.session.execute(
+            select(
+                cols.id,
+                cols.owner_id,
+                cols.connector_name,
+                cols.connector_id,
+            )
+            .where(cols.owner_id.in_(owners), cols.user_id == user_id, cols.live)
+            .order_by(cols.is_primary.desc(), cols.confidence.desc(), cols.id)
+            .with_for_update()
+        )
+        moved = rows.all()
+        for owner_id, new_owner_id in owners.items():
+            _ = await self.session.execute(
+                update(self.model_class)
+                .where(cols.owner_id == owner_id, cols.user_id == user_id, cols.live)
+                .values({
+                    self.shape.owner_id_col: new_owner_id,
+                    # The new owner can have a primary for the connector.
+                    "is_primary": False,
+                    "updated_at": datetime.now(UTC),
+                })
+                .execution_options(synchronize_session=False)
+            )
+        _ = await self.ensure_primaries(
+            [
+                PrimaryCandidate(owners[owner_id], connector_name, connector_id)
+                for _, owner_id, connector_name, connector_id in moved
+            ],
+            mode="fill",
+        )
+        self._expire_identity(
+            mapping_ids=[mapping_id for mapping_id, *_ in moved],
+            owner_ids=[*owners, *owners.values()],
+        )
+
     def _candidate_of(self, row: Mapping[str, object]) -> PrimaryCandidate:
         return PrimaryCandidate(
             owner_id=cast("UUID", row[self.shape.owner_id_col]),

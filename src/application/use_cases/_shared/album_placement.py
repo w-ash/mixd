@@ -1,0 +1,141 @@
+"""Put stored tracks on albums, through the code that an import runs.
+
+An import skips a track that the library already has, so a track can be on no
+album although its service record names one: a release before albums wrote it,
+or the user unlinked a record. These functions hand the stored payloads to
+``uow.mint_canonicals()``, which decides as it does for a new payload. What is
+left can only name an album, and goes on the one album that has the name.
+"""
+
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from functools import partial
+from typing import Final
+from uuid import UUID
+
+from src.application.use_cases._shared.batch_commit import commit_batch
+from src.config import create_matching_config, get_logger
+from src.domain.entities.album import album_placement
+from src.domain.entities.track import Track
+from src.domain.matching.album_resolution import AlbumSource, NamedTracks
+from src.domain.repositories.album_placement import UnplacedTrack
+from src.domain.repositories.errors import is_transient_contention
+from src.domain.repositories.uow import UnitOfWorkProtocol
+
+logger = get_logger(__name__)
+
+# Tracks per commit, for a whole library.
+_BATCH_TRACKS: Final = 500
+
+
+async def place_library_tracks(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
+    """Place every track of the user that is on no album, and count them.
+
+    Commits each batch. A batch that waits too long for an import is left for
+    the next run.
+    """
+    placement = uow.get_album_placement_repository()
+    run = partial(_commit_unless_contended, uow)
+    _ = await run(partial(placement.link_stored_albums, user_id=user_id))
+    placed = 0
+    for batch in _whole_albums(await placement.list_unplaced_tracks(user_id=user_id)):
+        placed += await run(partial(_mint, uow, batch, user_id=user_id))
+    named = await placement.list_named_only_tracks(user_id=user_id)
+    for start in range(0, len(named), _BATCH_TRACKS):
+        batch = named[start : start + _BATCH_TRACKS]
+        placed += await run(partial(_place_named, uow, batch, user_id=user_id))
+    return placed
+
+
+async def replace_tracks(
+    uow: UnitOfWorkProtocol,
+    *,
+    from_track: UUID,
+    to_track: UUID | None,
+    user_id: str,
+) -> None:
+    """Decide the albums of two tracks again after a mapping moved between them.
+
+    The first track leaves its album when none of the services it still has
+    puts it there. Then each of them that is on no album is placed. Runs in the
+    caller's transaction.
+    """
+    placement = uow.get_album_placement_repository()
+    _ = await placement.release_unsupported_tracks([from_track], user_id=user_id)
+    track_ids = [from_track, *([to_track] if to_track else ())]
+    _ = await placement.link_stored_albums(user_id=user_id, track_ids=track_ids)
+    unplaced = await placement.list_unplaced_tracks(
+        user_id=user_id, track_ids=track_ids
+    )
+    if unplaced:
+        _ = await _mint(uow, unplaced, user_id=user_id)
+    named = await placement.list_named_only_tracks(user_id=user_id, track_ids=track_ids)
+    if named:
+        _ = await _place_named(uow, named, user_id=user_id)
+
+
+async def _commit_unless_contended(
+    uow: UnitOfWorkProtocol, write: Callable[[], Awaitable[int]]
+) -> int:
+    """One write and its commit; 0 when another transaction held it up too long."""
+    written = 0
+    try:
+        async with uow.savepoint():
+            written = await write()
+    except Exception as error:
+        if not is_transient_contention(error):
+            raise
+        logger.warning("Tracks not placed on albums: database busy", exc_info=True)
+    await commit_batch(uow)
+    return written
+
+
+def _whole_albums(unplaced: Sequence[UnplacedTrack]) -> Iterator[list[UnplacedTrack]]:
+    """Batches that never split a service album: its tracks decide its credit."""
+    batch: list[UnplacedTrack] = []
+    for track in unplaced:
+        # In order of the service album, so a new one starts at a new id.
+        starts_album = not batch or batch[-1].connector_album_id != (
+            track.connector_album_id
+        )
+        if starts_album and len(batch) >= _BATCH_TRACKS:
+            yield batch
+            batch = []
+        batch.append(track)
+    if batch:
+        yield batch
+
+
+async def _mint(
+    uow: UnitOfWorkProtocol, unplaced: Sequence[UnplacedTrack], *, user_id: str
+) -> int:
+    """Give one batch's stored payloads to the import's minting step."""
+    pairs = await uow.get_album_placement_repository().load_payloads(
+        [track.connector_track_id for track in unplaced], user_id=user_id
+    )
+    sources: dict[str, list[AlbumSource]] = {}
+    canonicals: dict[str, dict[str, Track]] = {}
+    for track, payload in pairs:
+        key = payload.connector_track_identifier
+        sources.setdefault(payload.connector_name, []).append(
+            AlbumSource(key, album_placement(payload), payload.artists)
+        )
+        canonicals.setdefault(payload.connector_name, {})[key] = track
+    placed = 0
+    for connector in sorted(sources):
+        placed += await uow.mint_canonicals(
+            connector,
+            sources[connector],
+            canonicals[connector],
+            user_id=user_id,
+            config=create_matching_config(),
+        )
+    return placed
+
+
+async def _place_named(
+    uow: UnitOfWorkProtocol, named: Sequence[NamedTracks], *, user_id: str
+) -> int:
+    """Put one batch on the albums that it names."""
+    return await uow.get_album_placement_repository().place_by_name(
+        named, user_id=user_id
+    )

@@ -16,10 +16,16 @@ from pytest_asyncio import fixture as async_fixture
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.application.services.track_resolution import TrackResolutionService
 from src.domain.entities import Album, Artist, ArtistCredit
-from src.infrastructure.persistence.database.models import DBAlbum, DBAlbumArtist
+from src.infrastructure.persistence.database.models import (
+    DBAlbum,
+    DBAlbumArtist,
+    DBAlbumMapping,
+    DBTrack,
+)
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_track, make_track
 from tests.fixtures.contention import racing_sessions, wait_until_blocked
 
 pytestmark = pytest.mark.slow
@@ -123,3 +129,115 @@ async def test_a_batch_waits_at_its_lowest_id_and_holds_nothing_above_it(
         await second.commit()
 
     assert free == high.id
+
+
+async def _import(session: AsyncSession, title: str, album_id: str, album: str) -> None:
+    """One track from a service, up to the commit."""
+    _ = await TrackResolutionService().ingest(
+        "spotify",
+        [
+            make_connector_track(
+                f"trk-{title}",
+                title=title,
+                artist="Caribou",
+                connector_artist_identifier="ar-caribou",
+                album=album,
+                album_identifier=album_id,
+                album_metadata={"album_type": "album"},
+            )
+        ],
+        get_unit_of_work(session),
+        user_id=_USER,
+    )
+
+
+async def _two_albums(
+    sessions: async_sessionmaker[AsyncSession],
+) -> tuple[UUID, UUID]:
+    """Two editions that an import could not join, the older one first."""
+    for title, album in (("Sun", "Swim"), ("Kaili", "Swim Again")):
+        async with sessions() as session:
+            await _import(session, title, f"al-{title}", album)
+            await session.commit()
+    async with sessions() as session:
+        first, second = await session.scalars(
+            sa.select(DBAlbum.id).order_by(DBAlbum.created_at)
+        )
+    return first, second
+
+
+async def _shelves(session: AsyncSession) -> dict[UUID, set[str]]:
+    rows = await session.execute(sa.select(DBTrack.album_id, DBTrack.title))
+    shelves: dict[UUID, set[str]] = {}
+    for album_id, title in rows:
+        shelves.setdefault(album_id, set()).add(title)
+    return shelves
+
+
+async def test_an_import_that_waits_for_a_merge_finds_the_album_that_stays(
+    concurrent_sessions: async_sessionmaker[AsyncSession],
+):
+    """It read the album before the merge, and must not place a track on it."""
+    kept, gone = await _two_albums(concurrent_sessions)
+
+    async with concurrent_sessions() as merging, concurrent_sessions() as importing:
+        await (
+            get_unit_of_work(merging)
+            .get_album_placement_repository()
+            .merge({gone: kept}, user_id=_USER)
+        )
+        pid = await importing.scalar(sa.select(sa.func.pg_backend_pid()))
+        async with asyncio.TaskGroup() as tg:
+            _ = tg.create_task(_import(importing, "Bowls", "al-Kaili", "Swim Again"))
+            await wait_until_blocked(merging, pid)
+            await merging.commit()
+        await importing.commit()
+
+    async with concurrent_sessions() as session:
+        assert await _shelves(session) == {kept: {"Sun", "Kaili", "Bowls"}}
+
+
+async def _place_by_name(session: AsyncSession, title: str) -> None:
+    """One track that only names its album. It writes no album and no mapping."""
+    _ = await TrackResolutionService().ingest(
+        "lastfm",
+        [
+            make_connector_track(
+                f"trk-{title}",
+                "lastfm",
+                title=title,
+                artist="Caribou",
+                album="Swim Again",
+            )
+        ],
+        get_unit_of_work(session),
+        user_id=_USER,
+    )
+
+
+@pytest.mark.parametrize("by_name", [False, True])
+async def test_a_merge_that_waits_for_an_import_takes_its_track_along(
+    concurrent_sessions: async_sessionmaker[AsyncSession], by_name: bool
+):
+    kept, gone = await _two_albums(concurrent_sessions)
+
+    async with concurrent_sessions() as importing, concurrent_sessions() as merging:
+        if by_name:
+            await _place_by_name(importing, "Bowls")
+        else:
+            await _import(importing, "Bowls", "al-Kaili", "Swim Again")
+        pid = await merging.scalar(sa.select(sa.func.pg_backend_pid()))
+        async with asyncio.TaskGroup() as tg:
+            _ = tg.create_task(
+                get_unit_of_work(merging)
+                .get_album_placement_repository()
+                .merge({gone: kept}, user_id=_USER)
+            )
+            await wait_until_blocked(importing, pid)
+            await importing.commit()
+        await merging.commit()
+
+    async with concurrent_sessions() as session:
+        assert await _shelves(session) == {kept: {"Sun", "Kaili", "Bowls"}}
+        mapped = await session.scalars(sa.select(DBAlbumMapping.album_id))
+        assert set(mapped) == {kept}

@@ -14,7 +14,7 @@ from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.errors import is_transient_contention
 from src.domain.repositories.minting import MinterProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.persistence.album_minting import album_minter
+from src.infrastructure.persistence.album_minting import AlbumNamer, album_minter
 
 logger = get_logger(__name__)
 
@@ -27,12 +27,14 @@ async def mint_canonicals(
     *,
     user_id: str,
     config: MatchingConfig,
-) -> None:
+) -> int:
     """Mint artists, then albums, from the ids the payloads carry.
 
-    Artists first: a new album's credits are linked to artists that exist.
+    Artists first: a new album's credits are linked to artists that exist. Last
+    come the tracks whose payload only names an album. Returns the number of
+    tracks put on an album.
     """
-    await _mint(
+    _ = await _mint(
         uow,
         "artist",
         uow.get_artist_minter(),
@@ -42,16 +44,19 @@ async def mint_canonicals(
         user_id=user_id,
         config=config,
     )
-    await _mint(
-        uow,
-        "album",
-        album_minter(uow),
-        connector,
-        payloads,
-        canonicals,
-        user_id=user_id,
-        config=config,
-    )
+    placed = 0
+    for minter in (album_minter(uow), AlbumNamer(uow)):
+        placed += await _mint(
+            uow,
+            "album",
+            minter,
+            connector,
+            payloads,
+            canonicals,
+            user_id=user_id,
+            config=config,
+        )
+    return placed
 
 
 async def _mint[Source](
@@ -64,8 +69,8 @@ async def _mint[Source](
     *,
     user_id: str,
     config: MatchingConfig,
-) -> None:
-    """Run one minter, best effort, under its own savepoint.
+) -> int:
+    """Run one minter, best effort, under its own savepoint. Returns the links it made.
 
     The tracks just resolved are the import. A minting failure must not cost
     them, so it is logged and the batch goes on. Transient contention still
@@ -73,7 +78,7 @@ async def _mint[Source](
     mint never opens the savepoint.
     """
     if not minter.needs_pass(connector, sources, canonicals):
-        return
+        return 0
     try:
         async with uow.savepoint():
             summary = await minter.mint(
@@ -88,7 +93,7 @@ async def _mint[Source](
             track_count=len(sources),
             exc_info=error,
         )
-        return
+        return 0
     if not summary.empty:
         logger.info(
             f"{kind}s_minted",
@@ -97,6 +102,7 @@ async def _mint[Source](
             reused=summary.reused,
             linked=summary.linked,
         )
+    return summary.linked
 
 
 __all__ = ["mint_canonicals"]

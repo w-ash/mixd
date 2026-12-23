@@ -10,12 +10,16 @@ from uuid import uuid7
 
 from attrs import evolve
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases.enrich_albums import (
     EnrichAlbumsCommand,
     EnrichAlbumsUseCase,
+)
+from src.application.use_cases.get_album_detail import (
+    GetAlbumDetailCommand,
+    GetAlbumDetailUseCase,
 )
 from src.domain.entities import ConnectorArtistCredit
 from src.domain.entities.album import ConnectorAlbum
@@ -86,16 +90,20 @@ class Shelf:
         )
         self.musicbrainz = FakeMusicBrainz(self.group)
 
-    async def imports(self, title: str, album_id: str, album: str, **fields) -> str:
+    async def imports(
+        self, title: str, album_id: str | None, album: str, **fields
+    ) -> str:
         """Import one Spotify track that states no cover and no position."""
         payload = make_connector_track(
             f"trk-{uuid7()}",
-            title=title,
-            artist="Caribou",
-            connector_artist_identifier=f"ar-{self.user_id}",
-            album=album,
-            album_identifier=album_id,
-            **fields,
+            **{
+                "title": title,
+                "artist": "Caribou",
+                "connector_artist_identifier": f"ar-{self.user_id}",
+                "album": album,
+                "album_identifier": album_id,
+            }
+            | fields,
         )
         connector = fields.pop("connector_name", "spotify")
         _ = await TrackResolutionService().ingest(
@@ -104,14 +112,16 @@ class Shelf:
         await self.session.commit()
         return payload.connector_track_identifier
 
-    def states(self, album_id: str, *tracks: str) -> FakeSpotify:
+    def states(
+        self, album_id: str, *tracks: str, credit: str = "Caribou"
+    ) -> FakeSpotify:
         return FakeSpotify(
             AlbumPayload(
                 record=ConnectorAlbum(
                     "spotify",
                     album_id,
                     "Swim",
-                    artists=(ConnectorArtistCredit("Caribou"),),
+                    artists=(ConnectorArtistCredit(credit),),
                     barcode="880319463921",
                     raw_metadata={"images": [{"url": "https://img/1", "width": 640}]},
                 ),
@@ -214,27 +224,161 @@ async def test_a_stored_release_identifies_without_a_search(
     assert stored.barcode == "720642442524"
 
 
-async def test_two_albums_on_one_release_group_are_both_identified(
+async def test_two_albums_on_one_release_group_become_the_older_one(
     db_session, shelf, monkeypatch
 ):
+    """OKNOTOK has a title of its own, and is a release of OK Computer."""
+    monkeypatch.setattr(
+        shelf.musicbrainz,
+        "group",
+        evolve(shelf.group, edition_titles=("Swim Again", "Swim Once More")),
+    )
+    plain, again, more = (f"al-{uuid7()}" for _ in range(3))
+    _ = await shelf.imports("Sun", plain, "Swim")
+    _ = await shelf.imports("Kaili", again, "Swim Again")
+    _ = await shelf.imports("Bowls", more, "Swim Once More", connector_name="tidal")
+    kept, *gone = [album.id for album in await shelf.albums()]
+
+    result = await shelf.enrich(FakeSpotify(), monkeypatch)
+
+    assert result.summary_metrics.get("joined") == 2
+    assert result.summary_metrics.get("shared_mbid") == 0
+    assert not result.is_failure
+    assert [album.id for album in await shelf.albums()] == [kept]
+    repo = get_unit_of_work(db_session).get_album_repository()
+    listed = await repo.get_album_tracks(kept, user_id=shelf.user_id)
+    assert {t.track.title for t in listed} == {"Sun", "Kaili", "Bowls"}
+    mapped = await db_session.execute(
+        select(DBConnectorAlbum.connector_album_identifier, DBAlbumMapping.is_primary)
+        .join(DBAlbumMapping, DBAlbumMapping.connector_album_id == DBConnectorAlbum.id)
+        .where(DBAlbumMapping.album_id == kept)
+    )
+    # One primary for each service, and the album keeps the one it had.
+    assert {tuple(row) for row in mapped} == {
+        (plain, True),
+        (again, False),
+        (more, True),
+        (shelf.group.mbid, True),
+    }
+
+    # The address of an album that is gone opens the one it is part of now.
+    for album_id in gone:
+        opened = await GetAlbumDetailUseCase().execute(
+            GetAlbumDetailCommand(user_id=shelf.user_id, album_id=album_id),
+            get_unit_of_work(db_session),
+        )
+        assert opened.album.id == kept
+        assert len(opened.tracks) == 3
+    # An import of the edition finds it too.
+    _ = await shelf.imports("Odessa", again, "Swim Again")
+    assert [album.id for album in await shelf.albums()] == [kept]
+
+
+async def test_an_album_from_an_earlier_run_is_joined_too(
+    db_session, shelf, monkeypatch
+):
+    monkeypatch.setattr(
+        shelf.musicbrainz, "group", evolve(shelf.group, edition_titles=("Swim Again",))
+    )
     _ = await shelf.imports("Sun", f"al-{uuid7()}", "Swim")
-    _ = await shelf.imports("Kaili", f"al-{uuid7()}", "Swim (Deluxe Edition)")
+    _ = await shelf.enrich(FakeSpotify(), monkeypatch)
+    (kept,) = [album.id for album in await shelf.albums()]
+    _ = await shelf.imports("Kaili", f"al-{uuid7()}", "Swim Again")
+
+    result = await shelf.enrich(FakeSpotify(), monkeypatch)
+
+    assert result.summary_metrics.get("albums_processed") == 1
+    assert result.summary_metrics.get("joined") == 1
+    assert [album.id for album in await shelf.albums()] == [kept]
+
+
+async def test_a_single_keeps_its_page_beside_the_album(db_session, shelf, monkeypatch):
+    """MusicBrainz knows only the LP, so the single ends on the LP's group."""
+    for title, album_type in (("Sun", "album"), ("Kaili", "single")):
+        _ = await shelf.imports(
+            title, f"al-{uuid7()}", "Swim", album_metadata={"album_type": album_type}
+        )
 
     result = await shelf.enrich(FakeSpotify(), monkeypatch)
 
     albums = await shelf.albums()
     assert [album.release_group_mbid for album in albums] == [shelf.group.mbid] * 2
+    assert result.summary_metrics.get("joined") == 0
     assert result.summary_metrics.get("shared_mbid") == 1
-    assert not result.is_failure
-    held = (
-        await db_session.execute(
-            select(DBAlbumMapping.album_id).where(
-                DBAlbumMapping.user_id == shelf.user_id,
-                DBAlbumMapping.connector_name == "musicbrainz",
-            )
+    held = await db_session.scalars(
+        select(DBAlbumMapping.album_id).where(
+            DBAlbumMapping.user_id == shelf.user_id,
+            DBAlbumMapping.connector_name == "musicbrainz",
         )
-    ).scalars()
+    )
     assert list(held) == [albums[0].id]
+
+
+async def test_the_edition_states_who_a_compilation_is_by(
+    db_session, shelf, monkeypatch
+):
+    al = f"al-{uuid7()}"
+    track = await shelf.imports("Sun", al, "Now 45")
+    (album_id,) = [album.id for album in await shelf.albums()]
+    repo = get_unit_of_work(db_session).get_album_repository()
+    before = await repo.get_album_by_id(album_id, user_id=shelf.user_id)
+    assert (before.is_various, before.artists_display) == (False, "Caribou")
+    spotify = shelf.states(al, track, credit="Various Artists")
+
+    _ = await shelf.enrich(spotify, monkeypatch)
+
+    after = await repo.get_album_by_id(album_id, user_id=shelf.user_id)
+    assert (after.is_various, after.artists) == (True, ())
+    assert shelf.musicbrainz.asked == []
+
+
+async def test_the_edition_states_who_an_even_split_is_by(
+    db_session, shelf, monkeypatch
+):
+    al = f"al-{uuid7()}"
+    tracks = [
+        await shelf.imports("Sun", al, "Swim"),
+        await shelf.imports("Kaili", al, "Swim", artist="Koushik"),
+    ]
+    _ = await db_session.execute(
+        text("UPDATE albums SET is_various = TRUE WHERE user_id = :user"),
+        {"user": shelf.user_id},
+    )
+    _ = await db_session.execute(
+        text("DELETE FROM album_artists WHERE user_id = :user"),
+        {"user": shelf.user_id},
+    )
+    await db_session.commit()
+
+    _ = await shelf.enrich(shelf.states(al, *tracks), monkeypatch)
+
+    (album,) = await shelf.albums()
+    assert shelf.musicbrainz.asked[0] == "search Swim by Caribou"
+    assert album.release_group_mbid == shelf.group.mbid
+    stored = (
+        await get_unit_of_work(db_session)
+        .get_album_repository()
+        .get_album_by_id(album.id, user_id=shelf.user_id)
+    )
+    # Its artist is known, because one of its tracks is by the same one.
+    assert [credit.credited_name for credit in stored.artists] == ["Caribou"]
+    assert stored.artists[0].artist_id is not None
+
+
+async def test_one_run_alone_puts_a_library_on_albums(db_session, shelf, monkeypatch):
+    """Rows that a release before albums stored: a payload, and no album."""
+    al = f"al-{uuid7()}"
+    dump = {"album": {"id": al, "name": "Swim"}}
+    track = await shelf.imports("Sun", None, "Swim", raw_metadata=dump)
+    _ = await shelf.imports("Kaili", None, "Swim", connector_name="lastfm")
+    assert await shelf.albums() == []
+
+    result = await shelf.enrich(shelf.states(al, track), monkeypatch)
+
+    assert result.summary_metrics.get("tracks_on_albums") == 2
+    # The same run identifies the album that it made.
+    (album,) = await shelf.albums()
+    assert (album.title, album.release_group_mbid) == ("Swim", shelf.group.mbid)
 
 
 async def test_an_unidentified_album_is_filled_and_leaves_the_queue(

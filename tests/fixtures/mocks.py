@@ -30,6 +30,7 @@ from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
 from src.domain.repositories.album import AlbumRepositoryProtocol
+from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
@@ -326,6 +327,38 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     repo.count_tracks_by_artist.return_value = overrides.pop(
         "count_tracks_by_artist", {}
     )
+    _every_row_is_there(repo)
+    for k, v in overrides.items():
+        setattr(repo, k, v)
+    return repo
+
+
+def _every_row_is_there(repo: NonCallableMagicMock) -> None:
+    """Answer ``touch`` and ``lock`` as a table does that holds the whole batch."""
+
+    async def _count(entity_ids, *, user_id):
+        return len(entity_ids)
+
+    async def _ids(entity_ids, *, user_id):
+        return set(entity_ids)
+
+    repo.touch.side_effect = _count
+    repo.lock.side_effect = _ids
+
+
+def make_mock_album_placement_repo(**overrides) -> NonCallableMagicMock:
+    """Build a mock of :class:`AlbumPlacementRepositoryProtocol`."""
+    repo = protocol_mock(AlbumPlacementRepositoryProtocol)
+    for method in ("link_stored_albums", "place_by_name", "release_unsupported_tracks"):
+        getattr(repo, method).return_value = overrides.pop(method, 0)
+    for method in (
+        "list_unplaced_tracks",
+        "load_payloads",
+        "list_named_only_tracks",
+        "find_by_titles",
+        "find_by_release_groups",
+    ):
+        getattr(repo, method).return_value = overrides.pop(method, [])
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -355,6 +388,7 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
     )
     repo.link_credit_artists.return_value = overrides.pop("link_credit_artists", 0)
     repo.set_track_albums.return_value = overrides.pop("set_track_albums", 0)
+    _every_row_is_there(repo)
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -754,7 +788,7 @@ def attach_minting(uow: MagicMock) -> AsyncMock:
     Every persist path awaits it after its mapping write, and a bare MagicMock
     cannot be awaited.
     """
-    uow.mint_canonicals = AsyncMock(return_value=None)
+    uow.mint_canonicals = AsyncMock(return_value=0)
     return uow.mint_canonicals
 
 
@@ -841,6 +875,11 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
         return_value=repo_overrides.get("album_repo", make_mock_album_repo())
     )
     _ = attach_minting(uow)
+    uow.get_album_placement_repository = MagicMock(
+        return_value=repo_overrides.get(
+            "album_placement_repo", make_mock_album_placement_repo()
+        )
+    )
     uow.get_album_enrichment_provider = MagicMock(
         return_value=repo_overrides.get(
             "album_enrichment_provider", make_mock_album_enrichment_provider()

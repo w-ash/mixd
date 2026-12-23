@@ -8,7 +8,7 @@ The repository calls between the two are the walk's
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from datetime import datetime
 from operator import itemgetter
 from typing import Final, Protocol
@@ -17,6 +17,7 @@ from uuid import UUID
 from attrs import Factory, define, field
 
 from src.domain.entities.track import Track
+from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.canonical_resolution import (
     Described,
     ResolutionEvidence,
@@ -85,8 +86,8 @@ class MintingPlan[Source, Intake, Record, Desc, Entity](Protocol):
     ) -> Sequence[Described[str, Desc]]:
         """One description per claimed identifier that has a stored record.
 
-        Keyed by the identifier, with the record's row id as the strong id and
-        no name key: a name never settles an entity on the import path.
+        Keyed by the identifier, with the record's row id as the strong id. A
+        name key is set only where a name may settle the entity.
         """
         ...
 
@@ -103,18 +104,26 @@ class MintingPlan[Source, Intake, Record, Desc, Entity](Protocol):
         ...
 
 
-def _service_id_price[Desc, Entity](
-    rules: ServiceIdRules[Desc, Entity],
+def price_evidence(
+    evidence: ArtistEvidence | AlbumEvidence,
+    method: MatchMethod,
+    config: MatchingConfig,
 ) -> ResolutionEvidence:
-    evidence = rules.id_evidence()
+    """What one piece of evidence is worth to the planner."""
     confidence = evidence.final_score
     return ResolutionEvidence(
-        method="direct",
+        method=method,
         confidence=confidence,
-        zone=MatchEvaluationService(rules.config).zone_of(confidence, "direct"),
+        zone=MatchEvaluationService(config).zone_of(confidence, method),
         match_weight=evidence.match_weight,
         evidence=evidence.as_dict(),
     )
+
+
+def _service_id_price[Desc, Entity](
+    rules: ServiceIdRules[Desc, Entity],
+) -> ResolutionEvidence:
+    return price_evidence(rules.id_evidence(), "direct", rules.config)
 
 
 @define(frozen=True, slots=True)
@@ -123,7 +132,7 @@ class ServiceIdRules[Desc, Entity](ABC):
 
     One id is one entity by construction, so a collision on it is never
     suspect, and a creation vouches for itself at the same price. A name never
-    matches here. Matching by name is the enrichment operation's job.
+    matches here, unless an entity's own rules override :meth:`same`.
     """
 
     config: MatchingConfig
@@ -185,8 +194,8 @@ def mint_intake[Source: MintSource, Intake, Record, Desc, Entity](
 class MintWrites[Entity]:
     """The rows a decided batch persists before its tracks are linked.
 
-    Only creations claim a mapping: a reused entity was found *through* its
-    live mapping. ``reused`` names those entities for the freshness touch.
+    A record claims a mapping unless its entity was found *through* one.
+    ``reused`` names the entities that were there, for the freshness touch.
     ``owner_ids`` answers every decided identifier, created or reused.
     """
 
@@ -198,10 +207,11 @@ class MintWrites[Entity]:
 
 def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
     plan: MintingPlan[Source, Intake, Record, Desc, Entity],
-    intake: Intake,
+    described: Sequence[Described[str, Desc]],
     stored: Mapping[str, Record],
     owners: Mapping[UUID, Entity],
     *,
+    name_owners: Mapping[Hashable, Sequence[Entity]],
     connector: str,
     user_id: str,
     config: MatchingConfig,
@@ -209,45 +219,49 @@ def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
 ) -> MintWrites[Entity]:
     """Decide every described identifier and state the rows that persist it.
 
-    ``owners`` is keyed by record row id. Mapping rows are ordered by record
-    row id, so two batches that claim the same records lock them in one order.
+    ``owners`` is keyed by record row id, and ``name_owners`` by name key.
+    Mapping rows are ordered by record row id, so two batches that claim the
+    same records lock them in one order.
     """
-    described = plan.describe(intake, stored)
     outcomes = plan_resolution(
         described,
         strong_owners={str(row_id): owner for row_id, owner in owners.items()},
-        name_owners={},
+        name_owners=name_owners,
         rules=plan.rules(config),
     )
-    owner_ids: dict[str, UUID] = {}
+    # What each identifier is, so that a follower maps to its leader's entity.
+    decided: dict[str, Entity] = {}
     entities: list[Entity] = []
     reused: dict[UUID, None] = {}
     claims: list[tuple[UUID, Mapping[str, object]]] = []
     for item in described:
-        identifier = item.key
-        outcome = outcomes[identifier]
-        if outcome.kind == "reuse":
-            if outcome.canonical is None:
-                raise ValueError("record row ids are unique, so none has a leader")
-            owner_ids[identifier] = outcome.canonical.id
-            reused[outcome.canonical.id] = None
+        outcome = outcomes[item.key]
+        record = stored[item.key]
+        if (create := creation_of(outcome)) is not None:
+            evidence = create.evidence
+            entity = plan.create(item.description, record, user_id=user_id)
+            entities.append(entity)
+        elif outcome.kind == "reuse" and outcome.canonical is not None:
+            evidence = outcome.evidence
+            entity = outcome.canonical
+            reused[entity.id] = None
+        elif outcome.kind == "reuse" and outcome.leader is not None:
+            evidence = outcome.evidence
+            entity = decided[outcome.leader]
+        else:  # pragma: no cover - every outcome creates or reuses
+            raise ValueError("an outcome that neither creates nor reuses")
+        decided[item.key] = entity
+        if record.id in owners:
             continue
-        create = creation_of(outcome)
-        if create is None:  # pragma: no cover - every non-reuse outcome creates
-            raise ValueError("an outcome that is not a reuse creates")
-        record = stored[identifier]
-        entity = plan.create(item.description, record, user_id=user_id)
-        owner_ids[identifier] = entity.id
-        entities.append(entity)
         claims.append((
             record.id,
             {
                 "user_id": user_id,
                 **plan.mapping_ends(entity, record),
                 "connector_name": connector,
-                "match_method": create.evidence.method,
-                "confidence": create.evidence.confidence,
-                "confidence_evidence": create.evidence.evidence,
+                "match_method": evidence.method,
+                "confidence": evidence.confidence,
+                "confidence_evidence": evidence.evidence,
                 "origin": "automatic",
                 "last_seen_at": now,
             },
@@ -255,7 +269,7 @@ def mint_writes[Source, Intake, Record: Identified, Desc, Entity: Identified](
     return MintWrites(
         entities=tuple(entities),
         mapping_rows=tuple(row for _, row in sorted(claims, key=itemgetter(0))),
-        owner_ids=owner_ids,
+        owner_ids={identifier: entity.id for identifier, entity in decided.items()},
         reused=tuple(reused),
     )
 
@@ -270,4 +284,5 @@ __all__ = [
     "ServiceIdRules",
     "mint_intake",
     "mint_writes",
+    "price_evidence",
 ]

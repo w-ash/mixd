@@ -17,6 +17,7 @@ from src.domain.repositories.album import (
     AlbumConnectorRepositoryProtocol,
     AlbumRepositoryProtocol,
 )
+from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
@@ -156,6 +157,10 @@ class UnitOfWorkProtocol(Protocol):
         """Get canonical album repository using this unit of work's transaction."""
         ...
 
+    def get_album_placement_repository(self) -> AlbumPlacementRepositoryProtocol:
+        """Get the repository that decides which album a stored track is on."""
+        ...
+
     def get_album_connector_repository(self) -> AlbumConnectorRepositoryProtocol:
         """Get the connector-album cache and album mapping seam."""
         ...
@@ -168,11 +173,13 @@ class UnitOfWorkProtocol(Protocol):
         *,
         user_id: str,
         config: MatchingConfig,
-    ) -> None:
+    ) -> int:
         """Mint the artists and albums that a batch of payloads names by id.
 
         An import calls it after its mapping write. ``canonicals`` maps each
-        payload's key to the track it resolved to. A failure is logged and
+        payload's key to the track it resolved to. A track whose payload only
+        names an album goes on the one album with that name, if there is one.
+        Returns the number of tracks put on an album. A failure is logged and
         costs the import nothing, except transient contention, which raises.
         """
         ...

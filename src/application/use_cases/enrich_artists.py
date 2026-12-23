@@ -37,6 +37,7 @@ from src.application.use_cases._shared.enrichment_run import (
     Identified,
     MappingClaim,
     MatchEvidence,
+    Prepared,
     WindowWrites,
     run_enrichment,
 )
@@ -187,12 +188,9 @@ class _ArtistRecipe:
                 )
         return None
 
-    async def complete(
-        self, window: Sequence[Artist], unanswered: AbstractSet[UUID]
-    ) -> Sequence[str]:
+    async def prepare(self, window: Sequence[Artist]) -> Prepared[Artist]:
         """Nothing: one MusicBrainz lookup states all that an artist needs."""
-        del window, unanswered
-        return ()
+        return Prepared(window)
 
     def preview(self, identified: Sequence[Identified[Artist, ArtistLookup]]) -> int:
         """Count the aliases and mappings the lookups state."""
@@ -205,6 +203,7 @@ class _ArtistRecipe:
         identified: Sequence[Identified[Artist, ArtistLookup]],
         unresolved: Sequence[UUID],
         *,
+        unanswered: AbstractSet[UUID],
         user_id: str,
     ) -> WindowWrites[Artist]:
         """Write connector records, aliases, then the artists themselves.
@@ -220,11 +219,11 @@ class _ArtistRecipe:
             records = await self._write_records(identified)
             cached = await self._write_aliases(identified, records)
 
-        await self.artists.lock(
+        _ = await self.artists.lock(
             [*(found.entity.id for found in identified), *unresolved], user_id=user_id
         )
         if unresolved:
-            await self.mark_visited(unresolved, user_id=user_id)
+            await self.mark_visited(unresolved, unanswered=unanswered, user_id=user_id)
         if identified:
             await self.artists.set_identity(
                 [
@@ -244,8 +243,15 @@ class _ArtistRecipe:
             filled=cached,
         )
 
-    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        await self.artists.touch(entity_ids, user_id=user_id)
+    async def mark_visited(
+        self,
+        entity_ids: Sequence[UUID],
+        *,
+        unanswered: AbstractSet[UUID],
+        user_id: str,
+    ) -> None:
+        del unanswered
+        _ = await self.artists.touch(entity_ids, user_id=user_id)
 
     async def _write_aliases(
         self,

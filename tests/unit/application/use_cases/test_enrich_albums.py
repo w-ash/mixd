@@ -11,6 +11,7 @@ from itertools import groupby
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
 
+from attrs import evolve
 import pytest
 
 from src.application.connector_protocols import AlbumPayloadConnector
@@ -20,7 +21,7 @@ from src.application.use_cases.enrich_albums import (
 )
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.track import ArtistCredit
+from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
 from src.domain.exceptions import ServiceUnavailableError, SpotifyQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
     AlbumPayload,
@@ -29,11 +30,13 @@ from src.domain.matching.album_enrichment import (
     ReleaseGroup,
     TrackPosition,
 )
+from src.domain.matching.album_resolution import NamedTracks, ShelvedAlbum
 from src.domain.repositories.album import AlbumEdition
 from src.domain.repositories.mapping import MappingAssertion
 from tests.fixtures import TEST_USER_ID, make_mock_uow
 from tests.fixtures.mocks import (
     make_mock_album_enrichment_provider,
+    make_mock_album_placement_repo,
     make_mock_album_repo,
     make_mock_connector_record_repo,
     make_mock_connector_repo,
@@ -64,10 +67,10 @@ def _group(mbid: str = "rg-swim", title: str = "Swim", **fields) -> ReleaseGroup
 
 
 def _edition(
-    connector: str, identifier: str, title: str = "Swim", *, tracks: int = 2
+    connector: str, identifier: str, title: str = "Swim", *, tracks: int = 2, **mapping
 ) -> AlbumEdition:
     return AlbumEdition(
-        ConnectorAlbum(connector, identifier, title, artists=()), tracks
+        ConnectorAlbum(connector, identifier, title, artists=()), tracks, **mapping
     )
 
 
@@ -109,6 +112,7 @@ class _Run:
         self.albums = make_mock_album_repo(
             list_needing_enrichment=list(albums), find_editions=editions or {}
         )
+        self.placement = make_mock_album_placement_repo()
         self.records = records or _records_repo()
         self.tracks = make_mock_connector_repo(store_album_payloads=2)
         self.spotify = AsyncMock(spec=AlbumPayloadConnector)
@@ -118,6 +122,7 @@ class _Run:
             self.spotify.get_album_payloads.return_value = spotify or AlbumPayloads()
         self.uow = make_mock_uow(
             album_repo=self.albums,
+            album_placement_repo=self.placement,
             album_connector_repo=self.records,
             album_enrichment_provider=self.provider,
             connector_repo=self.tracks,
@@ -461,7 +466,8 @@ class TestWindowWrite:
 
         result = await run()
 
-        assert run.uow.savepoint.call_count == 3
+        # Placing the tracks on no album, each window, and the lost one's mark.
+        assert run.uow.savepoint.call_count == 4
         # The failed window was rolled back, so only the last album counts.
         assert result.summary_metrics.get("resolved") == 1
         assert result.summary_metrics.get("tracks_placed") == 2
@@ -474,8 +480,8 @@ class TestWindowWrite:
         # Marked again after the rollback took the first mark away.
         window = [album.id for album in albums[:20]]
         assert run.enriched == [*window, *window, albums[20].id]
-        # The candidate read, and each window.
-        assert run.uow.commit_batch.await_count == 3
+        # Placing the tracks on no album, the candidate read, and each window.
+        assert run.uow.commit_batch.await_count == 4
 
     async def test_contention_is_tried_once_more_and_counted_once(self):
         run = self._run(_album())
@@ -633,3 +639,160 @@ class TestSpotifyFill:
         run.tracks.store_album_payloads.assert_not_awaited()
         run.albums.set_identity.assert_not_awaited()
         assert run.enriched == []
+
+
+class TestTheStatedCredit:
+    """What the primary edition says an album is by, against the import's guess."""
+
+    def _run(self, album: Album, credit: str, **edition) -> _Run:
+        payload = AlbumPayload(
+            record=ConnectorAlbum(
+                "spotify", "al-1", "Swim", artists=(ConnectorArtistCredit(credit),)
+            ),
+            positions=(),
+        )
+        return _Run(
+            album,
+            editions={
+                album.id: [
+                    _edition("spotify", "al-1", **{"is_primary": True} | edition)
+                ]
+            },
+            spotify=AlbumPayloads(found={"al-1": payload}),
+        )
+
+    async def test_the_search_uses_it_and_the_window_stores_it(self):
+        album = _album(artist=None)
+        run = self._run(album, "Caribou")
+        run.provider.search_release_groups.return_value = [_group()]
+        run.provider.lookup_release_group.return_value = _group()
+
+        _ = await run()
+
+        run.provider.search_release_groups.assert_awaited_once_with("Swim", "Caribou")
+        assert run.identities == [(album.id, "rg-swim")]
+        ((stored,),) = run.albums.set_credits.await_args.args
+        assert (stored.id, stored.artists_display) == (album.id, "Caribou")
+
+    async def test_a_compilation_is_not_searched_by_the_saved_artist(self):
+        album = _album("Now 45", "Caribou")
+        run = self._run(album, "Various Artists")
+
+        _ = await run()
+
+        run.provider.search_release_groups.assert_not_awaited()
+        ((stored,),) = run.albums.set_credits.await_args.args
+        assert (stored.artists, stored.is_various) == ((), True)
+
+    @pytest.mark.parametrize(
+        ("credit", "edition"),
+        [("Caribou", {}), ("Someone Else", {"is_primary": False})],
+        ids=["the-same", "not-the-primary-edition"],
+    )
+    async def test_nothing_else_changes_the_credit(self, credit: str, edition: dict):
+        run = self._run(_album(), credit, **edition)
+
+        _ = await run()
+
+        run.albums.set_credits.assert_not_awaited()
+        run.provider.search_release_groups.assert_awaited_once_with("Swim", "Caribou")
+
+
+class TestJoin:
+    def _shared(self, *albums: Album) -> _Run:
+        run = _Run(
+            *albums, search_release_groups=[_group()], lookup_release_group=_group()
+        )
+        run.placement.find_by_release_groups.return_value = [
+            ShelvedAlbum(
+                album=evolve(album, release_group_mbid="rg-swim", album_type="album"),
+                created_at=datetime(2026, 1, day, tzinfo=UTC),
+                tracks=1,
+                service_formats=frozenset(),
+                only_title_track=False,
+            )
+            for day, album in enumerate(albums, 1)
+        ]
+        return run
+
+    async def test_two_albums_on_one_group_become_the_first(self):
+        first, second = _album(), _album("Swim (Deluxe)")
+        run = self._shared(first, second)
+        timeline: list[str] = []
+        record_calls(
+            timeline, "ingest", run.uow.get_track_repository().acquire_ingest_lock
+        )
+        record_calls(timeline, "records", run.records.upsert_records)
+        record_calls(timeline, "lock", run.albums.lock)
+        record_calls(timeline, "merge", run.placement.merge)
+
+        result = await run()
+
+        run.placement.merge.assert_awaited_once_with(
+            {second.id: first.id}, user_id=TEST_USER_ID
+        )
+        # An import takes its own lock first, then the records, then the albums.
+        assert timeline == ["ingest", "records", "lock", "merge"]
+        ((claim,),) = run.records.claim_mappings.await_args.args
+        assert claim["album_id"] == first.id
+        ((event,),) = run.uow.get_resolution_recorder().record.await_args.args
+        assert (event.event_type, event.entity_kind, event.track_id, event.payload) == (
+            "superseded",
+            "album",
+            second.id,
+            {"successor_id": str(first.id)},
+        )
+        assert result.summary_metrics.get("joined") == 1
+
+    async def test_an_album_that_is_gone_is_neither_written_nor_claimed(self):
+        """A window before this one joined it to another."""
+        run = self._shared(_album())
+        run.albums.lock.side_effect = AsyncMock(return_value=set())
+
+        _ = await run()
+
+        assert (run.identities, run.enriched) == ([], [])
+        run.records.claim_mappings.assert_not_awaited()
+
+    async def test_a_window_that_joins_nothing_never_holds_up_an_import(self):
+        run = _Run(
+            _album(), search_release_groups=[_group()], lookup_release_group=_group()
+        )
+
+        _ = await run()
+
+        run.uow.get_track_repository().acquire_ingest_lock.assert_not_awaited()
+        run.placement.merge.assert_not_awaited()
+
+
+class TestPlacingFirst:
+    async def test_a_dry_run_places_nothing(self):
+        run = _Run()
+
+        _ = await run(dry_run=True)
+
+        run.placement.link_stored_albums.assert_not_awaited()
+
+    async def test_tracks_are_on_albums_before_the_run_picks_its_albums(self):
+        run = _Run()
+        run.placement.list_named_only_tracks.return_value = [
+            NamedTracks("Swim", "Caribou", (uuid7(),))
+        ]
+        run.placement.place_by_name.return_value = 1
+        timeline: list[str] = []
+        record_calls(timeline, "place", run.placement.place_by_name)
+        record_calls(timeline, "pick", run.albums.list_needing_enrichment)
+
+        result = await run()
+
+        assert timeline == ["place", "pick"]
+        assert result.summary_metrics.get("tracks_on_albums") == 1
+
+    async def test_a_busy_database_leaves_the_tracks_for_the_next_run(self):
+        run = _Run(_album())
+        run.placement.link_stored_albums.side_effect = Deadlock
+
+        result = await run()
+
+        assert result.summary_metrics.get("albums_processed") == 1
+        assert result.summary_metrics.get("tracks_on_albums") == 0

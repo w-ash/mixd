@@ -30,7 +30,10 @@ from src.infrastructure.persistence.database.models.base import BaseEntity
 from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingColumns,
 )
-from src.infrastructure.persistence.repositories.base_repo import BaseRepository
+from src.infrastructure.persistence.repositories.base_repo import (
+    BaseRepository,
+    rows_affected,
+)
 from src.infrastructure.persistence.repositories.mappers import ModelMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 
@@ -224,23 +227,28 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
 
     @db_operation("touch")
-    async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Move ``updated_at`` on a batch without changing anything else."""
+    async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> int:
+        """Move ``updated_at`` on a batch, and count the rows that are there."""
         if not entity_ids:
-            return
+            return 0
         locked = self._in_lock_order(entity_ids, user_id=user_id).cte("locked")
-        await self.session.execute(
-            update(self.model_class)
-            .where(self.model_class.id == locked.c.id)
-            .values(updated_at=datetime.now(UTC))
+        return rows_affected(
+            await self.session.execute(
+                update(self.model_class)
+                .where(self.model_class.id == locked.c.id)
+                .values(updated_at=datetime.now(UTC))
+            )
         )
 
     @db_operation("lock")
-    async def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Lock a batch until the transaction ends."""
+    async def lock(self, entity_ids: Sequence[UUID], *, user_id: str) -> set[UUID]:
+        """Lock a batch until the transaction ends; return the ids that are there."""
         if not entity_ids:
-            return
-        await self.session.execute(self._in_lock_order(entity_ids, user_id=user_id))
+            return set()
+        locked = await self.session.execute(
+            self._in_lock_order(entity_ids, user_id=user_id)
+        )
+        return set(locked.scalars())
 
     def _in_lock_order(
         self, entity_ids: Sequence[UUID], *, user_id: str

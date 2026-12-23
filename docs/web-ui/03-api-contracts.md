@@ -982,7 +982,7 @@ GET    /albums/{id}
 ```
 - **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image.
+- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
 
 ```
 POST   /albums/enrich
@@ -991,7 +991,7 @@ POST   /albums/enrich
 ```
 - **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Identifies albums on MusicBrainz and fills covers, barcodes, track positions and credit links from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: Puts the tracks that are on no album on theirs, joins albums that are one release group, and fills covers, barcodes, track positions and credits from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ---
 

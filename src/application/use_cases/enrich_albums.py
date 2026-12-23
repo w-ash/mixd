@@ -5,6 +5,13 @@ no barcode, and for an older library no cover or track position. This run is
 the slow half. ``enrichment_run`` owns the loop. This module supplies the album
 recipe.
 
+**Place.** A run starts with the user's tracks that are on no album. It mints
+and joins albums for them as an import does, so a run alone completes a library.
+
+**Correct.** An album credited by a guess, from the user's own tracks on it,
+takes the credit that its primary edition states. That comes before the search,
+which needs the right artist.
+
 **Identify.** A track matched by its ISRC stores the MusicBrainz release it is
 on. When several of the album's tracks are on one that has the album's title,
 one lookup states its release group. Otherwise the album is searched by title
@@ -20,8 +27,9 @@ it looked at, whatever it found, so each run takes the next albums in line. An
 album that MusicBrainz or Spotify did not answer for gets an earlier mark, which
 makes it due again a day later.
 
-A release group is a reference, not a key: two canonical albums may share one.
-Both keep the identity, and only the first may map it.
+**Join.** Two of the user's albums on one release group become one: the one that
+the user has had for longest. An album that a service calls a single stays apart
+from the LP with its title. Both keep the identity, and only the first maps it.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence, Set as AbstractSet
@@ -32,6 +40,7 @@ from uuid import UUID
 from attrs import define, field
 
 from src.application.connector_protocols import AlbumPayloadConnector
+from src.application.use_cases._shared.album_placement import place_library_tracks
 from src.application.use_cases._shared.connector_resolver import (
     resolve_album_payload_connector,
 )
@@ -39,6 +48,7 @@ from src.application.use_cases._shared.enrichment_run import (
     MUSICBRAINZ,
     Identified,
     MappingClaim,
+    Prepared,
     WindowWrites,
     run_enrichment,
 )
@@ -49,16 +59,20 @@ from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.resolution_event import EntityKind
 from src.domain.entities.shared import JsonDict
+from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import (
     AlbumEnrichmentProviderProtocol,
     AlbumPayload,
+    AlbumPayloads,
     Release,
     ReleaseGroup,
 )
 from src.domain.matching.album_resolution import (
     agreeing_release_groups,
     describe_album,
+    joined_by_release_group,
     titles_agree,
+    with_stated_credit,
     work_title,
 )
 from src.domain.matching.levelled_confidence import calculate_album_confidence
@@ -69,7 +83,9 @@ from src.domain.repositories.album import (
     AlbumIdentity,
     AlbumRepositoryProtocol,
 )
+from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.connector import ConnectorRepositoryProtocol
+from src.domain.repositories.resolution import ResolutionDecision
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 # How soon an album is due again when a service did not answer for it.
@@ -109,8 +125,14 @@ class EnrichAlbumsUseCase:
                 provider=uow.get_album_enrichment_provider(),
                 uow=uow,
                 albums=uow.get_album_repository(),
+                placement=uow.get_album_placement_repository(),
                 connectors=uow.get_album_connector_repository(),
                 tracks=uow.get_connector_repository(),
+            )
+            placed = (
+                0
+                if command.dry_run
+                else await place_library_tracks(uow, user_id=command.user_id)
             )
             result = await run_enrichment(
                 recipe,
@@ -123,6 +145,7 @@ class EnrichAlbumsUseCase:
                 progress_emitter=progress_emitter,
             )
         for key, count, label in (
+            ("tracks_on_albums", placed, "Tracks Put on Albums"),
             ("editions_read", recipe.editions_read, "Spotify Editions Read"),
             ("tracks_placed", recipe.filled, "Track Positions Filled"),
         ):
@@ -137,12 +160,13 @@ class _AlbumRecipe:
     kind: ClassVar[EntityKind] = "album"
     # One Spotify call holds this many ids, and most albums have one.
     window_size: ClassVar[int] = SpotifyConstants.ALBUMS_BATCH_SIZE
-    # Two editions of one work are two albums on one release group.
+    # An LP and the single that has its title can end on one release group.
     shares_mbids: ClassVar[bool] = True
 
     provider: AlbumEnrichmentProviderProtocol
     uow: UnitOfWorkProtocol
     albums: AlbumRepositoryProtocol
+    placement: AlbumPlacementRepositoryProtocol
     connectors: AlbumConnectorRepositoryProtocol
     tracks: ConnectorRepositoryProtocol
     editions_read: int = 0
@@ -156,8 +180,10 @@ class _AlbumRecipe:
     _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
     # What Spotify said about the window in progress.
     _payloads: Sequence[AlbumPayload] = field(init=False, default=())
-    # The window's albums that a service did not answer for, and their mark.
-    _unanswered: AbstractSet[UUID] = field(init=False, default=frozenset[UUID]())
+    # The window's albums whose stored credit is not the one they are given.
+    _corrected: Mapping[UUID, Album] = field(init=False, factory=dict[UUID, Album])
+    # The window's albums that Spotify did not answer for, and their mark.
+    _unfilled: AbstractSet[UUID] = field(init=False, default=frozenset[UUID]())
     _retry_mark: datetime | None = field(init=False, default=None)
 
     async def candidates(
@@ -209,38 +235,65 @@ class _AlbumRecipe:
             "release_group" if entity.id in self._releases else "stripped_title"
         )
 
-    async def complete(
-        self, window: Sequence[Album], unanswered: AbstractSet[UUID]
-    ) -> Sequence[str]:
-        """Read the window's Spotify albums. An album can be on several."""
+    async def prepare(self, window: Sequence[Album]) -> Prepared[Album]:
+        """Read the window's Spotify albums, and correct the credits they state.
+
+        An album can be on several.
+        """
         self._payloads = ()
-        self._unanswered = unanswered
+        self._corrected = {}
         on_spotify = [
             (album.id, edition.record.connector_album_identifier)
             for album in window
             for edition in self._editions.get(album.id, ())
             if edition.record.connector_name == SPOTIFY_CONNECTOR
         ]
-        if not on_spotify:
-            return ()
         # Until Spotify answers, and still so if this raises.
-        self._unanswered = unanswered | {album_id for album_id, _ in on_spotify}
-        source: AlbumPayloadConnector = resolve_album_payload_connector(
-            SPOTIFY_CONNECTOR, self.uow
-        )
-        payloads = await source.get_album_payloads([
-            identifier for _, identifier in on_spotify
-        ])
-        self._unanswered = unanswered | {
+        self._unfilled = {album_id for album_id, _ in on_spotify}
+        payloads = AlbumPayloads()
+        if on_spotify:
+            source: AlbumPayloadConnector = resolve_album_payload_connector(
+                SPOTIFY_CONNECTOR, self.uow
+            )
+            payloads = await source.get_album_payloads([
+                identifier for _, identifier in on_spotify
+            ])
+        self._unfilled = {
             album_id
             for album_id, identifier in on_spotify
             if identifier in payloads.unanswered
         }
         self._payloads = list(payloads.found.values())
         self.editions_read += len(payloads.found)
-        if not payloads.unanswered:
-            return ()
-        return [f"Spotify did not answer for {len(payloads.unanswered)} album(s)"]
+        prepared = [
+            with_stated_credit(album, self._stated_credit(album, payloads))
+            for album in window
+        ]
+        self._corrected = {
+            after.id: after
+            for before, after in zip(window, prepared, strict=True)
+            if after is not before
+        }
+        return Prepared(
+            prepared,
+            [f"Spotify did not answer for {len(payloads.unanswered)} album(s)"]
+            if payloads.unanswered
+            else (),
+        )
+
+    def _stated_credit(
+        self, album: Album, payloads: AlbumPayloads
+    ) -> Sequence[ConnectorArtistCredit]:
+        """What the primary edition with the most of its tracks says it is by."""
+        for edition in self._editions.get(album.id, ()):
+            record = edition.record
+            if record.connector_name == SPOTIFY_CONNECTOR and (
+                payload := payloads.found.get(record.connector_album_identifier)
+            ):
+                record = payload.record
+            if edition.is_primary and record.artists:
+                return record.artists
+        return ()
 
     def preview(self, identified: Sequence[Identified[Album, ReleaseGroup]]) -> int:
         """Every identified album claims its release group."""
@@ -251,22 +304,37 @@ class _AlbumRecipe:
         identified: Sequence[Identified[Album, ReleaseGroup]],
         unresolved: Sequence[UUID],
         *,
+        unanswered: AbstractSet[UUID],
         user_id: str,
     ) -> WindowWrites[Album]:
         """Write the service records, the positions, then the albums themselves.
 
-        The global tables go first, then the albums, then their credits: the
-        order that an import takes them in. The albums are locked together
-        before the first of them changes, so two runs of one user queue up.
+        The global tables go first, then the albums, their mappings, and their
+        tracks: the order that an import takes them in. The albums are locked
+        together before the first of them changes, so two runs of one user
+        queue up. A join also writes tracks, which an import can hold before it
+        asks for an album, so it takes the import's own lock before anything.
         """
-        window = [*(found.entity.id for found in identified), *unresolved]
+        sharing = await self._sharing_a_group(identified, user_id=user_id)
+        if sharing:
+            await self.uow.get_track_repository().acquire_ingest_lock(user_id)
         placed = 0
         groups = await self._write_release_groups(identified)
         if self._payloads:
             placed = await self.tracks.store_album_payloads(
                 SPOTIFY_CONNECTOR, self._payloads
             )
-        await self.albums.lock(window, user_id=user_id)
+        window = [*(found.entity.id for found in identified), *unresolved]
+        # An earlier window, or another run, can have joined one of them.
+        present = await self.albums.lock(
+            [*window, *(sharing - {*window})], user_id=user_id
+        )
+        window = [album_id for album_id in window if album_id in present]
+        identified = [found for found in identified if found.entity.id in present]
+        if corrected := [
+            album for album_id, album in self._corrected.items() if album_id in present
+        ]:
+            await self.albums.set_credits(corrected, user_id=user_id)
         await self.albums.set_identity(
             [
                 AlbumIdentity(
@@ -280,29 +348,116 @@ class _AlbumRecipe:
             ],
             user_id=user_id,
         )
-        await self.mark_visited(window, user_id=user_id)
-        _ = await self.albums.link_credit_artists(window, user_id=user_id)
-        return WindowWrites(
-            claims=[
+        await self.mark_visited(window, unanswered=unanswered, user_id=user_id)
+        kept = (
+            await self._join(sharing & present, groups, user_id=user_id)
+            if sharing
+            else {}
+        )
+        _ = await self.albums.link_credit_artists(
+            list(
+                dict.fromkeys(
+                    kept[album_id].id if album_id in kept else album_id
+                    for album_id in window
+                )
+            ),
+            user_id=user_id,
+        )
+        claims: dict[UUID, MappingClaim[Album]] = {}
+        for found in identified:
+            entity = kept.get(found.entity.id, found.entity)
+            _ = claims.setdefault(
+                entity.id,
                 MappingClaim(
-                    entity=found.entity,
+                    entity=entity,
                     service=MUSICBRAINZ,
                     identifier=found.lookup.mbid,
                     record_id=groups[found.lookup.mbid].id,
                     match_method="mbid",
                     evidence=found.evidence,
-                )
-                for found in identified
-            ],
-            filled=placed,
+                ),
+            )
+        return WindowWrites(
+            claims=list(claims.values()), filled=placed, joined=len(kept)
         )
 
-    async def mark_visited(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Mark the albums enriched, the unanswered ones as of an earlier time."""
-        await self.albums.mark_enriched(
-            [i for i in entity_ids if i not in self._unanswered], user_id=user_id
+    async def _sharing_a_group(
+        self,
+        identified: Sequence[Identified[Album, ReleaseGroup]],
+        *,
+        user_id: str,
+    ) -> set[UUID]:
+        """The user's albums that share a release group, with this window's answers."""
+        groups: dict[str, set[UUID]] = {}
+        for found in identified:
+            groups.setdefault(found.lookup.mbid, set()).add(found.entity.id)
+        for one in await self.placement.find_by_release_groups(
+            list(groups), user_id=user_id
+        ):
+            if one.album.release_group_mbid:
+                groups[one.album.release_group_mbid].add(one.album.id)
+        return {
+            album_id
+            for albums in groups.values()
+            if len(albums) > 1
+            for album_id in albums
+        }
+
+    async def _join(
+        self,
+        locked: AbstractSet[UUID],
+        groups: Mapping[str, ConnectorAlbum],
+        *,
+        user_id: str,
+    ) -> dict[UUID, Album]:
+        """Join the locked albums that are one work; return what each became.
+
+        The event is what still finds the album at the address of one that is
+        gone.
+        """
+        shelved = [
+            one
+            for one in await self.placement.find_by_release_groups(
+                list(groups), user_id=user_id
+            )
+            if one.album.id in locked
+        ]
+        joined = joined_by_release_group(shelved)
+        if not joined:
+            return {}
+        await self.placement.merge(joined, user_id=user_id)
+        albums = {one.album.id: one.album for one in shelved}
+        _ = await self.uow.get_resolution_recorder().record(
+            [
+                ResolutionDecision(
+                    event_type="superseded",
+                    entity_kind="album",
+                    connector_name=MUSICBRAINZ,
+                    connector_track_id=groups[
+                        albums[album_id].release_group_mbid or ""
+                    ].id,
+                    track_id=album_id,
+                    payload={"successor_id": str(kept_id)},
+                )
+                for album_id, kept_id in joined.items()
+            ],
+            user_id=user_id,
         )
-        if again := [i for i in entity_ids if i in self._unanswered]:
+        return {album_id: albums[kept_id] for album_id, kept_id in joined.items()}
+
+    async def mark_visited(
+        self,
+        entity_ids: Sequence[UUID],
+        *,
+        unanswered: AbstractSet[UUID],
+        user_id: str,
+    ) -> None:
+        """Mark the albums enriched, the unanswered ones as of an earlier time."""
+        due_again = unanswered | self._unfilled
+        await self.albums.mark_enriched(
+            [i for i in entity_ids if i not in due_again], user_id=user_id
+        )
+        if again := [i for i in entity_ids if i in due_again]:
             await self.albums.mark_enriched(again, user_id=user_id, at=self._retry_mark)
 
     def _stored_release(self, album: Album) -> str | None:

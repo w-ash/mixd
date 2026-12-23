@@ -4,7 +4,7 @@ Reached through ``uow.get_artist_minter()`` by both import paths and by the
 ``mint_artists`` operation.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from uuid import UUID
 
 from attrs import define
@@ -13,10 +13,12 @@ from src.domain.entities import Track
 from src.domain.entities.artist import Artist
 from src.domain.matching.artist_resolution import (
     ArtistCreditSource,
+    ArtistDescription,
     ArtistIntake,
     ArtistMintingPlan,
     credit_links,
 )
+from src.domain.matching.canonical_resolution import Described
 from src.domain.repositories.artist import ArtistConnectorRepositoryProtocol
 from src.domain.repositories.minting import MinterProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -42,9 +44,21 @@ class ArtistMintingPort:
         """Delete artists whose claim was refused."""
         await self.uow.get_artist_repository().discard(entity_ids, user_id=user_id)
 
-    async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+    async def settle_names(
+        self, described: Sequence[Described[str, ArtistDescription]], *, user_id: str
+    ) -> tuple[
+        Sequence[Described[str, ArtistDescription]],
+        Mapping[Hashable, Sequence[Artist]],
+    ]:
+        """No name reaches an artist here: enrichment is what compares them."""
+        del user_id
+        return described, {}
+
+    async def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> int:
         """Move ``updated_at`` on the reused artists."""
-        await self.uow.get_artist_repository().touch(list(entity_ids), user_id=user_id)
+        return await self.uow.get_artist_repository().touch(
+            list(entity_ids), user_id=user_id
+        )
 
     async def link(
         self,

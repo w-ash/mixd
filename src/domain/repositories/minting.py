@@ -1,12 +1,13 @@
 """The minting seam: what a caller asks for, and what the walk writes through."""
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Hashable, Mapping, Sequence
 from typing import Protocol
 from uuid import UUID
 
 from attrs import define
 
 from src.domain.entities.track import Track
+from src.domain.matching.canonical_resolution import Described
 from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.connector_record import (
     ConnectorRecordRepositoryProtocol,
@@ -68,12 +69,24 @@ class MinterProtocol[Source](Protocol):
         ...
 
 
-class MintingPort[Intake, Record, Entity](Protocol):
+class MintingPort[Intake, Record, Desc, Entity](Protocol):
     """The writes one kind of entity gives the minting walk."""
 
     @property
     def records(self) -> ConnectorRecordRepositoryProtocol[Record, Entity]:
         """The entity's connector records and their mappings."""
+        ...
+
+    def settle_names(
+        self, described: Sequence[Described[str, Desc]], *, user_id: str
+    ) -> Awaitable[
+        tuple[Sequence[Described[str, Desc]], Mapping[Hashable, Sequence[Entity]]]
+    ]:
+        """The descriptions whose name may decide, and the entities a name reaches.
+
+        ``described`` are the claims on records that no entity holds. The
+        entities are keyed by name key.
+        """
         ...
 
     def save(self, entities: Sequence[Entity]) -> Awaitable[object]:
@@ -84,8 +97,11 @@ class MintingPort[Intake, Record, Entity](Protocol):
         """Delete entities saved in this transaction that no track will have."""
         ...
 
-    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
-        """Stamp freshness on the reused entities."""
+    def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[int]:
+        """Stamp freshness on the reused entities, and count the ones still there.
+
+        Those stay locked, and so stay there, until the transaction ends.
+        """
         ...
 
     def link(

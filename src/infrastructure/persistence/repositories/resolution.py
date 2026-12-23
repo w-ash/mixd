@@ -22,6 +22,7 @@ from attrs import define
 from sqlalchemy import (
     ColumnElement,
     Interval,
+    String,
     delete,
     func,
     literal_column,
@@ -287,6 +288,28 @@ class ResolutionEventRepository(BaseRepository[DBResolutionEvent, ResolutionEven
         return [
             await ResolutionEventMapper.to_domain(row) for row in result.scalars().all()
         ]
+
+    @db_operation("find_successor")
+    async def find_successor(
+        self, entity_id: UUID, *, entity_kind: EntityKind, user_id: str
+    ) -> UUID | None:
+        """The entity that one that is gone became part of, or None."""
+        successor_id = await self.session.scalar(
+            select(
+                func.jsonb_extract_path_text(
+                    DBResolutionEvent.payload, "successor_id", type_=String()
+                )
+            )
+            .where(
+                DBResolutionEvent.user_id == user_id,
+                DBResolutionEvent.entity_kind == entity_kind,
+                DBResolutionEvent.event_type == "superseded",
+                DBResolutionEvent.track_id == entity_id,
+            )
+            .order_by(DBResolutionEvent.recorded_at.desc())
+            .limit(1)
+        )
+        return UUID(successor_id) if successor_id else None
 
 
 class ResolutionNegativeRepository(

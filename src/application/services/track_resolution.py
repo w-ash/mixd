@@ -284,7 +284,7 @@ class TrackResolutionService:
         user_id: str,
     ) -> None:
         """Mint the canonical artists and albums that the payloads name by id."""
-        await uow.mint_canonicals(
+        _ = await uow.mint_canonicals(
             connector,
             [
                 AlbumSource(key, album_placement(track), track.artists)

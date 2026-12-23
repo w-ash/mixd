@@ -9,7 +9,7 @@ scoping that *is* the isolation.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
-from attrs import define
+from attrs import define, evolve
 import pytest
 from sqlalchemy.exc import IntegrityError
 
@@ -621,11 +621,16 @@ class TestCreditArtists:
         tracks = await library.albums.get_album_tracks(
             album.id, user_id=library.user_id
         )
-        await library.albums.set_track_albums(
-            {t.track.id: elsewhere.id for t in tracks},
-            user_id=library.user_id,
-            replace=True,
+        track_ids = [t.track.id for t in tracks]
+        # No service puts them on the album.
+        placement = library.uow.get_album_placement_repository()
+        released = await placement.release_unsupported_tracks(
+            track_ids, user_id=library.user_id
         )
+        moved = await library.albums.set_track_albums(
+            dict.fromkeys(track_ids, elsewhere.id), user_id=library.user_id
+        )
+        assert (released, moved) == (1, 1)
 
         assert linked == 1
         assert await library.credit_artists(album) == [stored.id, named.id]
@@ -758,19 +763,16 @@ class TestDiscard:
 
 
 class TestTrackPlacement:
-    async def test_only_a_replace_moves_a_placed_track(self, library):
+    async def test_a_placed_track_does_not_move(self, library):
         first, second = await library.album("First"), await library.album("Second")
         (track,) = await library.tracks(first, "Song")
-        move = {track.id: second.id}
-
-        filled = await library.albums.set_track_albums(move, user_id=library.user_id)
-        assert (filled, await library.track_order(second)) == (0, [])
 
         moved = await library.albums.set_track_albums(
-            move, user_id=library.user_id, replace=True
+            {track.id: second.id}, user_id=library.user_id
         )
-        assert (moved, await library.track_order(first)) == (1, [])
-        assert await library.track_order(second) == [("Song", None, None)]
+
+        assert (moved, await library.track_order(second)) == (0, [])
+        assert await library.track_order(first) == [("Song", None, None)]
 
 
 class TestTenantIsolation:
@@ -824,18 +826,52 @@ class TestTenantIsolation:
     @pytest.mark.owner_role(PREDICATE)
     async def test_a_track_and_its_album_must_share_the_tenant(self, library, stranger):
         theirs, mine = await library.album("Theirs"), await stranger.album("Mine")
-        (their_track,) = await library.tracks(theirs, "Their song")
-        (my_track,) = await stranger.tracks(mine, "My song")
+        their_track, my_track = [
+            (
+                await one.uow.get_track_repository().save_tracks([
+                    make_track(title=title, user_id=one.user_id)
+                ])
+            )[0]
+            for one, title in ((library, "Their song"), (stranger, "My song"))
+        ]
 
         placed = await stranger.albums.set_track_albums(
             {their_track.id: mine.id, my_track.id: theirs.id},
             user_id=stranger.user_id,
-            replace=True,
         )
 
         assert placed == 0
-        assert await library.track_order(theirs) == [("Their song", None, None)]
-        assert await stranger.track_order(mine) == [("My song", None, None)]
+        assert await library.track_order(theirs) == []
+        assert await stranger.track_order(mine) == []
+
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_no_placement_reaches_another_tenants_rows(self, library, stranger):
+        """The joins and the placements, each asked for by the wrong user."""
+        theirs = [await library.album("Swim"), await library.album("Swim (Live)")]
+        await library.albums.set_identity(
+            [AlbumIdentity(a.id, "rg-1", "album", frozenset(), None) for a in theirs],
+            user_id=library.user_id,
+        )
+        (track,) = await library.tracks(theirs[0], "Kaili")
+        placement = stranger.uow.get_album_placement_repository()
+        user_id = stranger.user_id
+
+        assert await placement.find_by_titles(["Swim"], user_id=user_id) == []
+        assert await placement.find_by_release_groups(["rg-1"], user_id=user_id) == []
+        assert (
+            await placement.release_unsupported_tracks([track.id], user_id=user_id) == 0
+        )
+        await placement.merge({theirs[1].id: theirs[0].id}, user_id=user_id)
+        await stranger.albums.set_credits(
+            [evolve(theirs[0], artists=[ArtistCredit("Mine")])], user_id=user_id
+        )
+
+        assert await library.listed() == ["Swim", "Swim (Live)"]
+        assert await library.track_order(theirs[0]) == [("Kaili", None, None)]
+        stored = await library.albums.get_album_by_id(
+            theirs[0].id, user_id=library.user_id
+        )
+        assert [c.credited_name for c in stored.artists] == ["Radiohead"]
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_a_strangers_links_are_no_evidence(self, library, stranger):
@@ -863,16 +899,34 @@ class TestEditions:
         await library.place(two, release, 1, 1, connector="musicbrainz")
         await library.place(three, release, 1, 2, connector="musicbrainz")
         # Mapped, and no track of the album is on it.
+        stated = ConnectorArtistCredit("Caribou")
         mapped = await library.edition(album)
+        _ = await library.uow.get_connector_repository().store_album_payloads(
+            "spotify",
+            [
+                AlbumPayload(
+                    ConnectorAlbum("spotify", mapped, "Swim", artists=(stated,)), ()
+                )
+            ],
+        )
 
         editions = await library.albums.find_editions(
             [album.id], user_id=library.user_id
         )
 
         assert [
-            (edition.record.connector_album_identifier, edition.tracks)
+            (
+                edition.record.connector_album_identifier,
+                edition.tracks,
+                edition.is_primary,
+                edition.record.artists,
+            )
             for edition in editions[album.id]
-        ] == [(release, 2), (compilation, 1), (mapped, 0)]
+        ] == [
+            (release, 2, False, ()),
+            (compilation, 1, False, ()),
+            (mapped, 0, True, (stated,)),
+        ]
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_another_users_album_has_none(self, library, stranger):

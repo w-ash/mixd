@@ -109,6 +109,8 @@ class TidalAlbumAttributes(TidalOasModel):
     """Consumed attributes of an album resource (``Albums_Attributes``)."""
 
     title: str
+    # ALBUM | EP | SINGLE. Optional, so that a page without it still parses.
+    album_type: str | None = None
 
 
 class TidalAlbumResource(JsonApiResource):

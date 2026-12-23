@@ -1170,7 +1170,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         # Every write, held ones included: a re-encountered track heals the
         # credits an earlier pass left without ids. The payload's own credits
         # carry the ids; the canonical's line-up need not match them.
-        await uow.mint_canonicals(
+        _ = await uow.mint_canonicals(
             self.connector_name,
             [
                 AlbumSource(

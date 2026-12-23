@@ -59,11 +59,13 @@ def _writes(
     stored: dict[str, ConnectorArtist],
     owners: dict[UUID, Artist] | None = None,
 ) -> MintWrites[Artist]:
+    plan = ArtistMintingPlan()
     return mint_writes(
-        ArtistMintingPlan(),
-        intake,
+        plan,
+        plan.describe(intake, stored),
         stored,
         owners or {},
+        name_owners={},
         connector="spotify",
         user_id=TEST_USER_ID,
         config=CONFIG,

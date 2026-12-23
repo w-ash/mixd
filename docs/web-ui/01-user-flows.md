@@ -1444,6 +1444,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 - No service states track numbers: no number column; tracks are in title order.
 - Type, year or MusicBrainz id not known yet: the field is left out.
 - No connector mappings: the page points at **Enrich Albums** in the Import Center.
+- The album was joined to another one: its old address shows the album that stayed.
 
 ---
 

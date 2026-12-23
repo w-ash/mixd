@@ -546,8 +546,9 @@ class TestRerun:
 
 
 async def _backfill_connector_side(session: AsyncSession) -> None:
-    await session.execute(sa.text(backfill_connector_albums_sql()))
-    await session.execute(sa.text(backfill_connector_track_albums_sql()))
+    every_row = {"connector_track_ids": None}
+    await session.execute(sa.text(backfill_connector_albums_sql()), every_row)
+    await session.execute(sa.text(backfill_connector_track_albums_sql()), every_row)
 
 
 async def _connector_album_of(
