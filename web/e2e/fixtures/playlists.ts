@@ -164,7 +164,7 @@ export const taggedImport: ApiMocks = {
   "DELETE /playlist-assignments/{assignment_id}": json(null),
 };
 
-/** The import picker, where the account has lost access to the last two playlists. */
+/** The import picker, where the last two playlists are not in the account. */
 export const lostAccessImport: ApiMocks = {
   "GET /connectors/{service}/playlists": json({
     ...IMPORTABLE,

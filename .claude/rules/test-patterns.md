@@ -5,7 +5,7 @@ paths:
 # Test Rules
 
 ## Mechanics
-- Use the `db_session` fixture for all integration tests (not `get_session()`).
+- Use the `db_session` fixture for all integration tests (not `get_session()`). The real migrations build the schema, and the session has the app role's rights as `TEST_USER_ID`, so the row-level security policies apply. Seed another user's rows with `as_owner` or `acting_as` (`tests.fixtures.tenants`). `@pytest.mark.owner_role(reason)` keeps the owner's rights, for a test of a `WHERE user_id` predicate that a policy would hide.
 - Prefix pytest, ruff, basedpyright commands with `uv run`.
 - Skip `--timeout` flag — none configured.
 - Markers auto-applied by directory: `tests/unit/` → `unit`, `tests/integration/` → `integration`.

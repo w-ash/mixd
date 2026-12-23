@@ -18,6 +18,10 @@ Prefix the filename by intent — readable in `ls`:
 - `investigate_*` / `debug_*` — interactive exploration, often short-lived.
 - `export_*` — produce an artifact for downstream tooling (e.g., `export_openapi.py`).
 
+## Database role
+
+A script that must see every user's rows connects as the table owner through `scripts/_owner_target.py`: it prints the target database first, and `--apply` asks for confirmation. Any other script takes a `--user`, because the app's role sees one user's rows.
+
 ## File template
 
 ```python

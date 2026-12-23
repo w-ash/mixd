@@ -7,19 +7,20 @@ user-invocable: false
 # Mixd Database Schema Reference
 
 > **Table/column truth is the code**: `src/infrastructure/persistence/database/models/`, one module per aggregate (`base.py` holds `DatabaseModel`/`BaseEntity`; the package `__init__` is the only import path). Verify counts with `grep -c "^class DB" src/infrastructure/persistence/database/models/*.py` before citing them. This skill carries the *semantics* the code can't show at a glance — RLS, cascades, migration-only DDL, session mechanics.
-> Verified 2026-09-17 · migration head `058` · 38 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
+> Verified 2026-12-22 · migration head `066` · 46 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
 
 PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres:17-alpine` in tests. Tables inherit `BaseEntity` → `id` (UUID PK), `created_at`, `updated_at`; exceptions: `workflow_run_nodes` (id only), `oauth_states` (id + created_at only).
 
-## Table inventory (38, by model module)
+## Table inventory (46, by model module)
 
 | Module | Tables |
 |--------|--------|
 | `track.py` | tracks, connector_tracks, track_metrics, track_likes, track_preferences, track_preference_events, track_tags, track_tag_events |
+| `artist.py` | artists, connector_artists, artist_mappings, artist_favorites, track_artists, connector_track_artists, artist_aliases |
 | `mapping.py` | track_mappings, match_reviews |
 | `resolution.py` | resolution_events, resolution_negatives |
 | `play.py` | track_plays, connector_plays, play_sources |
-| `playlist.py` | playlists, connector_playlists, playlist_mappings, playlist_tracks, playlist_sync_bases, playlist_assignments, playlist_assignment_members |
+| `playlist.py` | playlists, connector_playlists, user_connector_playlists, playlist_mappings, playlist_tracks, playlist_sync_bases, playlist_assignments, playlist_assignment_members |
 | `workflow.py` | workflows, workflow_versions, workflow_runs, workflow_run_nodes |
 | `schedule.py` / `operation_run.py` | schedules; operation_runs |
 | `auth.py` | oauth_tokens, oauth_states, oauth_clients, oauth_authorization_requests, oauth_authorization_codes, oauth_refresh_tokens |
@@ -27,10 +28,10 @@ PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres
 
 ## Semantic gotchas by table (constraints the code shows but you'll miss)
 
-- **tracks** — per-user uniques on `(user_id, spotify_id)`, `(user_id, isrc)`, `(user_id, mbid)`; normalized/stripped columns are pre-computed for fuzzy matching. pg_trgm GIN + JSONB GIN indexes exist **only via migration `002_pg_opt`** — absent in test DBs (see Environments). Play aggregates `play_count`/`first_played_at`/`last_played_at` (052, v0.10.4) are written ONLY by `recompute_track_play_aggregates` (projection, track merge, rebuild) — never by `save_track`/`to_db`, whose full-column write would clobber them. Every library sort has a `(user_id, key, id)` covering index (053, v0.10.4.1); nullable sort columns carry **two** — `(col IS NULL) ASC` and `(col IS NOT NULL) DESC` lead the key, because NULLS LAST is Postgres's ASC default and the opposite of its DESC default, and because the leading boolean is what keeps the keyset row-comparison seekable. Changing a sort's ORDER BY without its index is a silent full scan.
-- **Writing as `default` on a remote database raises** (v0.10.4.1) — `set_rls_user_on_begin` refuses to open a transaction when the contextvar user is `DEFAULT_USER_ID` and `DATABASE_URL` is not localhost, because that combination is always an accident (prod carried three phantom tenants from it, purged 2026-09-06). Cross-tenant maintenance declares `system_context()`; `execute_use_case(user_id=None)` does so automatically. The guard sees the *declared* user; the other half closed in v0.12.0.2 (migration 055): no `user_id` column carries a default any more, and the domain entities have no `user_id` field default either, so an INSERT that **omits** the column fails with `NotNullViolation` instead of landing in a phantom tenant. `DEFAULT_USER_ID` survives only at the interface edge (CLI helpers, API deps, the `user_context` contextvar) as a local-dev convenience.
+- **tracks** — per-user uniques on `(user_id, spotify_id)`, `(user_id, isrc)`, `(user_id, mbid)`; normalized/stripped columns are pre-computed for fuzzy matching. pg_trgm GIN + JSONB GIN indexes exist **only via migration `002_pg_opt`**, not in the models. Play aggregates `play_count`/`first_played_at`/`last_played_at` (052, v0.10.4) are written ONLY by `recompute_track_play_aggregates` (projection, track merge, rebuild) — never by `save_track`/`to_db`, whose full-column write would clobber them. Every library sort has a `(user_id, key, id)` covering index (053, v0.10.4.1); nullable sort columns carry **two** — `(col IS NULL) ASC` and `(col IS NOT NULL) DESC` lead the key, because NULLS LAST is Postgres's ASC default and the opposite of its DESC default, and because the leading boolean is what keeps the keyset row-comparison seekable. Changing a sort's ORDER BY without its index is a silent full scan.
+- **Writing as `default` on a remote database raises** (v0.10.4.1) — `set_rls_user_on_begin` refuses to open a transaction when the contextvar user is `DEFAULT_USER_ID` and `DATABASE_URL` is not localhost, because that combination is always an accident (prod carried three phantom tenants from it, purged 2026-09-06). Cross-tenant maintenance connects as the owner, through `system_runner.py` in the app and `scripts/_owner_target.py` in scripts. Work on tables without a policy, such as the OAuth prune, declares `system_context()`; `execute_use_case(user_id=None)` does so automatically. The guard sees the *declared* user; the other half closed in v0.12.0.2 (migration 055): no `user_id` column carries a default any more, and the domain entities have no `user_id` field default either, so an INSERT that **omits** the column fails with `NotNullViolation` instead of landing in a phantom tenant. `DEFAULT_USER_ID` survives only at the interface edge (CLI helpers, API deps, the `user_context` contextvar) as a local-dev convenience.
 - **Tenancy is not "has a `user_id` column"** — `playlist_tracks`, `workflow_runs`, `workflow_versions`, `workflow_run_nodes` derive theirs through a CASCADE parent. Any query, guard, or cleanup that enumerates tenant data by column membership silently skips them.
-- **connector_tracks / connector_playlists** — shared cache, **no `user_id`, no RLS**. Uniques on `(connector_name, connector_*_identifier)`.
+- **connector_tracks / connector_playlists** — shared cache, **no `user_id`, no RLS**. Uniques on `(connector_name, connector_*_identifier)`. A read of `connector_playlists` for a user goes through **user_connector_playlists** (066): a row lets the user see the metadata, and the cached tracks only while its `tracks_snapshot_id` equals the cached `snapshot_id`.
 - **track_mappings** — unique `(user_id, connector_track_id, connector_name)`; **partial unique** `(user_id, track_id, connector_name) WHERE is_primary = TRUE`.
 - **track_plays** — immutable events; `source_services` is native `ARRAY(VARCHAR)` (cross-source dedup); unique `(user_id, track_id, service, played_at, ms_played)`; BRIN on `played_at` via `002_pg_opt` only.
 - **connector_plays** — raw plays pre-resolution; `resolved_track_id` nullable FK; `(connector_name, resolved_track_id)` index finds unresolved plays.
@@ -63,13 +64,14 @@ Schedule ──→ Workflow (CASCADE); Run tables ──→ Schedule (SET NULL)
 
 ## Row-Level Security (multi-tenancy)
 
-- Policy per protected table: `CREATE POLICY user_isolation ... FOR ALL USING (user_id = current_setting('app.user_id', TRUE))` with `ENABLE` + `FORCE` (owner role doesn't bypass — migration 011). Defense-in-depth alongside repository `WHERE user_id` filters.
-- **21 RLS tables**; **8 without RLS**: connector_tracks, connector_playlists (shared cache), playlist_tracks (parent-scoped), oauth_states, workflow_versions, workflow_runs, workflow_run_nodes, schedules. The `workflows` policy additionally allows `user_id IS NULL` (shared rows). Verify against migrations before relying on the census (`git grep "CREATE POLICY" alembic/`).
+- Policy per protected table: `CREATE POLICY user_isolation ... FOR ALL USING (user_id = current_setting('app.user_id', TRUE))` with `ENABLE` + `FORCE`. The repository `WHERE user_id` filters are the isolation, and the policies are the backstop.
+- **Two roles** (063): the app connects as `mixd_app`, a member of `mixd_readwrite`, which the policies filter. Migrations, owner scripts and the system engine use the owner (`MIGRATION_DATABASE_URL`), which has `BYPASSRLS` on Neon. Without the app role everything runs as the owner, and startup logs that RLS does not enforce.
+- The tables without a policy, and why, are listed in `docs/architecture/database.md`. The `workflows` policy additionally allows `user_id IS NULL` (shared rows). For the census, query `pg_policies`.
 - Mechanics (`user_context.py` + `db_connection.py`): `user_context(user_id)` sets an async-safe ContextVar (default `DEFAULT_USER_ID`); an `after_begin` session event runs `SELECT set_config('app.user_id', :uid, true)` on the **connection** per top-level transaction — transaction-scoped, so safe with Neon PgBouncer; savepoints inherit it.
 
 ## Cascade & session patterns
 
-- FKs: `ON DELETE CASCADE` + `passive_deletes=True`; owned collections add `cascade="all, delete-orphan"`. Exception: `triggered_by_schedule_id` → SET NULL.
+- FKs: `ON DELETE CASCADE` + `passive_deletes=True`; owned collections add `cascade="all, delete-orphan"`. Exceptions: `triggered_by_schedule_id` → SET NULL; the keys to `tracks` from plays, likes, preferences, metrics, tags and their events → RESTRICT (065), so a track merge fails instead of deleting another user's rows.
 - Hard deletes only — no soft-delete filtering anywhere.
 - Always `selectinload()`; several relationships are `lazy="raise_on_sql"` (lazy access raises instead of N+1). `model.loaded_list(Attr, Type)` / `loaded_one()` read eager-loaded relationships with zero I/O, returning `[]`/`None` if not loaded.
 - Sessions: `async_sessionmaker(expire_on_commit=False, autoflush=False, autocommit=False)`; per-task sessions from the pool, never shared — MVCC handles concurrency.
@@ -79,7 +81,7 @@ Schedule ──→ Workflow (CASCADE); Run tables ──→ Schedule (SET NULL)
 ## Environments
 
 - **Prod**: Neon serverless (PgBouncer pooler endpoint, scale-to-zero — `pool_pre_ping` handles wake). Local dev: Docker Compose.
-- **Tests**: testcontainers `postgres:17-alpine`, one container per pytest-xdist worker; schema via `metadata.create_all()`, **bypassing the Alembic chain** — migration-only DDL (pg_trgm GIN, BRIN, CHECK constraints) is absent in test DBs. Per-test isolation via savepoint rollback (`db_session` fixture).
+- **Tests**: testcontainers `postgres:17-alpine`, one container per pytest-xdist worker; schema via `alembic upgrade head`, policies and migration-only DDL included. Tests run with the app role's rights. Per-test isolation via savepoint rollback (`db_session` fixture).
 
 ## Conventions
 
