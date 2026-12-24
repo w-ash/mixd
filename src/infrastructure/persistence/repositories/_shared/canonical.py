@@ -31,6 +31,7 @@ from sqlalchemy import (
     and_,
     delete,
     func,
+    not_,
     or_,
     select,
     update,
@@ -186,8 +187,9 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
     async def list_due_ids(
         self, *, user_id: str, limit: int | None = None
     ) -> list[UUID]:
-        """The library's entities that :func:`is_due` names, never asked about first."""
+        """The library's entities that :func:`is_due` names, the unidentified first."""
         columns = self.model_class.__table__.c
+        is_identified = columns[self.mbid_column].is_not(None)
         looked_at = cast("ColumnElement[datetime | None]", columns["enriched_at"])
         long_ago = datetime.now(UTC) - ASK_AGAIN_AFTER
         ids = await self.session.scalars(
@@ -197,10 +199,10 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
                 self._in_library(user_id),
                 or_(
                     looked_at.is_(None),
-                    and_(columns[self.mbid_column].is_(None), looked_at < long_ago),
+                    and_(not_(is_identified), looked_at < long_ago),
                 ),
             )
-            .order_by(looked_at.asc().nulls_first(), self.model_class.id)
+            .order_by(is_identified, looked_at.asc().nulls_first(), self.model_class.id)
             .limit(limit)
         )
         return list(ids)

@@ -72,7 +72,8 @@ class MusicBrainzAlbumEnrichmentProvider:
                     f'(releasegroup:"{escape_lucene(query.title)}"'
                     f' AND artist:"{escape_lucene(query.artist)}")'
                     for query in batch
-                )
+                ),
+                one_question=len(batch) == 1,
             )
             groups = [convert_release_group(hit) for hit in hits]
             return dict.fromkeys(batch, groups)

@@ -113,18 +113,16 @@ class TestListOperationRuns:
             str(oldest.id),
         ]
 
-    async def test_a_running_enrichment_is_on_the_unfiltered_page(
+    async def test_a_running_operation_is_on_the_unfiltered_page(
         self, client: httpx2.AsyncClient
     ) -> None:
         """What the running badge counts, the page it leads to must list."""
         older = await _seed_run(started_at=datetime.now(UTC) - timedelta(hours=1))
-        enrichment = await _seed_run(
-            operation_type="artist_enrichment", status="running", operation_id="op-1"
-        )
+        running = await _seed_run(status="running", operation_id="op-1")
 
         rows = (await client.get("/api/v1/operation-runs?limit=20")).json()["data"]
 
-        assert [row["id"] for row in rows] == [str(enrichment.id), str(older.id)]
+        assert [row["id"] for row in rows] == [str(running.id), str(older.id)]
 
     async def test_type_narrows_the_list_to_one_group(
         self, client: httpx2.AsyncClient
@@ -133,7 +131,7 @@ class TestListOperationRuns:
         await _seed_run(operation_type="import_lastfm_history")
         await _seed_run(operation_type="sync:spotify:plays")
         await _seed_run(operation_type="import_spotify_likes")
-        await _seed_run(operation_type="artist_enrichment")
+        await _seed_run(operation_type="artist_minting")
 
         async def types_in(group: str) -> set[str]:
             rows = (await client.get(f"/api/v1/operation-runs?type={group}")).json()
@@ -143,7 +141,7 @@ class TestListOperationRuns:
             "import_lastfm_history",
             "sync:spotify:plays",
         }
-        assert await types_in("enrichment") == {"artist_enrichment"}
+        assert await types_in("artists") == {"artist_minting"}
         assert await types_in("workflows") == set()
 
     async def test_an_unknown_type_is_refused(self, client: httpx2.AsyncClient) -> None:

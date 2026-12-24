@@ -263,6 +263,7 @@ async def test_a_page_looks_up_what_its_artists_lack(
         _ = await answer.wait()
 
     monkeypatch.setattr(detail_fetch, "run_enrich_artists", _look_up)
+    monkeypatch.setattr(detail_fetch, "SETTLING_SECONDS", 0.0)
     url = "/api/v1/artists" + (f"/{artist_id}" if page == "detail" else "")
     params = {"favorites_only": "true"} if page == "list" else {}
     _ = await client.post(f"/api/v1/artists/{artist_id}/favorite")

@@ -455,8 +455,9 @@ class SpotifyAPIClient(BaseAPIClient):
         ``found`` is keyed by requested id, and an absent id reads as it does
         for :meth:`get_tracks_batched`. The endpoint cuts a track list at 50.
         The rest is paged in, because a short list looks complete to a reader
-        and leaves the later tracks without a position. Only an album that
-        long costs the extra request, one for each further 50 tracks.
+        and leaves the later tracks without a position. For the same reason, an
+        album with a page that did not arrive is ``unanswered``. Only an album
+        that long costs the extra request, one for each further 50 tracks.
         """
         return await self._get_batched(
             list(dict.fromkeys(album_ids)),
@@ -478,12 +479,14 @@ class SpotifyAPIClient(BaseAPIClient):
             else _validated(SpotifyAlbumsResponse, data, "an albums batch").albums
         )
         answers = _answers_by_position(album_ids, returned, "albums")
+        albums = {
+            album_id: await self._with_every_track(album)
+            for album_id, album in answers.found.items()
+        }
+        cut_off = {i for i, album in albums.items() if album.tracks.next}
         return SpotifyBatchFetch(
-            {
-                album_id: await self._with_every_track(album)
-                for album_id, album in answers.found.items()
-            },
-            answers.unanswered,
+            {i: album for i, album in albums.items() if i not in cut_off},
+            answers.unanswered | cut_off,
         )
 
     async def _with_every_track(self, album: SpotifyFullAlbum) -> SpotifyFullAlbum:

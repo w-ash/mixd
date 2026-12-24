@@ -37,8 +37,6 @@ TEED = ArtistLookup(
     disambiguation="Orlando Higginbottom",
     aliases=(ArtistAliasRecord(name="TEED", alias_type="Artist name"),),
 )
-# What a link states: no aliases.
-LINKED = ArtistLookup(mbid="mb-teed", name=TEED.name, kind="person")
 
 
 def _mapped(identifier: str, connector: str = "spotify") -> MappedRecord:
@@ -78,13 +76,19 @@ class _Batch:
 
     @property
     def identities(self) -> list[tuple[UUID, str, str | None]]:
-        (call,) = self.artists.set_identity.await_args_list
-        return [(i.artist_id, i.mbid, i.kind) for i in call.args[0]]
+        return [
+            (identity.artist_id, identity.mbid, identity.kind)
+            for call in self.artists.set_identity.await_args_list
+            for identity in call.args[0]
+        ]
 
     @property
     def looked_at(self) -> set[UUID]:
-        (call,) = self.artists.mark_enriched.await_args_list
-        return set(call.args[0])
+        return {
+            artist_id
+            for call in self.artists.mark_enriched.await_args_list
+            for artist_id in call.args[0]
+        }
 
     @property
     def claims(self) -> list[Mapping[str, object]]:
@@ -115,7 +119,7 @@ class TestByPage:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1"), _mapped("lfm-1", "lastfm")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": [LINKED]}),
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
@@ -135,7 +139,7 @@ class TestByPage:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": [LINKED]}),
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
@@ -158,14 +162,14 @@ class TestByPage:
     @pytest.mark.parametrize(
         "links",
         [
-            {"sp-1": [LINKED, ArtistLookup("mb-other", "Other")]},
-            {"sp-1": [LINKED], "sp-2": [ArtistLookup("mb-other", "Other")]},
+            {"sp-1": ["mb-teed", "mb-other"]},
+            {"sp-1": ["mb-teed"], "sp-2": ["mb-other"]},
             {},
         ],
         ids=["one-page-two-artists", "two-pages-two-artists", "no-link"],
     )
     async def test_pages_that_do_not_lead_to_one_artist_leave_it_to_the_name(
-        self, links: dict[str, list[ArtistLookup]]
+        self, links: dict[str, list[str]]
     ):
         artist = make_artist("TEED")
         batch = _Batch(
@@ -179,6 +183,35 @@ class TestByPage:
 
         assert batch.identities == [(artist.id, "mb-teed", "person")]
         assert batch.claims[0]["confidence_evidence"]["level"] == "alias_name"
+
+
+class TestByItsOwnId:
+    async def test_an_identified_artist_is_read_by_its_id_alone(self):
+        artist = make_artist("Another Spelling", mbid="mb-teed")
+        batch = _Batch(
+            artist,
+            pages={artist.id: [_mapped("sp-1")]},
+            get_artists=BatchAnswers({"mb-teed": TEED}),
+        )
+
+        _ = await batch.enrich()
+
+        batch.provider.find_by_spotify_id.assert_not_awaited()
+        batch.provider.search_artists.assert_not_awaited()
+        assert batch.identities == [(artist.id, "mb-teed", "person")]
+        assert batch.claims[0]["confidence_evidence"]["level"] == "mbid"
+
+    async def test_an_id_that_musicbrainz_lost_is_kept_and_not_searched_by_name(self):
+        """The name can lead to someone else."""
+        artist = make_artist("Justice", mbid="mb-gone")
+        batch = _Batch(artist)
+
+        result = await batch.enrich()
+
+        batch.provider.search_artists.assert_not_awaited()
+        assert batch.identities == []
+        assert batch.looked_at == {artist.id}
+        assert result.unanswered == frozenset()
 
 
 class TestByName:
@@ -239,34 +272,42 @@ class TestByName:
 class TestOutage:
     """An artist that MusicBrainz did not answer for stays due."""
 
-    async def test_a_page_left_open_asks_nothing_more(self):
-        artist, pageless = make_artist("TEED"), make_artist("Caribou")
+    async def test_a_page_left_open_is_not_replaced_by_the_name(self):
+        artist, pageless = make_artist("Caribou"), make_artist("TEED")
         batch = _Batch(
             artist,
             pageless,
             pages={artist.id: [_mapped("sp-1")]},
             find_by_spotify_id=BatchAnswers(unanswered=frozenset({"sp-1"})),
+            search_artists=BatchAnswers({"TEED": [TEED]}),
         )
 
         result = await batch.enrich()
 
-        batch.provider.search_artists.assert_not_awaited()
-        assert batch.looked_at == set()
-        assert result.unanswered == {artist.id, pageless.id}
+        batch.provider.search_artists.assert_awaited_once_with(["TEED"])
+        assert batch.identities == [(pageless.id, "mb-teed", "person")]
+        assert batch.looked_at == {pageless.id}
+        assert result.unanswered == {artist.id}
 
-    async def test_an_artist_whose_aliases_are_left_open_is_not_stored_without_them(
-        self,
+    @pytest.mark.parametrize(
+        "known",
+        [BatchAnswers(unanswered=frozenset({"mb-teed"})), BatchAnswers()],
+        ids=["no-answer", "not-in-the-search-yet"],
+    )
+    async def test_a_linked_artist_that_cannot_be_read_keeps_its_stored_aliases(
+        self, known: BatchAnswers[str, ArtistLookup]
     ):
         artist = make_artist("TEED")
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": [LINKED]}),
-            get_artists=BatchAnswers(unanswered=frozenset({"mb-teed"})),
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+            get_artists=known,
         )
 
         result = await batch.enrich()
 
+        batch.aliases.replace_aliases.assert_not_awaited()
         assert (batch.identities, batch.looked_at) == ([], set())
         assert result.unanswered == {artist.id}
 
@@ -283,6 +324,28 @@ class TestOutage:
         assert batch.identities == [(found.id, "mb-teed", "person")]
         assert batch.looked_at == {found.id}
         assert result.unanswered == {lost.id}
+
+
+async def test_what_the_pages_found_is_saved_before_the_names_are_asked():
+    """So a lookup that is cut off keeps what it has."""
+    linked, nameless = make_artist("TEED"), make_artist("Caribou")
+    batch = _Batch(
+        linked,
+        nameless,
+        pages={linked.id: [_mapped("sp-1")]},
+        find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+        get_artists=BatchAnswers({"mb-teed": TEED}),
+    )
+    batch.provider.search_artists.side_effect = TimeoutError
+    timeline: list[str] = []
+    record_calls(timeline, "write", batch.artists.set_identity)
+    record_calls(timeline, "commit", batch.uow.commit_batch)
+
+    with pytest.raises(TimeoutError):
+        _ = await batch.enrich()
+
+    assert timeline == ["commit", "write", "commit"]
+    assert batch.looked_at == {linked.id}
 
 
 class TestWrite:

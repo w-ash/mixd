@@ -12,6 +12,8 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from functools import partial
+from math import inf
+from time import monotonic
 from typing import Final
 from uuid import UUID
 
@@ -28,8 +30,13 @@ logger = get_logger(__name__)
 # page that waits for it would else start the next lookup as the last one ends.
 RETRY_AFTER_SECONDS: Final = 300.0
 
-# More than a page of any size takes while MusicBrainz answers.
-FETCH_TIMEOUT_SECONDS: Final = 180.0
+# A page can have read its rows just before a lookup saved more. So it is told to
+# read once more when the lookup ended within this time.
+SETTLING_SECONDS: Final = 5.0
+
+# Only for a lookup that hangs: every request has its own limit, and what each
+# step found is saved.
+FETCH_TIMEOUT_SECONDS: Final = 600.0
 
 
 class DetailFetch:
@@ -47,7 +54,7 @@ class DetailFetch:
         fetch: Callable[[Sequence[UUID]], Awaitable[object]],
     ) -> bool:
         """Fetch what nobody fetches yet; say whether any of ``due`` is on its way."""
-        now = asyncio.get_running_loop().time()
+        now = monotonic()
         self._ended = {
             entity_id: ended
             for entity_id, ended in self._ended.items()
@@ -59,7 +66,10 @@ class DetailFetch:
             task = asyncio.create_task(self._run(new, fetch), name="detail_fetch")
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
-        return not self._running.isdisjoint(due)
+        return any(
+            i in self._running or now - self._ended.get(i, -inf) < SETTLING_SECONDS
+            for i in due
+        )
 
     async def _run(
         self,
@@ -76,7 +86,7 @@ class DetailFetch:
             )
         finally:
             self._running.difference_update(entity_ids)
-            ended = asyncio.get_running_loop().time()
+            ended = monotonic()
             self._ended.update(dict.fromkeys(entity_ids, ended))
 
 

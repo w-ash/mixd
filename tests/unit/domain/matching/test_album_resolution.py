@@ -1007,6 +1007,15 @@ class TestJoiningByReleaseGroup:
 
         assert bool(joined) is pair.joins
 
+    def test_a_barcode_that_led_to_the_wrong_group_joins_nothing(self) -> None:
+        """Two albums by one artist: a join cannot be undone."""
+        swim, flames = _on(), _on(Edition("Up in Flames", ("Caribou",)), added=2)
+        deluxe = _on(Edition("Swim (Deluxe)", ("Caribou",)), added=3)
+
+        assert joined_by_release_group([swim, flames, deluxe]) == {
+            deluxe.album.id: swim.album.id
+        }
+
     def test_every_album_of_one_work_joins_the_oldest(self) -> None:
         """A duplicate must never point at an album that is itself a duplicate."""
         oldest, *others = (_on(added=day) for day in (1, 2, 3))

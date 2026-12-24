@@ -44,8 +44,8 @@ class FakeMusicBrainz:
 
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, list[ArtistLookup]]:
-        return BatchAnswers({i: [TEED] for i in identifiers if i == "sp-teed"})
+    ) -> BatchAnswers[str, list[str]]:
+        return BatchAnswers({i: [MBID] for i in identifiers if i == "sp-teed"})
 
     async def get_artists(
         self, mbids: Sequence[str]

@@ -16,7 +16,10 @@ from src.domain.matching.album_enrichment import AlbumQuery
 from src.infrastructure.connectors.musicbrainz.album_enrichment import (
     MusicBrainzAlbumEnrichmentProvider,
 )
-from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
+from src.infrastructure.connectors.musicbrainz.client import (
+    MusicBrainzAPIClient,
+    SearchTooBroadError,
+)
 
 from .conftest import Serve, live
 
@@ -169,33 +172,50 @@ class TestPages:
             offset, limit = (int(request.url.params[k]) for k in ("offset", "limit"))
             page = range(offset, min(offset + limit, total))
             return httpx2.Response(
-                200, json={"release-groups": [{"id": f"rg-{n}"} for n in page]}
+                200,
+                json={
+                    "count": total,
+                    "release-groups": [{"id": f"rg-{n}"} for n in page],
+                },
             )
 
         return serve(answer)
 
-    @pytest.mark.parametrize(
-        ("total", "requests_made", "read"),
-        [(99, 1, 99), (100, 2, 100), (101, 2, 101), (900, 5, 500)],
-    )
-    async def test_every_page_is_read_up_to_a_limit(
-        self,
-        serve: Serve,
-        monkeypatch: pytest.MonkeyPatch,
-        total: int,
-        requests_made: int,
-        read: int,
-    ):
+    @pytest.fixture(autouse=True)
+    def no_pacing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             "src.infrastructure.connectors.base.get_connector_rate_limiter",
             lambda _service: None,
         )
+
+    @pytest.mark.parametrize(
+        ("total", "requests_made"), [(99, 1), (100, 2), (101, 2), (500, 5)]
+    )
+    async def test_every_page_is_read(
+        self, serve: Serve, total: int, requests_made: int
+    ):
         client, requests = self._serve_hits(serve, total)
 
         hits = await client.search_release_groups("anything")
 
         assert len(requests) == requests_made
-        assert [hit.id for hit in hits] == [f"rg-{n}" for n in range(read)]
+        assert [hit.id for hit in hits] == [f"rg-{n}" for n in range(total)]
+
+    async def test_too_many_hits_for_several_questions_answer_none(self, serve: Serve):
+        """One question's hits can push out another's, which hides a tie."""
+        client, requests = self._serve_hits(serve, 501)
+
+        with pytest.raises(SearchTooBroadError):
+            _ = await client.search_release_groups("anything")
+
+        assert len(requests) == 1
+
+    async def test_too_many_hits_for_one_question_give_the_best(self, serve: Serve):
+        client, _ = self._serve_hits(serve, 900)
+
+        hits = await client.search_release_groups("anything", one_question=True)
+
+        assert len(hits) == 500
 
 
 type Ask = Callable[[MusicBrainzAPIClient], Awaitable[object]]

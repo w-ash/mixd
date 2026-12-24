@@ -157,8 +157,11 @@ class _Batch:
 
     @property
     def looked_at(self) -> list[UUID]:
-        (call,) = self.albums.mark_enriched.await_args_list
-        return call.args[0]
+        return [
+            album_id
+            for call in self.albums.mark_enriched.await_args_list
+            for album_id in call.args[0]
+        ]
 
     @property
     def claims(self) -> list[Mapping[str, object]]:
@@ -207,19 +210,6 @@ class TestByBarcode:
         assert (claim["album_id"], claim["match_method"]) == (album.id, "mbid")
         assert claim["confidence_evidence"]["level"] == "barcode"
         assert (result.identified, result.unanswered) == (1, frozenset())
-
-    async def test_a_group_with_no_record_of_its_own_keeps_what_the_release_said(self):
-        album = _album()
-        batch = _Batch(
-            album,
-            editions={album.id: [_edition()]},
-            find_by_barcode=_by_barcode(_group()),
-            get_release_groups=BatchAnswers(),
-        )
-
-        _ = await batch.enrich()
-
-        assert batch.identities == [(album.id, "rg-swim")]
 
     async def test_a_barcode_with_no_answer_worth_taking_leaves_it_to_the_name(self):
         album = _album()
@@ -297,30 +287,37 @@ class TestByName:
 class TestOutage:
     """An album that a service did not answer for stays due."""
 
-    async def test_a_barcode_left_open_asks_nothing_more(self):
-        album, nameless = _album(), _album("Up in Flames")
+    async def test_a_barcode_left_open_is_not_replaced_by_the_name(self):
+        album, without_one = _album("Up in Flames"), _album()
         batch = _Batch(
             album,
-            nameless,
+            without_one,
             editions={album.id: [_edition()]},
             find_by_barcode=BatchAnswers(unanswered=frozenset({BARCODE})),
+            search_release_groups=_by_name(_group()),
         )
 
         result = await batch.enrich()
 
-        batch.provider.search_release_groups.assert_not_awaited()
-        assert batch.looked_at == []
-        assert result.unanswered == {album.id, nameless.id}
+        batch.provider.search_release_groups.assert_awaited_once_with([SWIM])
+        assert batch.identities == [(without_one.id, "rg-swim")]
+        assert batch.looked_at == [without_one.id]
+        assert result.unanswered == {album.id}
 
-    async def test_a_group_whose_record_is_left_open_is_not_stored_without_a_date(
-        self,
+    @pytest.mark.parametrize(
+        "groups",
+        [BatchAnswers(unanswered=frozenset({"rg-swim"})), BatchAnswers()],
+        ids=["no-answer", "not-in-the-search-yet"],
+    )
+    async def test_a_group_that_cannot_be_read_is_not_stored_without_a_date(
+        self, groups: BatchAnswers[str, ReleaseGroup]
     ):
         album = _album()
         batch = _Batch(
             album,
             editions={album.id: [_edition()]},
             find_by_barcode=_by_barcode(_group()),
-            get_release_groups=BatchAnswers(unanswered=frozenset({"rg-swim"})),
+            get_release_groups=groups,
         )
 
         result = await batch.enrich()
@@ -472,6 +469,30 @@ class TestTheStatedCredit:
         _ = await batch.enrich()
 
         batch.albums.set_credits.assert_not_awaited()
+
+
+async def test_what_the_barcodes_found_is_saved_before_the_names_are_asked():
+    """So a lookup that is cut off keeps what it has."""
+    by_code, by_name = _album("Up in Flames"), _album()
+    group = _group("rg-flames", "Up in Flames")
+    batch = _Batch(
+        by_code,
+        by_name,
+        editions={by_code.id: [_edition()]},
+        find_by_barcode=_by_barcode(group),
+        get_release_groups=BatchAnswers({"rg-flames": group}),
+    )
+    batch.provider.search_release_groups.side_effect = TimeoutError
+    timeline: list[str] = []
+    record_calls(timeline, "write", batch.albums.set_identity)
+    record_calls(timeline, "commit", batch.uow.commit_batch)
+
+    with pytest.raises(TimeoutError):
+        _ = await batch.enrich()
+
+    assert timeline[-2:] == ["write", "commit"]
+    assert batch.identities == [(by_code.id, "rg-flames")]
+    assert batch.looked_at == [by_code.id]
 
 
 class TestJoin:

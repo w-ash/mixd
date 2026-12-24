@@ -84,12 +84,9 @@ class TestBySpotifyPage:
             f"https://open.spotify.com/artist/{i}"
             for i in (RADIOHEAD, CARIBOU, unknown)
         ]
-        assert {
-            identifier: [(hit.mbid, hit.name, hit.kind) for hit in hits]
-            for identifier, hits in answers.found.items()
-        } == {
-            CARIBOU: [(CARIBOU_MBID, "Caribou", "person")],
-            RADIOHEAD: [("a74b1b7f-71a5-4011-9441-d0b5e4122711", "Radiohead", "group")],
+        assert answers.found == {
+            CARIBOU: [CARIBOU_MBID],
+            RADIOHEAD: ["a74b1b7f-71a5-4011-9441-d0b5e4122711"],
         }
         assert answers.unanswered == frozenset()
 
@@ -100,8 +97,7 @@ class TestBySpotifyPage:
             CARIBOU
         ])
 
-        ((hit,),) = answers.found.values()
-        assert hit.mbid == CARIBOU_MBID
+        assert answers.found == {CARIBOU: [CARIBOU_MBID]}
 
     async def test_no_known_page_is_a_404_and_an_answer(self, serve: Serve):
         client, _ = serve(lambda _: httpx2.Response(404, json={"error": "Not Found"}))

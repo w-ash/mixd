@@ -168,8 +168,7 @@ class SpotifyFullAlbum(SpotifyAlbum):
     """Full album object from GET /albums?ids=.
 
     Only this object states the barcode and the track list. From
-    ``get_albums_batched``, ``tracks`` holds every page; ``tracks.next`` is
-    still set only when a later page did not arrive.
+    ``get_albums_batched``, ``tracks`` holds every page.
     """
 
     external_ids: SpotifyAlbumExternalIds = Field(

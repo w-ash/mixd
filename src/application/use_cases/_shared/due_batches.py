@@ -5,6 +5,7 @@ from itertools import batched
 from typing import Final, Protocol
 from uuid import UUID
 
+from src.config import get_logger
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import (
     NullProgressEmitter,
@@ -13,6 +14,8 @@ from src.domain.entities.progress import (
     tracked_operation,
 )
 from src.domain.entities.resolution_event import EntityKind
+
+logger = get_logger(__name__)
 
 # One MusicBrainz request holds this many ids. Each batch is saved by itself.
 _BATCH_SIZE: Final = 100
@@ -37,12 +40,13 @@ async def enrich_in_batches(
 ) -> OperationResult:
     """Fill in everything that is due, and count what came of it.
 
-    Ends early when the services answer for nothing in a batch. What is left
-    stays due, so the next run continues.
+    A batch that fails is passed over, but not a second one in a row. The run
+    ends early when a batch gets no answer at all. What is left stays due, so
+    the next run continues.
     """
     emitter = progress_emitter or NullProgressEmitter()
-    looked_at = identified = 0
-    unanswered = 0
+    looked_at = identified = unanswered = failed = 0
+    last_one_failed = False
     async with tracked_operation(
         emitter,
         f"Looking up {kind}s",
@@ -50,8 +54,17 @@ async def enrich_in_batches(
         total_items=len(due) or None,
     ) as operation_id:
         for batch in batched(due, _BATCH_SIZE, strict=False):
-            outcome = await enrich(batch)
             looked_at += len(batch)
+            try:
+                outcome = await enrich(batch)
+            except Exception:
+                if last_one_failed:
+                    raise
+                logger.exception("Batch not looked up", kind=kind, entities=len(batch))
+                failed += len(batch)
+                last_one_failed = True
+                continue
+            last_one_failed = False
             identified += outcome.identified
             unanswered += len(outcome.unanswered)
             await emitter.emit_progress(
@@ -62,7 +75,7 @@ async def enrich_in_batches(
                     message=f"Identified {identified} of {looked_at} {kind}s",
                 )
             )
-            if len(outcome.unanswered) == len(batch):
+            if not outcome.identified and len(outcome.unanswered) == len(batch):
                 break
 
     noun = f"{kind.title()}s"
@@ -71,5 +84,7 @@ async def enrich_in_batches(
     metrics.add(f"{kind}s_processed", looked_at, f"{noun} Looked At", significance=0)
     metrics.add("resolved", identified, f"{noun} Identified", significance=1)
     metrics.add("unanswered", unanswered, "No Answer (Run Again)", significance=2)
+    if failed:
+        metrics.add("errors", failed, "Failed (See the Log)", significance=2)
     metrics.add("left", len(due) - looked_at, "Not Reached", significance=3)
     return result

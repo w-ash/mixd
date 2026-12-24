@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from uuid import UUID, uuid7
 
 from attrs import define
+import pytest
 
 from src.application.use_cases._shared.due_batches import enrich_in_batches
 
@@ -45,6 +46,48 @@ async def test_a_batch_with_no_answer_at_all_ends_the_run() -> None:
     assert len(batches) == 1
     assert metrics.get("unanswered") == 100
     assert metrics.get("left") == 150
+
+
+async def test_a_service_that_is_out_does_not_hide_what_another_one_found() -> None:
+    """Without Spotify every album stays due, but MusicBrainz identifies some."""
+    due = [uuid7() for _ in range(250)]
+
+    async def enrich(batch: Sequence[UUID]) -> _Outcome:
+        return _Outcome(identified=1, unanswered=frozenset(batch))
+
+    metrics = (await enrich_in_batches("album", due, enrich)).summary_metrics
+
+    assert metrics.get("resolved") == 3
+    assert metrics.get("left") == 0
+
+
+async def test_one_batch_that_fails_is_passed_over() -> None:
+    due = [uuid7() for _ in range(250)]
+
+    async def enrich(batch: Sequence[UUID]) -> _Outcome:
+        if due[100] in batch:
+            raise ValueError("bad row")
+        return _Outcome(identified=len(batch))
+
+    result = await enrich_in_batches("album", due, enrich)
+
+    assert result.summary_metrics.get("resolved") == 150
+    assert result.summary_metrics.get("errors") == 100
+    assert result.is_failure
+
+
+async def test_two_failures_in_a_row_end_the_run() -> None:
+    due = [uuid7() for _ in range(500)]
+    batches: list[Sequence[UUID]] = []
+
+    async def enrich(batch: Sequence[UUID]) -> _Outcome:
+        batches.append(batch)
+        raise ConnectionError("database is gone")
+
+    with pytest.raises(ConnectionError):
+        _ = await enrich_in_batches("album", due, enrich)
+
+    assert len(batches) == 2
 
 
 async def test_nothing_due_is_a_clean_run() -> None:

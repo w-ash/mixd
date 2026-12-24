@@ -46,13 +46,15 @@ logger = get_logger(__name__).bind(service="musicbrainz_client")
 # The most hits that MusicBrainz puts on one page of a search.
 _SEARCH_PAGE_SIZE: Final = 100
 
-# Pages read for one query. The hits are best first, so what is left out agrees
-# least.
 _MAX_SEARCH_PAGES: Final = 5
 
 # Lucene syntax characters that would otherwise turn a name into an operator.
 # Quotes and backslashes are the two that appear in real artist names.
 _LUCENE_ESCAPES: Final[Mapping[str, str]] = {"\\": "\\\\", '"': '\\"'}
+
+
+class SearchTooBroadError(Exception):
+    """A search for several things at once has more hits than are read."""
 
 
 def escape_lucene(value: str) -> str:
@@ -180,9 +182,13 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     # ── Artists ──────────────────────────────────────────────────────────
 
-    async def search_artists(self, query: str) -> list[MusicBrainzArtist]:
+    async def search_artists(
+        self, query: str, *, one_question: bool = False
+    ) -> list[MusicBrainzArtist]:
         """Every artist that a Lucene query matches, best first."""
-        return await self._search_all("/artist", "artists", query, MusicBrainzArtist)
+        return await self._search_all(
+            "/artist", "artists", query, MusicBrainzArtist, one_question=one_question
+        )
 
     async def get_pages(self, urls: Sequence[str]) -> list[MusicBrainzPage]:
         """The artists linked to each page of another service, 100 pages at most.
@@ -208,14 +214,28 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     # ── Release and Release-Group Search ─────────────────────────────────
 
-    async def search_releases(self, query: str) -> list[MusicBrainzRelease]:
+    async def search_releases(
+        self, query: str, *, one_question: bool = False
+    ) -> list[MusicBrainzRelease]:
         """Every release that a Lucene query matches, best first."""
-        return await self._search_all("/release", "releases", query, MusicBrainzRelease)
+        return await self._search_all(
+            "/release",
+            "releases",
+            query,
+            MusicBrainzRelease,
+            one_question=one_question,
+        )
 
-    async def search_release_groups(self, query: str) -> list[MusicBrainzReleaseGroup]:
+    async def search_release_groups(
+        self, query: str, *, one_question: bool = False
+    ) -> list[MusicBrainzReleaseGroup]:
         """Every release group that a Lucene query matches, best first."""
         return await self._search_all(
-            "/release-group", "release-groups", query, MusicBrainzReleaseGroup
+            "/release-group",
+            "release-groups",
+            query,
+            MusicBrainzReleaseGroup,
+            one_question=one_question,
         )
 
     # ── Shared request shapes ────────────────────────────────────────────
@@ -246,11 +266,19 @@ class MusicBrainzAPIClient(BaseAPIClient):
             ) from error
 
     async def _search_all[ModelT: BaseModel](
-        self, path: str, key: str, query: str, model: type[ModelT]
+        self,
+        path: str,
+        key: str,
+        query: str,
+        model: type[ModelT],
+        *,
+        one_question: bool,
     ) -> list[ModelT]:
-        """Every page of one Lucene search, up to ``_MAX_SEARCH_PAGES``.
+        """Every page of one Lucene search. A tie only shows when all are read.
 
-        A tie between two records only shows when both are read.
+        Raises :class:`SearchTooBroadError` when the hits are more than
+        ``_MAX_SEARCH_PAGES`` hold. The best hits of ``one_question`` come
+        first, so there the rest is left out instead: it agrees least.
         """
         hits: list[ModelT] = []
         for page in range(_MAX_SEARCH_PAGES):
@@ -262,8 +290,15 @@ class MusicBrainzAPIClient(BaseAPIClient):
                 page * _SEARCH_PAGE_SIZE,
             )
             found = answer.get(key) if answer else None
-            if not isinstance(found, list):
+            if answer is None or not isinstance(found, list):
                 break
+            count = answer.get("count")
+            if (
+                not one_question
+                and isinstance(count, int)
+                and count > _MAX_SEARCH_PAGES * _SEARCH_PAGE_SIZE
+            ):
+                raise SearchTooBroadError(f"{count} {key}")
             hits += [
                 model.model_validate(hit) for hit in found if isinstance(hit, dict)
             ]

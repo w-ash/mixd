@@ -727,6 +727,13 @@ class TestDueAlbums:
         assert await self._due(library) == [new.id, old.id]
         assert await self._due(library, limit=1) == [new.id]
 
+    async def test_an_identified_album_waits_behind_the_others(self, library):
+        """Only its cover is open, so it must not hold the others up."""
+        _ = await library.owned("Identified", release_group_mbid="rg-1")
+        unidentified = await library.owned("Unidentified")
+
+        assert await self._due(library, limit=1) == [unidentified.id]
+
     async def test_a_look_takes_it_off_the_list(self, library):
         seen, waiting = await library.owned("Seen"), await library.owned("Waiting")
 

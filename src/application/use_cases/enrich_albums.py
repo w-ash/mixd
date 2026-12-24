@@ -12,8 +12,8 @@ by a guess, from the user's own tracks on it, takes the credit that its primary
 edition states: the search by name needs the right artist.
 
 **Then MusicBrainz**, for the albums on no release group: by barcode, and by
-title and artist for those that no barcode found. No connection is held while
-a service is asked.
+title and artist for those that no barcode found. What one step found is
+committed before the next one asks, and no connection is held meanwhile.
 
 **Resume.** ``albums.enriched_at`` says that the services answered, whatever
 they found. An album that one of them did not answer for is not marked, so it
@@ -135,25 +135,40 @@ class EnrichAlbumsUseCase:
             )
             albums = await _with_stated_credits(uow, albums, editions, user_id=user_id)
             await commit_batch(uow)
-            identities = await _identify(
-                {
-                    album.id: _question(album, editions.get(album.id, ()))
-                    for album in albums
-                    if album.release_group_mbid is None
-                },
-                uow.get_album_enrichment_provider(),
-            )
-            unanswered = frozenset(unread | identities.unanswered)
+
+            provider = uow.get_album_enrichment_provider()
+            questions = {
+                album.id: _question(album, editions.get(album.id, ()))
+                for album in albums
+                if album.release_group_mbid is None
+            }
+            by_barcode = await _identify_by_barcode(questions, provider)
             await _write(
                 uow,
-                [album.id for album in albums],
-                identities.found,
+                list(by_barcode.found),
+                by_barcode.found,
+                unanswered=unread,
+                user_id=user_id,
+            )
+            await commit_batch(uow)
+
+            # An album whose barcode got no answer waits for that better evidence.
+            settled = by_barcode.found.keys() | by_barcode.unanswered
+            by_name = await _identify_by_name(
+                {i: q for i, q in questions.items() if i not in settled}, provider
+            )
+            unanswered = unread | by_barcode.unanswered | by_name.unanswered
+            await _write(
+                uow,
+                [album.id for album in albums if album.id not in by_barcode.found],
+                by_name.found,
                 unanswered=unanswered,
                 user_id=user_id,
             )
             await uow.commit()
         return EnrichAlbumsResult(
-            identified=len(identities.found), unanswered=unanswered
+            identified=len(by_barcode.found) + len(by_name.found),
+            unanswered=frozenset(unanswered),
         )
 
 
@@ -266,34 +281,14 @@ def _question(album: Album, editions: Sequence[AlbumEdition]) -> _Question:
     )
 
 
-async def _identify(
+async def _identify_by_barcode(
     questions: Mapping[UUID, _Question], provider: AlbumEnrichmentProviderProtocol
 ) -> _Identities:
-    """Find the release group of each album, by barcode and then by name."""
-    identities = _Identities()
-    await _identify_by_barcode(questions, provider, identities)
-    left = {
-        album_id: question
-        for album_id, question in questions.items()
-        if album_id not in identities.found
-    }
-    if identities.unanswered:
-        # MusicBrainz is out: a search by name would wait as long, for less.
-        identities.unanswered.update(left)
-    else:
-        await _identify_by_name(left, provider, identities)
-    return identities
-
-
-async def _identify_by_barcode(
-    questions: Mapping[UUID, _Question],
-    provider: AlbumEnrichmentProviderProtocol,
-    identities: _Identities,
-) -> None:
     """Accept the one group that an album's barcodes lead to."""
+    identities = _Identities()
     barcodes = {code for question in questions.values() for code in question.barcodes}
     if not barcodes:
-        return
+        return identities
     releases = await provider.find_by_barcode(sorted(barcodes))
     led_to: dict[UUID, ReleaseGroup] = {}
     for album_id, question in questions.items():
@@ -308,38 +303,36 @@ async def _identify_by_barcode(
         if group := release_group_by_barcode(question.description, hits):
             led_to[album_id] = group
     if not led_to:
-        return
+        return identities
     # A release does not state the first release date of its group.
     groups = await provider.get_release_groups([g.mbid for g in led_to.values()])
     for album_id, group in led_to.items():
-        if group.mbid in groups.unanswered:
-            identities.unanswered.add(album_id)
+        if (full := groups.found.get(group.mbid)) is not None:
+            identities.found[album_id] = (full, calculate_album_confidence("barcode"))
         else:
-            identities.found[album_id] = (
-                groups.found.get(group.mbid, group),
-                calculate_album_confidence("barcode"),
-            )
+            # Also when the search does not have the group yet: ask again later.
+            identities.unanswered.add(album_id)
+    return identities
 
 
 async def _identify_by_name(
-    questions: Mapping[UUID, _Question],
-    provider: AlbumEnrichmentProviderProtocol,
-    identities: _Identities,
-) -> None:
+    questions: Mapping[UUID, _Question], provider: AlbumEnrichmentProviderProtocol
+) -> _Identities:
     """Accept the one group that has an album's title and artist.
 
     Two or more are a tie, and a tie identifies nothing.
     """
+    identities = _Identities()
     evidence = calculate_album_confidence("stripped_title")
     if not create_evaluation_service().should_accept_match(evidence.final_score):
-        return
+        return identities
     queries = {
         album_id: query
         for album_id, question in questions.items()
         if (query := question.query) is not None
     }
     if not queries:
-        return
+        return identities
     hits = await provider.search_release_groups(list(queries.values()))
     for album_id, query in queries.items():
         if query in hits.unanswered:
@@ -356,6 +349,7 @@ async def _identify_by_name(
                 title=query.title,
                 release_groups=[group.mbid for group in agreeing],
             )
+    return identities
 
 
 # ---------------------------------------------------------------------------
@@ -378,6 +372,8 @@ async def _write(
     up. A join also writes tracks, which an import can hold before it asks for
     an album, so it takes the import's own lock before anything.
     """
+    if not album_ids:
+        return
     repository = uow.get_album_repository()
     sharing = await _sharing_a_group(uow, found, user_id=user_id)
     if sharing:

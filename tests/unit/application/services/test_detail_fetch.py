@@ -1,8 +1,9 @@
 """When a page starts a lookup, joins one, or leaves the services alone."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
+import time
 from uuid import UUID, uuid7
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from src.application.services import detail_fetch
 from src.application.services.detail_fetch import (
     RETRY_AFTER_SECONDS,
+    SETTLING_SECONDS,
     DetailFetch,
     fetch_album_details,
     fetch_artist_details,
@@ -56,34 +58,49 @@ async def test_nothing_due_starts_nothing() -> None:
     assert not fetch._tasks
 
 
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Move the loop's clock for what ``DetailFetch`` reads."""
+    ahead = 0.0
+
+    def _forward(seconds: float) -> None:
+        nonlocal ahead
+        ahead += seconds
+
+    monkeypatch.setattr(detail_fetch, "monotonic", lambda: time.monotonic() + ahead)
+    return _forward
+
+
 @pytest.mark.parametrize("error", [None, RuntimeError("database is gone")])
-async def test_a_page_stops_waiting_when_the_lookup_ends(
-    error: Exception | None,
+async def test_a_page_reads_once_more_and_then_stops_waiting(
+    error: Exception | None, clock: Callable[[float], None]
 ) -> None:
-    """Also when it failed, or left something open: the page would wait for ever."""
+    """The rows can be from before the lookup saved, so the first read is not last.
+
+    And it does stop, also when the lookup failed or left something open.
+    """
     fetch, service = DetailFetch(), _Service(error)
     due = [uuid7()]
     assert fetch.request(due, service)
-
     await _settle(fetch, service)
 
+    assert fetch.request(due, service)
+    clock(SETTLING_SECONDS)
     assert not fetch.request(due, service)
+
     assert service.batches == [due]
 
 
 async def test_what_stays_due_is_tried_again_after_a_while(
-    monkeypatch: pytest.MonkeyPatch,
+    clock: Callable[[float], None],
 ) -> None:
     fetch, service = DetailFetch(), _Service()
     due = [uuid7()]
     _ = fetch.request(due, service)
     await _settle(fetch, service)
-    loop = asyncio.get_running_loop()
-    later = loop.time() + RETRY_AFTER_SECONDS
 
-    with monkeypatch.context() as patched:
-        patched.setattr(loop, "time", lambda: later)
-        assert fetch.request(due, service)
+    clock(RETRY_AFTER_SECONDS)
+    assert fetch.request(due, service)
 
     await _settle(fetch, service)
     assert service.batches == [due, due]
@@ -92,12 +109,11 @@ async def test_what_stays_due_is_tried_again_after_a_while(
 async def test_a_lookup_that_hangs_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(detail_fetch, "FETCH_TIMEOUT_SECONDS", 0.01)
     fetch, service = DetailFetch(), _Service()
-    due = [uuid7()]
-    _ = fetch.request(due, service)
+    _ = fetch.request([uuid7()], service)
 
     await asyncio.gather(*fetch._tasks)
 
-    assert not fetch.request(due, service)
+    assert not fetch._running
 
 
 async def test_only_what_is_due_is_looked_up_each_kind_by_its_own_lookup(

@@ -84,18 +84,16 @@ class MusicBrainzArtistEnrichmentProvider:
 
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
+    ) -> BatchAnswers[str, Sequence[str]]:
         """The artists that editors linked to each Spotify artist page."""
 
-        async def ask(batch: Sequence[str]) -> dict[str, Sequence[ArtistLookup]]:
+        async def ask(batch: Sequence[str]) -> dict[str, Sequence[str]]:
             pages = await self.client.get_pages([
                 f"{_SPOTIFY_PAGE}{identifier}" for identifier in batch
             ])
             return {
                 page.resource.removeprefix(_SPOTIFY_PAGE): [
-                    to_artist_lookup(relation.artist)
-                    for relation in page.relations
-                    if relation.artist
+                    relation.artist.id for relation in page.relations if relation.artist
                 ]
                 for page in pages
             }
@@ -126,7 +124,8 @@ class MusicBrainzArtistEnrichmentProvider:
                 " OR ".join(
                     f'artist:"{name}" OR alias:"{name}"'
                     for name in map(escape_lucene, batch)
-                )
+                ),
+                one_question=len(batch) == 1,
             )
             artists = [to_artist_lookup(hit) for hit in hits]
             return dict.fromkeys(batch, artists)

@@ -415,11 +415,15 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
 
     The album that the user has had for longest stays, so its page keeps its
     address. Of several from one moment, the one with the most tracks stays.
+
+    Only albums with one title join. A barcode can lead an album to the group of
+    another by the same artist, and a join cannot be undone.
     """
-    groups: dict[str, list[ShelvedAlbum]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[ShelvedAlbum]] = defaultdict(list)
     for one in shelved:
-        if one.album.release_group_mbid:
-            groups[one.album.release_group_mbid].append(one)
+        if mbid := one.album.release_group_mbid:
+            title = _comparable(work_title(one.album.title))
+            groups[mbid, title].append(one)
     joined: dict[UUID, UUID] = {}
     for group in groups.values():
         by_seniority = sorted(

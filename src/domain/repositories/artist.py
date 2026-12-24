@@ -149,8 +149,8 @@ class ArtistRepositoryProtocol(Protocol):
     ) -> Awaitable[list[UUID]]:
         """The library artists that MusicBrainz is to be asked about.
 
-        :func:`~src.domain.matching.batch_answers.is_due` is the rule. The ones
-        that nobody asked about come first.
+        :func:`~src.domain.matching.batch_answers.is_due` is the rule. The
+        unidentified come first, and of those the ones nobody asked about.
         """
         ...
 

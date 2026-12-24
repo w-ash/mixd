@@ -159,22 +159,19 @@ class TestLongTrackLists:
         ],
         ids=["failed", "unreadable"],
     )
-    async def test_a_lost_page_costs_only_that_albums_later_tracks(
+    async def test_an_album_with_a_lost_page_is_unanswered(
         self, serve: Serve, lost_page: httpx2.Response
     ):
         def handler(request: httpx2.Request) -> httpx2.Response:
             if "offset" in request.url.params:
                 return lost_page
             page = {"items": _tracks(1, 50), "next": self.NEXT.format(50)}
-            box = _album("box", tracks=page, external_ids={"upc": "1"})
+            box = _album("box", tracks=page)
             return httpx2.Response(200, json={"albums": [box, _album("al-2")]})
 
         client, _ = serve(handler)
 
         fetch = await client.get_albums_batched(["box", "al-2"])
 
-        assert fetch.unanswered == frozenset()
-        assert set(fetch.found) == {"box", "al-2"}
-        assert fetch.found["box"].external_ids.upc == "1"
-        assert len(fetch.found["box"].tracks.items) == 50
-        assert fetch.found["box"].tracks.next == self.NEXT.format(50)
+        assert fetch.unanswered == {"box"}
+        assert set(fetch.found) == {"al-2"}

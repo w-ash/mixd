@@ -61,8 +61,8 @@ class ArtistEnrichmentProviderProtocol(Protocol):
 
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
-        """The artists that each Spotify artist page belongs to, without aliases."""
+    ) -> BatchAnswers[str, Sequence[str]]:
+        """The MusicBrainz ids of the artists that each Spotify page belongs to."""
         ...
 
     async def get_artists(

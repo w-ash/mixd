@@ -12,6 +12,9 @@ is that one. An artist without such a link is searched by name. Then exactly one
 hit may have the name, as its own or as an alias: Justice, Jungle and Tourist
 are several artists each, and a tie identifies nothing.
 
+An artist that has a MusicBrainz id is read by it and keeps it. What one step
+found is committed before the next one asks, and no connection is held meanwhile.
+
 **Resume.** ``artists.enriched_at`` says that MusicBrainz answered, whatever it
 found. :func:`~src.domain.matching.batch_answers.is_due` is the rule.
 
@@ -42,6 +45,7 @@ from src.domain.matching.levelled_confidence import calculate_artist_confidence
 from src.domain.matching.text_normalization import normalize_for_comparison
 from src.domain.matching.types import ArtistEvidence
 from src.domain.repositories.artist import ArtistIdentity
+from src.domain.repositories.connector_record import MappedRecord
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -92,88 +96,104 @@ class EnrichArtistsUseCase:
             mappings = await uow.get_artist_connector_repository().get_full_mappings(
                 command.artist_ids, user_id=user_id
             )
-            # No connection is held while MusicBrainz is asked.
             await commit_batch(uow)
-            identities = await _identify(
-                artists,
-                {
-                    artist_id: frozenset(
-                        mapping.record.connector_artist_identifier
-                        for mapping in mapped
-                        if mapping.record.connector_name == SPOTIFY_CONNECTOR
-                    )
-                    for artist_id, mapped in mappings.items()
-                },
-                uow.get_artist_enrichment_provider(),
+
+            provider = uow.get_artist_enrichment_provider()
+            config = create_matching_config()
+            by_id = await _identify_by_id(
+                artists, _spotify_ids(mappings), provider, config
             )
-            await _write(uow, artists, identities, user_id=user_id)
+            await _write(uow, list(by_id.found), by_id.found, user_id=user_id)
+            await commit_batch(uow)
+
+            # An artist whose page got no answer waits for that better evidence.
+            settled = by_id.found.keys() | by_id.unanswered
+            by_name = await _identify_by_name(
+                [a for a in artists if a.mbid is None and a.id not in settled],
+                provider,
+                config,
+            )
+            unanswered = by_id.unanswered | by_name.unanswered
+            await _write(
+                uow,
+                [
+                    a.id
+                    for a in artists
+                    if a.id not in by_id.found and a.id not in unanswered
+                ],
+                by_name.found,
+                user_id=user_id,
+            )
             await uow.commit()
         return EnrichArtistsResult(
-            identified=len(identities.found),
-            unanswered=frozenset(identities.unanswered),
+            identified=len(by_id.found) + len(by_name.found),
+            unanswered=frozenset(unanswered),
         )
 
 
-async def _identify(
+def _spotify_ids(
+    mappings: Mapping[UUID, Sequence[MappedRecord[ConnectorArtist]]],
+) -> dict[UUID, frozenset[str]]:
+    """The Spotify pages of each artist that has one."""
+    pages = {
+        artist_id: frozenset(
+            mapping.record.connector_artist_identifier
+            for mapping in mapped
+            if mapping.record.connector_name == SPOTIFY_CONNECTOR
+        )
+        for artist_id, mapped in mappings.items()
+    }
+    return {artist_id: ids for artist_id, ids in pages.items() if ids}
+
+
+async def _identify_by_id(
     artists: Sequence[Artist],
     spotify_ids: Mapping[UUID, frozenset[str]],
     provider: ArtistEnrichmentProviderProtocol,
-) -> _Identities:
-    """Find each artist by its Spotify pages, and then by name."""
-    config = create_matching_config()
-    identities = _Identities()
-    await _identify_by_page(artists, spotify_ids, provider, identities, config)
-    left = [artist for artist in artists if artist.id not in identities.found]
-    if identities.unanswered:
-        # MusicBrainz is out: a search by name would wait as long, for less.
-        identities.unanswered.update(artist.id for artist in left)
-    elif left:
-        await _identify_by_name(left, provider, identities, config)
-    return identities
-
-
-async def _identify_by_page(
-    artists: Sequence[Artist],
-    spotify_ids: Mapping[UUID, frozenset[str]],
-    provider: ArtistEnrichmentProviderProtocol,
-    identities: _Identities,
     config: MatchingConfig,
-) -> None:
-    """Accept the one artist that all of an artist's Spotify pages lead to."""
-    pages = {i for artist in artists for i in spotify_ids.get(artist.id, ())}
-    if not pages:
-        return
-    links = await provider.find_by_spotify_id(sorted(pages))
-    led_to: dict[UUID, ArtistLookup] = {}
-    for artist in artists:
-        its_pages = spotify_ids.get(artist.id, frozenset())
-        if its_pages & links.unanswered:
-            identities.unanswered.add(artist.id)
-            continue
-        linked = {hit.mbid: hit for i in its_pages for hit in links.found.get(i, ())}
-        if len(linked) == 1:
-            (led_to[artist.id],) = linked.values()
+) -> _Identities:
+    """Read each artist by the MusicBrainz id it has, or that its pages lead to."""
+    identities = _Identities()
+    led_to = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
+    has_id = frozenset(led_to)
+    pages = {i: ids for i, ids in spotify_ids.items() if i not in has_id}
+    if pages:
+        links = await provider.find_by_spotify_id(
+            sorted(frozenset[str]().union(*pages.values()))
+        )
+        for artist_id, its_pages in pages.items():
+            if its_pages & links.unanswered:
+                identities.unanswered.add(artist_id)
+                continue
+            # One artist that all of its pages lead to, or none.
+            linked = {mbid for i in its_pages for mbid in links.found.get(i, ())}
+            if len(linked) == 1:
+                (led_to[artist_id],) = linked
     if not led_to:
-        return
-    # A link does not state the aliases.
-    full = await provider.get_artists([hit.mbid for hit in led_to.values()])
-    for artist_id, hit in led_to.items():
-        if hit.mbid in full.unanswered:
-            identities.unanswered.add(artist_id)
-        else:
+        return identities
+    known = await provider.get_artists(list(led_to.values()))
+    for artist_id, mbid in led_to.items():
+        if (lookup := known.found.get(mbid)) is not None:
+            level = "mbid" if artist_id in has_id else "connector_id"
             identities.found[artist_id] = (
-                full.found.get(hit.mbid, hit),
-                calculate_artist_confidence("connector_id", config=config),
+                lookup,
+                calculate_artist_confidence(level, config=config),
             )
+        elif mbid in known.unanswered or artist_id not in has_id:
+            # Also when the search does not have a linked artist yet.
+            identities.unanswered.add(artist_id)
+    return identities
 
 
 async def _identify_by_name(
     artists: Sequence[Artist],
     provider: ArtistEnrichmentProviderProtocol,
-    identities: _Identities,
     config: MatchingConfig,
-) -> None:
+) -> _Identities:
     """Accept the one artist that has an artist's name."""
+    identities = _Identities()
+    if not artists:
+        return identities
     evaluation = create_evaluation_service()
     hits = await provider.search_artists([artist.name for artist in artists])
     for artist in artists:
@@ -193,6 +213,7 @@ async def _identify_by_name(
             )
         elif agreeing and evaluation.should_accept_match(agreeing[0][1].final_score):
             identities.found[artist.id] = agreeing[0]
+    return identities
 
 
 def _agreement(
@@ -225,20 +246,24 @@ def _agreement(
 
 async def _write(
     uow: UnitOfWorkProtocol,
-    artists: Sequence[Artist],
-    identities: _Identities,
+    answered: Sequence[UUID],
+    found: Mapping[UUID, tuple[ArtistLookup, ArtistEvidence]],
     *,
     user_id: str,
 ) -> None:
     """Write the MusicBrainz records and aliases, then the artists.
 
+    ``answered`` are the artists to mark as looked up: the found, and the ones
+    that MusicBrainz does not know.
+
     The records are the rows that two users' batches share, and holding one is
     what serializes the replacement of its aliases. An import locks them before
     its artists too.
     """
+    if not answered:
+        return
     repository = uow.get_artist_repository()
     connectors = uow.get_artist_connector_repository()
-    found = identities.found
     lookups = {lookup.mbid: lookup for lookup, _ in found.values()}
     records: Mapping[str, ConnectorArtist] = {}
     if lookups:
@@ -253,7 +278,7 @@ async def _write(
                 for alias in _aliases(lookup, records[mbid].id)
             ],
         )
-    present = await repository.lock([artist.id for artist in artists], user_id=user_id)
+    present = await repository.lock(answered, user_id=user_id)
     await repository.set_identity(
         [
             ArtistIdentity(artist_id=artist_id, mbid=lookup.mbid, kind=lookup.kind)
@@ -261,9 +286,7 @@ async def _write(
         ],
         user_id=user_id,
     )
-    await repository.mark_enriched(
-        [i for i in present if i not in identities.unanswered], user_id=user_id
-    )
+    await repository.mark_enriched(list(present), user_id=user_id)
     claims = [
         {
             "user_id": user_id,
