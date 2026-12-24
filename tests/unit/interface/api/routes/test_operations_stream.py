@@ -28,7 +28,7 @@ class TestShutdownExit:
         a stream delivering events faster than the 15s timeout never reached it
         at all.
         """
-        stream = OperationStream()
+        stream = OperationStream("user")
         stream.publish("progress", {"current": 1})
 
         with patch.object(
@@ -42,7 +42,7 @@ class TestShutdownExit:
 
     async def test_shutdown_ends_a_stream_with_no_events(self) -> None:
         """Nothing will ever arrive; only the flag can end this stream."""
-        stream = OperationStream()
+        stream = OperationStream("user")
 
         with patch.object(operations_mod, "shutdown_requested", return_value=True):
             events = await read_to_end(
@@ -56,7 +56,7 @@ class TestOtherExits:
     """The shutdown check must not have displaced the pre-existing exits."""
 
     async def test_a_closed_stream_still_ends_the_connection(self) -> None:
-        stream = OperationStream()
+        stream = OperationStream("user")
         stream.publish("progress", {"current": 1})
         stream.close()
 
@@ -68,7 +68,7 @@ class TestOtherExits:
         assert [event.id for event in events] == ["evt_1"]
 
     async def test_client_disconnect_still_ends_the_stream(self) -> None:
-        stream = OperationStream()
+        stream = OperationStream("user")
 
         with patch.object(operations_mod, "shutdown_requested", return_value=False):
             events = await read_to_end(

@@ -37,14 +37,17 @@ router = APIRouter(prefix="/operations", tags=["operations"])
 _SSE_KEEPALIVE_INTERVAL_SECONDS: Final = 15
 
 
-async def _require_stream(operation_id: str) -> OperationStream:
-    """Dependency: resolve the operation's stream before streaming.
+async def _require_stream(
+    operation_id: str, user_id: Annotated[str, Depends(get_current_user_id)]
+) -> OperationStream:
+    """Dependency: resolve the user's own operation stream before streaming.
 
     Runs before the generator starts, so a missing operation returns
-    a proper 404 JSON error instead of opening an empty SSE stream.
+    a proper 404 JSON error instead of opening an empty SSE stream. Another
+    user's operation is missing too.
     """
     stream = await get_operation_registry().get_stream(operation_id)
-    if stream is None:
+    if stream is None or stream.user_id != user_id:
         raise NotFoundError(f"Operation {operation_id} not found")
     return stream
 

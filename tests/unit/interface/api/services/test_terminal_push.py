@@ -48,7 +48,7 @@ def grace_calls(monkeypatch) -> list[float | None]:
 
 class TestPushTerminalBestEffort:
     async def test_valid_frame_reaches_the_stream(self):
-        stream = OperationStream()
+        stream = OperationStream("user")
 
         sse_ops.push_terminal_best_effort(
             stream,
@@ -73,7 +73,7 @@ class TestPushTerminalBestEffort:
         ]
 
     async def test_rejected_payload_is_logged_not_raised(self, monkeypatch):
-        stream = OperationStream()
+        stream = OperationStream("user")
         monkeypatch.setattr(sse_ops, "build_terminal_event", _rejected_payload)
 
         with structlog.testing.capture_logs() as logs:
@@ -89,7 +89,7 @@ class TestPushTerminalBestEffort:
 
     async def test_log_context_names_the_stream_at_fault(self, monkeypatch):
         """A push onto someone else's stream needs more than its own id."""
-        stream = OperationStream()
+        stream = OperationStream("user")
         monkeypatch.setattr(sse_ops, "build_terminal_event", _rejected_payload)
 
         with structlog.testing.capture_logs() as logs:
@@ -126,7 +126,7 @@ class TestWorkflowTerminalPushIsBestEffort:
                 )
             ),
         )
-        stream = OperationStream()
+        stream = OperationStream("user")
 
         with structlog.testing.capture_logs() as logs:
             await wf_exec.execute_workflow_background(
@@ -159,7 +159,7 @@ class TestWorkflowTerminalPushIsBestEffort:
 
         with structlog.testing.capture_logs() as logs:
             await wf_exec.execute_preview_background(
-                "op-preview", MagicMock(), OperationStream(), "user"
+                "op-preview", MagicMock(), OperationStream("user"), "user"
             )
 
         assert grace_calls == [None]

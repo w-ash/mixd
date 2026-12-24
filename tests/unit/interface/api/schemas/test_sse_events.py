@@ -89,7 +89,7 @@ class TestSubscriberPayloads:
     async def test_started_and_progress_payloads(self) -> None:
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
 
         await subscriber.on_operation_started(
             ProgressOperation(
@@ -112,7 +112,7 @@ class TestSubscriberPayloads:
     async def test_sub_operation_payloads_carry_routing_ids(self) -> None:
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         await subscriber.on_operation_started(
             ProgressOperation(operation_id="op-1", status=OperationStatus.RUNNING)
         )
@@ -158,7 +158,7 @@ class TestSubscriberPayloads:
         # one field, never the whole event.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         await subscriber.on_operation_started(
             ProgressOperation(operation_id="op-1", status=OperationStatus.RUNNING)
         )
@@ -258,7 +258,7 @@ class TestNodeStatusPayload:
     this module — the observer's payload shape is pinned here instead."""
 
     async def test_observer_payload_validates(self) -> None:
-        stream = OperationStream()
+        stream = OperationStream("user")
         observer = PreviewNodeObserver(stream=stream)
         await observer.on_node_starting(
             NodeExecutionEvent(

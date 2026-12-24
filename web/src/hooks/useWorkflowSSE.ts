@@ -38,10 +38,8 @@ const DEFAULT_COMPLETION_EVENTS: ReadonlySet<string> = new Set([
 export type WorkflowCompletionPayload =
   SSEDomainEvent["data"] | OperationSnapshot;
 
-/** Snapshot of the most recent sub_progress event, keyed by its sub-op id. */
+/** Snapshot of the most recent sub_progress event. */
 export interface SubProgressUpdate {
-  /** Sub-operation id — distinguishes consecutive sub-ops (lastfm vs spotify enrich). */
-  subOperationId: string;
   current: number;
   total: number | null;
   message: string;
@@ -134,9 +132,7 @@ export function useWorkflowSSE(
         }
         case SSE_EVENT.SUB_PROGRESS: {
           const d = event.data;
-          if (!d.operation_id) return;
           setSubProgress({
-            subOperationId: d.operation_id,
             current: d.current,
             total: d.total ?? null,
             message: d.message,
@@ -144,10 +140,9 @@ export function useWorkflowSSE(
           return;
         }
         case SSE_EVENT.SUB_OPERATION_COMPLETED: {
-          const subOperationId = event.data.operation_id;
-          setSubProgress((prev) =>
-            prev?.subOperationId === subOperationId ? null : prev,
-          );
+          // Any ending clears it: a viewer that was away can have missed the
+          // ending of the one on screen. One that still runs ticks again.
+          setSubProgress(null);
           return;
         }
         case SSE_EVENT.ERROR: {

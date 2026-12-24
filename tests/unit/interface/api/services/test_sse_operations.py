@@ -180,7 +180,7 @@ class TestRunSseOperationTerminalEvent:
     ):
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         try:
             result = OperationResult(operation_name="Import")
             result.summary_metrics.add("track_plays", 7, "Plays Imported")
@@ -212,7 +212,7 @@ class TestRunSseOperationTerminalEvent:
     async def test_soft_failure_pushes_error_event_with_counts(self, captured_finalize):
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         try:
             result = OperationResult(operation_name="Import")
             result.summary_metrics.add("errors", 1, "Errors", significance=1)
@@ -247,7 +247,7 @@ class TestRunSseOperationTerminalEvent:
     async def test_uncaught_exception_pushes_error_event(self, captured_finalize):
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         try:
 
             async def coro() -> None:
@@ -293,8 +293,8 @@ class TestRunSseOperationTerminalEvent:
         """
         registry = get_operation_registry()
         parent_id, child_id = _op_id(), _op_id()
-        parent_stream = StreamReader(await registry.register(parent_id))
-        child_stream = StreamReader(await registry.register(child_id))
+        parent_stream = StreamReader(await registry.register(parent_id, user_id="u1"))
+        child_stream = StreamReader(await registry.register(child_id, user_id="u1"))
         try:
             await registry.record_parent(child_id, parent_id)
 
@@ -365,7 +365,7 @@ class TestTerminalEventPushIsBestEffort:
     async def test_rejected_payload_does_not_break_completion(self, captured_finalize):
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         seen = _TerminalRecorder()
         try:
 
@@ -402,8 +402,8 @@ class TestTerminalEventPushIsBestEffort:
         # it or stop the teardown behind it.
         registry = get_operation_registry()
         parent_id, child_id = _op_id(), _op_id()
-        parent_stream = StreamReader(await registry.register(parent_id))
-        child_stream = StreamReader(await registry.register(child_id))
+        parent_stream = StreamReader(await registry.register(parent_id, user_id="u1"))
+        child_stream = StreamReader(await registry.register(child_id, user_id="u1"))
         await registry.record_parent(child_id, parent_id)
         seen = _TerminalRecorder()
         fail_on_the_sub_frame = _raise_on_first_arg(
@@ -481,7 +481,7 @@ class TestRunSseOperationCancellation:
     async def test_cancellation_pushes_terminal_error_event(self, captured_finalize):
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         try:
             entered = asyncio.Event()
 
@@ -590,7 +590,7 @@ class TestRunSseOperationCancellation:
         captured_finalize.side_effect = RuntimeError("db gone")
         registry = get_operation_registry()
         op_id = _op_id()
-        stream = StreamReader(await registry.register(op_id))
+        stream = StreamReader(await registry.register(op_id, user_id="u1"))
         try:
             entered = asyncio.Event()
 

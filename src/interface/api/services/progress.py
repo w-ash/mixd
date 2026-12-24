@@ -194,9 +194,9 @@ class SSEOperationRegistry:
         self._parents: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
-    async def register(self, operation_id: str) -> OperationStream:
+    async def register(self, operation_id: str, *, user_id: str) -> OperationStream:
         async with self._lock:
-            stream = OperationStream()
+            stream = OperationStream(user_id)
             self._streams[operation_id] = stream
             logger.debug("SSE stream registered", operation_id=operation_id)
             return stream

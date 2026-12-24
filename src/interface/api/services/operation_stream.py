@@ -78,9 +78,10 @@ def _present_state(frames: list[StreamFrame]) -> list[StreamFrame]:
 
 
 class OperationStream:
-    """The numbered log of one operation's SSE frames."""
+    """The numbered log of one operation's SSE frames, for the user who runs it."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: str) -> None:
+        self.user_id: str = user_id
         self._frames: list[StreamFrame] = []
         self._last_seq: int = 0
         self._compact_at: int = 2 * _RECENT_FRAMES

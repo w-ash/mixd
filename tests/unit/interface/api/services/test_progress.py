@@ -99,7 +99,7 @@ class TestSSEOperationRegistry:
 
     async def test_get_stream_returns_registered_stream(self):
         registry = SSEOperationRegistry()
-        original = await registry.register("op-1")
+        original = await registry.register("op-1", user_id="u1")
         retrieved = await registry.get_stream("op-1")
 
         assert retrieved is original
@@ -112,14 +112,14 @@ class TestSSEOperationRegistry:
 
     async def test_unregister_removes_stream(self):
         registry = SSEOperationRegistry()
-        await registry.register("op-1")
+        await registry.register("op-1", user_id="u1")
         await registry.unregister("op-1")
 
         assert await registry.get_stream("op-1") is None
 
     async def test_unregister_unknown_is_noop(self):
         registry = SSEOperationRegistry()
-        registered = await registry.register("op-1")
+        registered = await registry.register("op-1", user_id="u1")
 
         await registry.unregister("nonexistent")
 
@@ -136,7 +136,7 @@ class TestSSEProgressSubscriber:
 
     async def test_on_operation_started_puts_event(self):
         registry = SSEOperationRegistry()
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         operation = ProgressOperation(
@@ -156,7 +156,7 @@ class TestSSEProgressSubscriber:
 
     async def test_on_progress_event_puts_event(self):
         registry = SSEOperationRegistry()
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Initialize counter
@@ -185,7 +185,7 @@ class TestSSEProgressSubscriber:
         # registered top-level op — it carries the OperationResult counts the
         # subscriber never had. The subscriber must NOT emit them too (double event).
         registry = SSEOperationRegistry()
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         await subscriber.on_operation_completed("op-1", status)
@@ -193,7 +193,7 @@ class TestSSEProgressSubscriber:
 
     async def test_ignores_unregistered_operations(self):
         registry = SSEOperationRegistry()
-        bystander = StreamReader(await registry.register("op-other"))
+        bystander = StreamReader(await registry.register("op-other", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # None of these raise, and none leak onto another operation's stream.
@@ -211,7 +211,7 @@ class TestSSEProgressSubscriber:
 
     async def test_event_counter_increments(self):
         registry = SSEOperationRegistry()
-        stream = StreamReader(await registry.register("op-1"))
+        stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         operation = ProgressOperation(
@@ -239,7 +239,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_operation_started_routes_to_parent_queue(self):
         registry = SSEOperationRegistry()
-        parent_stream = StreamReader(await registry.register("op-1"))
+        parent_stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start the parent operation first to initialize its counter
@@ -276,7 +276,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_progress_routes_to_parent_queue(self):
         registry = SSEOperationRegistry()
-        parent_stream = StreamReader(await registry.register("op-1"))
+        parent_stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start parent
@@ -320,7 +320,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_operation_completed_routes_to_parent(self):
         registry = SSEOperationRegistry()
-        parent_stream = StreamReader(await registry.register("op-1"))
+        parent_stream = StreamReader(await registry.register("op-1", user_id="u1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start parent
@@ -384,8 +384,8 @@ class TestSSEProgressSubscriberDepth:
     async def test_a_registered_child_appears_on_its_own_stream_and_its_parents(self):
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_stream = StreamReader(await registry.register("drain"))
-        file_stream = StreamReader(await registry.register("file-1"))
+        drain_stream = StreamReader(await registry.register("drain", user_id="u1"))
+        file_stream = StreamReader(await registry.register("file-1", user_id="u1"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
 
@@ -400,8 +400,8 @@ class TestSSEProgressSubscriberDepth:
     async def test_grandchild_progress_reaches_both_streams_named_correctly(self):
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_stream = StreamReader(await registry.register("drain"))
-        file_stream = StreamReader(await registry.register("file-1"))
+        drain_stream = StreamReader(await registry.register("drain", user_id="u1"))
+        file_stream = StreamReader(await registry.register("file-1", user_id="u1"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
         await subscriber.on_operation_started(
@@ -429,7 +429,7 @@ class TestSSEProgressSubscriberDepth:
         # only ever see a phase by walking past it.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_stream = StreamReader(await registry.register("drain"))
+        drain_stream = StreamReader(await registry.register("drain", user_id="u1"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
         await subscriber.on_operation_started(self._child("resolve-1", "file-1"))
@@ -448,8 +448,8 @@ class TestSSEProgressSubscriberDepth:
         # to one stream must never restart or interleave its ids.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_stream = StreamReader(await registry.register("drain"))
-        await registry.register("file-1")
+        drain_stream = StreamReader(await registry.register("drain", user_id="u1"))
+        await registry.register("file-1", user_id="u1")
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
         await subscriber.on_operation_started(self._child("resolve-1", "file-1"))
@@ -466,7 +466,7 @@ class TestSSEProgressSubscriberDepth:
         # event, not the event loop.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        stream = StreamReader(await registry.register("a"))
+        stream = StreamReader(await registry.register("a", user_id="u1"))
 
         await subscriber.on_operation_started(self._child("b", "a"))
         await subscriber.on_operation_started(self._child("a", "b"))
@@ -481,7 +481,7 @@ class TestSSEProgressSubscriberDepth:
         # this the tree would grow for the life of the process.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        _ = await registry.register("drain")
+        _ = await registry.register("drain", user_id="u1")
 
         await subscriber.on_operation_started(self._child("phase-1", "drain"))
         await subscriber.on_operation_completed("phase-1", OperationStatus.COMPLETED)

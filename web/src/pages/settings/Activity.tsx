@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Sparkles, Zap } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
 import type {
   OperationRunDetailSchema,
@@ -131,11 +132,11 @@ function IssueRow({ issue }: { issue: Issue }) {
     return (
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span
-          className="min-w-0 flex-1 truncate font-body text-sm text-text"
+          className="min-w-0 grow basis-48 truncate font-body text-sm text-text"
           title={
             typeof issue.spotify_id === "string"
               ? `Spotify ID: ${issue.spotify_id}`
-              : undefined
+              : subject
           }
         >
           {subject}
@@ -305,6 +306,8 @@ const ALL_TYPES = "all";
 export function Activity() {
   const { searchParams, setFilter } = useFilterState();
   const expandedRunId = searchParams.get("run");
+  const [toggledRunId, setToggledRunId] = useState<string | null>(null);
+  const [linkedRunId, setLinkedRunId] = useState<string | null>(null);
   const typeParam = searchParams.get("type");
   const type = isOperationGroup(typeParam) ? typeParam : undefined;
 
@@ -327,14 +330,23 @@ export function Activity() {
   const listed = (feed.data?.pages ?? []).flatMap((page) =>
     page.status === 200 ? page.data.data : [],
   );
-  // A link can name a run that is older than the pages loaded so far.
-  const isUnlisted =
+  // A link can name a run that is older than the pages loaded so far. That run
+  // stays on the page after its row is closed; a row that was opened by hand
+  // is listed already.
+  if (
     expandedRunId !== null &&
+    expandedRunId !== toggledRunId &&
+    expandedRunId !== linkedRunId
+  ) {
+    setLinkedRunId(expandedRunId);
+  }
+  const isUnlisted =
+    linkedRunId !== null &&
     type === undefined &&
     feed.isSuccess &&
-    !listed.some((run) => run.id === expandedRunId);
+    !listed.some((run) => run.id === linkedRunId);
   const { data: linked } = useGetOperationRunApiV1OperationRunsRunIdGet(
-    expandedRunId ?? "",
+    linkedRunId ?? "",
     { query: { enabled: isUnlisted } },
   );
   const runs =
@@ -409,9 +421,10 @@ export function Activity() {
                 <RunRow
                   run={run}
                   expanded={expandedRunId === run.id}
-                  onToggle={() =>
-                    setFilter("run", expandedRunId === run.id ? null : run.id)
-                  }
+                  onToggle={() => {
+                    setToggledRunId(run.id);
+                    setFilter("run", expandedRunId === run.id ? null : run.id);
+                  }}
                 />
               </li>
             ))}

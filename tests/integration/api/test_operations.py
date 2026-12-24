@@ -15,6 +15,7 @@ from src.interface.api.services.progress import (
     SSEOperationRegistry,
     get_operation_registry,
 )
+from tests.fixtures import TEST_USER_ID
 
 
 @pytest.fixture(autouse=True)
@@ -53,9 +54,19 @@ class TestStreamOperationProgress:
         body = response.json()
         assert body["error"]["code"] == "NOT_FOUND"
 
+    async def test_returns_404_for_another_users_operation(
+        self, client: httpx2.AsyncClient
+    ):
+        await get_operation_registry().register("op-theirs", user_id="someone-else")
+
+        response = await client.get("/api/v1/operations/op-theirs/progress")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+
     async def test_streams_progress_events(self, client: httpx2.AsyncClient):
         registry = get_operation_registry()
-        stream = await registry.register("op-stream")
+        stream = await registry.register("op-stream", user_id=TEST_USER_ID)
 
         # Publish the events before the viewer connects
         stream.publish(
@@ -109,7 +120,7 @@ class TestStreamOperationProgress:
         `ASGITransport` buffers the whole body and cannot observe a live stream.
         """
         registry = get_operation_registry()
-        await registry.register("op-shutdown")
+        await registry.register("op-shutdown", user_id=TEST_USER_ID)
         _executor_mod._shutdown_requested = True
 
         async with client.sse("/api/v1/operations/op-shutdown/progress") as source:

@@ -361,7 +361,7 @@ async def _start_preview(
         if any(run.workflow_id == workflow_id for run in active_runs.runs):
             raise WorkflowAlreadyRunningError(str(workflow_id))
 
-    operation_id, stream = await prepare_sse_operation()
+    operation_id, stream = await prepare_sse_operation(user_id)
     try:
         # Slot released by execute_preview_background's finally.
         acquire_operation_slot(operation_id)

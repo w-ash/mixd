@@ -236,7 +236,7 @@ async def start_queue(
     acquire_operation_slot(_queue_slot_token(queue.queue_id))
     _queues[user_id] = queue
 
-    _ = await get_operation_registry().register(queue.operation_id)
+    _ = await get_operation_registry().register(queue.operation_id, user_id=user_id)
     launch_background(f"import_queue_{queue.queue_id}", lambda: _run_queue(queue))
     return queue
 

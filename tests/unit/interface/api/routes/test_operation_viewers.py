@@ -49,7 +49,7 @@ class _Run:
             self._started.set()
             await self._finish.wait()
 
-        await get_operation_registry().register(self.operation_id)
+        await get_operation_registry().register(self.operation_id, user_id="u1")
         self._task = asyncio.create_task(
             run_sse_operation(
                 self.operation_id, work(), operation_type="import_connector_playlists"
@@ -122,7 +122,7 @@ async def _connect(
     operation_id: str, last_event_id: str | None = None
 ) -> AsyncIterator[ServerSentEvent]:
     """One viewer's connection to an operation's stream."""
-    stream = await _require_stream(operation_id)
+    stream = await _require_stream(operation_id, user_id="u1")
     return stream_operation_progress(
         operation_id, stream, viewer_request(last_event_id=last_event_id)
     )

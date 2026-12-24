@@ -24,7 +24,7 @@ async def _seen(stream: OperationStream) -> list[tuple[str, dict]]:
 
 async def test_a_finished_file_keeps_its_counts_but_not_its_phases():
     """An export's file reports no outcome: its counts are what the list shows."""
-    stream = OperationStream()
+    stream = OperationStream("user")
     file, phase = {"operation_id": "file-1"}, {"operation_id": "resolve-1"}
     stream.publish("sub_operation_started", file)
     stream.publish("sub_operation_started", phase)
@@ -44,7 +44,7 @@ async def test_a_finished_file_keeps_its_counts_but_not_its_phases():
 
 async def test_a_viewer_that_was_away_learns_that_its_phase_ended():
     """Without the ending, the card shows the finished phase until the next one."""
-    stream = OperationStream()
+    stream = OperationStream("user")
     reader = StreamReader(stream)
     stream.publish("sub_operation_started", {"operation_id": "phase-1"})
     assert len(await reader.drain()) == 1
@@ -60,7 +60,7 @@ async def test_a_viewer_that_was_away_learns_that_its_phase_ended():
 
 
 async def test_every_workflow_node_keeps_its_latest_status():
-    stream = OperationStream()
+    stream = OperationStream("user")
     for status in ("running", "completed"):
         for node in ("source", "filter"):
             stream.publish("node_status", {"node_id": node, "status": status})

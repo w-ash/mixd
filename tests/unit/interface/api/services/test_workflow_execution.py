@@ -47,7 +47,7 @@ class TestCancellationSkipsGraceAndReraises:
 
         with pytest.raises(CancelledError):
             await wf_exec.execute_workflow_background(
-                "op-run", MagicMock(), uuid4(), OperationStream(), "user"
+                "op-run", MagicMock(), uuid4(), OperationStream("user"), "user"
             )
 
         assert grace_calls == [0.0]
@@ -61,7 +61,7 @@ class TestCancellationSkipsGraceAndReraises:
 
         with pytest.raises(CancelledError):
             await wf_exec.execute_preview_background(
-                "op-preview", MagicMock(), OperationStream(), "user"
+                "op-preview", MagicMock(), OperationStream("user"), "user"
             )
 
         assert grace_calls == [0.0]
@@ -83,7 +83,7 @@ class TestCancellationSkipsGraceAndReraises:
         )
 
         await wf_exec.execute_preview_background(
-            "op-clean", MagicMock(), OperationStream(), "user"
+            "op-clean", MagicMock(), OperationStream("user"), "user"
         )
 
         assert grace_calls == [None]

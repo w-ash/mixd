@@ -63,7 +63,7 @@ async def launch_workflow_run(
     # 1. Allocate operation_id + SSE stream first so the run row can persist the
     # operation_id. The snapshot endpoint resolves operation_id -> run via the DB,
     # so the link must exist from the moment the run is created.
-    operation_id, stream = await prepare_sse_operation()
+    operation_id, stream = await prepare_sse_operation(user_id)
 
     try:
         # 2. Create run record (PENDING) + check execution guard, with operation_id

@@ -138,14 +138,14 @@ def release_operation_slot(token: str) -> None:
     _active_operations.discard(token)
 
 
-async def prepare_sse_operation() -> tuple[str, OperationStream]:
+async def prepare_sse_operation(user_id: str) -> tuple[str, OperationStream]:
     """Generate an operation_id, register an SSE stream, and return both.
 
     This is the minimal shared setup. Route-specific guards (e.g. the 429
     concurrency limit in imports) wrap this function rather than replacing it.
     """
     operation_id = str(uuid4())
-    stream = await get_operation_registry().register(operation_id)
+    stream = await get_operation_registry().register(operation_id, user_id=user_id)
     return operation_id, stream
 
 
@@ -187,7 +187,7 @@ async def prepare_sse_operation_with_emitter(
         request_params=request_params,
         initiated_by=initiated_by,
     )
-    await get_operation_registry().register(operation_id)
+    await get_operation_registry().register(operation_id, user_id=user_id)
     emitter = OperationBoundEmitter(
         delegate=get_progress_broker(), operation_id=operation_id, run_id=run_id
     )

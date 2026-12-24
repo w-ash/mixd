@@ -54,6 +54,34 @@ describe("useWorkflowSSE", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it("clears the sub-operation on screen when a later one ends", async () => {
+    // A viewer that was away can miss the ending of the one it still shows.
+    mockSSEWithEvents([
+      sseFrame("sub_progress", {
+        operation_id: "sub-a",
+        current: 800,
+        total: 1000,
+        message: "Reading",
+      }),
+      sseFrame("sub_operation_completed", { operation_id: "sub-b" }),
+      sseFrame("node_status", {
+        node_id: "n1",
+        node_type: "filter.x",
+        status: "running",
+        execution_order: 2,
+        total_nodes: 2,
+      }),
+    ]);
+    const { result } = renderHook(() => useWorkflowSSE(), {
+      wrapper: createWrapper(),
+    });
+
+    act(() => result.current.start("op-sub"));
+
+    await waitFor(() => expect(result.current.nodeStatuses.size).toBe(1));
+    expect(result.current.subProgress).toBeNull();
+  });
+
   it("flips runAccepted when run_accepted event arrives", async () => {
     mockSSEWithEvents([
       sseFrame("run_accepted", {

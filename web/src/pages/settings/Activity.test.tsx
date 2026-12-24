@@ -229,6 +229,17 @@ describe("Activity", () => {
     const rows = screen.getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Album enrichment");
     expect(rows).toHaveLength(2);
+
+    // Closing the row leaves it in place, so that it can be opened again.
+    await userEvent.click(
+      screen.getByRole("button", { name: /Album enrichment/ }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: /Album enrichment/,
+        expanded: false,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("auto-expands ?run=<id>, and falls back to JSON for an unknown issue shape", async () => {

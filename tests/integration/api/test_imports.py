@@ -861,7 +861,7 @@ class TestSSEProgressStreaming:
         """A single progress event is delivered in SSE wire format, data as JSON."""
         registry = get_operation_registry()
         operation_id = "test-sse-progress"
-        stream = await registry.register(operation_id)
+        stream = await registry.register(operation_id, user_id=TEST_USER_ID)
 
         stream.publish(
             "progress",
@@ -901,7 +901,7 @@ class TestSSEProgressStreaming:
         """Last-Event-ID causes events with lower sequence numbers to be skipped."""
         registry = get_operation_registry()
         operation_id = "test-sse-reconnect"
-        stream = await registry.register(operation_id)
+        stream = await registry.register(operation_id, user_id=TEST_USER_ID)
 
         # Simulate events where client already saw evt_1 and evt_2
         stream.publish("progress", {"current": 1, "total": 5, "message": "Old event 1"})
