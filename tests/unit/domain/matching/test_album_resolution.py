@@ -337,7 +337,7 @@ class TestReleaseGroupByBarcode:
         [
             ("OK Computer", "Radiohead"),
             # Another spelling of one of the two is still the same product.
-            ("O.K. Computer (Collector's Edition)", "Radiohead"),
+            ("OK Computer / Airbag", "Radiohead"),
             ("OK Computer", "Radio Head"),
         ],
         ids=["both", "artist", "title"],
