@@ -4,7 +4,7 @@ The canonical row, its credits and its tracks are one protocol. The
 connector-side record and its mappings are the generic connector-record seam.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
@@ -181,11 +181,19 @@ class AlbumRepositoryProtocol(Protocol):
         user_id: str,
         older_than: datetime | None = None,
         limit: int = 100,
+        excluding: Collection[UUID] = (),
     ) -> Awaitable[list[Album]]:
         """Albums no run has enriched, or none has since ``older_than``.
 
         The never-enriched come first, then the least recently enriched.
+        Leaves out the ones that ``excluding`` names.
         """
+        ...
+
+    def count_needing_enrichment(
+        self, *, user_id: str, older_than: datetime | None = None
+    ) -> Awaitable[int]:
+        """Count the albums that :meth:`list_needing_enrichment` has to list."""
         ...
 
     def save_albums(self, albums: Sequence[Album]) -> Awaitable[None]:

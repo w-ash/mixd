@@ -130,7 +130,7 @@ export type SSEState =
 export const SSE_STALL_THRESHOLD_MS = 45_000;
 export const SSE_WATCHDOG_TICK_MS = 5_000;
 
-/** Backoff before the single resume attempt after a transport drop. */
+/** Backoff before a resume attempt after a transport drop. */
 export const SSE_RESUME_DELAY_MS = 2_000;
-/** How many times a dropped stream is retried before it counts as closed. */
+/** Retries in a row that deliver no event before a dropped stream counts as closed. */
 export const SSE_MAX_RESUME_ATTEMPTS = 1;

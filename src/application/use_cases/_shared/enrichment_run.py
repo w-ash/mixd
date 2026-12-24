@@ -1,9 +1,13 @@
 """The enrichment loop: identify stored entities against MusicBrainz, in windows.
 
-A run reads the entities due for a look, asks MusicBrainz about each one, and
-writes what it learned one window at a time. An :class:`EnrichmentRecipe`
-supplies what differs per entity: the queries, what counts as agreement, and
-the rows a window writes.
+A run asks MusicBrainz about every entity that is due when it starts, or about
+``limit`` of them, and writes what it learned one window at a time. An
+:class:`EnrichmentRecipe` supplies what differs per entity: the queries, what
+counts as agreement, and the rows a window writes.
+
+A whole library can take days, so a run reads the entities in batches, and
+keeps only the ids of those behind it. It ends early when MusicBrainz answers
+for none of a batch.
 
 No provider call is awaited between a window's first write and its commit. The
 answers of a window are all held in memory, then written and committed
@@ -19,7 +23,7 @@ recipe says it agrees exactly, and exactly one hit may agree. A tie leaves the
 entity unidentified, and is counted.
 """
 
-from collections.abc import Awaitable, Sequence, Set as AbstractSet
+from collections.abc import Awaitable, Collection, Sequence, Set as AbstractSet
 from datetime import datetime
 from itertools import batched
 from typing import ClassVar, Final, Protocol
@@ -54,9 +58,8 @@ logger = get_logger(__name__)
 
 MUSICBRAINZ: Final = "musicbrainz"
 
-# Candidates one run will look at when the caller names no limit. At 1 req/s
-# this is roughly eight minutes of MusicBrainz budget.
-DEFAULT_ENRICHMENT_LIMIT: Final = 500
+# Entities per candidate read.
+_BATCH_SIZE: Final = 500
 
 # Per-entity failures kept in the result. The audit row's ``issues`` is a
 # JSONB column, not a log — the rest are counted and left to the logs.
@@ -149,10 +152,22 @@ class EnrichmentRecipe[
         """The entity's connector records, and the mappings to claim them on."""
         ...
 
+    def count_due(self, *, user_id: str, older_than: datetime) -> Awaitable[int]:
+        """How many entities are due for a look."""
+        ...
+
     def candidates(
-        self, *, user_id: str, older_than: datetime, limit: int
+        self,
+        *,
+        user_id: str,
+        older_than: datetime,
+        limit: int,
+        excluding: Collection[UUID],
     ) -> Awaitable[Sequence[Entity]]:
-        """The entities due for a look, least recently touched first."""
+        """The entities due for a look, least recently touched first.
+
+        Leaves out ``excluding``, the ones that this run has looked at.
+        """
         ...
 
     def label(self, entity: Entity) -> str:
@@ -163,8 +178,11 @@ class EnrichmentRecipe[
         """The MusicBrainz id the entity already carries."""
         ...
 
-    def search(self, entity: Entity) -> Awaitable[Sequence[Lookup]]:
-        """The search hits for an entity that carries no MusicBrainz id."""
+    def search(self, entity: Entity) -> Awaitable[Sequence[Lookup] | None]:
+        """The search hits for an entity that carries no MusicBrainz id.
+
+        None when it has nothing to search by, so MusicBrainz was not asked.
+        """
         ...
 
     def lookup(self, mbid: str) -> Awaitable[Lookup | None]:
@@ -224,7 +242,7 @@ class EnrichmentRecipe[
 
 @define(slots=True)
 class _Tally:
-    """Counters and per-entity failures accumulated across the run."""
+    """Counters across the run, and the first per-entity failures."""
 
     processed: int = 0
     identified: int = 0
@@ -233,6 +251,7 @@ class _Tally:
     ambiguous: int = 0
     shared_mbid: int = 0
     joined: int = 0
+    errors: int = 0
     issues: list[JsonDict] = field(factory=list)
 
 
@@ -275,19 +294,13 @@ async def run_enrichment[
     dry_run: bool,
     progress_emitter: ProgressEmitter | None,
 ) -> OperationResult:
-    """Run one enrichment pass over the entities due for it.
+    """Run one enrichment pass over every entity due for it, or ``limit`` of them.
 
-    The caller has entered ``uow``; this commits it after the candidate read
+    The caller has entered ``uow``; this commits it after each candidate read
     and once per window. A dry run makes the same lookups and writes nothing.
     """
-    candidates = await recipe.candidates(
-        user_id=user_id, older_than=older_than, limit=limit or DEFAULT_ENRICHMENT_LIMIT
-    )
-    # Ends the read's transaction, so no connection sits idle in one while the
-    # first window, or a whole dry run, waits on MusicBrainz.
-    await commit_batch(uow)
-    run = _Run(recipe, uow, user_id=user_id, dry_run=dry_run)
-    await run.execute(candidates, progress_emitter or NullProgressEmitter())
+    run = _Run(recipe, uow, user_id=user_id, older_than=older_than, dry_run=dry_run)
+    await run.execute(limit, progress_emitter or NullProgressEmitter())
 
     logger.info(
         "Enrichment complete",
@@ -308,39 +321,87 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
     recipe: EnrichmentRecipe[Entity, Lookup, Record]
     uow: UnitOfWorkProtocol
     user_id: str = field(kw_only=True)
+    older_than: datetime = field(kw_only=True)
     dry_run: bool = field(kw_only=True)
     tally: _Tally = field(factory=_Tally, init=False)
+    # Looked at by this run. Some stay due: a dry run marks nothing, a window can
+    # fail to write, and an artist that no one identified is always due.
+    _seen: set[UUID] = field(factory=set[UUID], init=False)
+    # What MusicBrainz did with the batch in progress.
+    _answered: bool = field(default=False, init=False)
+    _unanswered: bool = field(default=False, init=False)
 
-    async def execute(
-        self, candidates: Sequence[Entity], emitter: ProgressEmitter
-    ) -> None:
-        """Look up every candidate, closing a window every ``window_size``."""
+    async def execute(self, limit: int | None, emitter: ProgressEmitter) -> None:
+        """Work through what is due, one batch at a time.
+
+        The count at the start is also the most that the run looks at. So it
+        ends, whatever becomes due or stays due in the meantime.
+        """
+        total = await self.recipe.count_due(
+            user_id=self.user_id, older_than=self.older_than
+        )
+        if limit is not None:
+            total = min(total, limit)
         async with tracked_operation(
             emitter,
             f"Identifying {self.recipe.kind}s against MusicBrainz",
             # None, not 0: nothing due is the steady state, and a zero total is
             # rejected as a malformed operation.
-            total_items=len(candidates) or None,
+            total_items=total or None,
         ) as operation_id:
-            for entities in batched(candidates, self.recipe.window_size, strict=False):
-                window = _Window[Entity, Lookup]()
-                for entity in await self._prepare(entities):
-                    self.tally.processed += 1
-                    await self._look_up(entity, window)
-                    await emitter.emit_progress(
-                        create_progress_event(
-                            operation_id,
-                            current=self.tally.processed,
-                            total=len(candidates),
-                            message=f"Looked up {self.recipe.label(entity)}",
-                        )
-                    )
+            while (left := total - self.tally.processed) > 0:
+                batch = await self.recipe.candidates(
+                    user_id=self.user_id,
+                    older_than=self.older_than,
+                    limit=min(left, _BATCH_SIZE),
+                    excluding=self._seen,
+                )
+                # Ends the read's transaction, so no connection sits idle in one
+                # while the first window, or a dry run, waits on MusicBrainz.
+                await commit_batch(self.uow)
+                if not batch:
+                    break
+                self._seen.update(entity.id for entity in batch)
+                self._answered = self._unanswered = False
+                for entities in batched(batch, self.recipe.window_size, strict=False):
+                    await self._work_through(entities, total, operation_id, emitter)
+                if self._is_outage() and self.tally.processed < total:
+                    self._record_outage(len(batch))
+                    break
 
-                if self.dry_run:
-                    self.tally.mappings += self.recipe.preview(window.identified)
-                    self._count_identified(window)
-                else:
-                    await self._flush(window)
+    async def _work_through(
+        self,
+        entities: Sequence[Entity],
+        total: int,
+        operation_id: str,
+        emitter: ProgressEmitter,
+    ) -> None:
+        """Look up one window of entities, then write it."""
+        window = _Window[Entity, Lookup]()
+        for entity in await self._prepare(entities):
+            self.tally.processed += 1
+            await self._look_up(entity, window)
+            await emitter.emit_progress(
+                create_progress_event(
+                    operation_id,
+                    current=self.tally.processed,
+                    total=total,
+                    message=f"Looked up {self.recipe.label(entity)}",
+                )
+            )
+
+        if self.dry_run:
+            self.tally.mappings += self.recipe.preview(window.identified)
+            self._count_identified(window)
+        else:
+            await self._flush(window)
+
+    def _is_outage(self) -> bool:
+        """Whether MusicBrainz was asked about the batch and never answered.
+
+        Single 503s are normal, so one answer is enough to go on.
+        """
+        return self._unanswered and not self._answered
 
     async def _look_up(self, entity: Entity, window: _Window[Entity, Lookup]) -> None:
         """Add one entity's answer to the window.
@@ -353,18 +414,24 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         try:
             found = await self._identify(entity)
         except Exception as error:
+            is_unanswered = isinstance(error, ServiceUnavailableError)
             logger.warning(
                 "Enrichment lookup failed",
                 kind=self.recipe.kind,
                 name=self.recipe.label(entity),
                 entity_id=str(entity.id),
-                exc_info=True,
+                error=str(error),
+                # The stack says nothing about an outage, and there can be many.
+                exc_info=not is_unanswered,
             )
             self._record_issue(
                 self.recipe.label(entity), f"{type(error).__name__}: {error}"
             )
-            if isinstance(error, ServiceUnavailableError):
+            if is_unanswered:
                 window.unanswered.add(entity.id)
+                self._unanswered = True
+            else:
+                self._answered = True
         if found is None:
             self.tally.unresolved += 1
             window.unresolved.append(entity.id)
@@ -397,11 +464,16 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
         """
         if anchor := self.recipe.mbid_of(entity):
             lookup = await self.recipe.lookup(anchor)
+            self._answered = True
             if lookup is None:
                 return None
             return Identified(entity, lookup, self.recipe.anchor_evidence())
 
-        chosen = self._choose_hit(entity, await self.recipe.search(entity))
+        hits = await self.recipe.search(entity)
+        if hits is None:
+            return None
+        self._answered = True
+        chosen = self._choose_hit(entity, hits)
         if chosen is None:
             return None
         hit, evidence = chosen
@@ -609,8 +681,26 @@ class _Run[Entity: CanonicalEntity, Lookup: MusicBrainzRecord, Record]:
             f"{self.recipe.label(holder)} — mapping left as is"
         )
 
-    def _record_issue(self, subject: str, reason: str) -> None:
-        self.tally.issues.append({self.recipe.kind: subject, "reason": reason[:300]})
+    def _record_issue(self, subject: str, reason: str, *, first: bool = False) -> None:
+        """Count a failure, and keep it if it is one of the first."""
+        tally = self.tally
+        tally.errors += 1
+        tally.issues.insert(
+            0 if first else len(tally.issues),
+            {self.recipe.kind: subject, "reason": reason[:300]},
+        )
+        del tally.issues[_MAX_ISSUES:]
+
+    def _record_outage(self, asked: int) -> None:
+        """Report why the run ended early, ahead of the entities it lost."""
+        kind = self.recipe.kind
+        logger.error("Enrichment stopped: MusicBrainz does not answer", kind=kind)
+        self._record_issue(
+            f"{asked} {kind}s",
+            "MusicBrainz answered for none of them, so the run stopped early. "
+            "Run it again later to continue.",
+            first=True,
+        )
 
 
 def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> OperationResult:
@@ -645,11 +735,9 @@ def _build_result(kind: EntityKind, tally: _Tally, *, dry_run: bool) -> Operatio
         )
     if tally.joined:
         metrics.add("joined", tally.joined, f"Joined to Another {noun}", significance=6)
-    if tally.issues:
-        kept: list[JsonValue] = [dict(issue) for issue in tally.issues[:_MAX_ISSUES]]
-        metrics.add("errors", len(tally.issues), "Errors", significance=7)
+    if tally.errors:
+        kept: list[JsonValue] = [dict(issue) for issue in tally.issues]
+        metrics.add("errors", tally.errors, "Errors", significance=7)
         result.metadata[RESOLUTION_FAILURES_KEY] = kept
-        result.metadata[RESOLUTION_FAILURES_TRUNCATED_KEY] = len(tally.issues) - len(
-            kept
-        )
+        result.metadata[RESOLUTION_FAILURES_TRUNCATED_KEY] = tally.errors - len(kept)
     return result

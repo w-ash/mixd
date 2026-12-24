@@ -644,6 +644,20 @@ class TestEnrichmentQueue:
         )
         return [album.title for album in due]
 
+    async def test_the_count_is_of_what_is_listed_and_a_read_can_leave_some_out(
+        self, library
+    ):
+        seen = await library.album("Seen")
+        await library.albums.mark_enriched([seen.id], user_id=library.user_id)
+        held = await library.album("Held")
+        await library.album("New")
+        soon = datetime.now(UTC) + timedelta(minutes=1)
+        count = library.albums.count_needing_enrichment
+
+        assert await count(user_id=library.user_id) == 2
+        assert await count(user_id=library.user_id, older_than=soon) == 3
+        assert await self._queue(library, excluding={held.id}, limit=1) == ["New"]
+
     async def test_a_new_album_goes_before_the_ones_a_run_has_seen(self, library):
         """Seen, but with no release group, no cover and an unlinked credit."""
         seen = await library.album("Seen")

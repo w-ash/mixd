@@ -43,6 +43,10 @@ class _SSESentinel:
 
 SSE_SENTINEL: Final = _SSESentinel()
 
+# Unread frames after which a stream drops new counter ticks. A run can last for
+# days with no page open to read its stream, and it ticks every few seconds.
+_MAX_UNREAD_FRAMES: Final = 1000
+
 # The three payloads that only ever reach a client through an ancestor's stream,
 # so ``_fan_out`` can stamp the routing ids onto any of them.
 type _AncestorRoutedEvent = (
@@ -338,6 +342,9 @@ class SSEProgressSubscriber:
 
     async def on_progress_event(self, event: ProgressEvent) -> None:
         metadata = event.metadata or {}
+        outcome = _as_outcome(metadata.get("outcome"))
+        # The next tick replaces this one, unless it states an item's outcome.
+        is_tick = outcome is None
 
         own_queue = await self._registry.get_queue(event.operation_id)
         if own_queue is not None:
@@ -355,6 +362,7 @@ class SSEProgressSubscriber:
                     items_per_second=_as_float(metadata.get("items_per_second")),
                     eta_seconds=_as_float(metadata.get("eta_seconds")),
                 ),
+                is_tick=is_tick,
             )
 
         await self._fan_out(
@@ -368,7 +376,7 @@ class SSEProgressSubscriber:
                 status=event.status.value,
                 completion_percentage=event.completion_percentage,
                 phase=_as_str(metadata.get("phase")),
-                outcome=_as_outcome(metadata.get("outcome")),
+                outcome=outcome,
                 resolved=_as_int(metadata.get("resolved")),
                 unresolved=_as_int(metadata.get("unresolved")),
                 canonical_playlist_id=_as_str(metadata.get("canonical_playlist_id")),
@@ -378,6 +386,7 @@ class SSEProgressSubscriber:
                 playlist_name=_as_str(metadata.get("playlist_name")),
                 error_message=_as_str(metadata.get("error_message")),
             ),
+            is_tick=is_tick,
         )
 
     async def on_operation_completed(
@@ -403,7 +412,12 @@ class SSEProgressSubscriber:
         await self._registry.forget_parent(operation_id)
 
     async def _fan_out(
-        self, operation_id: str, event_type: str, payload: _AncestorRoutedEvent
+        self,
+        operation_id: str,
+        event_type: str,
+        payload: _AncestorRoutedEvent,
+        *,
+        is_tick: bool = False,
     ) -> None:
         """Deliver one event to every registered ancestor stream."""
         for target in await self._registry.ancestor_streams(operation_id):
@@ -421,6 +435,7 @@ class SSEProgressSubscriber:
                         "item_operation_id": target.item_operation_id,
                     }
                 ),
+                is_tick=is_tick,
             )
 
     async def _put(
@@ -429,7 +444,11 @@ class SSEProgressSubscriber:
         stream_operation_id: str,
         event_type: str,
         payload: BaseModel,
+        *,
+        is_tick: bool = False,
     ) -> None:
+        if is_tick and queue.qsize() >= _MAX_UNREAD_FRAMES:
+            return
         event_id = await self._registry.next_event_id(stream_operation_id)
         await queue.put(sse_frame(event_id, event_type, payload))
 

@@ -24,12 +24,12 @@ _LIST = "src.application.use_cases.list_albums.run_list_albums"
 _DETAIL = "src.application.use_cases.get_album_detail.run_get_album_detail"
 
 
-def test_enrich_help_says_how_many_albums_one_run_takes() -> None:
+def test_enrich_help_says_that_one_run_takes_every_album_due() -> None:
     result = CliRunner().invoke(
         app, ["albums", "enrich", "--help"], env={"COLUMNS": "200"}
     )
 
-    assert "default: 500" in result.output
+    assert "default: all that are due" in result.output
 
 
 def test_enrich_forwards_its_selectors_and_says_a_dry_run_wrote_nothing() -> None:

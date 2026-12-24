@@ -17,7 +17,7 @@ otherwise identical, so paging, cursors and the NULL tail all behave as they do
 for a stored column.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
@@ -144,12 +144,20 @@ class ArtistRepositoryProtocol(Protocol):
         user_id: str,
         older_than: datetime | None = None,
         limit: int = 100,
+        excluding: Collection[UUID] = (),
     ) -> Awaitable[list[Artist]]:
         """Artists with no MBID, or whose identity is older than ``older_than``.
 
         Ordered oldest-first so a trickle-scheduled enrichment pass always
-        takes the least recently touched rows.
+        takes the least recently touched rows. Leaves out the ones that
+        ``excluding`` names.
         """
+        ...
+
+    def count_needing_enrichment(
+        self, *, user_id: str, older_than: datetime | None = None
+    ) -> Awaitable[int]:
+        """Count the artists that :meth:`list_needing_enrichment` has to list."""
         ...
 
     def set_identity(

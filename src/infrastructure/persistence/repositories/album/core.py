@@ -111,6 +111,12 @@ def _track_counts_subquery(user_id: str) -> Subquery:
     )
 
 
+def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
+    """Enriched by no run, or by none since ``older_than``."""
+    due = DBAlbum.enriched_at.is_(None)
+    return due if older_than is None else or_(due, DBAlbum.enriched_at < older_than)
+
+
 def _evidenced_artists(
     user_id: str, album_ids: Sequence[UUID] | None = None
 ) -> Subquery:
@@ -484,14 +490,23 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         user_id: str,
         older_than: datetime | None = None,
         limit: int = 100,
+        excluding: Collection[UUID] = (),
     ) -> list[Album]:
         """Albums no run has enriched, or none has since ``older_than``."""
-        due: ColumnElement[bool] = DBAlbum.enriched_at.is_(None)
-        if older_than is not None:
-            due = or_(due, DBAlbum.enriched_at < older_than)
         return await self._least_recently_touched(
-            due, DBAlbum.enriched_at.asc().nulls_first(), user_id=user_id, limit=limit
+            _due_for_enrichment(older_than),
+            DBAlbum.enriched_at.asc().nulls_first(),
+            user_id=user_id,
+            limit=limit,
+            excluding=excluding,
         )
+
+    @db_operation("count_needing_enrichment")
+    async def count_needing_enrichment(
+        self, *, user_id: str, older_than: datetime | None = None
+    ) -> int:
+        """Count what :meth:`list_needing_enrichment` would list without a limit."""
+        return await self._count_due(_due_for_enrichment(older_than), user_id=user_id)
 
     # ── listing ──────────────────────────────────────────────────────
 

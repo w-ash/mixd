@@ -78,9 +78,9 @@ def stub_background_launches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     drain sets the real function back through the same ``monkeypatch`` — see
     ``_drain_import_queues_for_real`` in ``test_imports.py``.
 
-    Restores the shared operation slots on exit. The stub drops the background
-    tasks that release them, so a claim made during the test otherwise counts
-    against the 429 cap for every later test on the worker.
+    Restores the shared operation slots, and forgets the enrichment runs, on
+    exit. The stub drops the background tasks that release them, so a claim made
+    during the test otherwise holds for every later test on the worker.
     """
     slots_before = set(_sse_operations_mod._active_operations)
     for module in (
@@ -92,6 +92,7 @@ def stub_background_launches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         monkeypatch.setattr(module, "launch_background", _noop_launch)
     yield
     _sse_operations_mod._active_operations.intersection_update(slots_before)
+    _sse_operations_mod._interruptible_runs.clear()
 
 
 @pytest.fixture

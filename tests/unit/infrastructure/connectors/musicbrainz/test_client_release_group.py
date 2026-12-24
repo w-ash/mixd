@@ -1,5 +1,7 @@
 """Release groups on the MusicBrainz client, against trimmed live responses.
 
+Also what each of its identity calls makes of a fault.
+
 ``fixtures/`` holds real answers from 2026-12-22, cut to a few entries.
 """
 
@@ -206,8 +208,10 @@ type Ask = Callable[[MusicBrainzAPIClient], Awaitable[object]]
         (lambda client: client.search_release_group("Swim", "Caribou"), []),
         (lambda client: client.get_release_group(NEVERMIND_MBID), None),
         (lambda client: client.get_release(NEVERMIND_MBID), None),
+        (lambda client: client.search_artist("Caribou"), []),
+        (lambda client: client.get_artist(NEVERMIND_MBID), None),
     ],
-    ids=["search", "release-group", "release"],
+    ids=["search", "release-group", "release", "artist-search", "artist"],
 )
 class TestFaults:
     """No match, an outage, and a refused question are three different answers."""

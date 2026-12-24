@@ -917,3 +917,73 @@ class TestLaunchSseOperationThreadsResult:
             "connector_name": "spotify",
             "sync_direction": "pull",
         }
+
+
+async def _start_run(**_kwargs: object) -> UUID:
+    return uuid4()
+
+
+class TestInterruptibleRuns:
+    """An enrichment lasts for days, so it must not be doubled or keep imports out."""
+
+    async def test_a_second_start_attaches_to_the_run_in_progress(
+        self, captured_finalize
+    ):
+        background: list[Callable[[], Awaitable[None]]] = []
+
+        async def _enrich(_emitter: OperationBoundEmitter) -> object:
+            return OperationResult(operation_name="Album Enrichment")
+
+        async def _start(user_id: str) -> str:
+            started = await sse_operations.launch_sse_operation(
+                user_id=user_id,
+                operation_type="album_enrichment",
+                coro_factory=_enrich,
+            )
+            return started.operation_id
+
+        with (
+            patch.object(sse_operations, "start_run", new=_start_run),
+            patch.object(
+                sse_operations,
+                "launch_background",
+                new=lambda _name, factory: background.append(factory),
+            ),
+        ):
+            first = await _start("u1")
+            assert await _start("u1") == first
+            theirs = await _start("u2")
+            assert theirs != first
+            for run in background:
+                await run()
+            # Both have ended, so this is a new run.
+            assert await _start("u1") not in {first, theirs}
+            await background[-1]()
+
+        assert len(background) == 3
+
+    async def test_it_leaves_the_slots_to_the_imports(self, captured_finalize):
+        slots: list[set[str]] = []
+        background: list[Callable[[], Awaitable[None]]] = []
+
+        async def _enrich(_emitter: OperationBoundEmitter) -> object:
+            slots.append(set(sse_operations._active_operations))
+            return OperationResult(operation_name="Artist Enrichment")
+
+        with (
+            patch.object(sse_operations, "start_run", new=_start_run),
+            patch.object(
+                sse_operations,
+                "launch_background",
+                new=lambda _name, factory: background.append(factory),
+            ),
+        ):
+            started = await sse_operations.launch_sse_operation(
+                user_id="u1",
+                operation_type="artist_enrichment",
+                coro_factory=_enrich,
+            )
+            await background[0]()
+
+        (held,) = slots
+        assert started.operation_id not in held

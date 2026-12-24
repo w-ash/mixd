@@ -185,11 +185,10 @@ class MusicBrainzAPIClient(BaseAPIClient):
     ) -> list[MusicBrainzArtist]:
         """Search for artists by name, ranked by MusicBrainz relevance.
 
-        Returns an empty list when the search finds nothing or the request
-        fails after retries — a caller cannot act on the difference, and an
-        artist is never minted from a name search alone.
+        Empty when nothing matches. A hit is a candidate only: an artist is
+        never minted from a name search alone.
         """
-        results = await self._api_call(
+        results = await self._answered(
             "musicbrainz_search_artist",
             self._search_artist_impl,
             name,
@@ -216,7 +215,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     async def get_artist(self, mbid: str) -> MusicBrainzArtist | None:
         """Get one artist by MBID with its aliases and external URL relations."""
-        return await self._api_call(
+        return await self._answered(
             "musicbrainz_get_artist",
             self._get_artist_impl,
             mbid,

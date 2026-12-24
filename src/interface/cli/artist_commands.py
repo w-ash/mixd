@@ -5,7 +5,6 @@ from typing import Annotated
 from rich.table import Table
 import typer
 
-from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.application.use_cases.enrich_artists import EnrichArtistsResult
 from src.application.use_cases.mint_artists import MintArtistsResult
 from src.domain.entities.progress import ProgressEmitter
@@ -191,8 +190,7 @@ def enrich_artists(
             "--limit",
             "-n",
             min=1,
-            help=f"Artists to process in one run "
-            f"(default: {DEFAULT_ENRICHMENT_LIMIT}). Run again for the next ones",
+            help="Artists to process in this run (default: all that are due)",
         ),
     ] = None,
     refresh_older_than_days: Annotated[
@@ -207,7 +205,12 @@ def enrich_artists(
         bool, typer.Option("--dry-run", help="Report what would change, write nothing")
     ] = False,
 ) -> None:
-    """Resolve artist identity against MusicBrainz."""
+    """Resolve artist identity against MusicBrainz.
+
+    One run works through every artist that is due, which can take many hours
+    for a large library. It saves as it goes. Run it again to continue one that
+    was interrupted.
+    """
 
     async def _enrich(emitter: ProgressEmitter) -> EnrichArtistsResult:
         from src.application.use_cases.enrich_artists import run_enrich_artists

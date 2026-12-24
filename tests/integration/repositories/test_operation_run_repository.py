@@ -15,6 +15,8 @@ from uuid import uuid7
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.application.services.operation_run_reaper import count_running_runs
+from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.operation_run import (
     OperationRunRepository,
 )
@@ -537,3 +539,31 @@ class TestCountRunningStartedBefore:
         await repo.create(make_operation_run(user_id=TEST_USER_ID, started_at=cutoff))
 
         assert await repo.count_running_started_before(cutoff) == 0
+
+
+class TestBusyGate:
+    @pytest.mark.owner_role(RUNS_AS_OWNER)
+    async def test_a_running_enrichment_blocks_no_deploy_and_an_import_does(
+        self, db_session: AsyncSession
+    ) -> None:
+        """An enrichment lasts for days, and the next run continues it."""
+        repo = OperationRunRepository(db_session)
+        now = datetime.now(UTC)
+        for operation_type, hours in (
+            ("album_enrichment", 1),
+            ("artist_enrichment", 1),
+            ("album_enrichment", 30),
+            ("import_lastfm_history", 1),
+            ("import_spotify_history", 30),
+        ):
+            await repo.create(
+                make_operation_run(
+                    user_id=TEST_USER_ID,
+                    operation_type=operation_type,
+                    started_at=now - timedelta(hours=hours),
+                )
+            )
+
+        counts = await count_running_runs(get_unit_of_work(db_session))
+
+        assert (counts.live, counts.stale) == (1, 1)

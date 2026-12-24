@@ -42,7 +42,7 @@ export interface UseSSEConnectionOptions {
   onStreamEnd?: () => void;
   /** Backoff before the resume attempt. Defaults to {@link SSE_RESUME_DELAY_MS}. */
   resumeDelayMs?: number;
-  /** Resume attempts after a drop. Defaults to {@link SSE_MAX_RESUME_ATTEMPTS} (one). */
+  /** Resume attempts in a row that deliver nothing. Defaults to {@link SSE_MAX_RESUME_ATTEMPTS} (one). */
   maxResumeAttempts?: number;
 }
 
@@ -195,6 +195,8 @@ export function useSSEConnection(
           for await (const event of events) {
             if (ctrl.signal.aborted) return;
             if (event.id) lastEventIdRef.current = event.id;
+            // The stream works again. A run of many hours can drop many times.
+            attempt = 0;
             // Bump freshness for every frame, including server keepalive
             // comments (which arrive as `event: ""` with empty data).
             // Done before the data guard so keepalives reset the watchdog.

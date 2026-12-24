@@ -945,7 +945,7 @@ POST   /artists/enrich
 ```
 - **Use case**: `EnrichArtistsUseCase` via `run_enrich_artists`, `operation_type="artist_enrichment"`
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: Resolves artist identity against MusicBrainz. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
+- **Note**: Resolves artist identity against MusicBrainz. One run works through every artist that is due unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 25 artists, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 artists. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
 
 ```
 POST   /artists/mint
@@ -991,7 +991,7 @@ POST   /albums/enrich
 ```
 - **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run takes 500 albums unless `limit` says otherwise, never-enriched first; run it again for the next ones. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run works through every album that is due, never-enriched first, unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 20 albums, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 albums. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ---
 

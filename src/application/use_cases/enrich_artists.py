@@ -7,7 +7,8 @@ recipe: which artists are due, when a hit agrees, and what a window writes.
 The run is resumable by design: the artist's own ``updated_at`` is the marker,
 moved whether the lookup identified the artist or not, and the candidate query
 always hands back the least recently touched rows. A run that is interrupted,
-capped by ``limit`` or killed resumes by simply being run again.
+capped by ``limit`` or killed resumes by simply being run again. An artist that
+MusicBrainz did not answer for is not marked, so it keeps its place in the queue.
 
 One MusicBrainz response pays for four services. Its ``url-rels`` carry the
 artist's Spotify, Discogs, Apple and Tidal ids, so a single lookup seeds
@@ -25,7 +26,7 @@ canonical artists may share an MBID — it is a reference, not a key, and both
 keep the identity and the aliases — but only the first may map it.
 """
 
-from collections.abc import Awaitable, Sequence, Set as AbstractSet
+from collections.abc import Awaitable, Collection, Sequence, Set as AbstractSet
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 from uuid import UUID
@@ -68,7 +69,7 @@ from src.domain.repositories.uow import UnitOfWorkProtocol
 
 @define(frozen=True, slots=True)
 class EnrichArtistsCommand:
-    """Selectors for one artist-enrichment pass."""
+    """Selectors for one artist-enrichment pass. No ``limit`` means all that is due."""
 
     user_id: str
     limit: int | None = None
@@ -142,11 +143,24 @@ class _ArtistRecipe:
     # Aliases cached.
     filled: int = 0
 
+    def count_due(self, *, user_id: str, older_than: datetime) -> Awaitable[int]:
+        return self.artists.count_needing_enrichment(
+            user_id=user_id, older_than=older_than
+        )
+
     def candidates(
-        self, *, user_id: str, older_than: datetime, limit: int
+        self,
+        *,
+        user_id: str,
+        older_than: datetime,
+        limit: int,
+        excluding: Collection[UUID],
     ) -> Awaitable[Sequence[Artist]]:
         return self.artists.list_needing_enrichment(
-            user_id=user_id, older_than=older_than, limit=limit
+            user_id=user_id,
+            older_than=older_than,
+            limit=limit,
+            excluding=excluding,
         )
 
     def label(self, entity: Artist) -> str:
@@ -250,8 +264,9 @@ class _ArtistRecipe:
         unanswered: AbstractSet[UUID],
         user_id: str,
     ) -> None:
-        del unanswered
-        _ = await self.artists.touch(entity_ids, user_id=user_id)
+        _ = await self.artists.touch(
+            [i for i in entity_ids if i not in unanswered], user_id=user_id
+        )
 
     async def _write_aliases(
         self,

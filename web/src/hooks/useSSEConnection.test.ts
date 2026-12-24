@@ -342,6 +342,37 @@ describe("useSSEConnection", () => {
       expect(result.current.error).toBeNull();
     });
 
+    it("resumes after every drop of a stream that still delivers", async () => {
+      // A run of many hours outlives many connections.
+      for (const id of ["evt_1", "evt_2", "evt_3"]) {
+        vi.mocked(connectToSSE).mockImplementationOnce(async () =>
+          (async function* () {
+            yield { event: "progress", data: "{}", id };
+            throw new Error("network error");
+          })(),
+        );
+      }
+      vi.mocked(connectToSSE).mockImplementationOnce(async () =>
+        (async function* () {
+          yield { event: "complete", data: "{}", id: "evt_4" };
+        })(),
+      );
+
+      const { result } = renderHook(
+        () => useSSEConnection("op-long", { ...noopOptions, resumeDelayMs: 0 }),
+        { wrapper: createWrapper() },
+      );
+
+      await waitFor(() => {
+        expect(result.current.state.kind).toBe("closed-done");
+      });
+      expect(connectToSSE).toHaveBeenLastCalledWith(
+        "/api/v1/operations/op-long/progress",
+        expect.any(AbortSignal),
+        { lastEventId: "evt_3" },
+      );
+    });
+
     it("passes through the resuming state before the retry", async () => {
       vi.mocked(connectToSSE)
         .mockRejectedValueOnce(new Error("network error"))

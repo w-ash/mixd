@@ -494,6 +494,18 @@ class TestEnrichmentQueue:
 
         assert [a.id for a in widened] == [anchored.id]
 
+    async def test_a_run_can_leave_out_what_it_has_seen(self, db_session):
+        """An artist with no MBID stays due, however often a run touches it."""
+        repo = get_unit_of_work(db_session).get_artist_repository()
+        user_id = TEST_USER_ID
+        seen, waiting = await _save_artists(repo, user_id, "Seen", "Waiting")
+        await repo.touch([seen.id], user_id=user_id)
+
+        due = await repo.list_needing_enrichment(user_id=user_id, excluding={seen.id})
+
+        assert [a.id for a in due] == [waiting.id]
+        assert await repo.count_needing_enrichment(user_id=user_id) == 2
+
     async def test_touch_sends_an_artist_to_the_back_of_the_queue(self, db_session):
         """Touch is the "seen, nothing found" mark: the next run tries others first."""
         repo = get_unit_of_work(db_session).get_artist_repository()

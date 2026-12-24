@@ -71,7 +71,11 @@ class ArtistLookup:
 
 
 class ArtistEnrichmentProviderProtocol(Protocol):
-    """Port for a source of artist aliases and external identifiers."""
+    """Port for a source of artist aliases and external identifiers.
+
+    Each call raises :class:`~src.domain.exceptions.ServiceUnavailableError` on
+    an outage, which is never "no such artist".
+    """
 
     async def search_artist(self, name: str) -> list[ArtistLookup]:
         """Candidate artists for a name, best first. Empty when none match."""

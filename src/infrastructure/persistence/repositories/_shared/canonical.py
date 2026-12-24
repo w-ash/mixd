@@ -14,13 +14,23 @@ Every query names ``user_id`` in its WHERE clause: repository scoping is the
 tenant isolation, and RLS is only its backstop.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
 from attrs import define
-from sqlalchemy import ColumnElement, Select, Subquery, delete, func, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Subquery,
+    and_,
+    delete,
+    func,
+    not_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.repositories.keyset import KeysetSort
@@ -29,6 +39,7 @@ from src.infrastructure.persistence.database.models.base import BaseEntity
 from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingColumns,
 )
+from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -120,11 +131,15 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         *after: ColumnElement[datetime | None],
         user_id: str,
         limit: int,
+        excluding: Collection[UUID],
     ) -> list[M]:
         """The user's entities that match ``due``, oldest ``updated_at`` first.
 
         ``after`` are the columns that decide before ``updated_at`` does.
         """
+        if excluding:
+            entity_id = self.model_class.id
+            due = and_(due, not_(in_batch([entity_id], [(i,) for i in excluding])))
         rows = await self._execute_query(
             self
             .with_default_relationships(self.select())
@@ -135,6 +150,13 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             .limit(limit)
         )
         return [await self.mapper.to_domain(row) for row in rows]
+
+    async def _count_due(self, due: ColumnElement[bool], *, user_id: str) -> int:
+        """How many of the user's entities match ``due``."""
+        counted = await self.session.execute(
+            self.count([self.user_id_col == user_id, due])
+        )
+        return counted.scalar_one()
 
     async def _count_tracks(
         self, entity_ids: Sequence[UUID], *, user_id: str

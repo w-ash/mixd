@@ -232,6 +232,39 @@ class TestSSEProgressSubscriber:
         ids = [e["id"] for e in events]
         assert ids == ["evt_1", "evt_2", "evt_3", "evt_4"]  # started + 3 progress
 
+    async def test_an_unread_stream_stops_growing_but_keeps_its_ends(self):
+        """A run can last for days with no page open to read its stream."""
+        registry = SSEOperationRegistry()
+        queue = await registry.register("op-1")
+        subscriber = SSEProgressSubscriber(registry)
+        operation = ProgressOperation(operation_id="op-1", description="Enrich")
+
+        await subscriber.on_operation_started(operation)
+        for current in range(1, 1500):
+            await subscriber.on_progress_event(
+                create_progress_event("op-1", current=current, total=1500)
+            )
+        child = ProgressOperation(
+            operation_id="op-2",
+            description="Playlist",
+            metadata={"parent_operation_id": "op-1"},
+        )
+        await subscriber.on_operation_started(child)
+        for outcome in ({}, {"outcome": "succeeded"}):
+            await subscriber.on_progress_event(
+                create_progress_event("op-2", current=1, total=1, **outcome)
+            )
+
+        frames = [queue.get_nowait() for _ in range(queue.qsize())]
+        assert [frame["event"] for frame in frames] == [
+            "started",
+            *["progress"] * 999,
+            "sub_operation_started",
+            "sub_progress",
+        ]
+        # Nothing states an item's outcome again, so that one is never dropped.
+        assert frames[-1]["data"]["outcome"] == "succeeded"
+
 
 # ---------------------------------------------------------------------------
 # SSEProgressSubscriber — Sub-operation routing

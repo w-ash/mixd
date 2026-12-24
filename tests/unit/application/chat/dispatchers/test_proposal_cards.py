@@ -319,11 +319,10 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
         "Look up 1 album on MusicBrainz",
         "Look up albums",
     ),
-    # A run without a limit stops at its default, so "every album" is untrue.
     (
         "enrich_albums",
         {},
-        "Look up the next 500 albums on MusicBrainz",
+        "Look up all albums due for it on MusicBrainz",
         "Look up albums",
     ),
     ("mint_artists", {}, "Create artists from every track", "Create artists"),

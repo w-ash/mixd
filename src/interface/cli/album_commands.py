@@ -6,7 +6,6 @@ from rich.markup import escape
 from rich.table import Table
 import typer
 
-from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.application.use_cases.enrich_albums import EnrichAlbumsResult
 from src.domain.entities.album import Album
 from src.domain.entities.progress import ProgressEmitter
@@ -168,8 +167,7 @@ def enrich_albums(
             "--limit",
             "-n",
             min=1,
-            help=f"Albums to process in one run "
-            f"(default: {DEFAULT_ENRICHMENT_LIMIT}). Run again for the next ones",
+            help="Albums to process in this run (default: all that are due)",
         ),
     ] = None,
     refresh_older_than_days: Annotated[
@@ -184,7 +182,12 @@ def enrich_albums(
         bool, typer.Option("--dry-run", help="Report what would change, write nothing")
     ] = False,
 ) -> None:
-    """Identify albums on MusicBrainz, and fill in covers and track positions."""
+    """Identify albums on MusicBrainz, and fill in covers and track positions.
+
+    One run works through every album that is due, which can take many hours for
+    a large library. It saves as it goes. Run it again to continue one that was
+    interrupted.
+    """
 
     async def _enrich(emitter: ProgressEmitter) -> EnrichAlbumsResult:
         from src.application.use_cases.enrich_albums import run_enrich_albums

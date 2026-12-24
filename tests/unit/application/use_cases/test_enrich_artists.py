@@ -7,7 +7,7 @@ mappings, how the run commits, and what a provider fault or a dry run does.
 """
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from itertools import groupby
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid7
@@ -19,6 +19,9 @@ from src.application.use_cases.enrich_artists import (
     EnrichArtistsUseCase,
 )
 from src.domain.entities.artist import Artist, ConnectorArtist
+from src.domain.entities.operations import OperationResult
+from src.domain.entities.progress import NullProgressEmitter
+from src.domain.exceptions import ServiceUnavailableError
 from src.domain.matching.artist_enrichment import (
     ArtistAliasRecord,
     ArtistLookup,
@@ -350,10 +353,7 @@ class TestCachedRows:
 class TestBatching:
     async def test_the_run_commits_every_twenty_five_artists(self):
         artists = [make_artist(name=f"Artist {i}", id=uuid7()) for i in range(60)]
-        uow, _, _, connector_repo, _ = build([artists[0]], hits=[])
-        uow.get_artist_repository.return_value.list_needing_enrichment.return_value = (
-            artists
-        )
+        uow, _, _, connector_repo, _ = build(artists, hits=[])
 
         _ = await EnrichArtistsUseCase().execute(command(), uow)
 
@@ -371,6 +371,132 @@ class TestBatching:
         assert not result.result.is_failure
         provider.search_artist.assert_not_awaited()
         connector_repo.claim_mappings.assert_not_awaited()
+
+
+class Deadlock(Exception):
+    sqlstate = "40P01"
+
+
+class _Library:
+    """A user's unidentified artists, and one run over them.
+
+    The queue answers as the table does: a touched artist goes to the back, and
+    is still due, because it has no MBID.
+    """
+
+    def __init__(self, count: int) -> None:
+        self.names = [f"Artist {number}" for number in range(count)]
+        self._due = {
+            artist.id: artist
+            for artist in (make_artist(name=name, id=uuid7()) for name in self.names)
+        }
+        self.uow, self.provider, self.repo, _, _ = build([], hits=[])
+        self.repo.count_needing_enrichment.return_value = count
+        self.repo.list_needing_enrichment.side_effect = self._list
+        self.repo.touch.side_effect = self._touch
+        self.emitter = AsyncMock(spec=NullProgressEmitter)
+        self.emitter.start_operation.return_value = "op-1"
+
+    async def _list(self, *, limit: int, excluding: Collection[UUID], **_) -> list:
+        due = [a for a in self._due.values() if a.id not in excluding]
+        return due[:limit]
+
+    async def _touch(self, artist_ids: Sequence[UUID], *, user_id: str) -> int:
+        for artist_id in artist_ids:
+            self._due[artist_id] = self._due.pop(artist_id)
+        return len(artist_ids)
+
+    async def enrich(self, **overrides) -> OperationResult:
+        ran = await EnrichArtistsUseCase().execute(
+            command(**overrides), self.uow, self.emitter
+        )
+        return ran.result
+
+    @property
+    def searched(self) -> list[str]:
+        return [call.args[0] for call in self.provider.search_artist.await_args_list]
+
+
+class TestWholeLibrary:
+    """One run works through everything that is due, and always ends."""
+
+    async def test_a_run_goes_on_past_one_batch(self):
+        library = _Library(1100)
+
+        result = await library.enrich()
+
+        assert library.searched == library.names
+        assert result.summary_metrics.get("artists_processed") == 1100
+        assert not result.is_failure
+
+    async def test_progress_counts_toward_the_whole_library(self):
+        library = _Library(510)
+
+        _ = await library.enrich()
+
+        (operation,) = library.emitter.start_operation.await_args.args
+        assert operation.total_items == 510
+        events = [c.args[0] for c in library.emitter.emit_progress.await_args_list]
+        assert [(e.current, e.total) for e in events] == [
+            (number, 510) for number in range(1, 511)
+        ]
+
+    async def test_a_limit_caps_the_run(self):
+        library = _Library(1100)
+
+        result = await library.enrich(limit=510)
+
+        assert library.searched == library.names[:510]
+        assert result.summary_metrics.get("artists_processed") == 510
+
+    async def test_contention_leaves_windows_due_and_the_run_still_ends(self):
+        library = _Library(600)
+        library.repo.lock.side_effect = Deadlock
+
+        _ = await library.enrich()
+
+        assert library.searched == library.names
+        library.repo.touch.assert_not_awaited()
+
+    async def test_a_dry_run_sees_every_artist_once(self):
+        library = _Library(600)
+
+        _ = await library.enrich(dry_run=True)
+
+        assert library.searched == library.names
+        library.repo.touch.assert_not_awaited()
+
+    async def test_an_outage_ends_the_run_and_is_the_first_issue(self):
+        library = _Library(1100)
+        library.provider.search_artist.side_effect = ServiceUnavailableError
+
+        result = await library.enrich()
+
+        assert library.searched == library.names[:500]
+        first, *rest = result.resolution_failures
+        assert first["artist"] == "500 artists"
+        assert "stopped early" in str(first["reason"])
+        # The rest are the artists it lost. Those past fifty are only counted.
+        assert len(rest) == 49
+        assert result.summary_metrics.get("errors") == 501
+        # None is marked, so the next run asks about them first.
+        marked = [c.args[0] for c in library.repo.touch.await_args_list]
+        assert not any(marked)
+
+    async def test_one_answer_in_a_batch_is_no_outage(self):
+        """MusicBrainz answers a 503 now and then on a normal day."""
+        library = _Library(1100)
+
+        async def _busy(name: str) -> list[ArtistLookup]:
+            if name not in {"Artist 7", "Artist 507"}:
+                raise ServiceUnavailableError("HTTP 503")
+            return []
+
+        library.provider.search_artist.side_effect = _busy
+
+        _ = await library.enrich()
+
+        assert library.searched == library.names
 
 
 def spotify_rel(identifier: str) -> ArtistUrlRel:

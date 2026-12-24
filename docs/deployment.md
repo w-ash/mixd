@@ -200,7 +200,11 @@ fly tokens create deploy -x 999999h
 
 #### When a deploy is refused
 
-A deploy replaces the machine, which kills a running import. The deploy job therefore asks every 30 seconds, and goes ahead only when `/api/v1/health?busy=true` answers `busy: false` or Fly shows no running machine. A timeout or an error page counts as "not idle". After 30 minutes it refuses. The job's log shows each answer:
+A deploy replaces the machine, which kills a running import. The deploy job therefore asks every 30 seconds, and goes ahead only when `/api/v1/health?busy=true` answers `busy: false` or Fly shows no running machine. A timeout or an error page counts as "not idle". After 30 minutes it refuses.
+
+A running album or artist enrichment does not count as busy, because one can last for days. The deploy cuts it off, which loses at most the 25 entities in progress. Click **Enrich** again to continue it.
+
+The job's log shows each answer:
 
 - **`busy: true`**: wait for the import, or cancel it in the UI. With a `busy_probe_error`, the app cannot count its runs; see [Database roles](#database-roles).
 - **No answer**: the app hangs. While the job waits, run `fly machine list`, then `fly machine stop <id>`; the job goes ahead at its next check. This ends any import that is still running.

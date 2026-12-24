@@ -8,7 +8,11 @@ from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
-from src.domain.entities.operation_run import OperationRun, OperationStatus
+from src.domain.entities.operation_run import (
+    INTERRUPTIBLE_OPERATION_TYPES,
+    OperationRun,
+    OperationStatus,
+)
 from src.domain.entities.shared import JsonDict
 from src.domain.repositories.operation_run import OPERATION_RUN_SORT
 from src.infrastructure.persistence.database.models import DBOperationRun
@@ -225,7 +229,11 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
         stmt = (
             select(func.count())
             .select_from(self.model_class)
-            .where(self.model_class.status == "running", started_at_predicate)
+            .where(
+                self.model_class.status == "running",
+                started_at_predicate,
+                self.model_class.operation_type.notin_(INTERRUPTIBLE_OPERATION_TYPES),
+            )
         )
         result = await self.session.execute(stmt)
         return result.scalar_one()

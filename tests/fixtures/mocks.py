@@ -323,9 +323,7 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    repo.list_needing_enrichment.return_value = overrides.pop(
-        "list_needing_enrichment", []
-    )
+    _queue_for_enrichment(repo, overrides.pop("list_needing_enrichment", []))
     repo.count_tracks_by_artist.return_value = overrides.pop(
         "count_tracks_by_artist", {}
     )
@@ -334,6 +332,12 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
+
+
+def _queue_for_enrichment(repo: NonCallableMagicMock, due: Sequence) -> None:
+    """Answer one read of the enrichment queue, and its count."""
+    repo.list_needing_enrichment.return_value = due
+    repo.count_needing_enrichment.return_value = len(due)
 
 
 def _every_row_is_there(repo: NonCallableMagicMock) -> None:
@@ -386,9 +390,7 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    repo.list_needing_enrichment.return_value = overrides.pop(
-        "list_needing_enrichment", []
-    )
+    _queue_for_enrichment(repo, overrides.pop("list_needing_enrichment", []))
     repo.link_credit_artists.return_value = overrides.pop("link_credit_artists", 0)
     repo.set_track_albums.return_value = overrides.pop("set_track_albums", 0)
     _every_row_is_there(repo)

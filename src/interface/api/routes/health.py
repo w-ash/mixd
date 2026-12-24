@@ -75,7 +75,8 @@ async def _probe_busy() -> dict[str, bool | int | str]:
     moment. ``stale_running_operation_runs`` is reporting, not busyness: rows
     older than the reaper's 12h bound are excluded from ``busy`` as
     reaper-dead (see ``count_running_runs``), and the gate warns when it
-    passes with a nonzero stale count.
+    passes with a nonzero stale count. Enrichment runs are in neither count: a
+    restart may cut them off.
     """
     from src.application.services.operation_run_reaper import count_running_runs
     from src.application.system_runner import execute_system_use_case

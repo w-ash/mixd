@@ -50,7 +50,6 @@ from src.application.chat.dispatchers._targets import (
     quoted,
 )
 from src.application.chat.protocols import ToolContext
-from src.application.use_cases._shared.enrichment_run import DEFAULT_ENRICHMENT_LIMIT
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
@@ -402,8 +401,8 @@ def _enrich_input_schema(noun: str) -> JsonDict:
             "limit": {
                 "type": "integer",
                 "description": (
-                    f"Cap how many {noun}s one run processes (1-10000, default "
-                    f"{DEFAULT_ENRICHMENT_LIMIT}). A later run takes the next ones."
+                    f"Cap how many {noun}s this run processes (1-10000). Leave "
+                    "it out to process all that are due."
                 ),
             },
             "refresh_older_than_days": {
@@ -421,17 +420,12 @@ def _enrich_input_schema(noun: str) -> JsonDict:
 async def _propose_enrichment(
     noun: str, adds: str, tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    # 0 is the "not given" sentinel -> None, and the run applies its default.
+    # 0 is the "not given" sentinel -> None, which is every one that is due.
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=10000)
     refresh_days = opt_int(
         tool_input, "refresh_older_than_days", default=30, minimum=0, maximum=3650
     )
-    # A run without a cap takes the default number of the ones that are due.
-    scope = (
-        f"{limit:,} {noun}{plural(limit)}"
-        if limit
-        else f"the next {DEFAULT_ENRICHMENT_LIMIT:,} {noun}s"
-    )
+    scope = f"{limit:,} {noun}{plural(limit)}" if limit else f"all {noun}s due for it"
     operation = f"enrich_{noun}s"
     details: JsonDict = {
         "operation": operation,
@@ -601,8 +595,10 @@ SPECS: list[dict[str, object]] = [
         "description": (
             "Call this to resolve the user's artists against MusicBrainz — "
             "filling in MBIDs, alternate names and per-service links so artist "
-            "pages and cross-service matching work. Pass a limit to do a slice "
-            "first. It runs in the background with progress."
+            "pages and cross-service matching work. It runs in the background "
+            "with progress and works through every artist that is due, which can "
+            "take many hours. It saves as it goes, and a new run continues an "
+            "interrupted one. Pass a limit to do a slice first."
         ),
         "input_schema": _enrich_input_schema("artist"),
         "dispatch": handle_enrich_artists,
@@ -616,8 +612,10 @@ SPECS: list[dict[str, object]] = [
             "Call this to resolve the user's albums against MusicBrainz and "
             "complete them from Spotify — filling in release groups, album "
             "types, cover art and track order so album pages are complete. "
-            "Pass a limit to do a slice first. It runs in the background with "
-            "progress."
+            "It runs in the background with progress and works through every "
+            "album that is due, which can take many hours. It saves as it goes, "
+            "and a new run continues an interrupted one. Pass a limit to do a "
+            "slice first."
         ),
         "input_schema": _enrich_input_schema("album"),
         "dispatch": handle_enrich_albums,

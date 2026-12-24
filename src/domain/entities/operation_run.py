@@ -47,6 +47,13 @@ _RETRYABLE_OPERATION_TYPES: Final[frozenset[str]] = frozenset({
     "artist_minting",
 })
 
+# Operation types that a server restart may cut off. Such a run saves its work
+# in small steps and the next one continues it, so it does not block a deploy.
+INTERRUPTIBLE_OPERATION_TYPES: Final[frozenset[str]] = frozenset({
+    "album_enrichment",
+    "artist_enrichment",
+})
+
 
 def _empty_issues() -> list[JsonDict]:
     """Typed factory for the ``issues`` field default."""

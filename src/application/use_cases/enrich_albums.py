@@ -24,7 +24,8 @@ barcode, its tracks' positions, and links for its credits, identified or not.
 A Spotify fault costs only that.
 
 **Resume.** ``albums.enriched_at`` is the marker. A run sets it on every album
-it looked at, whatever it found, so each run takes the next albums in line. An
+it looked at, whatever it found, so a run that was cut off is continued by the
+next one. An
 album that MusicBrainz or Spotify did not answer for gets an earlier mark, which
 makes it due again a day later.
 
@@ -36,6 +37,7 @@ identity, and only the first maps it.
 
 from collections.abc import (
     Awaitable,
+    Collection,
     Iterator,
     Mapping,
     Sequence,
@@ -106,7 +108,7 @@ _RETRY_AFTER: Final = timedelta(days=1)
 
 @define(frozen=True, slots=True)
 class EnrichAlbumsCommand:
-    """Selectors for one album-enrichment pass."""
+    """Selectors for one album-enrichment pass. No ``limit`` means all that is due."""
 
     user_id: str
     limit: int | None = None
@@ -188,11 +190,11 @@ class _AlbumRecipe:
     editions_read: int = 0
     # Track positions filled.
     filled: int = 0
-    # The service albums each candidate is on, read with the candidates.
+    # The service albums each candidate is on, read with each batch of them.
     _editions: Mapping[UUID, Sequence[AlbumEdition]] = field(
         init=False, factory=dict[UUID, Sequence[AlbumEdition]]
     )
-    # The stored release that led to an album's release group.
+    # The stored release that led to an album's release group, for one batch.
     _releases: dict[UUID, Release] = field(init=False, factory=dict[UUID, Release])
     # What Spotify said about the window in progress, by album identifier.
     _payloads: Mapping[str, AlbumPayload] = field(
@@ -204,14 +206,23 @@ class _AlbumRecipe:
     _unfilled: AbstractSet[UUID] = field(init=False, default=frozenset[UUID]())
     _retry_mark: datetime | None = field(init=False, default=None)
 
+    def count_due(self, *, user_id: str, older_than: datetime) -> Awaitable[int]:
+        return self.albums.count_needing_enrichment(
+            user_id=user_id, older_than=older_than
+        )
+
     async def candidates(
-        self, *, user_id: str, older_than: datetime, limit: int
+        self,
+        *,
+        user_id: str,
+        older_than: datetime,
+        limit: int,
+        excluding: Collection[UUID],
     ) -> Sequence[Album]:
         due = await self.albums.list_needing_enrichment(
-            user_id=user_id,
-            older_than=older_than,
-            limit=limit,
+            user_id=user_id, older_than=older_than, limit=limit, excluding=excluding
         )
+        self._releases = {}
         # Never in the future, which would make the album due later, not sooner.
         self._retry_mark = min(older_than + _RETRY_AFTER, datetime.now(UTC))
         self._editions = await self.albums.find_editions(
@@ -225,11 +236,11 @@ class _AlbumRecipe:
     def mbid_of(self, entity: Album) -> str | None:
         return entity.release_group_mbid
 
-    async def search(self, entity: Album) -> Sequence[ReleaseGroup]:
+    async def search(self, entity: Album) -> Sequence[ReleaseGroup] | None:
         """The group of the release its tracks are on, else the search hits."""
         described = self._described(entity)
         if described.primary_artist is None:
-            return ()
+            return None
         if (stored := self._stored_release(entity)) is not None:
             release = await self.provider.lookup_release(stored)
             if release and agreeing_release_groups(described, [release.group]):

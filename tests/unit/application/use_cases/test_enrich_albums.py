@@ -408,6 +408,17 @@ class TestQueue:
         assert run.enriched == [not_on_spotify.id]
         assert [album_id for album_id, _ in run.retried] == [unfilled.id]
 
+    async def test_an_album_that_is_never_searched_does_not_hide_an_outage(self):
+        albums = [_album("Greatest Hits", None), *(_album() for _ in range(500))]
+        run = _Run(*albums)
+        run.albums.list_needing_enrichment.side_effect = [albums[:500], albums[500:]]
+        run.provider.search_release_groups.side_effect = ServiceUnavailableError
+
+        result = await run()
+
+        assert result.summary_metrics.get("albums_processed") == 500
+        assert "stopped early" in str(result.resolution_failures[0]["reason"])
+
     async def test_each_window_fills_one_spotify_call(self):
         albums = [_album(f"Album {number}") for number in range(40)]
         run = _Run(
@@ -807,7 +818,7 @@ class TestPlacingFirst:
         timeline: list[str] = []
         record_calls(timeline, "by id", run.placement.link_stored_albums)
         record_calls(timeline, "by name", run.placement.place_by_name)
-        record_calls(timeline, "pick", run.albums.list_needing_enrichment)
+        record_calls(timeline, "pick", run.albums.count_needing_enrichment)
         record_calls(
             timeline, "ingest", run.uow.get_track_repository().acquire_ingest_lock
         )

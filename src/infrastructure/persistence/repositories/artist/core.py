@@ -7,7 +7,7 @@ aggregate over the user's credits, outer-joined onto ``artists``; the favorite
 timestamp is a correlated subquery on ``artist_favorites``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, cast
 from uuid import UUID
@@ -120,6 +120,12 @@ def _favorited_at_column(user_id: str) -> ColumnElement[object]:
     )
 
 
+def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
+    """No MBID, or last touched before ``older_than``."""
+    due = DBArtist.mbid.is_(None)
+    return due if older_than is None else or_(due, DBArtist.updated_at < older_than)
+
+
 # Every sort the domain declares ``computed`` but ``track_count``, which the
 # shared base attaches. The keyset unit suite asserts that none is missing.
 COMPUTED_SORT_COLUMNS: Final[Mapping[str, AttachSortColumn[DBArtist]]] = {
@@ -163,14 +169,22 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         user_id: str,
         older_than: datetime | None = None,
         limit: int = 100,
+        excluding: Collection[UUID] = (),
     ) -> list[Artist]:
         """Artists with no MBID, or last touched before ``older_than``."""
-        due: ColumnElement[bool] = (
-            DBArtist.mbid.is_(None)
-            if older_than is None
-            else or_(DBArtist.mbid.is_(None), DBArtist.updated_at < older_than)
+        return await self._least_recently_touched(
+            _due_for_enrichment(older_than),
+            user_id=user_id,
+            limit=limit,
+            excluding=excluding,
         )
-        return await self._least_recently_touched(due, user_id=user_id, limit=limit)
+
+    @db_operation("count_needing_enrichment")
+    async def count_needing_enrichment(
+        self, *, user_id: str, older_than: datetime | None = None
+    ) -> int:
+        """Count what :meth:`list_needing_enrichment` would list without a limit."""
+        return await self._count_due(_due_for_enrichment(older_than), user_id=user_id)
 
     @db_operation("count_tracks_by_artist")
     async def count_tracks_by_artist(

@@ -658,16 +658,21 @@ function SpotifyHistoryImport() {
  */
 function EnrichmentCard({
   operation,
+  noun,
+  description,
   ...card
 }: {
+  noun: "artist" | "album";
+  description: string;
   operation: ImportOperation<{ data: Record<string, never> }>;
 } & Pick<
   React.ComponentProps<typeof OperationCard>,
-  "title" | "description" | "operationType"
+  "title" | "operationType"
 >) {
   return (
     <OperationCard
       {...card}
+      description={`${description} One run works through every ${noun} that is due. That can take many hours, but it saves as it goes, and Enrich continues a run that was interrupted.`}
       connector="musicbrainz"
       // No checkpoint: enrichment re-reads whatever has gone stale rather than
       // resuming from a cursor.
@@ -690,6 +695,7 @@ function ArtistEnrichment() {
     <EnrichmentCard
       operation={operation}
       title="Enrich Artists"
+      noun="artist"
       description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored."
       operationType="artist_enrichment"
     />
@@ -705,7 +711,8 @@ function AlbumEnrichment() {
     <EnrichmentCard
       operation={operation}
       title="Enrich Albums"
-      description="Look albums up on MusicBrainz for their type and release date, and on Spotify for covers and track numbers. Each run takes up to 500 albums, so a large library needs more than one."
+      noun="album"
+      description="Look albums up on MusicBrainz for their type and release date, and on Spotify for covers and track numbers."
       operationType="album_enrichment"
     />
   );
