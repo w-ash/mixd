@@ -355,7 +355,7 @@ class TestListingPaging:
             counting = [
                 sql
                 for sql in captured_sql
-                if "AS track_count" in sql and " IN (" in sql
+                if "AS track_count" in sql and "tracks.album_id IN (" in sql
             ]
             assert len(counting) == 1
 

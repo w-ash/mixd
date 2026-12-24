@@ -218,7 +218,7 @@ class TestTotals:
         )
 
         sums = [sql for sql in captured_sql if "GROUP BY" in sql]
-        assert [" IN (" in sql for sql in sums] == [False, True]
+        assert ["track_artists.artist_id IN (" in sql for sql in sums] == [False, True]
 
     async def test_an_artist_credited_twice_on_one_track_counts_it_once(
         self, real_unit_of_work, real_artist_repository, real_track_repository

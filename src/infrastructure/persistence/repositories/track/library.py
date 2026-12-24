@@ -9,7 +9,7 @@ imports, projects, places or merges tracks must not: a track outside the library
 keeps its identity, and the next play brings it back.
 """
 
-from sqlalchemy import ColumnElement, exists, not_, or_
+from sqlalchemy import ColumnElement, not_, or_, select, union_all
 
 from src.domain.repositories.track import LibraryScope
 from src.infrastructure.persistence.database.models import (
@@ -23,21 +23,25 @@ from src.infrastructure.persistence.database.models import (
 
 
 def in_library(user_id: str) -> ColumnElement[bool]:
-    """Whether the ``tracks`` row of the statement is in the user's library."""
+    """Whether the ``tracks`` row of the statement is in the user's library.
+
+    The marks are one list that the database reads once for a statement. As one
+    ``EXISTS`` for each track, they take it several times longer to total an artist list.
+    """
     marks = [
-        exists().where(mark.track_id == DBTrack.id, mark.user_id == user_id)
+        select(mark.track_id).where(mark.user_id == user_id)
         for mark in (DBTrackLike, DBTrackPreference, DBTrackTag)
     ]
     # ``playlist_tracks`` has no user and no policy: the playlist names the owner.
-    playlist_entry = exists().where(
-        DBPlaylistTrack.track_id == DBTrack.id,
-        DBPlaylist.id == DBPlaylistTrack.playlist_id,
-        DBPlaylist.user_id == user_id,
+    # An entry that matches no track has a NULL, which would make NOT IN unknown.
+    playlist_entries = (
+        select(DBPlaylistTrack.track_id)
+        .join(DBPlaylist, DBPlaylist.id == DBPlaylistTrack.playlist_id)
+        .where(DBPlaylist.user_id == user_id, DBPlaylistTrack.track_id.is_not(None))
     )
     return or_(
         DBTrack.play_count > 0,
-        # Named, because a statement can also read one of the marks itself.
-        *(evidence.correlate(DBTrack) for evidence in (*marks, playlist_entry)),
+        DBTrack.id.in_(union_all(*marks, playlist_entries)),
     )
 
 

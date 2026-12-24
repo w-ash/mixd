@@ -173,6 +173,27 @@ class TestTracks:
             [played.id, skipped.id], user_id=TEST_USER_ID
         ) == {skipped.id}
 
+    async def test_a_playlist_entry_that_matches_no_track_hides_nothing(
+        self, db_session
+    ):
+        uow = get_unit_of_work(db_session)
+        await seed_db_track(db_session, title="Skipped")
+        playlist = DBPlaylist(user_id=TEST_USER_ID, name="Mine", track_count=1)
+        db_session.add(playlist)
+        await db_session.flush()
+        db_session.add(
+            DBPlaylistTrack(
+                playlist_id=playlist.id,
+                track_id=None,
+                unresolved_metadata={"title": "A local file"},
+                sort_key="a0",
+            )
+        )
+        await db_session.flush()
+
+        assert await _titles(uow, "skipped") == ["Skipped"]
+        assert await _titles(uow, "in") == []
+
     async def test_never_played_leaves_out_the_only_skipped(self, db_session):
         uow = get_unit_of_work(db_session)
         await seed_db_track(db_session, title="Played", play_count=1)
