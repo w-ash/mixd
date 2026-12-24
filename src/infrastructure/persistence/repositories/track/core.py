@@ -98,7 +98,6 @@ from src.infrastructure.persistence.repositories.track.ingest_lock import (
     acquire_user_track_ingest_lock,
 )
 from src.infrastructure.persistence.repositories.track.library import (
-    in_library,
     library_conditions,
 )
 from src.infrastructure.persistence.repositories.track.mapper import (
@@ -560,18 +559,18 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         )
         return set(result)
 
-    @db_operation("find_library_ids")
-    async def find_library_ids(
+    @db_operation("find_skipped_ids")
+    async def find_skipped_ids(
         self, track_ids: Sequence[UUID], *, user_id: str
     ) -> set[UUID]:
-        """Give the subset of ``track_ids`` that is in the user's library."""
+        """Give the subset of the user's ``track_ids`` that is not in the library."""
         if not track_ids:
             return set()
         result = await self.session.scalars(
             select(DBTrack.id).where(
                 DBTrack.id.in_(track_ids),
                 DBTrack.user_id == user_id,
-                in_library(user_id),
+                *library_conditions("skipped", user_id=user_id),
             )
         )
         return set(result)
@@ -999,8 +998,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             skipped_track_ids=(
                 set()
                 if library == "in"
-                else set(track_ids)
-                - await self.find_library_ids(track_ids, user_id=user_id)
+                else await self.find_skipped_ids(track_ids, user_id=user_id)
             ),
             next_page_key=next_page_key,
             facets=facets,

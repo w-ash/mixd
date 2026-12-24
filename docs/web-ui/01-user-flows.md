@@ -211,7 +211,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 1. Library page loads with a **paginated track table** of the songs in the library.
    - **The library rule**: a song is in the library once the user has played it, liked it, rated it, tagged it, or put it in a playlist. A song without any of these was **only skipped**: started, and never played long enough to count. Mixd keeps it, and Library, Artists, Albums, the Dashboard and enrichment leave it out. A counted play, a like, a rating, a tag or a playlist brings it back on the next load, and losing the last of them takes it out again.
-   - The header says how many songs the same search and filters find only skipped ("40,207 tracks across all services. 16,795 only skipped.") and links to that view, when there are any.
+   - The header says how many skipped songs the same search and filters find, play filters aside ("40,207 tracks across all services. 16,795 only skipped.") and links to that view, when there are any.
    - Default sort (v0.10.4): most recently played first; never-played tracks sort last.
    - Shows: title, artist(s), album, duration, plays, last played (relative, exact datetime in tooltip), connector icons (which services have this track).
    - Pagination: 50 tracks per page with offset controls.

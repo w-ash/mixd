@@ -143,7 +143,7 @@ class GetTrackDetailsUseCase:
             track = await track_repo.get_track_by_id(
                 track_id, user_id=command.user_id, with_credits=True
             )
-            in_library = await track_repo.find_library_ids(
+            skipped = await track_repo.find_skipped_ids(
                 [track_id], user_id=command.user_id
             )
 
@@ -176,7 +176,7 @@ class GetTrackDetailsUseCase:
                 like_status=_build_like_status(likes),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
-                only_skipped=track_id not in in_library,
+                only_skipped=track_id in skipped,
                 preference=annotations.preferences.get(track_id),
                 tags=annotations.tags.get(track_id, []),
             )

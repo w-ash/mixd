@@ -94,7 +94,7 @@ export function Library() {
 
   // Only the count: what this search finds outside the library.
   const { data: skippedData } = useListTracksApiV1TracksGet(
-    { ...onlySkippedView.query, limit: 1 },
+    { ...onlySkippedView.query, sort: undefined, limit: 1 },
     { query: { staleTime: 30_000, enabled: !filters.onlySkipped } },
   );
   const skippedTotal =

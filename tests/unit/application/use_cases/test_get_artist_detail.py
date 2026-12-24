@@ -15,6 +15,7 @@ from src.application.use_cases.get_artist_detail import (
 from src.domain.entities.artist import ConnectorArtist
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.connector_record import MappedRecord
+from src.domain.repositories.track import LibraryTotals
 from tests.fixtures import make_artist
 from tests.fixtures.mocks import make_mock_uow
 
@@ -51,12 +52,9 @@ class TestGetArtistDetailUseCase:
     async def test_assembles_detail(self, mock_uow) -> None:
         artist = make_artist("Daft Punk")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_repository().count_tracks_by_artist.return_value = {
-            artist.id: 31
-        }
-        mock_uow.get_artist_repository().count_plays_by_artist.return_value = {
-            artist.id: 512
-        }
+        mock_uow.get_artist_repository().get_library_totals.return_value = (
+            LibraryTotals({artist.id: 31}, {artist.id: 512})
+        )
         mock_uow.get_artist_favorite_repository().get_favorite_status_batch.return_value = {
             artist.id
         }

@@ -352,7 +352,11 @@ class TestListingPaging:
                 user_id=library.user_id, sort_by=sort_by, limit=limit
             )
             costs.append(len(captured_sql))
-            counting = [sql for sql in captured_sql if ".owner_id IN (" in sql]
+            counting = [
+                sql
+                for sql in captured_sql
+                if "AS track_count" in sql and " IN (" in sql
+            ]
             assert len(counting) == 1
 
         assert costs[0] == costs[1]

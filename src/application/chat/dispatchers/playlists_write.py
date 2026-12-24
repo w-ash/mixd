@@ -205,9 +205,7 @@ async def _propose_delete(
     details: JsonDict = {
         "operation": "delete",
         "playlist_id": str(playlist_id),
-        "changes": [
-            f"It holds {count} track{plural(count)}, which stay in your library"
-        ],
+        "changes": [f"It holds {count} track{plural(count)}, which Mixd keeps"],
         "severity": "destructive",
         "warning": "You can't undo this.",
     }

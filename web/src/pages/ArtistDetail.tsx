@@ -38,14 +38,20 @@ function relationLabel(relation: string): string {
 }
 
 /** The artist's albums and tracks — their own queries, so they load independently. */
-function MusicSections({ artistId }: { artistId: string }) {
+function MusicSections({
+  artistId,
+  onlySkipped,
+}: {
+  artistId: string;
+  onlySkipped?: boolean;
+}) {
   return (
     <>
       <DetailSection title="Albums" className="md:col-span-2">
         <ArtistAlbumsSection artistId={artistId} />
       </DetailSection>
       <DetailSection title="Tracks" className="md:col-span-2">
-        <ArtistTracksSection artistId={artistId} />
+        <ArtistTracksSection artistId={artistId} onlySkipped={onlySkipped} />
       </DetailSection>
     </>
   );
@@ -156,7 +162,7 @@ export function ArtistDetail() {
           </DetailSection>
         )}
 
-        <MusicSections artistId={artistId} />
+        <MusicSections artistId={artistId} onlySkipped={trackCount === 0} />
       </div>
     </div>
   );

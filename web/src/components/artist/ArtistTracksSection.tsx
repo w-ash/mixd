@@ -16,32 +16,24 @@ import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 const PAGE_SIZE = 25;
 
 /**
- * Every library track credited to one artist, in the Library's own table. An
- * artist without one shows the tracks that the user has only skipped.
+ * Every library track credited to one artist, in the Library's own table.
  *
  * Owns its query and its page position so the artist page above it stays a
  * single-resource detail view. Paging follows the Library: `?page=` in the URL
  * drives the offset, and each response's `next_cursor` is cached so sequential
  * navigation is keyset rather than a deepening offset scan.
  */
-export function ArtistTracksSection({ artistId }: { artistId: string }) {
+export function ArtistTracksSection({
+  artistId,
+  onlySkipped = false,
+}: {
+  artistId: string;
+  /** The artist has no library track: show the skipped ones, and say so. */
+  onlySkipped?: boolean;
+}) {
   const { limit, offset, cursor, controls, rememberNextCursor } =
     useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
-  const params = {
-    artist_id: artistId,
-    limit,
-    offset,
-    ...(cursor ? { cursor } : {}),
-  };
-  const query = { staleTime: 30_000, placeholderData: keepPreviousRows };
-  const inLibrary = useListTracksApiV1TracksGet(params, { query });
-  const hasNoneInLibrary =
-    inLibrary.data?.status === 200 && inLibrary.data.data.total === 0;
-  const skipped = useListTracksApiV1TracksGet(
-    { ...params, library: LibraryScope.skipped },
-    { query: { ...query, enabled: hasNoneInLibrary } },
-  );
   const {
     data,
     isLoading,
@@ -49,7 +41,16 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
     isLoadingError,
     error,
     isPlaceholderData,
-  } = hasNoneInLibrary ? skipped : inLibrary;
+  } = useListTracksApiV1TracksGet(
+    {
+      artist_id: artistId,
+      ...(onlySkipped ? { library: LibraryScope.skipped } : {}),
+      limit,
+      offset,
+      ...(cursor ? { cursor } : {}),
+    },
+    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
+  );
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
@@ -79,7 +80,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
       }
     >
       <PendingResults pending={isPlaceholderData}>
-        {hasNoneInLibrary && <OnlySkippedNote plural />}
+        {onlySkipped && <OnlySkippedNote plural />}
         <TrackTable tracks={tracks} actions={actions} />
         <TablePagination {...controls} />
         {dialogs}

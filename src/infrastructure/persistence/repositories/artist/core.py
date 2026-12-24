@@ -34,6 +34,7 @@ from src.domain.repositories.artist import (
     ArtistListingPage,
     ArtistSortBy,
 )
+from src.domain.repositories.track import LibraryTotals
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistFavorite,
@@ -178,19 +179,12 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         """Count what :meth:`list_needing_enrichment` would list without a limit."""
         return await self._count_due(_due_for_enrichment(older_than), user_id=user_id)
 
-    @db_operation("count_tracks_by_artist")
-    async def count_tracks_by_artist(
+    @db_operation("get_library_totals")
+    async def get_library_totals(
         self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, int]:
-        """Count the library tracks that credit each artist in one grouped query."""
-        return (await self._totals_of(artist_ids, user_id=user_id)).track_counts
-
-    @db_operation("count_plays_by_artist")
-    async def count_plays_by_artist(
-        self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, int]:
-        """Sum the plays of each artist's credited tracks in one grouped query."""
-        return (await self._totals_of(artist_ids, user_id=user_id)).play_counts
+    ) -> LibraryTotals:
+        """Sum the library tracks that credit each artist in one grouped query."""
+        return await self._totals_of(artist_ids, user_id=user_id)
 
     # ── listing ──────────────────────────────────────────────────────
 

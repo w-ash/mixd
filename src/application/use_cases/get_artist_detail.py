@@ -226,10 +226,7 @@ class GetArtistDetailUseCase:
                     command.artist_id, user_id=command.user_id
                 )
             )
-            counts = await artist_repo.count_tracks_by_artist(
-                [command.artist_id], user_id=command.user_id
-            )
-            plays = await artist_repo.count_plays_by_artist(
+            totals = await artist_repo.get_library_totals(
                 [command.artist_id], user_id=command.user_id
             )
             favorited = (
@@ -244,8 +241,8 @@ class GetArtistDetailUseCase:
 
             return GetArtistDetailResult(
                 artist=artist,
-                track_count=counts.get(command.artist_id, 0),
-                play_count=plays.get(command.artist_id, 0),
+                track_count=totals.track_counts.get(command.artist_id, 0),
+                play_count=totals.play_counts.get(command.artist_id, 0),
                 is_favorited=command.artist_id in favorited,
                 connector_mappings=[
                     _to_mapping_info(m, self.catalog) for m in mappings

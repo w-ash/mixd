@@ -53,13 +53,17 @@ async def _create_library_track(
 ) -> UUID:
     """Create a track, and a playlist that holds it."""
     track_id = await _create_track(client, title, artist)
+    await _add_to_new_playlist(client, track_id)
+    return track_id
+
+
+async def _add_to_new_playlist(client: httpx2.AsyncClient, track_id: UUID) -> None:
     playlist = (await client.post("/api/v1/playlists", json={"name": "Mix"})).json()
     added = await client.post(
         f"/api/v1/playlists/{playlist['id']}/tracks",
         json={"track_ids": [str(track_id)]},
     )
     assert added.is_success
-    return track_id
 
 
 class TestListTracksEndpoint:
@@ -169,13 +173,8 @@ class TestLibraryRule:
         detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()
         assert (detail["title"], detail["only_skipped"]) == ("Creep", True)
 
-        mix = (await client.post("/api/v1/playlists", json={"name": "Mix"})).json()
-        added = await client.post(
-            f"/api/v1/playlists/{mix['id']}/tracks",
-            json={"track_ids": [str(track_id)]},
-        )
+        await _add_to_new_playlist(client, track_id)
 
-        assert added.is_success
         assert await listed("in") == await listed("all") == [("Creep", False)]
         assert await listed("skipped") == []
         detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()

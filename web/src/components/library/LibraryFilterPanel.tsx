@@ -18,6 +18,7 @@ import {
 import { Sheet } from "#/components/ui/sheet";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import {
+  ANY_PLAY_COUNT,
   type LibraryFilters,
   ONLY_SKIPPED,
   type SetLibraryFilter,
@@ -50,6 +51,18 @@ interface LibraryFilterPanelProps {
   facets?: TrackFacetsSchema | null;
 }
 
+/** The option of the play-count select that the filters are on. */
+function playCountValue({
+  onlySkipped,
+  neverPlayed,
+  minPlays,
+}: LibraryFilters): string {
+  if (onlySkipped) return "skipped";
+  if (neverPlayed) return "never";
+  if (minPlays === null) return "any";
+  return PLAY_COUNT_PRESETS.includes(minPlays) ? String(minPlays) : "custom";
+}
+
 /**
  * Grouped filter panel for the Library page.
  *
@@ -77,15 +90,7 @@ export function LibraryFilterPanel({
   const isMobile = useIsMobile();
 
   const { minPlays, playedWithin, notPlayedWithin } = filters;
-  const playCountValue = filters.onlySkipped
-    ? "skipped"
-    : filters.neverPlayed
-      ? "never"
-      : minPlays === null
-        ? "any"
-        : PLAY_COUNT_PRESETS.includes(minPlays)
-          ? String(minPlays)
-          : "custom";
+  const playCount = playCountValue(filters);
   const recencyValue =
     findRecencyPreset(playedWithin, notPlayedWithin)?.value ?? RECENCY_ANY;
 
@@ -132,19 +137,15 @@ export function LibraryFilterPanel({
       <FilterSection label="Plays">
         <div className="flex flex-wrap items-center gap-3">
           <Select
-            value={playCountValue}
+            value={playCount}
             onValueChange={(value) => {
-              if (value === "custom") return;
-              if (value === "skipped") {
-                setFilters(ONLY_SKIPPED);
-                return;
+              if (value === "any") setFilters(ANY_PLAY_COUNT);
+              else if (value === "skipped") setFilters(ONLY_SKIPPED);
+              else if (value === "never") {
+                setFilters({ ...ANY_PLAY_COUNT, neverPlayed: true });
+              } else if (value !== "custom") {
+                setFilters({ ...ANY_PLAY_COUNT, minPlays: Number(value) });
               }
-              setFilters({
-                minPlays:
-                  value === "any" || value === "never" ? null : Number(value),
-                neverPlayed: value === "never",
-                onlySkipped: false,
-              });
             }}
           >
             <SelectTrigger aria-label="Filter by play count" className="w-40">
@@ -159,7 +160,7 @@ export function LibraryFilterPanel({
                   {n}+ plays
                 </SelectItem>
               ))}
-              {playCountValue === "custom" && (
+              {playCount === "custom" && (
                 <SelectItem value="custom">{minPlays}+ plays</SelectItem>
               )}
             </SelectContent>
@@ -181,9 +182,8 @@ export function LibraryFilterPanel({
               onChange={(e) => {
                 const raw = e.target.value;
                 setFilters({
+                  ...ANY_PLAY_COUNT,
                   minPlays: raw === "" ? null : Math.max(1, Number(raw)),
-                  neverPlayed: false,
-                  onlySkipped: false,
                 });
               }}
               aria-label="Minimum play count"

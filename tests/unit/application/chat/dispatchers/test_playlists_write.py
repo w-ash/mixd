@@ -219,7 +219,7 @@ class TestManagePlaylistPropose:
         assert details["operation"] == "delete"
         assert details["severity"] == "destructive"
         assert details["warning"] == "You can't undo this."
-        assert details["changes"] == ["It holds 2 tracks, which stay in your library"]
+        assert details["changes"] == ["It holds 2 tracks, which Mixd keeps"]
 
 
 class TestExecManagePlaylist:

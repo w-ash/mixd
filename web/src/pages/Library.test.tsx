@@ -11,6 +11,7 @@ import {
   userEvent,
   waitFor,
 } from "#/test/test-utils";
+import { asksForSkipped } from "#/test/track-requests";
 
 import { Library } from "./Library";
 
@@ -27,41 +28,29 @@ function makeTracks(count: number) {
   }));
 }
 
-function overrideTracks(data: unknown[], total?: number) {
-  server.use(
-    http.get("*/api/v1/tracks", ({ request }) => {
-      const isSkipped = asksForSkipped(request);
-      return HttpResponse.json({
-        data: isSkipped ? [] : data,
-        total: isSkipped ? 0 : (total ?? data.length),
-        limit: 50,
-        offset: 0,
-      });
-    }),
-  );
-}
+const listing = (data: unknown[], total = data.length) =>
+  HttpResponse.json({ data, total, limit: 50, offset: 0 });
 
-const asksForSkipped = (request: Request) =>
-  new URL(request.url).searchParams.get("library") === "skipped";
-
-const noTracks = () =>
-  HttpResponse.json({ data: [], total: 0, limit: 50, offset: 0 });
-
-/** A library of which `skipped` of the tracks that match were only skipped. */
-function overrideLibrary(data: unknown[], skipped: number): URL[] {
+/**
+ * Answer `GET /tracks` with a library of which `skipped` more matches were only
+ * skipped. Returns each request, newest last.
+ */
+function overrideTracks(
+  data: unknown[],
+  { total, skipped = 0 }: { total?: number; skipped?: number } = {},
+): URL[] {
   const seen: URL[] = [];
   server.use(
     http.get("*/api/v1/tracks", ({ request }) => {
       seen.push(new URL(request.url));
-      const found = asksForSkipped(request)
-        ? makeTracks(skipped).map((track) => ({ ...track, only_skipped: true }))
-        : data;
-      return HttpResponse.json({
-        data: found,
-        total: found.length,
-        limit: 50,
-        offset: 0,
-      });
+      return asksForSkipped(request)
+        ? listing(
+            makeTracks(skipped).map((track) => ({
+              ...track,
+              only_skipped: true,
+            })),
+          )
+        : listing(data, total);
     }),
   );
   return seen;
@@ -219,7 +208,7 @@ describe("Library", () => {
   });
 
   it("shows pagination when total exceeds page size", async () => {
-    overrideTracks(makeTracks(50), 120);
+    overrideTracks(makeTracks(50), { total: 120 });
 
     renderWithProviders(<Library />);
 
@@ -250,7 +239,7 @@ describe("Library", () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/tracks", ({ request }) => {
-        if (asksForSkipped(request)) return noTracks();
+        if (asksForSkipped(request)) return listing([]);
         const hasCursor = new URL(request.url).searchParams.has("cursor");
         return HttpResponse.json(
           {
@@ -286,7 +275,7 @@ describe("Library", () => {
   });
 
   it("counts the whole library on a page opened directly", async () => {
-    overrideTracks(makeTracks(50), 120);
+    overrideTracks(makeTracks(50), { total: 120 });
 
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library?page=2"] },
@@ -303,7 +292,7 @@ describe("Library", () => {
     });
     server.use(
       http.get("*/api/v1/tracks", async ({ request }) => {
-        if (asksForSkipped(request)) return noTracks();
+        if (asksForSkipped(request)) return listing([]);
         const isFiltered = new URL(request.url).searchParams.has("tag");
         if (isFiltered) await answered;
         return HttpResponse.json({
@@ -382,7 +371,7 @@ describe("Library", () => {
   });
 
   it("says how many songs were only skipped, and opens that view", async () => {
-    const seen = overrideLibrary(makeTracks(1), 2);
+    const seen = overrideTracks(makeTracks(1), { skipped: 2 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library?q=track&min_plays=3&page=2"] },
     });
@@ -409,7 +398,7 @@ describe("Library", () => {
   });
 
   it("leaves the skipped songs out of the header when there are none", async () => {
-    overrideLibrary(makeTracks(3), 0);
+    overrideTracks(makeTracks(3), { skipped: 0 });
     renderWithProviders(<Library />);
 
     expect(
@@ -419,7 +408,7 @@ describe("Library", () => {
   });
 
   it("offers the skipped songs when a search finds nothing else", async () => {
-    overrideLibrary([], 1);
+    overrideTracks([], { skipped: 1 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library?q=elevator"] },
     });
@@ -432,7 +421,7 @@ describe("Library", () => {
   });
 
   it("displays track count in header", async () => {
-    overrideTracks(makeTracks(5), 5);
+    overrideTracks(makeTracks(5), { total: 5 });
 
     renderWithProviders(<Library />);
 
@@ -494,22 +483,16 @@ describe("Library", () => {
   });
 
   it("requests most-recently-played sort by default", async () => {
-    let sortParam: string | null = null;
-    server.use(
-      http.get("*/api/v1/tracks", ({ request }) => {
-        sortParam = new URL(request.url).searchParams.get("sort");
-        return HttpResponse.json(
-          { data: [], total: 0, limit: 50, offset: 0 },
-          { status: 200 },
-        );
-      }),
-    );
+    const seen = overrideTracks([]);
 
     renderWithProviders(<Library />);
 
-    await waitFor(() => {
-      expect(sortParam).toBe("last_played_desc");
-    });
+    await screen.findByText("No tracks yet");
+    // The count of skipped songs has no order.
+    expect(seen.map(({ searchParams }) => searchParams.get("sort"))).toEqual([
+      "last_played_desc",
+      null,
+    ]);
   });
 
   it("renders play count and last-played columns with values", async () => {
@@ -662,7 +645,7 @@ describe("Library — filter panel disclosure", () => {
   });
 
   it("stays closed on the only-skipped view, whose list it would cover on a phone", async () => {
-    overrideLibrary([], 1);
+    overrideTracks([], { skipped: 1 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library"] },
     });

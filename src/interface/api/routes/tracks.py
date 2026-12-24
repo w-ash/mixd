@@ -46,7 +46,12 @@ from src.application.use_cases.untag_track import (
     UntagTrackUseCase,
 )
 from src.config.constants import BusinessLimits
-from src.domain.repositories.track import LibraryScope, PlayFilters, TrackSortBy
+from src.domain.repositories.track import (
+    DEFAULT_LIBRARY_SCOPE,
+    LibraryScope,
+    PlayFilters,
+    TrackSortBy,
+)
 from src.interface.api.deps import get_current_user_id, trigger_play_refresh
 from src.interface.api.schemas.tracks import (
     AddTagRequest,
@@ -131,7 +136,7 @@ async def list_tracks(
                 "playlist entry, a preference or a tag."
             )
         ),
-    ] = "in",
+    ] = DEFAULT_LIBRARY_SCOPE,
     sort: Annotated[
         TrackSortBy,
         Query(description="Sort field and direction"),

@@ -69,7 +69,7 @@ from src.domain.repositories.resolution import (
 from src.domain.repositories.schedule import ScheduleRepositoryProtocol
 from src.domain.repositories.stats import StatsRepositoryProtocol
 from src.domain.repositories.tag import TagRepositoryProtocol
-from src.domain.repositories.track import TrackRepositoryProtocol
+from src.domain.repositories.track import LibraryTotals, TrackRepositoryProtocol
 from src.domain.repositories.workflow import (
     WorkflowRepositoryProtocol,
     WorkflowRunRepositoryProtocol,
@@ -193,7 +193,7 @@ def make_mock_track_repo(**overrides) -> NonCallableMagicMock:
     repo = protocol_mock(TrackRepositoryProtocol)
     repo.find_tracks_by_ids.return_value = overrides.pop("find_tracks_by_ids", {})
     repo.find_owned_ids.side_effect = _all_owned
-    repo.find_library_ids.side_effect = _all_owned
+    repo.find_skipped_ids.return_value = overrides.pop("find_skipped_ids", set())
     repo.find_tracks_by_isrcs.return_value = overrides.pop("find_tracks_by_isrcs", {})
     repo.find_tracks_by_title_artist.return_value = overrides.pop(
         "find_tracks_by_title_artist", {}
@@ -325,10 +325,9 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
         },
     )
     _queue_for_enrichment(repo, overrides.pop("list_needing_enrichment", []))
-    repo.count_tracks_by_artist.return_value = overrides.pop(
-        "count_tracks_by_artist", {}
+    repo.get_library_totals.return_value = overrides.pop(
+        "get_library_totals", LibraryTotals({}, {})
     )
-    repo.count_plays_by_artist.return_value = overrides.pop("count_plays_by_artist", {})
     _every_row_is_there(repo)
     for k, v in overrides.items():
         setattr(repo, k, v)

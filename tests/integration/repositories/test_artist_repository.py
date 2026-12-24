@@ -16,6 +16,7 @@ from sqlalchemy import update
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.repositories.artist import ArtistIdentity, ArtistListingPage
+from src.domain.repositories.track import LibraryTotals
 from src.infrastructure.persistence.database.models import DBTrack, DBTrackArtist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_artist, put_in_library
@@ -135,7 +136,9 @@ class TestSaveAndGet:
         repo = get_unit_of_work(db_session).get_artist_repository()
 
         assert await repo.save_artists([]) == []
-        assert await repo.count_tracks_by_artist([], user_id=_user()) == {}
+        assert await repo.get_library_totals([], user_id=_user()) == LibraryTotals(
+            {}, {}
+        )
 
 
 class TestListingSorts:
@@ -215,7 +218,7 @@ class TestTotals:
         )
 
         sums = [sql for sql in captured_sql if "GROUP BY" in sql]
-        assert [".owner_id IN (" in sql for sql in sums] == [False, True]
+        assert [" IN (" in sql for sql in sums] == [False, True]
 
     async def test_an_artist_credited_twice_on_one_track_counts_it_once(
         self, real_unit_of_work, real_artist_repository, real_track_repository
@@ -334,9 +337,8 @@ class TestPlays:
         by_name = await repo.list_artists(user_id=mine, sort_by="name_asc")
 
         assert page["play_counts"] == by_name["play_counts"] == {artist.id: 2}
-        assert await repo.count_plays_by_artist([their_artist.id], user_id=mine) == {
-            their_artist.id: 0
-        }
+        totals = await repo.get_library_totals([their_artist.id], user_id=mine)
+        assert totals.play_counts == {their_artist.id: 0}
 
 
 class TestListingFilters:
@@ -577,9 +579,9 @@ class TestCredits:
         (artist,) = await _save_artists(repo, user_id, "Counted")
         await _credit_tracks(uow, user_id, artist, 2)
 
-        counts = await repo.count_tracks_by_artist([artist.id], user_id=user_id)
+        totals = await repo.get_library_totals([artist.id], user_id=user_id)
 
-        assert counts == {artist.id: 2}
+        assert totals.track_counts == {artist.id: 2}
 
 
 class TestTenantIsolation:
@@ -597,9 +599,8 @@ class TestTenantIsolation:
         page = await repo.list_artists(user_id=mine)
 
         assert [a.id for a in page["artists"]] == [my_artist.id]
-        assert await repo.count_tracks_by_artist([their_artist.id], user_id=mine) == {
-            their_artist.id: 0
-        }
+        totals = await repo.get_library_totals([their_artist.id], user_id=mine)
+        assert totals.track_counts == {their_artist.id: 0}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenant_cannot_touch_or_discard_an_artist(self, db_session):

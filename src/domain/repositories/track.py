@@ -77,6 +77,17 @@ type LibraryScope = Literal["in", "skipped", "all"]
 DEFAULT_LIBRARY_SCOPE: Final[LibraryScope] = "in"
 
 
+@define(frozen=True, slots=True)
+class LibraryTotals:
+    """Sums over the library tracks of a batch of artists or albums.
+
+    Each one of the batch has a number, also when it is zero.
+    """
+
+    track_counts: dict[UUID, int]
+    play_counts: dict[UUID, int]
+
+
 class TrackFacets(TypedDict):
     """Per-facet counts scoped to the currently-applied filters.
 
@@ -229,10 +240,10 @@ class TrackRepositoryProtocol(Protocol):
         """
         ...
 
-    def find_library_ids(
+    def find_skipped_ids(
         self, track_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[set[UUID]]:
-        """Give the subset of ``track_ids`` that is in the user's library.
+        """Give the subset of the user's ``track_ids`` that is not in the library.
 
         A track is in the library when it has a counted play, a like, a playlist
         entry, a preference or a tag. The user has only ever skipped the others.

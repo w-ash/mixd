@@ -63,6 +63,16 @@ class GetAlbumDetailResult:
     cover_url: str | None
     connector_mappings: list[AlbumConnectorMappingInfo]
 
+    @property
+    def track_count(self) -> int:
+        """How many of the tracks are in the library."""
+        return len(self.tracks) - len(self.skipped_track_ids)
+
+    @property
+    def play_count(self) -> int:
+        """The plays of all the tracks."""
+        return sum(entry.track.play_count for entry in self.tracks)
+
 
 def _to_mapping_info(
     mapping: MappedRecord[ConnectorAlbum], catalog: ConnectorCatalog

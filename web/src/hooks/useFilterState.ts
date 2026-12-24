@@ -8,7 +8,7 @@ interface UseFilterStateOptions {
   onMutate?: () => void;
 }
 
-/** Write filters into `params`. `null` and "" delete one. The page starts over. */
+/** Write filters into `params`. `null` and "" delete one. */
 export function applyFilters(
   params: URLSearchParams,
   updates: Record<string, string | null>,
@@ -17,7 +17,6 @@ export function applyFilters(
     if (value === null || value === "") params.delete(key);
     else params.set(key, value);
   }
-  params.delete("page");
 }
 
 /**

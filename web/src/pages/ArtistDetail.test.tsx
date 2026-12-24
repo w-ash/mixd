@@ -296,15 +296,17 @@ describe("ArtistDetail", () => {
     server.use(
       http.get("*/api/v1/tracks", ({ request }) => {
         const { searchParams } = new URL(request.url);
-        const data =
-          searchParams.get("library") === "skipped"
-            ? [makeLibraryTrack({ title: "Creep", only_skipped: true })]
-            : [];
+        const isSecondPage = searchParams.has("cursor");
+        const isSkipped = searchParams.get("library") === "skipped";
+        const title = isSecondPage ? "Lift" : "Creep";
         return HttpResponse.json({
-          data,
-          total: data.length,
+          data: isSkipped
+            ? [makeLibraryTrack({ title, only_skipped: true })]
+            : [],
+          total: isSecondPage ? null : isSkipped ? 26 : 0,
           limit: 25,
-          offset: 0,
+          offset: isSecondPage ? 25 : 0,
+          next_cursor: isSecondPage ? null : "second",
         });
       }),
     );
@@ -314,6 +316,10 @@ describe("ArtistDetail", () => {
     expect(
       screen.getByText("Only skipped, so they aren't in your Library."),
     ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Go to next page"));
+
+    expect((await screen.findAllByText("Lift")).length).toBeGreaterThan(0);
   });
 
   it("lists the newest albums, and leads to all of them", async () => {

@@ -83,6 +83,22 @@ async def _tag(session: AsyncSession, track_id: UUID, user_id: str) -> None:
     await session.flush()
 
 
+async def _map(session: AsyncSession, track_id: UUID, service: str) -> None:
+    record = await seed_db_connector_track(session, connector_name=service)
+    session.add(
+        DBTrackMapping(
+            user_id=TEST_USER_ID,
+            track_id=track_id,
+            connector_track_id=record.id,
+            connector_name=service,
+            match_method="direct_import",
+            confidence=100,
+            is_primary=True,
+        )
+    )
+    await session.flush()
+
+
 async def _remove_all(session: AsyncSession, track_id: UUID) -> None:
     """Take the one piece of evidence away, whichever it was."""
     await session.execute(
@@ -153,9 +169,9 @@ class TestTracks:
         }
 
         assert marked == {"in": set(), "skipped": {skipped.id}, "all": {skipped.id}}
-        assert await repo.find_library_ids(
+        assert await repo.find_skipped_ids(
             [played.id, skipped.id], user_id=TEST_USER_ID
-        ) == {played.id}
+        ) == {skipped.id}
 
     async def test_never_played_leaves_out_the_only_skipped(self, db_session):
         uow = get_unit_of_work(db_session)
@@ -176,18 +192,7 @@ class TestTracks:
             )
             skipped = await seed_db_track(db_session, title=f"Skipped {index}")
             for track in (played, skipped):
-                record = await seed_db_connector_track(db_session)
-                db_session.add(
-                    DBTrackMapping(
-                        user_id=TEST_USER_ID,
-                        track_id=track.id,
-                        connector_track_id=record.id,
-                        connector_name="spotify",
-                        match_method="direct_import",
-                        confidence=100,
-                        is_primary=True,
-                    )
-                )
+                await _map(db_session, track.id, "spotify")
         await _like(db_session, played.id, TEST_USER_ID)
 
         first = await repo.list_tracks(
@@ -365,19 +370,7 @@ class TestDashboard:
     async def test_the_track_totals_count_the_library(self, db_session):
         for title, plays in (("Played", 1), ("Skipped", 0)):
             track = await seed_db_track(db_session, title=title, play_count=plays)
-            record = await seed_db_connector_track(db_session, connector_name="tidal")
-            db_session.add(
-                DBTrackMapping(
-                    user_id=TEST_USER_ID,
-                    track_id=track.id,
-                    connector_track_id=record.id,
-                    connector_name="tidal",
-                    match_method="direct_import",
-                    confidence=100,
-                    is_primary=True,
-                )
-            )
-        await db_session.flush()
+            await _map(db_session, track.id, "tidal")
 
         stats = (
             await get_unit_of_work(db_session)

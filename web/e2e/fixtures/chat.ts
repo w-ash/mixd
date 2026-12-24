@@ -114,7 +114,7 @@ const ANSWERS: Record<string, object[]> = {
       {
         operation: "delete",
         playlist_id: fixtureId("playlist", 1),
-        changes: ["It holds 42 tracks, which stay in your library"],
+        changes: ["It holds 42 tracks, which Mixd keeps"],
         severity: "destructive",
         warning: "You can't undo this.",
       },

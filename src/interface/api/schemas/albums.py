@@ -119,8 +119,8 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
     """Convert the detail use case result to the API schema."""
     summary = _summary(
         result.album,
-        track_count=len(result.tracks) - len(result.skipped_track_ids),
-        play_count=sum(entry.track.play_count for entry in result.tracks),
+        track_count=result.track_count,
+        play_count=result.play_count,
         # Sorted, as the list page's column is.
         connectors=sorted({m.connector_name for m in result.connector_mappings}),
         cover_url=result.cover_url,

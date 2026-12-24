@@ -22,6 +22,7 @@ import {
   waitFor,
   within,
 } from "#/test/test-utils";
+import { asksForSkipped } from "#/test/track-requests";
 
 import { Library } from "./Library";
 import { TrackDetail } from "./TrackDetail";
@@ -41,10 +42,6 @@ const failed = () =>
   );
 
 /** A library that keeps what is written to it. Returns the preference writes. */
-/** The page also asks how many songs were only skipped. */
-const asksForSkipped = (request: Request) =>
-  new URL(request.url).searchParams.get("library") === "skipped";
-
 function installLibrary(...initial: LibraryTrackSchema[]) {
   const tracks = new Map(initial.map((track) => [track.id, track]));
   const writes: PreferenceChangeSchema[][] = [];

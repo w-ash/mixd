@@ -14,7 +14,7 @@ compact, user-data-marked dict.
 """
 
 from collections.abc import Mapping
-from typing import cast
+from typing import cast, get_args
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
@@ -76,7 +76,7 @@ _ENTITIES: tuple[str, ...] = ("tracks", "artists", "albums")
 _SCOPES: tuple[str, ...] = ("all", "liked", "preferred", "played")
 _ARTIST_SORTS: tuple[str, ...] = tuple(ARTIST_SORTS)
 _ALBUM_SORTS: tuple[str, ...] = tuple(ALBUM_SORTS)
-_LIBRARY_SCOPES: tuple[str, ...] = ("in", "skipped", "all")
+_LIBRARY_SCOPES: tuple[str, ...] = get_args(cast("object", LibraryScope.__value__))
 _PREFERENCE_STATES: tuple[str, ...] = ("hmm", "nah", "yah", "star")
 
 # What each read takes, by scope for tracks and by entity for the others.
@@ -594,8 +594,8 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
 
     detail = _project_album(
         result.album,
-        track_count=len(result.tracks) - len(result.skipped_track_ids),
-        play_count=sum(entry.track.play_count for entry in result.tracks),
+        track_count=result.track_count,
+        play_count=result.play_count,
         connectors=[
             {
                 "connector": m.connector_name,

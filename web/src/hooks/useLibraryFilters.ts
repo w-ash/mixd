@@ -11,7 +11,7 @@
  * `setFilter` / `setFilters`, so the filter panel and the active-filter chips
  * take three filter props between them instead of nine values plus nine
  * change handlers. Adding a filter is one entry in `PARAM`, one field on
- * `LibraryFilters`, one line in the parser and one in `toQueryParams`.
+ * `LibraryFilters`, one line in the parser and one in `toQuery`.
  *
  * Search and sort come from `useListFilters`. Every write drops `?page=` and
  * navigates with `replace`, so a filter tweak is not a history entry of its own.
@@ -72,14 +72,20 @@ export type LibraryFilterPatch = {
   [K in keyof ScalarFilters]?: ScalarFilters[K] | null;
 };
 
+/** The three settings of the play-count filter. At most one of them is set. */
+export const ANY_PLAY_COUNT = {
+  onlySkipped: false,
+  minPlays: null,
+  neverPlayed: false,
+} as const satisfies LibraryFilterPatch;
+
 /**
  * The play filters that show the only-skipped tracks. None of them has a play
  * that counts, so every other play filter has to go.
  */
 export const ONLY_SKIPPED = {
+  ...ANY_PLAY_COUNT,
   onlySkipped: true,
-  minPlays: null,
-  neverPlayed: false,
   playedWithin: null,
   notPlayedWithin: null,
 } as const satisfies LibraryFilterPatch;
@@ -221,7 +227,7 @@ export interface UseLibraryFiltersResult {
   searchInput: string;
   tableSort: TableSort<SortField>;
   toQueryParams: () => LibraryQueryParams;
-  /** The same search on the tracks that it finds only skipped. */
+  /** The same search and filters, but the play filters, on the skipped tracks. */
   onlySkippedView: { query: LibraryQueryParams; to: { search: string } };
   /** The URL as this hook projects it, for anything else reading the params. */
   searchParams: URLSearchParams;
@@ -301,6 +307,7 @@ export function useLibraryFilters({
   const onlySkippedView = useMemo(() => {
     const params = new URLSearchParams(searchParams);
     applyFilters(params, toParamUpdates(ONLY_SKIPPED));
+    params.delete("page");
     return {
       query: toQuery({ ...filters, ...ONLY_SKIPPED }),
       to: { search: params.toString() },

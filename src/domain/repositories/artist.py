@@ -38,6 +38,7 @@ from src.domain.repositories.connector_record import (
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.minting import MinterProtocol
+from src.domain.repositories.track import LibraryTotals
 
 type ArtistSortBy = Literal[
     "play_count_desc",
@@ -184,19 +185,12 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def count_tracks_by_artist(
+    def get_library_totals(
         self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[dict[UUID, int]]:
-        """Count the library tracks that credit each artist in one grouped query."""
-        ...
+    ) -> Awaitable[LibraryTotals]:
+        """Sum the library tracks that credit each artist in one grouped query.
 
-    def count_plays_by_artist(
-        self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[dict[UUID, int]]:
-        """Sum the plays of each artist's credited tracks in one grouped query.
-
-        A track that credits the artist twice counts once. An artist with no
-        plays is 0.
+        A track that credits the artist twice counts once.
         """
         ...
 
