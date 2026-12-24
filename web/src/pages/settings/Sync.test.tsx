@@ -204,11 +204,10 @@ describe("automatic-sync controls follow the server's target list", () => {
 });
 
 describe("Sync page", () => {
-  it("renders all seven operation cards", () => {
+  it("renders all six operation cards", () => {
     setupCheckpointsMock();
     renderWithProviders(<Sync />);
 
-    expect(screen.getByText("Enrich Artists")).toBeInTheDocument();
     expect(screen.getByText("Scrobble History")).toBeInTheDocument();
     expect(screen.getByText("Import Likes")).toBeInTheDocument();
     expect(screen.getByText("Export Loves")).toBeInTheDocument();
@@ -253,21 +252,6 @@ describe("Sync page", () => {
       expect(within(appleCard).getByText("Last sync:")).toBeInTheDocument();
     });
     expect(within(appleCard).queryByText("Never")).not.toBeInTheDocument();
-  });
-
-  it("omits the last-sync row for work that keeps no checkpoint", async () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
-
-    const enrichCard = screen
-      .getByText("Enrich Artists")
-      .closest("div.rounded-xl") as HTMLElement;
-    await waitFor(() => {
-      expect(screen.getAllByText("Last sync:").length).toBeGreaterThan(0);
-    });
-    expect(
-      within(enrichCard).queryByText("Last sync:"),
-    ).not.toBeInTheDocument();
   });
 
   it("defaults Last.fm history to Recent and imports in the mode the user picks", async () => {
@@ -687,85 +671,6 @@ describe("Spotify history import queue", () => {
 
     await waitFor(() => {
       expect(deleteCalls).toHaveLength(1);
-    });
-  });
-});
-
-describe("Enrich artists", () => {
-  const runningProgress: OperationProgress = {
-    status: "running",
-    current: 3,
-    total: 10,
-    message: "Resolving artists",
-    description: null,
-    completionPercentage: 30,
-    itemsPerSecond: null,
-    etaSeconds: null,
-    counts: {},
-    subOperation: null,
-    subOperationHistory: {},
-  };
-
-  function enrichCard() {
-    return screen
-      .getByText("Enrich Artists")
-      .closest("div.rounded-xl") as HTMLElement;
-  }
-
-  it("names the work, and points a pre-v0.12.1 library at minting first", () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
-
-    const description = within(enrichCard()).getByText(/Resolve artists/);
-    expect(description).toHaveTextContent(
-      "Resolve artists against MusicBrainz: aliases, kind, and links to every connected service.",
-    );
-    // Enrichment reads existing artist rows, so a library with none needs the
-    // minting pass first — the copy is the only place that says so.
-    expect(description).toHaveTextContent("mixd artists mint");
-  });
-
-  it("starts the run and attaches its progress stream", async () => {
-    setupCheckpointsMock();
-    server.use(
-      http.post("*/api/v1/artists/enrich", () =>
-        HttpResponse.json({ operation_id: "op-art", run_id: "run-art" }),
-      ),
-    );
-    mockProgress = runningProgress;
-    renderWithProviders(<Sync />);
-
-    await userEvent.click(
-      within(enrichCard()).getByRole("button", { name: "Enrich" }),
-    );
-
-    await waitFor(() => {
-      expect(seenOperationIds).toContain("op-art");
-    });
-    expect(
-      await within(enrichCard()).findByText("Resolving artists"),
-    ).toBeInTheDocument();
-  });
-
-  it("gates the trigger while its own run is in flight", async () => {
-    setupCheckpointsMock();
-    server.use(
-      http.post("*/api/v1/artists/enrich", () =>
-        HttpResponse.json({ operation_id: "op-art", run_id: "run-art" }),
-      ),
-    );
-    mockProgress = runningProgress;
-    mockIsActive = true;
-    renderWithProviders(<Sync />);
-
-    await userEvent.click(
-      within(enrichCard()).getByRole("button", { name: "Enrich" }),
-    );
-
-    await waitFor(() => {
-      expect(
-        within(enrichCard()).getByRole("button", { name: "Running..." }),
-      ).toBeDisabled();
     });
   });
 });

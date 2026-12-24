@@ -3,6 +3,7 @@ import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
 import { BackLink } from "#/components/shared/BackLink";
 import { Toaster } from "#/components/ui/sonner";
 import { makeArtistSummary } from "#/test/factories";
@@ -21,7 +22,10 @@ import { Artists } from "./Artists";
 
 // `resetHandlers` does not unsubscribe request listeners — without this a
 // capture from one test keeps recording during the next.
-afterEach(() => server.events.removeAllListeners());
+afterEach(() => {
+  server.events.removeAllListeners();
+  vi.useRealTimers();
+});
 
 /** Every `GET /artists` request the component made, newest last. */
 function captureRequests() {
@@ -61,6 +65,32 @@ const ARTISTS = [
 ];
 
 describe("Artists", () => {
+  it("fills in what is being looked up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const page = (artist: ArtistSummarySchema, details_pending: boolean) =>
+      http.get("*/api/v1/artists", () =>
+        HttpResponse.json({
+          data: [artist],
+          total: 1,
+          limit: 50,
+          offset: 0,
+          details_pending,
+        }),
+      );
+    server.use(page(ARTISTS[1], true));
+    renderWithProviders(<Artists />);
+    await screen.findByText("David Bowie");
+
+    // The icon has no name of its own in this column.
+    expect(document.querySelector(".text-musicbrainz")).toBeNull();
+    server.use(page({ ...ARTISTS[1], connectors: ["musicbrainz"] }, false));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    await waitFor(() =>
+      expect(document.querySelector(".text-musicbrainz")).not.toBeNull(),
+    );
+  });
+
   it("renders a row per artist with track counts and sources", async () => {
     overrideArtists(ARTISTS);
 

@@ -65,6 +65,8 @@ class DBArtist(BaseEntity):
     mbid: Mapped[str | None] = mapped_column(String(64))
     # person / group / other, from MusicBrainz ``type``.
     kind: Mapped[str | None] = mapped_column(String(16))
+    # When MusicBrainz last answered for the artist. NULL when it never has.
+    enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     mappings: Mapped[list[DBArtistMapping]] = relationship(
         back_populates="artist",

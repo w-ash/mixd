@@ -354,7 +354,7 @@ export function Activity() {
       <title>Activity — Mixd</title>
       <PageHeader
         title="Activity"
-        description="Every import, sync, enrichment and workflow run, newest first. Open a row to see its counts and the items it couldn't process."
+        description="Every import, sync and workflow run, newest first. Open a row to see its counts and the items it couldn't process."
         action={
           <Select
             value={type ?? ALL_TYPES}

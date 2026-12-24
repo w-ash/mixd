@@ -221,9 +221,9 @@ class TestLookupsThroughMappings:
             }
         ])
 
-        (info,) = await connectors.get_full_mappings_for_owner(
-            artist.id, user_id=user_id
-        )
+        ((info,),) = (
+            await connectors.get_full_mappings([artist.id], user_id=user_id)
+        ).values()
 
         assert info.record.id == stored["mb-1"].id
         assert info.record.connector_name == "musicbrainz"
@@ -291,9 +291,9 @@ class TestMappingMechanism:
             _mapping_row(user_id, artist.id, stored["sp-2"].id, confidence=90)
         ])
 
-        mapped = await connectors.get_full_mappings_for_owner(
-            artist.id, user_id=user_id
-        )
+        (mapped,) = (
+            await connectors.get_full_mappings([artist.id], user_id=user_id)
+        ).values()
         assert [
             (m.record.connector_artist_identifier, m.is_primary) for m in mapped
         ] == [("sp-1", True), ("sp-2", False)]

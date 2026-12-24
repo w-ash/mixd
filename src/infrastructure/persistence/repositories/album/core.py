@@ -213,6 +213,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 DBAlbumMapping.__table__.c, ALBUM_MAPPING_SHAPE
             ),
             library_tracks=_library_tracks,
+            mbid_column="release_group_mbid",
         )
 
     # ── reads ────────────────────────────────────────────────────────
@@ -504,18 +505,6 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             )
         return credits
 
-    @db_operation("list_due_ids")
-    async def list_due_ids(
-        self, *, user_id: str, limit: int | None = None
-    ) -> list[UUID]:
-        """The library albums that the services are to be asked about."""
-        return await self._due_ids(
-            DBAlbum.enriched_at,
-            DBAlbum.release_group_mbid,
-            user_id=user_id,
-            limit=limit,
-        )
-
     # ── listing ──────────────────────────────────────────────────────
 
     @db_operation("list_albums")
@@ -649,18 +638,6 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 ),
                 updated_at=datetime.now(UTC),
             )
-        )
-
-    @db_operation("mark_enriched")
-    async def mark_enriched(self, album_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Stamp ``enriched_at`` on a batch."""
-        if not album_ids:
-            return
-        locked = self._in_lock_order(album_ids, user_id=user_id).cte("locked")
-        _ = await self.session.execute(
-            update(DBAlbum)
-            .where(DBAlbum.id == locked.c.id)
-            .values(enriched_at=datetime.now(UTC))
         )
 
     @db_operation("link_credit_artists")

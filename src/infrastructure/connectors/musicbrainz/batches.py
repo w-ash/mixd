@@ -2,10 +2,15 @@
 
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from itertools import batched
+from typing import Final
 
 from src.config import get_logger
 from src.domain.exceptions import ServiceUnavailableError
 from src.domain.matching.batch_answers import BatchAnswers
+
+# How many ids, or names, one search asks about. A name brings more hits.
+IDS_PER_REQUEST: Final = 100
+NAMES_PER_REQUEST: Final = 10
 
 logger = get_logger(__name__).bind(service="musicbrainz")
 

@@ -194,7 +194,7 @@ const OPERATION_RUNS: OperationRunSummarySchema[] = [
     issue_count: 1,
   }),
   run(4, { initiated_by: "assistant" }),
-  run(5, { status: "cancelled", operation_type: "artist_enrichment" }),
+  run(5, { status: "cancelled", operation_type: "artist_minting" }),
   run(6, { operation_type: "import_spotify_history" }),
   run(7, {
     operation_type: "workflow_run",
@@ -218,21 +218,19 @@ const PARTIAL_RUN: OperationRunDetailSchema = {
 
 export const PARTIAL_RUN_ID = PARTIAL_RUN.id;
 
-/** An album enrichment in flight at the top of the list. */
+/** An import in flight at the top of the list. */
 export const runningActivity: ApiMocks = {
   "GET /operation-runs": ({ query }) => {
-    const enrichment = run(0, {
-      operation_type: "album_enrichment",
-      operation_id: "op-enrich",
+    const running = run(0, {
+      operation_type: "import_lastfm_history",
+      operation_id: "op-import",
       started_at: hoursAgo(0.1),
       ended_at: null,
       status: "running",
       counts: {},
     });
     return json({
-      data: query.get("status")
-        ? [enrichment]
-        : [enrichment, ...OPERATION_RUNS],
+      data: query.get("status") ? [running] : [running, ...OPERATION_RUNS],
       limit: 20,
       next_cursor: null,
     } satisfies OperationRunListResponse);
@@ -243,7 +241,7 @@ export const runningActivity: ApiMocks = {
       data: {
         current: 187,
         total: 500,
-        message: "Resolving releases against MusicBrainz",
+        message: "Fetching scrobbles from Last.fm",
         completion_percentage: 37.4,
       },
     },

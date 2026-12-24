@@ -1,0 +1,64 @@
+{
+  "url-count": 2,
+  "url-offset": 0,
+  "urls": [
+    {
+      "resource": "https://open.spotify.com/artist/4aEnNH9PuU1HF3TsZTru54",
+      "id": "1147d6bb-bde5-4910-af81-10c08043450d",
+      "relations": [
+        {
+          "type": "free streaming",
+          "source-credit": "",
+          "attribute-ids": {},
+          "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+          "direction": "backward",
+          "end": null,
+          "ended": false,
+          "target-type": "artist",
+          "attributes": [],
+          "begin": null,
+          "attribute-values": {},
+          "target-credit": "",
+          "artist": {
+            "type": "Person",
+            "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+            "name": "Caribou",
+            "disambiguation": "electronic act from Dan Snaith",
+            "sort-name": "Caribou",
+            "country": "CA",
+            "id": "735e3514-a8ae-401f-af3b-6300df1b8d2c"
+          }
+        }
+      ]
+    },
+    {
+      "resource": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb",
+      "id": "6e039c97-4476-4ddc-ab54-d226e8db5fb4",
+      "relations": [
+        {
+          "artist": {
+            "name": "Radiohead",
+            "disambiguation": "",
+            "sort-name": "Radiohead",
+            "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+            "country": "GB",
+            "type": "Group",
+            "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b"
+          },
+          "target-credit": "",
+          "attribute-values": {},
+          "begin": null,
+          "target-type": "artist",
+          "attributes": [],
+          "ended": false,
+          "end": null,
+          "direction": "backward",
+          "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+          "attribute-ids": {},
+          "source-credit": "",
+          "type": "free streaming"
+        }
+      ]
+    }
+  ]
+}

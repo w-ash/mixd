@@ -20,10 +20,6 @@ import type {
 } from '../model/artistDetailSchema.ts';
 
 import type {
-  EnrichArtistsRequest
-} from '../model/enrichArtistsRequest.ts';
-
-import type {
   FavoriteArtistResponse
 } from '../model/favoriteArtistResponse.ts';
 
@@ -40,14 +36,13 @@ import type {
 } from '../model/paginatedArtistsResponse.ts';
 
 import {
-  getEnrichArtistsApiV1ArtistsEnrichPostResponseMock,
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock,
   getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock,
   getListArtistsApiV1ArtistsGetResponseMock,
   getMintArtistsApiV1ArtistsMintPostResponseMock
 } from './artists.faker.ts';
 
-export { getListArtistsApiV1ArtistsGetResponseMock, getEnrichArtistsApiV1ArtistsEnrichPostResponseMock, getMintArtistsApiV1ArtistsMintPostResponseMock, getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock, getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock } from './artists.faker.ts';
+export { getListArtistsApiV1ArtistsGetResponseMock, getMintArtistsApiV1ArtistsMintPostResponseMock, getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock, getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock } from './artists.faker.ts';
 
 
 export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: PaginatedArtistsResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedArtistsResponse> | PaginatedArtistsResponse), options?: RequestHandlerOptions) => {
@@ -57,18 +52,6 @@ export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: Pagi
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListArtistsApiV1ArtistsGetResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
-
-export const getEnrichArtistsApiV1ArtistsEnrichPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, EnrichArtistsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post<PathParams, EnrichArtistsRequest>('*/api/v1/artists/enrich', async (info: Parameters<HttpResponseResolver<PathParams, EnrichArtistsRequest>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getEnrichArtistsApiV1ArtistsEnrichPostResponseMock(),
       { status: 200
       })
   }, options)
@@ -121,7 +104,6 @@ export const getUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMockHandler = 
 }
 export const getArtistsMock = () => [
   getListArtistsApiV1ArtistsGetMockHandler(),
-  getEnrichArtistsApiV1ArtistsEnrichPostMockHandler(),
   getMintArtistsApiV1ArtistsMintPostMockHandler(),
   getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler(),
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler(),

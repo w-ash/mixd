@@ -1,17 +1,20 @@
 """Integration tests for the artist API endpoints.
 
 Full request -> route -> use case -> DB -> response, on a fresh database per
-test. ``POST /artists/enrich`` and ``POST /artists/mint`` are covered for their
-launch contract only — the background task itself is stubbed out by the client
-fixture.
+test. ``POST /artists/mint`` is covered for its launch contract only — the
+background task itself is stubbed out by the client fixture.
 """
 
+import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 import httpx2
+import pytest
 
 from src.application.runner import execute_use_case
+from src.application.services import detail_fetch
 from src.domain.entities.artist import Artist
 from src.domain.entities.operations import TrackPlay
 from src.domain.entities.track import ArtistCredit, Track
@@ -247,21 +250,33 @@ class TestArtistFavoriteEndpoints:
         assert body["total_favorite_artists"] == 1
 
 
-class TestEnrichArtistsEndpoint:
-    """POST /api/v1/artists/enrich."""
+@pytest.mark.parametrize("page", ["list", "detail"])
+async def test_a_page_looks_up_what_its_artists_lack(
+    client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch, page: str
+) -> None:
+    artist_id = await _create_artist("Caribou")
+    answer = asyncio.Event()
+    asked: list[tuple[list[UUID], str]] = []
 
-    async def test_returns_an_operation_handle(
-        self, client: httpx2.AsyncClient
-    ) -> None:
-        response = await client.post("/api/v1/artists/enrich", json={"limit": 5})
+    async def _look_up(artist_ids: Sequence[UUID], *, user_id: str) -> None:
+        asked.append((list(artist_ids), user_id))
+        _ = await answer.wait()
 
-        assert response.status_code == 200
-        assert "operation_id" in response.json()
+    monkeypatch.setattr(detail_fetch, "run_enrich_artists", _look_up)
+    url = "/api/v1/artists" + (f"/{artist_id}" if page == "detail" else "")
+    params = {"favorites_only": "true"} if page == "list" else {}
+    _ = await client.post(f"/api/v1/artists/{artist_id}/favorite")
 
-    async def test_rejects_a_zero_limit(self, client: httpx2.AsyncClient) -> None:
-        response = await client.post("/api/v1/artists/enrich", json={"limit": 0})
+    pending = [
+        (await client.get(url, params=params)).json()["details_pending"]
+        for _ in range(2)
+    ]
+    answer.set()
+    await asyncio.gather(*detail_fetch._fetch._tasks)
 
-        assert response.status_code == 422
+    assert pending == [True, True]
+    assert asked == [([artist_id], TEST_USER_ID)]
+    assert not (await client.get(url, params=params)).json()["details_pending"]
 
 
 class TestMintArtistsEndpoint:

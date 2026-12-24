@@ -184,3 +184,17 @@ class TestMintArtists:
 
         assert result.exit_code == 2
         assert "Traceback" not in result.output
+
+
+def test_enrich_forwards_its_limit_and_prints_what_came_of_it() -> None:
+    outcome = OperationResult(operation_name="Artist Enrichment")
+    outcome.summary_metrics.add("resolved", 4, "Artists Identified")
+    with patch(
+        "src.application.use_cases.enrich_artists.run_enrich_due_artists",
+        new=AsyncMock(return_value=outcome),
+    ) as run:
+        result = runner.invoke(app, ["artists", "enrich", "--limit", "5"])
+
+    assert result.exit_code == 0
+    assert run.await_args.kwargs["limit"] == 5
+    assert "Artists Identified" in result.output

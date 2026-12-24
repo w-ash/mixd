@@ -327,7 +327,8 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    _queue_for_enrichment(repo, overrides.pop("list_needing_enrichment", []))
+    repo.get_artists.return_value = overrides.pop("get_artists", [])
+    repo.list_due_ids.return_value = overrides.pop("list_due_ids", [])
     repo.get_library_totals.return_value = overrides.pop(
         "get_library_totals", LibraryTotals({}, {})
     )
@@ -335,12 +336,6 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
-
-
-def _queue_for_enrichment(repo: NonCallableMagicMock, due: Sequence) -> None:
-    """Answer one read of the enrichment queue, and its count."""
-    repo.list_needing_enrichment.return_value = due
-    repo.count_needing_enrichment.return_value = len(due)
 
 
 def _every_row_is_there(repo: NonCallableMagicMock) -> None:
@@ -413,9 +408,7 @@ def make_mock_connector_record_repo(**overrides) -> NonCallableMagicMock:
     repo.find_owners_by_record_ids.return_value = overrides.pop(
         "find_owners_by_record_ids", {}
     )
-    repo.get_full_mappings_for_owner.return_value = overrides.pop(
-        "get_full_mappings_for_owner", []
-    )
+    repo.get_full_mappings.return_value = overrides.pop("get_full_mappings", {})
     repo.claim_mappings.return_value = overrides.pop(
         "claim_mappings", MappingAssertion()
     )
@@ -473,10 +466,10 @@ def make_mock_album_enrichment_provider(**overrides) -> NonCallableMagicMock:
 
 
 def make_mock_artist_enrichment_provider(**overrides) -> NonCallableMagicMock:
-    """Build a mock of :class:`ArtistEnrichmentProviderProtocol`."""
+    """Build a mock of :class:`ArtistEnrichmentProviderProtocol` that knows nothing."""
     provider = protocol_mock(ArtistEnrichmentProviderProtocol)
-    provider.search_artist.return_value = overrides.pop("search_artist", [])
-    provider.lookup_artist.return_value = overrides.pop("lookup_artist", None)
+    for method in ("find_by_spotify_id", "get_artists", "search_artists"):
+        getattr(provider, method).return_value = overrides.pop(method, BatchAnswers())
     for k, v in overrides.items():
         setattr(provider, k, v)
     return provider

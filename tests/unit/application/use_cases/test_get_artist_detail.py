@@ -58,9 +58,9 @@ class TestGetArtistDetailUseCase:
         mock_uow.get_artist_favorite_repository().get_favorite_status_batch.return_value = {
             artist.id
         }
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
-            _mapping()
-        ]
+        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
+            artist.id: [_mapping()]
+        }
 
         result = await GetArtistDetailUseCase().execute(
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
@@ -78,29 +78,35 @@ class TestGetArtistDetailUseCase:
     async def test_related_projects_from_payloads(self, mock_uow) -> None:
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
-            _mapping(
-                "musicbrainz",
-                "mbid-1",
-                name="Caribou",
-                raw_metadata={
-                    "aliases": [{"name": "Manitoba"}],
-                    "url_rels": [
-                        {"service": "discogs", "identifier": "55", "url": "http://x"}
-                    ],
-                },
-            ),
-            _mapping(
-                "discogs",
-                "55",
-                name="Caribou",
-                is_primary=False,
-                raw_metadata={
-                    "aliases": ["Daphni"],
-                    "members": [{"name": "Dan Snaith", "id": "99"}],
-                },
-            ),
-        ]
+        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
+            artist.id: [
+                _mapping(
+                    "musicbrainz",
+                    "mbid-1",
+                    name="Caribou",
+                    raw_metadata={
+                        "aliases": [{"name": "Manitoba"}],
+                        "url_rels": [
+                            {
+                                "service": "discogs",
+                                "identifier": "55",
+                                "url": "http://x",
+                            }
+                        ],
+                    },
+                ),
+                _mapping(
+                    "discogs",
+                    "55",
+                    name="Caribou",
+                    is_primary=False,
+                    raw_metadata={
+                        "aliases": ["Daphni"],
+                        "members": [{"name": "Dan Snaith", "id": "99"}],
+                    },
+                ),
+            ]
+        }
 
         result = await GetArtistDetailUseCase().execute(
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
@@ -122,27 +128,29 @@ class TestGetArtistDetailUseCase:
         """
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
-            _mapping(
-                "musicbrainz",
-                "mbid-1",
-                name="Caribou",
-                raw_metadata={
-                    "url_rels": [
-                        {
-                            "service": "spotify",
-                            "identifier": "caribou-id",
-                            "url": "http://x",
-                        },
-                        {
-                            "service": "spotify",
-                            "identifier": "daphni-id",
-                            "url": "http://y",
-                        },
-                    ],
-                },
-            ),
-        ]
+        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
+            artist.id: [
+                _mapping(
+                    "musicbrainz",
+                    "mbid-1",
+                    name="Caribou",
+                    raw_metadata={
+                        "url_rels": [
+                            {
+                                "service": "spotify",
+                                "identifier": "caribou-id",
+                                "url": "http://x",
+                            },
+                            {
+                                "service": "spotify",
+                                "identifier": "daphni-id",
+                                "url": "http://y",
+                            },
+                        ],
+                    },
+                ),
+            ]
+        }
 
         result = await GetArtistDetailUseCase().execute(
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
@@ -155,37 +163,39 @@ class TestGetArtistDetailUseCase:
         """Two mappings stating the same service url_rel collapse to one."""
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
-            _mapping(
-                "musicbrainz",
-                "mbid-1",
-                name="Caribou",
-                raw_metadata={
-                    "url_rels": [
-                        {
-                            "service": "spotify",
-                            "identifier": "caribou-id",
-                            "url": "http://x",
-                        }
-                    ],
-                },
-            ),
-            _mapping(
-                "discogs",
-                "55",
-                name="Caribou",
-                is_primary=False,
-                raw_metadata={
-                    "url_rels": [
-                        {
-                            "service": "spotify",
-                            "identifier": "caribou-id",
-                            "url": "http://x",
-                        }
-                    ],
-                },
-            ),
-        ]
+        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
+            artist.id: [
+                _mapping(
+                    "musicbrainz",
+                    "mbid-1",
+                    name="Caribou",
+                    raw_metadata={
+                        "url_rels": [
+                            {
+                                "service": "spotify",
+                                "identifier": "caribou-id",
+                                "url": "http://x",
+                            }
+                        ],
+                    },
+                ),
+                _mapping(
+                    "discogs",
+                    "55",
+                    name="Caribou",
+                    is_primary=False,
+                    raw_metadata={
+                        "url_rels": [
+                            {
+                                "service": "spotify",
+                                "identifier": "caribou-id",
+                                "url": "http://x",
+                            }
+                        ],
+                    },
+                ),
+            ]
+        }
 
         result = await GetArtistDetailUseCase().execute(
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
@@ -197,13 +207,15 @@ class TestGetArtistDetailUseCase:
     async def test_malformed_payload_is_ignored(self, mock_uow) -> None:
         artist = make_artist("Broken")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings_for_owner.return_value = [
-            _mapping(
-                "musicbrainz",
-                "mbid-2",
-                raw_metadata={"aliases": "not-a-list", "members": [{}, None]},
-            )
-        ]
+        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
+            artist.id: [
+                _mapping(
+                    "musicbrainz",
+                    "mbid-2",
+                    raw_metadata={"aliases": "not-a-list", "members": [{}, None]},
+                )
+            ]
+        }
 
         result = await GetArtistDetailUseCase().execute(
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow

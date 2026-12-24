@@ -49,6 +49,7 @@ class ArtistMapper(BaseModelMapper[DBArtist, Artist]):
             user_id=db_model.user_id,
             mbid=db_model.mbid,
             kind=kind if kind is not None and is_artist_kind(kind) else None,
+            enriched_at=ensure_utc(db_model.enriched_at),
             created_at=ensure_utc(db_model.created_at),
             updated_at=ensure_utc(db_model.updated_at),
             id=db_model.id,

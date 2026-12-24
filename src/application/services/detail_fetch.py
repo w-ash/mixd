@@ -16,8 +16,10 @@ from typing import Final
 from uuid import UUID
 
 from src.application.use_cases.enrich_albums import run_enrich_albums
+from src.application.use_cases.enrich_artists import run_enrich_artists
 from src.config import get_logger
 from src.domain.entities.album import Album
+from src.domain.entities.artist import Artist
 from src.domain.matching.batch_answers import is_due
 
 logger = get_logger(__name__)
@@ -90,3 +92,14 @@ def fetch_album_details(albums: Iterable[Album], *, user_id: str) -> bool:
         if is_due(album.enriched_at, album.release_group_mbid, now=now)
     ]
     return _fetch.request(due, partial(run_enrich_albums, user_id=user_id))
+
+
+def fetch_artist_details(artists: Iterable[Artist], *, user_id: str) -> bool:
+    """Look up the artists that are due; say whether any is on its way."""
+    now = datetime.now(UTC)
+    due = [
+        artist.id
+        for artist in artists
+        if is_due(artist.enriched_at, artist.mbid, now=now)
+    ]
+    return _fetch.request(due, partial(run_enrich_artists, user_id=user_id))

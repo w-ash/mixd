@@ -1,0 +1,29 @@
+{
+  "resource": "https://open.spotify.com/artist/4aEnNH9PuU1HF3TsZTru54",
+  "id": "1147d6bb-bde5-4910-af81-10c08043450d",
+  "relations": [
+    {
+      "type": "free streaming",
+      "attribute-ids": {},
+      "attributes": [],
+      "artist": {
+        "id": "735e3514-a8ae-401f-af3b-6300df1b8d2c",
+        "type": "Person",
+        "sort-name": "Caribou",
+        "country": "CA",
+        "name": "Caribou",
+        "disambiguation": "electronic act from Dan Snaith",
+        "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df"
+      },
+      "ended": false,
+      "target-credit": "",
+      "source-credit": "",
+      "begin": null,
+      "direction": "backward",
+      "target-type": "artist",
+      "end": null,
+      "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+      "attribute-values": {}
+    }
+  ]
+}

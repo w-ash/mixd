@@ -916,11 +916,11 @@ GET    /artists
        ?favorites_only=<true|false>   only favorited artists
        ?sort=<field_dir>              play_count_desc, play_count_asc, name_asc, name_desc, track_count_desc, track_count_asc, favorited_at_desc (default: play_count_desc)
        ?limit=&offset=&cursor=
-       → { data: ArtistSummarySchema[], total, limit, offset, next_cursor }
+       → { data: ArtistSummarySchema[], total, limit, offset, next_cursor, details_pending }
 ```
 - **Use case**: `ListArtistsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. Lists the artists with a library track, and the favorites. `track_count` counts the library tracks that credit the artist, and `play_count` sums their plays. The per-row values are batched over the page. A cursor page skips the count, so `total` is null on it.
+- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. Lists the artists with a library track, and the favorites. `track_count` counts the library tracks that credit the artist, and `play_count` sums their plays. The per-row values are batched over the page. A cursor page skips the count, so `total` is null on it. `details_pending` works as on `GET /albums`: the read starts one lookup on MusicBrainz for the artists on the page that nobody asked about yet, by their Spotify link and then by name, for their kind and other names.
 
 ```
 GET    /artists/{id}
@@ -928,7 +928,7 @@ GET    /artists/{id}
 ```
 - **Use case**: `GetArtistDetailUseCase` — 404 when the artist is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias`, `same_as` or `member`, read out of the connector payload — this cycle has no relations table.
+- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias`, `same_as` or `member`, read out of the connector payload — this cycle has no relations table. `details_pending` is as on the list.
 
 ```
 POST   /artists/{id}/favorite
@@ -941,22 +941,13 @@ DELETE /artists/{id}/favorite
 - **Note**: Idempotent. A repeat POST answers 200 with `changed: false`; a DELETE on an unfavorited artist answers 204. Both 404 on an unknown artist. Favorites are Mixd-only curation and never sync to a service.
 
 ```
-POST   /artists/enrich
-       { limit?: int, refresh_older_than_days?: int = 30 }
-       → { operation_id, run_id, ... }   (long operation → SSE)
-```
-- **Use case**: `EnrichArtistsUseCase` via `run_enrich_artists`, `operation_type="artist_enrichment"`
-- **Status**: ✅ Implemented (v0.12.1)
-- **Note**: Resolves artist identity against MusicBrainz. One run works through every library artist that is due unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 25 artists, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 artists. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
-
-```
 POST   /artists/mint
        { limit?: int, dry_run?: bool = false }
        → { operation_id, run_id, ... }   (long operation → SSE)
 ```
 - **Use case**: `MintArtistsUseCase` via `run_mint_artists`, `operation_type="artist_minting"`
 - **Status**: ✅ Implemented (v0.12.1.1)
-- **Note**: Mints canonical artists from the service artist ids already stored on the library's connector credits — what a library imported before v0.12.1 needs before enrichment has anything to resolve. No network. Resumable: a minted credit leaves the candidate query, so a repeat run continues where the last stopped. Same `touched` families as enrich.
+- **Note**: Mints canonical artists from the service artist ids already stored on the library's connector credits — what a library imported before v0.12.1 needs to have artists at all. No network. Resumable: a minted credit leaves the candidate query, so a repeat run continues where the last stopped. The terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
 
 ---
 

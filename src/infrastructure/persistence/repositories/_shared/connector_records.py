@@ -229,37 +229,37 @@ class ConnectorRecordRepository[
             for record_id, row in result.tuples()
         }
 
-    @db_operation("get_full_mappings_for_owner")
-    async def get_full_mappings_for_owner(
-        self, owner_id: UUID, *, user_id: str
-    ) -> list[MappedRecord[Record]]:
-        """Every live mapping on a canonical entity, primary first, with its record."""
+    @db_operation("get_full_mappings")
+    async def get_full_mappings(
+        self, owner_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, list[MappedRecord[Record]]]:
+        """Every live mapping of each canonical entity with its record, primary first."""
+        if not owner_ids:
+            return {}
         cols = self.mappings.columns
         result = await self.session.execute(
             select(
+                cols.owner_id,
                 cols.match_method,
                 cols.confidence,
                 cols.is_primary,
                 self.model_class,
             )
             .join(self.model_class, cols.connector_id == self.model_class.id)
-            .where(cols.owner_id == owner_id, cols.user_id == user_id, cols.live)
+            .where(cols.owner_id.in_(owner_ids), cols.user_id == user_id, cols.live)
             .order_by(cols.is_primary.desc(), cols.confidence.desc())
         )
-        return [
-            MappedRecord(
-                match_method=match_method,
-                confidence=confidence,
-                is_primary=is_primary,
-                record=await self.mapper.to_domain(row),
+        mapped: dict[UUID, list[MappedRecord[Record]]] = {}
+        for owner_id, match_method, confidence, is_primary, row in result.tuples():
+            mapped.setdefault(owner_id, []).append(
+                MappedRecord(
+                    match_method=match_method,
+                    confidence=confidence,
+                    is_primary=is_primary,
+                    record=await self.mapper.to_domain(row),
+                )
             )
-            for (
-                match_method,
-                confidence,
-                is_primary,
-                row,
-            ) in result.tuples()
-        ]
+        return mapped
 
     # ── the mapping seam ─────────────────────────────────────────────
 

@@ -118,15 +118,9 @@ _LAUNCHED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
     # preview that pulls in new tracks moves the library and the dashboard. It
     # is a deliberate toolbar action, not a keystroke, so the refetch is cheap.
     "workflow_preview": ("tracks", "stats"),
-    # Artist enrichment writes MBIDs, aliases and connector mappings onto
-    # existing artist rows. It mints no artists and touches no favorite, so the
-    # dashboard totals hold — but every artist row's identity and service
-    # badges move, and a track's credits carry the same artist ids.
-    "artist_enrichment": (*_RUN_LOG, "artists", "tracks"),
-    # Minting is the other half: it creates artist rows and fills the credits
-    # that name them, so the artist list appears where it was empty and every
-    # track's credits gain their ids. Same families, one of them for the first
-    # time.
+    # Minting creates artist rows and fills the credits that name them, so the
+    # artist list appears where it was empty and every track's credits gain
+    # their ids.
     "artist_minting": (*_RUN_LOG, "artists", "tracks"),
 }
 

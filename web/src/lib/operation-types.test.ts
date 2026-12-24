@@ -36,7 +36,7 @@ describe("operationLabel", () => {
 
 describe("isOperationGroup", () => {
   it.each([
-    ["enrichment", true],
+    ["artists", true],
     ["imports", false],
     ["constructor", false],
     [null, false],
@@ -67,14 +67,6 @@ describe("OPERATION_TYPES", () => {
       expect(OPERATION_TYPES[type].title(3)).toBe("Imported 3 recent plays");
     },
   );
-
-  it("says how many artists an enrichment run identified", () => {
-    const { countKeys, title } = OPERATION_TYPES.artist_enrichment;
-    expect(countKeys[0]).toBe("resolved");
-    expect(title(1)).toBe("Identified 1 artist");
-    expect(title(12)).toBe("Identified 12 artists");
-    expect(title(0)).toBe("Enrichment complete");
-  });
 
   it.each([
     ["sync_playlist_link", 0, "Playlist synced"],

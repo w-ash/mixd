@@ -68,12 +68,13 @@ async def client_for(user_id: str) -> AsyncGenerator[httpx2.AsyncClient]:
 
 @pytest.fixture(autouse=True)
 def look_nothing_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep a read of albums from asking the real services about them.
+    """Keep a read of albums or artists from asking the real services about them.
 
     The state is per process, so each test gets its own.
     """
     monkeypatch.setattr(detail_fetch, "_fetch", detail_fetch.DetailFetch())
     monkeypatch.setattr(detail_fetch, "run_enrich_albums", AsyncMock())
+    monkeypatch.setattr(detail_fetch, "run_enrich_artists", AsyncMock())
 
 
 @pytest.fixture
@@ -103,7 +104,6 @@ def stub_background_launches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         monkeypatch.setattr(module, "launch_background", _noop_launch)
     yield
     _sse_operations_mod._active_operations.intersection_update(slots_before)
-    _sse_operations_mod._interruptible_runs.clear()
 
 
 @pytest.fixture

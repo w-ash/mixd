@@ -1,35 +1,41 @@
-"""MusicBrainz as an artist-enrichment source.
+"""MusicBrainz as the source of artist identity, asked in batches.
 
 Adapts :class:`MusicBrainzAPIClient` to
-:class:`~src.domain.matching.artist_enrichment.ArtistEnrichmentProviderProtocol`:
-aliases for the equivalence cache, and ``url-rels`` for the external ids that
-seed connector artist rows. The census found an MBID on 51/51 sampled artists
-and Spotify/Discogs ids on 51/51 and 51/51 of them, Apple and Tidal on 50/51 —
-one lookup at 1 req/s replaces four name searches.
+:class:`~src.domain.matching.artist_enrichment.ArtistEnrichmentProviderProtocol`.
+A Spotify artist page is the best question: editors link nearly every artist to
+one (228 of 300 in a sample of 2026-12-24), and it is an id where a name is not.
 
-Pacing and 503 backoff are the client's; nothing here retries.
+Pacing, 503 backoff and the outage error are the client's.
 """
 
 from collections.abc import Mapping, Sequence
 from typing import Final
-from urllib.parse import unquote_plus, urlparse
 
 from attrs import define
 
-from src.config import get_logger
 from src.domain.entities.artist import ArtistKind
-from src.domain.matching.artist_enrichment import (
-    ArtistAliasRecord,
-    ArtistLookup,
-    ArtistUrlRel,
+from src.domain.matching.artist_enrichment import ArtistAliasRecord, ArtistLookup
+from src.domain.matching.batch_answers import BatchAnswers
+from src.infrastructure.connectors.musicbrainz.batches import (
+    IDS_PER_REQUEST,
+    NAMES_PER_REQUEST,
+    any_of,
+    ask_in_batches,
 )
-from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
+from src.infrastructure.connectors.musicbrainz.client import (
+    MusicBrainzAPIClient,
+    escape_lucene,
+)
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzAlias,
     MusicBrainzArtist,
 )
 
-logger = get_logger(__name__).bind(service="musicbrainz_artist_enrichment")
+# MusicBrainz takes 100, but 100 encoded addresses are about 7.4 KB, and a
+# request line may have 8 KB.
+_PAGES_PER_REQUEST: Final = 50
+
+_SPOTIFY_PAGE: Final = "https://open.spotify.com/artist/"
 
 # MusicBrainz ``type`` → the three buckets an artist page acts on. An
 # orchestra or a choir is a group of people, so both read as "group"; every
@@ -41,87 +47,12 @@ _ARTIST_KINDS: Final[Mapping[str, ArtistKind]] = {
     "choir": "group",
 }
 
-# Host (``www.`` stripped) → the service whose artist page it is.
-_SERVICE_BY_HOST: Final[Mapping[str, str]] = {
-    "open.spotify.com": "spotify",
-    "discogs.com": "discogs",
-    "music.apple.com": "apple",
-    "tidal.com": "tidal",
-    "listen.tidal.com": "tidal",
-    "last.fm": "lastfm",
-}
-
 
 def artist_kind_of(mb_type: str | None) -> ArtistKind | None:
     """Map a MusicBrainz artist ``type`` to the domain vocabulary."""
     if not mb_type:
         return None
     return _ARTIST_KINDS.get(mb_type.strip().lower(), "other")
-
-
-def parse_url_rel(url: str) -> ArtistUrlRel | None:
-    """Extract a connector artist id from a MusicBrainz ``url-rel`` target.
-
-    Returns ``None`` for a service Mixd does not model (Wikidata, Bandcamp,
-    SoundCloud, an official homepage) rather than guessing an identifier out
-    of an unrecognized URL shape.
-    """
-    parsed = urlparse(url)
-    host = parsed.netloc.lower().removeprefix("www.")
-    segments = [segment for segment in parsed.path.split("/") if segment]
-    if not host or not segments:
-        return None
-
-    service = _SERVICE_BY_HOST.get(host)
-    match service:
-        case "spotify" | "tidal":
-            return _segment_after("artist", service, url, segments)
-        case "discogs":
-            # Discogs slugs the name onto the id ("/artist/1289-Aphex-Twin");
-            # the leading numeric run is the id.
-            rel = _segment_after("artist", service, url, segments)
-            return (
-                _with_identifier(rel, _leading_digits(rel.identifier)) if rel else None
-            )
-        case "apple":
-            # /<cc>/artist/<slug>/<id> — the id is the trailing numeric
-            # segment, the slug before it is decoration.
-            if "artist" in segments and segments[-1].isdigit():
-                return ArtistUrlRel(service, segments[-1], url)
-            return None
-        case "lastfm":
-            # Last.fm's only identity is the name string, percent- and
-            # plus-encoded in the path.
-            rel = _segment_after("music", service, url, segments)
-            return _with_identifier(rel, unquote_plus(rel.identifier)) if rel else None
-        case _:
-            return None
-
-
-def _segment_after(
-    marker: str, service: str, url: str, segments: Sequence[str]
-) -> ArtistUrlRel | None:
-    """The path segment following *marker*, as *service*'s identifier."""
-    try:
-        index = segments.index(marker)
-    except ValueError:
-        return None
-    if index + 1 >= len(segments):
-        return None
-    return ArtistUrlRel(service, segments[index + 1], url)
-
-
-def _with_identifier(rel: ArtistUrlRel, identifier: str) -> ArtistUrlRel | None:
-    return ArtistUrlRel(rel.service, identifier, rel.url) if identifier else None
-
-
-def _leading_digits(value: str) -> str:
-    digits = ""
-    for char in value:
-        if not char.isdigit():
-            break
-        digits += char
-    return digits
 
 
 def _alias_record(alias: MusicBrainzAlias) -> ArtistAliasRecord:
@@ -136,19 +67,12 @@ def _alias_record(alias: MusicBrainzAlias) -> ArtistAliasRecord:
 
 def to_artist_lookup(artist: MusicBrainzArtist) -> ArtistLookup:
     """Convert a validated MusicBrainz artist into the domain record."""
-    url_rels = [
-        rel
-        for relation in artist.relations
-        if relation.url is not None
-        and (rel := parse_url_rel(relation.url.resource)) is not None
-    ]
     return ArtistLookup(
         mbid=artist.id,
         name=artist.name,
         kind=artist_kind_of(artist.type),
         disambiguation=artist.disambiguation or None,
         aliases=tuple(_alias_record(alias) for alias in artist.aliases if alias.name),
-        url_rels=tuple(url_rels),
     )
 
 
@@ -158,20 +82,53 @@ class MusicBrainzArtistEnrichmentProvider:
 
     client: MusicBrainzAPIClient
 
-    async def search_artist(self, name: str) -> list[ArtistLookup]:
-        """Candidate artists for a name, in MusicBrainz relevance order.
+    async def find_by_spotify_id(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
+        """The artists that editors linked to each Spotify artist page."""
 
-        A search result is a candidate, never a decision: same-name artists
-        are real, so the caller still needs an id anchor or a disambiguated
-        hit before minting anything.
+        async def ask(batch: Sequence[str]) -> dict[str, Sequence[ArtistLookup]]:
+            pages = await self.client.get_pages([
+                f"{_SPOTIFY_PAGE}{identifier}" for identifier in batch
+            ])
+            return {
+                page.resource.removeprefix(_SPOTIFY_PAGE): [
+                    to_artist_lookup(relation.artist)
+                    for relation in page.relations
+                    if relation.artist
+                ]
+                for page in pages
+            }
+
+        return await ask_in_batches(identifiers, _PAGES_PER_REQUEST, ask)
+
+    async def get_artists(
+        self, mbids: Sequence[str]
+    ) -> BatchAnswers[str, ArtistLookup]:
+        """Each artist, with its aliases."""
+
+        async def ask(batch: Sequence[str]) -> dict[str, ArtistLookup]:
+            hits = await self.client.search_artists(any_of("arid", batch))
+            return {hit.id: to_artist_lookup(hit) for hit in hits}
+
+        return await ask_in_batches(mbids, IDS_PER_REQUEST, ask)
+
+    async def search_artists(
+        self, names: Sequence[str]
+    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
+        """The hits of the search that each name was part of.
+
+        The aliases are searched too: "STRFKR" is one, and no artist's name.
         """
-        artists = await self.client.search_artist(name)
-        return [to_artist_lookup(artist) for artist in artists]
 
-    async def lookup_artist(self, mbid: str) -> ArtistLookup | None:
-        """The full record for one MBID, with aliases and external ids."""
-        artist = await self.client.get_artist(mbid)
-        if artist is None:
-            logger.debug(f"No MusicBrainz artist for MBID {mbid}")
-            return None
-        return to_artist_lookup(artist)
+        async def ask(batch: Sequence[str]) -> dict[str, Sequence[ArtistLookup]]:
+            hits = await self.client.search_artists(
+                " OR ".join(
+                    f'artist:"{name}" OR alias:"{name}"'
+                    for name in map(escape_lucene, batch)
+                )
+            )
+            artists = [to_artist_lookup(hit) for hit in hits]
+            return dict.fromkeys(batch, artists)
+
+        return await ask_in_batches(names, NAMES_PER_REQUEST, ask)

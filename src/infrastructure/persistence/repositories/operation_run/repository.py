@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities.operation_run import (
-    INTERRUPTIBLE_OPERATION_TYPES,
     OperationRun,
     OperationStatus,
 )
@@ -236,7 +235,6 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
             .where(
                 self.model_class.status == "running",
                 started_at_predicate,
-                self.model_class.operation_type.notin_(INTERRUPTIBLE_OPERATION_TYPES),
             )
         )
         result = await self.session.execute(stmt)

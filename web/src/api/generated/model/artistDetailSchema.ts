@@ -11,6 +11,8 @@ import type { RelatedProjectSchema } from './relatedProjectSchema.ts';
 
 /**
  * Full artist detail: the summary plus mappings and related names.
+ *
+ * ``details_pending`` is as on the list.
  */
 export interface ArtistDetailSchema {
   id: string;
@@ -21,6 +23,7 @@ export interface ArtistDetailSchema {
   play_count?: number;
   is_favorited?: boolean;
   connectors?: string[];
+  details_pending: boolean;
   connector_mappings?: ArtistConnectorMappingSchema[];
   related?: RelatedProjectSchema[];
 }

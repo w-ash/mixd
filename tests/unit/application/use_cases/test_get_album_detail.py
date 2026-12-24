@@ -120,9 +120,10 @@ async def test_tracks_outside_the_library_show_only_on_an_album_with_no_library_
 )
 async def test_an_edition_links_to_its_own_page(uow, edition, url) -> None:
     connectors = uow.get_album_connector_repository()
-    connectors.get_full_mappings_for_owner.return_value = [edition]
+    album = make_album("Swim")
+    connectors.get_full_mappings.return_value = {album.id: [edition]}
 
-    result = await _detail(uow, make_album("Swim"))
+    result = await _detail(uow, album)
 
     (mapping,) = result.connector_mappings
     assert mapping.external_url == url

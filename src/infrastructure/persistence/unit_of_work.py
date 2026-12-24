@@ -489,7 +489,7 @@ class DatabaseUnitOfWork:
 
         Cached, and closed by ``__aexit__`` with the connectors: it owns an
         httpx2 pool and the 1 req/s pacing window, both of which have to
-        survive a whole enrichment run rather than be rebuilt per entity.
+        survive a whole batch rather than be rebuilt per question.
         """
         client = self._connector_cache.get(_MUSICBRAINZ_CLIENT_KEY)
         if not isinstance(client, MusicBrainzAPIClient):

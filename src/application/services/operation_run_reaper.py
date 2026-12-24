@@ -43,10 +43,7 @@ logger = get_logger(__name__).bind(service="operation_run_reaper")
 #   runs as ONE operation_runs row — 12h is 2x that worst case;
 # - a queued multi-file export never lengthens any single run: each queue
 #   entry is its own row (a queued-not-started entry has no row at all), so a
-#   13-file queue needs no wider bound than one file;
-# - an enrichment of a whole library outlives the bound (about 40h). That is
-#   harmless: the tick runs only at startup, when such a run has ended, and the
-#   busy gate counts no interruptible run on either side of the bound.
+#   13-file queue needs no wider bound than one file.
 # The price of having no heartbeat column: a dead run shows as ``error`` only
 # on the first boot that finds it older than this, not the moment it dies.
 # Constraint: this bound doubles as the pre-deploy busy gate's TTL — a
@@ -148,8 +145,6 @@ async def count_running_runs(uow: UnitOfWorkProtocol) -> RunningRunCounts:
     with the complementary window — so the gate can surface the tension: a
     run genuinely still alive past the bound would be deployed over silently
     if nobody looks.
-
-    ``INTERRUPTIBLE_OPERATION_TYPES`` are in neither window.
     """
     cutoff = datetime.now(UTC) - REAP_AGE_BOUND
     async with uow:

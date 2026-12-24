@@ -301,23 +301,6 @@ class TestImportData:
             await chat_operations.launch_chat_operation(action, _USER)
 
 
-class TestEnrichment:
-    async def test_the_tool_starts_a_run_with_the_stored_selectors(self) -> None:
-        launch = AsyncMock(
-            return_value=OperationStartedResponse(operation_id="op-1", run_id="run-1")
-        )
-        # 0 means "every one, however fresh", not "the default".
-        action = _action("enrich_artists", {"limit": 5, "refresh_older_than_days": 0})
-
-        with patch.object(chat_operations, "launch_artist_enrichment", launch):
-            envelope = await chat_operations.launch_chat_operation(action, _USER)
-
-        launch.assert_awaited_once_with(
-            user_id=_USER, limit=5, refresh_older_than_days=0, initiated_by="assistant"
-        )
-        assert envelope["operation_id"] == "op-1"
-
-
 class TestRebuildPlayHistory:
     async def test_threads_dry_run_and_unwraps_operation_result(self) -> None:
         inner = OperationResult(

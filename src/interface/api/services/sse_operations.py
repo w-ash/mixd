@@ -32,7 +32,6 @@ import asyncio
 from asyncio import CancelledError
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
-from functools import partial
 from typing import Final
 from uuid import UUID, uuid4
 
@@ -48,7 +47,6 @@ from src.config import get_logger
 from src.config.constants import SSEConstants, WorkflowConstants
 from src.domain.entities.operation_run import (
     FAILED_STATUSES,
-    INTERRUPTIBLE_OPERATION_TYPES,
     OperationStatus,
 )
 from src.domain.entities.operations import OperationResult
@@ -82,17 +80,11 @@ logger = get_logger(__name__).bind(service="sse_operations")
 # but-draining tasks don't block new kickoffs.
 _active_operations: set[str] = set()
 
-# The one run of each interruptible type that a user has in progress. A second
-# start attaches to it: a page that was reloaded no longer knows of the run.
-_interruptible_runs: dict[tuple[str, str], OperationStartedResponse] = {}
-# Held from the look at that table to the entry in it: a start awaits in between.
-_interruptible_start = asyncio.Lock()
-
 # What a run killed by a server shutdown/restart records. Two strings because they
 # land in two places: the terse one in ``counts["error_message"]`` (and so in the
 # live toast), the explanatory one in the audit row's issues, where the run log
-# has room to say what to do next. Running it again is always safe — an import is
-# idempotent, and an enrichment continues — so the advice is unconditional.
+# has room to say what to do next. Running it again is always safe, because an
+# import is idempotent, so the advice is unconditional.
 CANCELLED_ERROR_MESSAGE: Final = "cancelled by server shutdown"
 CANCELLED_ISSUE_MESSAGE: Final = (
     "Cancelled by server (shutdown or restart) — the run did not finish; "
@@ -494,45 +486,6 @@ async def _push_terminal_event(
         )
 
 
-async def _launch(
-    *,
-    user_id: str,
-    operation_type: str,
-    coro_factory: Callable[[OperationBoundEmitter], Awaitable[object]],
-    name_prefix: str = "import",
-    request_params: JsonDict | None = None,
-    initiated_by: str = "manual",
-    occupies_slot: bool = True,
-    parent_operation_id: str | None = None,
-    on_terminal: Callable[[OperationStatus, JsonDict | None], None] | None = None,
-) -> OperationStartedResponse:
-    """Record the run, start it in the background, and return its handles."""
-    operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
-        user_id=user_id,
-        operation_type=operation_type,
-        request_params=request_params,
-        initiated_by=initiated_by,
-        occupies_slot=occupies_slot,
-    )
-    # Create the coroutine inside the lambda so a stubbed/no-op
-    # ``launch_background`` (e.g., in tests) doesn't leave an unawaited
-    # coroutine warning when the factory is never invoked.
-    launch_background(
-        f"{name_prefix}_{operation_id}",
-        lambda: run_sse_operation(
-            operation_id,
-            coro_factory(emitter),
-            run_id=run_id,
-            user_id=user_id,
-            operation_type=operation_type,
-            occupies_slot=occupies_slot,
-            parent_operation_id=parent_operation_id,
-            on_terminal=on_terminal,
-        ),
-    )
-    return OperationStartedResponse(operation_id=operation_id, run_id=str(run_id))
-
-
 async def launch_sse_operation(
     *,
     user_id: str,
@@ -568,35 +521,31 @@ async def launch_sse_operation(
     ``occupies_slot``, ``parent_operation_id`` and ``on_terminal`` thread
     through to ``prepare_sse_operation_with_emitter`` / ``run_sse_operation`` —
     see their docstrings. Defaults preserve every pre-queue call site.
-
-    A run in ``INTERRUPTIBLE_OPERATION_TYPES`` can last for days. So it takes no
-    slot, which would keep imports out, and a user has one of each type: another
-    start returns the run in progress.
     """
-    launch = partial(
-        _launch,
+    operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
         user_id=user_id,
         operation_type=operation_type,
-        coro_factory=coro_factory,
-        name_prefix=name_prefix,
         request_params=request_params,
         initiated_by=initiated_by,
-        parent_operation_id=parent_operation_id,
+        occupies_slot=occupies_slot,
     )
-    if operation_type not in INTERRUPTIBLE_OPERATION_TYPES:
-        return await launch(occupies_slot=occupies_slot, on_terminal=on_terminal)
-
-    key = (user_id, operation_type)
-
-    def forget(_status: OperationStatus, _counts: JsonDict | None) -> None:
-        _ = _interruptible_runs.pop(key, None)
-
-    async with _interruptible_start:
-        if running := _interruptible_runs.get(key):
-            return running
-        started = await launch(occupies_slot=False, on_terminal=forget)
-        _interruptible_runs[key] = started
-        return started
+    # Create the coroutine inside the lambda so a stubbed/no-op
+    # ``launch_background`` (e.g., in tests) doesn't leave an unawaited
+    # coroutine warning when the factory is never invoked.
+    launch_background(
+        f"{name_prefix}_{operation_id}",
+        lambda: run_sse_operation(
+            operation_id,
+            coro_factory(emitter),
+            run_id=run_id,
+            user_id=user_id,
+            operation_type=operation_type,
+            occupies_slot=occupies_slot,
+            parent_operation_id=parent_operation_id,
+            on_terminal=on_terminal,
+        ),
+    )
+    return OperationStartedResponse(operation_id=operation_id, run_id=str(run_id))
 
 
 def build_terminal_event(

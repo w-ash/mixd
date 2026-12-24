@@ -29,10 +29,6 @@ import type {
 } from '../model/artistDetailSchema.ts';
 
 import type {
-  EnrichArtistsRequest
-} from '../model/enrichArtistsRequest.ts';
-
-import type {
   FavoriteArtistResponse
 } from '../model/favoriteArtistResponse.ts';
 
@@ -239,101 +235,7 @@ export function useListArtistsApiV1ArtistsGet<TData = Awaited<ReturnType<typeof 
 
 
 
-export type enrichArtistsApiV1ArtistsEnrichPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type enrichArtistsApiV1ArtistsEnrichPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type enrichArtistsApiV1ArtistsEnrichPostResponseSuccess = (enrichArtistsApiV1ArtistsEnrichPostResponse200) & {
-  headers: Headers;
-};
-export type enrichArtistsApiV1ArtistsEnrichPostResponseError = (enrichArtistsApiV1ArtistsEnrichPostResponse422) & {
-  headers: Headers;
-};
-
-export type enrichArtistsApiV1ArtistsEnrichPostResponse = (enrichArtistsApiV1ArtistsEnrichPostResponseSuccess | enrichArtistsApiV1ArtistsEnrichPostResponseError)
-
-export const getEnrichArtistsApiV1ArtistsEnrichPostUrl = () => {
-
-
-
-
-  return `/api/v1/artists/enrich`
-}
-
-/**
- * Resolve artist identity against MusicBrainz in the background.
- * @summary Enrich Artists
- */
-export const enrichArtistsApiV1ArtistsEnrichPost = async (enrichArtistsRequest: EnrichArtistsRequest, options?: Parameters<typeof customFetch>[1]): Promise<enrichArtistsApiV1ArtistsEnrichPostResponse> => {
-
-  return customFetch<enrichArtistsApiV1ArtistsEnrichPostResponse>(getEnrichArtistsApiV1ArtistsEnrichPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(enrichArtistsRequest)
-  }
-);}
-
-
-
-
-
-export const getEnrichArtistsApiV1ArtistsEnrichPostMutationKey = () => ['enrichArtistsApiV1ArtistsEnrichPost'] as const;
-
-export const useEnrichArtistsApiV1ArtistsEnrichPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>, TError,EnrichArtistsApiV1ArtistsEnrichPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>, TError,EnrichArtistsApiV1ArtistsEnrichPostMutationVariables, TContext> => {
-
-const mutationKey = getEnrichArtistsApiV1ArtistsEnrichPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>, EnrichArtistsApiV1ArtistsEnrichPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  enrichArtistsApiV1ArtistsEnrichPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/artists/enrich` });
-
-
-  return  customOptions}
-
-    export type EnrichArtistsApiV1ArtistsEnrichPostMutationResult = NonNullable<Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>>
-    export type EnrichArtistsApiV1ArtistsEnrichPostMutationBody = EnrichArtistsRequest
-    export type EnrichArtistsApiV1ArtistsEnrichPostMutationError = HTTPValidationError
-    export type EnrichArtistsApiV1ArtistsEnrichPostMutationVariables = {data: EnrichArtistsRequest}
-
-    /**
- * Resolve artist identity against MusicBrainz in the background.
- * @summary Enrich Artists
- */
-export const useEnrichArtistsApiV1ArtistsEnrichPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>, TError,EnrichArtistsApiV1ArtistsEnrichPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof enrichArtistsApiV1ArtistsEnrichPost>>,
-        TError,
-        EnrichArtistsApiV1ArtistsEnrichPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useEnrichArtistsApiV1ArtistsEnrichPostMutationOptions(options), queryClient);
-    }
-    export type mintArtistsApiV1ArtistsMintPostResponse200 = {
+export type mintArtistsApiV1ArtistsMintPostResponse200 = {
   data: OperationStartedResponse
   status: 200
 }

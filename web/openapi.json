@@ -2817,48 +2817,6 @@
         }
       }
     },
-    "/api/v1/artists/enrich": {
-      "post": {
-        "tags": [
-          "artists"
-        ],
-        "summary": "Enrich Artists",
-        "description": "Resolve artist identity against MusicBrainz in the background.",
-        "operationId": "enrich_artists_api_v1_artists_enrich_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnrichArtistsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/artists/mint": {
       "post": {
         "tags": [
@@ -5256,7 +5214,7 @@
                     "plays",
                     "likes",
                     "playlists",
-                    "enrichment",
+                    "artists",
                     "workflows"
                   ],
                   "type": "string"
@@ -6637,6 +6595,10 @@
             "type": "array",
             "title": "Connectors"
           },
+          "details_pending": {
+            "type": "boolean",
+            "title": "Details Pending"
+          },
           "connector_mappings": {
             "items": {
               "$ref": "#/components/schemas/ArtistConnectorMappingSchema"
@@ -6655,10 +6617,11 @@
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "details_pending"
         ],
         "title": "ArtistDetailSchema",
-        "description": "Full artist detail: the summary plus mappings and related names."
+        "description": "Full artist detail: the summary plus mappings and related names.\n\n``details_pending`` is as on the list."
       },
       "ArtistKind": {
         "type": "string",
@@ -8011,33 +7974,6 @@
           "xhigh",
           "max"
         ]
-      },
-      "EnrichArtistsRequest": {
-        "properties": {
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "refresh_older_than_days": {
-            "type": "integer",
-            "maximum": 3650.0,
-            "minimum": 0.0,
-            "title": "Refresh Older Than Days",
-            "default": 30
-          }
-        },
-        "type": "object",
-        "title": "EnrichArtistsRequest",
-        "description": "Body for ``POST /artists/enrich``."
       },
       "ExportLastfmLikesRequest": {
         "properties": {
@@ -9810,16 +9746,21 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "details_pending": {
+            "type": "boolean",
+            "title": "Details Pending"
           }
         },
         "type": "object",
         "required": [
           "data",
           "limit",
-          "offset"
+          "offset",
+          "details_pending"
         ],
         "title": "PaginatedArtistsResponse",
-        "description": "Standard paginated envelope for ``GET /artists``."
+        "description": "Standard paginated envelope for ``GET /artists``.\n\n``details_pending`` says that some of these artists are being looked up, so\na later read can have more."
       },
       "PaginatedLibraryTracksResponse": {
         "properties": {

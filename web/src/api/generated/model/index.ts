@@ -70,7 +70,6 @@ export * from './dashboardStatsSchemaPlaysByConnector.ts';
 export * from './dashboardStatsSchemaPreferenceCounts.ts';
 export * from './dashboardStatsSchemaTracksByConnector.ts';
 export * from './effortLevel.ts';
-export * from './enrichArtistsRequest.ts';
 export * from './exportLastfmLikesRequest.ts';
 export * from './fallbackShareSchema.ts';
 export * from './favoriteArtistResponse.ts';

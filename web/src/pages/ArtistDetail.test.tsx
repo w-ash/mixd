@@ -149,15 +149,15 @@ describe("ArtistDetail", () => {
     );
   });
 
-  it("shows an em-dash for an artist with no kind or MBID", async () => {
+  it("leaves out the kind and the MBID that nobody knows", async () => {
     overrideArtist({ ...mockArtist, kind: null, mbid: null });
     overrideTracks();
 
     renderArtistDetail();
 
-    await waitFor(() => {
-      expect(screen.getAllByText("—").length).toBe(2);
-    });
+    expect(await screen.findByText("Tracks")).toBeInTheDocument();
+    expect(screen.queryByText("Kind")).not.toBeInTheDocument();
+    expect(screen.queryByText("MusicBrainz")).not.toBeInTheDocument();
   });
 
   it("flips the heart before the server answers, then unfavorites", async () => {
@@ -376,6 +376,20 @@ describe("ArtistDetail", () => {
       sort: "release_date_desc",
       limit: "6",
     });
+  });
+
+  it("fills in what is being looked up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    overrideTracks();
+    overrideArtist({ ...mockArtist, kind: null, details_pending: true });
+    renderArtistDetail();
+    await screen.findByRole("heading", { name: "Radiohead" });
+    expect(screen.queryByText("Group")).not.toBeInTheDocument();
+
+    overrideArtist(mockArtist);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    expect(await screen.findByText("Group")).toBeInTheDocument();
   });
 
   it("fills in an album that is being looked up", async () => {

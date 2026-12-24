@@ -271,7 +271,7 @@ class AlbumRepositoryProtocol(Protocol):
         ...
 
     def mark_enriched(
-        self, album_ids: Sequence[UUID], *, user_id: str
+        self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[None]:
         """Stamp ``enriched_at``: the services answered, whatever they found."""
         ...

@@ -74,10 +74,13 @@ class ConnectorRecordRepositoryProtocol[Record, Owner](Protocol):
         """Canonical entities reachable from record row ids through live mappings."""
         ...
 
-    def get_full_mappings_for_owner(
-        self, owner_id: UUID, *, user_id: str
-    ) -> Awaitable[list[MappedRecord[Record]]]:
-        """Every live mapping on a canonical entity, primary first, with its record."""
+    def get_full_mappings(
+        self, owner_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, list[MappedRecord[Record]]]]:
+        """Every live mapping of each canonical entity with its record, primary first.
+
+        An entity with no mapping has no key.
+        """
         ...
 
     def touch_last_seen(

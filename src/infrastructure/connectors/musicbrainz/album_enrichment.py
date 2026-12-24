@@ -6,23 +6,23 @@ Pacing, 503 backoff and the outage error are the client's.
 """
 
 from collections.abc import Sequence
-from typing import Final
 
 from attrs import define
 
 from src.domain.matching.album_enrichment import AlbumQuery, ReleaseGroup
 from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors._shared.barcode import normalize_barcode
-from src.infrastructure.connectors.musicbrainz.batches import any_of, ask_in_batches
+from src.infrastructure.connectors.musicbrainz.batches import (
+    IDS_PER_REQUEST,
+    NAMES_PER_REQUEST,
+    any_of,
+    ask_in_batches,
+)
 from src.infrastructure.connectors.musicbrainz.client import (
     MusicBrainzAPIClient,
     escape_lucene,
 )
 from src.infrastructure.connectors.musicbrainz.conversions import convert_release_group
-
-# How many ids, or names, one search asks about. A name brings more hits.
-_IDS_PER_SEARCH: Final = 100
-_NAMES_PER_SEARCH: Final = 10
 
 
 @define(frozen=True, slots=True)
@@ -46,7 +46,7 @@ class MusicBrainzAlbumEnrichmentProvider:
                     )
             return groups
 
-        return await ask_in_batches(barcodes, _IDS_PER_SEARCH, ask)
+        return await ask_in_batches(barcodes, IDS_PER_REQUEST, ask)
 
     async def get_release_groups(
         self, mbids: Sequence[str]
@@ -57,7 +57,7 @@ class MusicBrainzAlbumEnrichmentProvider:
             hits = await self.client.search_release_groups(any_of("rgid", batch))
             return {hit.id: convert_release_group(hit) for hit in hits}
 
-        return await ask_in_batches(mbids, _IDS_PER_SEARCH, ask)
+        return await ask_in_batches(mbids, IDS_PER_REQUEST, ask)
 
     async def search_release_groups(
         self, queries: Sequence[AlbumQuery]
@@ -77,4 +77,4 @@ class MusicBrainzAlbumEnrichmentProvider:
             groups = [convert_release_group(hit) for hit in hits]
             return dict.fromkeys(batch, groups)
 
-        return await ask_in_batches(queries, _NAMES_PER_SEARCH, ask)
+        return await ask_in_batches(queries, NAMES_PER_REQUEST, ask)

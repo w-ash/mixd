@@ -6,8 +6,6 @@ Also what each of its identity calls makes of a fault.
 """
 
 from collections.abc import Awaitable, Callable
-import json
-from pathlib import Path
 
 import httpx2
 import pytest
@@ -15,44 +13,14 @@ from tenacity import AsyncRetrying, stop_after_attempt
 
 from src.domain.exceptions import ServiceUnavailableError
 from src.domain.matching.album_enrichment import AlbumQuery
-from src.infrastructure.connectors._shared import rate_limiting
 from src.infrastructure.connectors.musicbrainz.album_enrichment import (
     MusicBrainzAlbumEnrichmentProvider,
 )
 from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
-from tests.fixtures.connector_transport import recording_client
 
-FIXTURES = Path(__file__).parent / "fixtures"
+from .conftest import Serve, live
+
 NEVERMIND_MBID = "1b022e01-4da6-387b-8658-8678046e4cef"
-
-
-def _live(name: str) -> dict[str, object]:
-    return json.loads((FIXTURES / f"{name}.json").read_text())
-
-
-type Handler = Callable[[httpx2.Request], httpx2.Response]
-type Serve = Callable[
-    [dict[str, object] | Handler], tuple[MusicBrainzAPIClient, list[httpx2.Request]]
-]
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Serve:
-    """Build a client that a handler, or one JSON body, answers."""
-    # A fresh limiter keeps the 1 req/s bucket full for the test's one call.
-    monkeypatch.setattr(rate_limiting, "_LIMITERS", {})
-
-    def _serve(
-        answer: dict[str, object] | Handler,
-    ) -> tuple[MusicBrainzAPIClient, list[httpx2.Request]]:
-        client = MusicBrainzAPIClient()
-        client._client, requests = recording_client(
-            answer if callable(answer) else lambda _: httpx2.Response(200, json=answer),
-            "https://musicbrainz.org/ws/2",
-        )
-        return client, requests
-
-    return _serve
 
 
 class TestRecordingByIsrc:
@@ -61,7 +29,7 @@ class TestRecordingByIsrc:
 
         def answer(request: httpx2.Request) -> httpx2.Response:
             if "release-groups" in request.url.params["inc"].split("+"):
-                return httpx2.Response(400, json=_live("isrc_400_release_groups_inc"))
+                return httpx2.Response(400, json=live("isrc_400_release_groups_inc"))
             return httpx2.Response(
                 200, json={"recordings": [{"id": "rec-1", "title": "Lithium"}]}
             )
@@ -76,7 +44,7 @@ class TestRecordingByIsrc:
 
 class TestSearchByName:
     async def test_hits_carry_what_agreement_reads(self, serve: Serve):
-        client, requests = serve(_live("release_group_search"))
+        client, requests = serve(live("release_group_search"))
         query = AlbumQuery("Nevermind", "Nirvana")
 
         answers = await MusicBrainzAlbumEnrichmentProvider(
@@ -146,7 +114,7 @@ class TestSearchByBarcode:
         self, serve: Serve
     ):
         """And a bootleg with the same barcode leads to another."""
-        client, requests = serve(_live("release_search_by_barcode"))
+        client, requests = serve(live("release_search_by_barcode"))
 
         answers = await MusicBrainzAlbumEnrichmentProvider(client).find_by_barcode([
             "720642442524",
@@ -179,7 +147,7 @@ class TestSearchByBarcode:
 
 
 async def test_groups_are_read_by_id(serve: Serve):
-    client, requests = serve(_live("release_group_search"))
+    client, requests = serve(live("release_group_search"))
 
     answers = await MusicBrainzAlbumEnrichmentProvider(client).get_release_groups([
         NEVERMIND_MBID,
@@ -238,10 +206,10 @@ type Ask = Callable[[MusicBrainzAPIClient], Awaitable[object]]
     [
         (lambda client: client.search_release_groups("anything"), []),
         (lambda client: client.search_releases("anything"), []),
-        (lambda client: client.search_artist("Caribou"), []),
-        (lambda client: client.get_artist(NEVERMIND_MBID), None),
+        (lambda client: client.search_artists("anything"), []),
+        (lambda client: client.get_pages(["https://example.org"]), []),
     ],
-    ids=["release-groups", "releases", "artist-search", "artist"],
+    ids=["release-groups", "releases", "artists", "pages"],
 )
 class TestFaults:
     """No match, an outage, and a refused question are three different answers."""

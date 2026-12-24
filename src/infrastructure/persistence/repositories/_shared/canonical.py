@@ -18,7 +18,7 @@ Every query names ``user_id`` in its WHERE clause: repository scoping is the
 tenant isolation, and RLS is only its backstop.
 """
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, cast
 from uuid import UUID
@@ -27,12 +27,10 @@ from attrs import define
 from sqlalchemy import (
     ColumnElement,
     Select,
-    SQLColumnExpression,
     Subquery,
     and_,
     delete,
     func,
-    not_,
     or_,
     select,
     update,
@@ -47,7 +45,6 @@ from src.infrastructure.persistence.database.models.base import BaseEntity
 from src.infrastructure.persistence.repositories._shared.mapping import (
     MappingColumns,
 )
-from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -87,6 +84,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
     user_id_col: ColumnElement[str]
     mapping_columns: MappingColumns
     library_tracks: LibraryTracks
+    mbid_column: str
     computed_sorts: Mapping[str, AttachSortColumn[DBM]]
 
     def __init__(
@@ -97,10 +95,12 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         mapper: ModelMapper[DBM, M],
         mapping_columns: MappingColumns,
         library_tracks: LibraryTracks,
+        mbid_column: str,
         computed_sorts: Mapping[str, AttachSortColumn[DBM]] | None = None,
     ) -> None:
         """Initialize with the entity's model, mapping table and library tracks.
 
+        ``mbid_column`` is where the table keeps the MusicBrainz id.
         ``computed_sorts`` has an entry for each computed sort that is not one
         of ``TOTALS``.
         """
@@ -110,6 +110,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         self.mapping_columns = mapping_columns
         self.library_tracks = library_tracks
+        self.mbid_column = mbid_column
         self.computed_sorts = computed_sorts or {}
 
     def _new_rows(self, entities: Sequence[M]) -> list[dict[str, object]]:
@@ -181,41 +182,14 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             .subquery()
         )
 
-    async def _least_recently_touched(
-        self,
-        due: ColumnElement[bool],
-        *after: ColumnElement[datetime | None],
-        user_id: str,
-        limit: int,
-        excluding: Collection[UUID],
-    ) -> list[M]:
-        """The library's entities that match ``due``, oldest ``updated_at`` first.
-
-        ``after`` are the columns that decide before ``updated_at`` does.
-        """
-        if excluding:
-            entity_id = self.model_class.id
-            due = and_(due, not_(in_batch([entity_id], [(i,) for i in excluding])))
-        rows = await self._execute_query(
-            self
-            .with_default_relationships(self.select())
-            .where(self.user_id_col == user_id, self._in_library(user_id), due)
-            .order_by(
-                *after, self.model_class.updated_at.asc(), self.model_class.id.asc()
-            )
-            .limit(limit)
-        )
-        return [await self.mapper.to_domain(row) for row in rows]
-
-    async def _due_ids(
-        self,
-        looked_at: SQLColumnExpression[datetime | None],
-        mbid: SQLColumnExpression[str | None],
-        *,
-        user_id: str,
-        limit: int | None,
+    @db_operation("list_due_ids")
+    async def list_due_ids(
+        self, *, user_id: str, limit: int | None = None
     ) -> list[UUID]:
-        """The library's entities that :func:`is_due` names, never asked first."""
+        """The library's entities that :func:`is_due` names, never asked about first."""
+        columns = self.model_class.__table__.c
+        looked_at = cast("ColumnElement[datetime | None]", columns["enriched_at"])
+        long_ago = datetime.now(UTC) - ASK_AGAIN_AFTER
         ids = await self.session.scalars(
             select(self.model_class.id)
             .where(
@@ -223,9 +197,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
                 self._in_library(user_id),
                 or_(
                     looked_at.is_(None),
-                    and_(
-                        mbid.is_(None), looked_at < datetime.now(UTC) - ASK_AGAIN_AFTER
-                    ),
+                    and_(columns[self.mbid_column].is_(None), looked_at < long_ago),
                 ),
             )
             .order_by(looked_at.asc().nulls_first(), self.model_class.id)
@@ -233,12 +205,17 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return list(ids)
 
-    async def _count_due(self, due: ColumnElement[bool], *, user_id: str) -> int:
-        """How many of the library's entities match ``due``."""
-        counted = await self.session.execute(
-            self.count([self.user_id_col == user_id, self._in_library(user_id), due])
+    @db_operation("mark_enriched")
+    async def mark_enriched(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Stamp ``enriched_at`` on a batch."""
+        if not entity_ids:
+            return
+        locked = self._in_lock_order(entity_ids, user_id=user_id).cte("locked")
+        _ = await self.session.execute(
+            update(self.model_class)
+            .where(self.model_class.id == locked.c.id)
+            .values(enriched_at=datetime.now(UTC))
         )
-        return counted.scalar_one()
 
     async def _totals_of(
         self, entity_ids: Sequence[UUID], *, user_id: str

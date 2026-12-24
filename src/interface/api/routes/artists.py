@@ -1,11 +1,11 @@
-"""Artist browse, detail, favorite and enrichment endpoints.
+"""Artist browse, detail, favorite and minting endpoints.
 
 ``GET /artists`` is the merged list+search the artists page loads; the favorite
 pair mirrors the track preference pair (POST reports whether anything changed,
-DELETE is idempotent and answers 204 either way). Minting and enrichment are
-long operations and return an ``operation_id`` to subscribe to over SSE:
-``mint`` reads canonical artists out of the credits already stored, ``enrich``
-resolves their identity against MusicBrainz.
+DELETE is idempotent and answers 204 either way). The list and the detail start
+the lookup of what their artists lack, and do not wait for it. Minting reads
+canonical artists out of the credits already stored: a long operation, which
+returns an ``operation_id`` to subscribe to over SSE.
 """
 
 from typing import Annotated
@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from src.application.runner import execute_use_case
+from src.application.services.detail_fetch import fetch_artist_details
 from src.application.use_cases.favorite_artist import (
     FavoriteArtistCommand,
     FavoriteArtistUseCase,
@@ -30,7 +31,6 @@ from src.domain.repositories.artist import DEFAULT_ARTIST_SORT, ArtistSortBy
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.artists import (
     ArtistDetailSchema,
-    EnrichArtistsRequest,
     FavoriteArtistResponse,
     MintArtistsRequest,
     PaginatedArtistsResponse,
@@ -38,7 +38,6 @@ from src.interface.api.schemas.artists import (
     to_artist_summary,
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
-from src.interface.api.services.artist_enrichment import launch_artist_enrichment
 from src.interface.api.services.artist_minting import launch_artist_minting
 
 router = APIRouter(prefix="/artists", tags=["artists"])
@@ -79,19 +78,7 @@ async def list_artists(
         limit=result.limit,
         offset=result.offset,
         next_cursor=result.next_cursor,
-    )
-
-
-@router.post("/enrich")
-async def enrich_artists(
-    body: EnrichArtistsRequest,
-    user_id: str = Depends(get_current_user_id),
-) -> OperationStartedResponse:
-    """Resolve artist identity against MusicBrainz in the background."""
-    return await launch_artist_enrichment(
-        user_id=user_id,
-        limit=body.limit,
-        refresh_older_than_days=body.refresh_older_than_days,
+        details_pending=fetch_artist_details(result.artists, user_id=user_id),
     )
 
 
@@ -116,7 +103,9 @@ async def get_artist_detail(
     result = await execute_use_case(
         lambda uow: GetArtistDetailUseCase().execute(command, uow), user_id=user_id
     )
-    return to_artist_detail(result)
+    return to_artist_detail(
+        result, details_pending=fetch_artist_details([result.artist], user_id=user_id)
+    )
 
 
 @router.post("/{artist_id}/favorite")

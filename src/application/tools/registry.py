@@ -751,8 +751,10 @@ INTERNAL_USE_CASES: frozenset[str] = frozenset({
     # workflows/nodes/factories.py); no direct route or CLI. The agent enriches
     # by generating a workflow with an enricher node and running it.
     "EnrichTracksUseCase",
-    # Runs by itself when a page shows an album that nobody looked up yet.
+    # Run by themselves when a page shows an album or an artist that nobody
+    # looked up yet.
     "EnrichAlbumsUseCase",
+    "EnrichArtistsUseCase",
     # An internal step of enrich/import that requires a live connector API
     # instance; no direct human surface. Reached via the same workflow path.
     "MatchAndIdentifyTracksUseCase",

@@ -77,6 +77,7 @@ export const ARTISTS: ArtistSummarySchema[] = (
 export const ARTIST_DETAIL: ArtistDetailSchema = {
   ...ARTISTS[0],
   mbid: "5f0c1b7a-0000-4000-8000-000000000001",
+  details_pending: false,
   connector_mappings: [
     {
       connector_name: "spotify",

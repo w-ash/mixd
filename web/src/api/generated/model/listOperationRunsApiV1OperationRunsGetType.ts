@@ -13,6 +13,6 @@ export const ListOperationRunsApiV1OperationRunsGetType = {
   plays: 'plays',
   likes: 'likes',
   playlists: 'playlists',
-  enrichment: 'enrichment',
+  artists: 'artists',
   workflows: 'workflows',
 } as const;

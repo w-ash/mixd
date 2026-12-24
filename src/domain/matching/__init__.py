@@ -10,7 +10,6 @@ from .artist_enrichment import (
     ArtistAliasRecord,
     ArtistEnrichmentProviderProtocol,
     ArtistLookup,
-    ArtistUrlRel,
 )
 from .artist_equivalence import EMPTY_EQUIVALENCE, ArtistEquivalence
 from .config import MatchingConfig
@@ -49,7 +48,6 @@ __all__ = [
     "ArtistEvidence",
     "ArtistEvidenceLevel",
     "ArtistLookup",
-    "ArtistUrlRel",
     "ConfidenceEvidence",
     "CrossDiscoveryProvider",
     "DiscoveryOutcome",

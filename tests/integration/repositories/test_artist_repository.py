@@ -3,7 +3,7 @@
 The canonical artist round trip, the listing's every sort (including the three
 that order by something ``artists`` does not store), the one credit aggregate
 behind the track-count sort, the play totals, its search, favorites filter and keyset paging,
-the enrichment queue, and the tenant scoping that *is* the isolation in
+which artists are due, and the tenant scoping that *is* the isolation in
 production.
 """
 
@@ -17,7 +17,11 @@ from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.repositories.artist import ArtistIdentity, ArtistListingPage
 from src.domain.repositories.track import LibraryTotals
-from src.infrastructure.persistence.database.models import DBTrack, DBTrackArtist
+from src.infrastructure.persistence.database.models import (
+    DBArtist,
+    DBTrack,
+    DBTrackArtist,
+)
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_artist, put_in_library
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
@@ -468,58 +472,30 @@ async def _identities(repo, user_id: str, *artists) -> list[tuple]:
     return [(artist.mbid, artist.kind) for artist in stored]
 
 
-class TestEnrichmentQueue:
-    async def test_artists_without_an_mbid_are_queued_oldest_first(self, db_session):
-        repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = TEST_USER_ID
-        anchored, older = await _favorites(repo, user_id, "Anchored", "Older")
-        (newer,) = await _favorites(repo, user_id, "Newer")
-        await repo.set_identity(
-            [ArtistIdentity(anchored.id, "mb-anchor", "group")], user_id=user_id
-        )
-
-        queued = await repo.list_needing_enrichment(user_id=user_id)
-
-        assert [a.id for a in queued] == [older.id, newer.id]
-
-    async def test_older_than_widens_the_queue_to_stale_anchors(self, db_session):
-        repo = get_unit_of_work(db_session).get_artist_repository()
-        user_id = TEST_USER_ID
-        (anchored,) = await _favorites(repo, user_id, "Anchored")
-        await repo.set_identity(
-            [ArtistIdentity(anchored.id, "mb", None)], user_id=user_id
-        )
-
-        assert await repo.list_needing_enrichment(user_id=user_id) == []
-        widened = await repo.list_needing_enrichment(
-            user_id=user_id, older_than=datetime.now(UTC) + timedelta(minutes=1)
-        )
-
-        assert [a.id for a in widened] == [anchored.id]
-
-    async def test_a_run_can_leave_out_what_it_has_seen(self, db_session):
-        """An artist with no MBID stays due, however often a run touches it."""
+class TestDueArtists:
+    async def test_a_look_takes_an_artist_off_the_list(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
         user_id = TEST_USER_ID
         seen, waiting = await _favorites(repo, user_id, "Seen", "Waiting")
-        await repo.touch([seen.id], user_id=user_id)
 
-        due = await repo.list_needing_enrichment(user_id=user_id, excluding={seen.id})
+        await repo.mark_enriched([seen.id], user_id=user_id)
 
-        assert [a.id for a in due] == [waiting.id]
-        assert await repo.count_needing_enrichment(user_id=user_id) == 2
+        assert await repo.list_due_ids(user_id=user_id) == [waiting.id]
+        (stored,) = await repo.get_artists([seen.id], user_id=user_id)
+        assert stored.enriched_at is not None
 
-    async def test_touch_sends_an_artist_to_the_back_of_the_queue(self, db_session):
-        """Touch is the "seen, nothing found" mark: the next run tries others first."""
+    async def test_an_artist_nobody_knew_is_due_again_and_a_known_one_is_not(
+        self, db_session
+    ):
         repo = get_unit_of_work(db_session).get_artist_repository()
         user_id = TEST_USER_ID
-        (seen,) = await _favorites(repo, user_id, "Seen")
-        (waiting,) = await _favorites(repo, user_id, "Waiting")
+        unknown, known = await _favorites(repo, user_id, "Unknown", "Known")
+        await repo.set_identity([ArtistIdentity(known.id, "mb", None)], user_id=user_id)
+        _ = await db_session.execute(
+            update(DBArtist).values(enriched_at=datetime.now(UTC) - timedelta(days=91))
+        )
 
-        await repo.touch([seen.id], user_id=user_id)
-
-        queued = await repo.list_needing_enrichment(user_id=user_id)
-        assert [a.id for a in queued] == [waiting.id, seen.id]
+        assert await repo.list_due_ids(user_id=user_id) == [unknown.id]
 
 
 class TestSetIdentity:
@@ -606,11 +582,11 @@ class TestTenantIsolation:
     async def test_another_tenant_cannot_touch_or_discard_an_artist(self, db_session):
         repo = get_unit_of_work(db_session).get_artist_repository()
         owner, stranger = _user(), _user()
-        (older,) = await _favorites(repo, owner, "Older")
-        (newer,) = await _favorites(repo, owner, "Newer")
+        (theirs,) = await _favorites(repo, owner, "Theirs")
 
-        await repo.touch([older.id], user_id=stranger)
-        await repo.discard([older.id], user_id=stranger)
+        assert await repo.touch([theirs.id], user_id=stranger) == 0
+        await repo.mark_enriched([theirs.id], user_id=stranger)
+        await repo.discard([theirs.id], user_id=stranger)
 
-        queued = await repo.list_needing_enrichment(user_id=owner)
-        assert [a.id for a in queued] == [older.id, newer.id]
+        assert await repo.get_artists([theirs.id], user_id=stranger) == []
+        assert await repo.list_due_ids(user_id=owner) == [theirs.id]

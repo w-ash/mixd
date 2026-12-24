@@ -16,7 +16,7 @@ Endpoint coverage:
 - GET /release-group?query= → MusicBrainzReleaseGroup (via release-groups[] array)
 - GET /release?query=       → MusicBrainzRelease (via releases[] array)
 - GET /artist?query=...     → MusicBrainzArtist (via artists[] array)
-- GET /artist/{mbid}        → MusicBrainzArtist
+- GET /url?resource=...     → MusicBrainzPage (via urls[] array, or alone)
 """
 
 from typing import ClassVar
@@ -42,31 +42,28 @@ class MusicBrainzAlias(MusicBrainzBaseModel):
     primary: bool | None = Field(default=None, alias="primary")
 
 
-class MusicBrainzUrl(MusicBrainzBaseModel):
-    """URL target of a ``url-rels`` relation."""
-
-    resource: str
-
-
-class MusicBrainzRelation(MusicBrainzBaseModel):
-    """One entry of a ``relations`` array (``inc=url-rels``)."""
-
-    type: str | None = Field(default=None)
-    url: MusicBrainzUrl | None = Field(default=None)
-
-
 class MusicBrainzArtist(MusicBrainzBaseModel):
-    """Artist object nested inside artist-credit entries and artist lookups."""
+    """Artist object of a search hit, an artist-credit entry or a page's relation."""
 
     id: str
     name: str = Field(default="")
     type: str | None = Field(default=None)
     disambiguation: str | None = Field(default=None)
+    # Only a search states them.
     aliases: list[MusicBrainzAlias] = Field(default_factory=list)
+
+
+class MusicBrainzRelation(MusicBrainzBaseModel):
+    """One entry of a page's ``relations`` array (``inc=artist-rels``)."""
+
+    artist: MusicBrainzArtist | None = Field(default=None)
+
+
+class MusicBrainzPage(MusicBrainzBaseModel):
+    """A page on another service, and what MusicBrainz links to it."""
+
+    resource: str
     relations: list[MusicBrainzRelation] = Field(default_factory=list)
-    # Lucene relevance, 0-100. Present on search hits only; a direct lookup
-    # and a nested artist-credit artist both leave it None.
-    score: int | None = Field(default=None)
 
 
 class MusicBrainzArtistCredit(MusicBrainzBaseModel):

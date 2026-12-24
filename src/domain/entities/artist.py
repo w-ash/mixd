@@ -78,6 +78,8 @@ class Artist:
     user_id: str = field(kw_only=True)
     mbid: str | None = field(default=None)
     kind: ArtistKind | None = field(default=None)
+    # When MusicBrainz last answered for the artist. Only a read sets it.
+    enriched_at: datetime | None = field(default=None)
     created_at: datetime | None = field(default=None)
     updated_at: datetime | None = field(default=None)
     id: UUID = field(factory=uuid7)

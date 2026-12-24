@@ -17,8 +17,7 @@ otherwise identical, so paging, cursors and the NULL tail all behave as they do
 for a stored column.
 """
 
-from collections.abc import Awaitable, Collection, Mapping, Sequence
-from datetime import datetime
+from collections.abc import Awaitable, Mapping, Sequence
 from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
@@ -139,26 +138,26 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def list_needing_enrichment(
-        self,
-        *,
-        user_id: str,
-        older_than: datetime | None = None,
-        limit: int = 100,
-        excluding: Collection[UUID] = (),
+    def get_artists(
+        self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[list[Artist]]:
-        """Library artists with no MBID, or an identity older than ``older_than``.
+        """The user's artists of a batch."""
+        ...
 
-        Ordered oldest-first so a trickle-scheduled enrichment pass always
-        takes the least recently touched rows. Leaves out the ones that
-        ``excluding`` names.
+    def list_due_ids(
+        self, *, user_id: str, limit: int | None = None
+    ) -> Awaitable[list[UUID]]:
+        """The library artists that MusicBrainz is to be asked about.
+
+        :func:`~src.domain.matching.batch_answers.is_due` is the rule. The ones
+        that nobody asked about come first.
         """
         ...
 
-    def count_needing_enrichment(
-        self, *, user_id: str, older_than: datetime | None = None
-    ) -> Awaitable[int]:
-        """Count the artists that :meth:`list_needing_enrichment` has to list."""
+    def mark_enriched(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[None]:
+        """Stamp ``enriched_at``: MusicBrainz answered, whatever it found."""
         ...
 
     def set_identity(
@@ -172,7 +171,7 @@ class ArtistRepositoryProtocol(Protocol):
         ...
 
     def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[int]:
-        """Move ``updated_at`` on a batch — the enrichment "seen, nothing found" mark.
+        """Move ``updated_at`` on a batch without changing anything else.
 
         Returns how many of the batch are there. They stay locked.
         """

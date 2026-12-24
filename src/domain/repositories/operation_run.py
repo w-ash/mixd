@@ -118,9 +118,6 @@ class OperationRunRepositoryProtocol(Protocol):
     def count_running_started_since(self, cutoff: datetime) -> Awaitable[int]:
         """How many rows are still ``running`` with ``started_at >= cutoff`` — all users.
 
-        Leaves out ``INTERRUPTIBLE_OPERATION_TYPES``, as does the count below: a
-        restart costs such a run almost nothing, and it can last for days.
-
         The busy gate's half of the running-rows pair: a SQL ``count(*)`` with
         the age bound in the predicate, because the gate needs one integer and
         must see EVERY live run — a fetch-then-filter through

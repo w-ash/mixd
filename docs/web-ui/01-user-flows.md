@@ -593,7 +593,6 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
 | List checkpoints | `GET /imports/checkpoints` | Checkpoint query | ✅ Implemented (v0.3.1) |
-| Enrich artists | `POST /api/v1/artists/enrich` | `EnrichArtistsUseCase` | ✅ Implemented (v0.12.1) |
 
 ---
 
@@ -750,10 +749,10 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 
 **Steps**:
 
-1. The page (`/settings/activity`) lists every import, sync, playlist operation, enrichment and workflow run, newest first, whoever started it. Previews leave no record and are not listed.
+1. The page (`/settings/activity`) lists every import, sync, playlist operation and workflow run, newest first, whoever started it. Previews leave no record and are not listed, and neither is the lookup of an album or an artist that a page shows.
 2. A running operation shows its live progress in its row: count of total, and the current message. The row settles when the run ends. A run that starts elsewhere appears without a reload.
 3. Opening a row (`?run=<id>`) shows its counts and the items it couldn't process. A workflow run's row leads to its own run page.
-4. **Filter by type** (`?type=`) narrows the list to listening history, likes, playlists, enrichment or workflows. A scheduled sync is under the work it does.
+4. **Filter by type** (`?type=`) narrows the list to listening history, likes, playlists, artists or workflows. A scheduled sync is under the work it does.
 5. **Load more** adds older runs below.
 
 With one operation running, the badge leads straight to that run.
@@ -1428,6 +1427,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Edge cases**:
 - Artist with no library song: the Tracks section shows the ones outside it, with the line "Not in your library: you haven't played, liked, rated, tagged or saved them."
+- Kind or MusicBrainz id not known yet: opening the page or the list looks them up and fills them in, without a reload. Until then, and when MusicBrainz does not know the artist, the field is left out.
 - Artist with no connector mappings (backfilled from JSON only): sections render, connector links absent.
 - Favorite/unfavorite is idempotent — double-click doesn't error.
 

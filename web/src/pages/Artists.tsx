@@ -4,7 +4,11 @@ import { Link } from "react-router";
 
 import { useListArtistsApiV1ArtistsGet } from "#/api/generated/artists/artists";
 import type { ArtistSummarySchema } from "#/api/generated/model";
-import { keepPreviousRows } from "#/api/query-client";
+import {
+  keepPreviousRows,
+  STALE,
+  whileDetailsPending,
+} from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
@@ -136,7 +140,13 @@ export function Artists() {
       offset,
       ...(cursor ? { cursor } : {}),
     },
-    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
+    {
+      query: {
+        staleTime: STALE.FAST,
+        placeholderData: keepPreviousRows,
+        refetchInterval: whileDetailsPending,
+      },
+    },
   );
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);

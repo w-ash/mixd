@@ -307,18 +307,6 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
         "Start import",
     ),
     ("rebuild_play_history", {}, "Rebuild your play history", "Rebuild history"),
-    (
-        "enrich_artists",
-        {"limit": 1},
-        "Look up 1 artist on MusicBrainz",
-        "Look up artists",
-    ),
-    (
-        "enrich_artists",
-        {},
-        "Look up all artists due for it on MusicBrainz",
-        "Look up artists",
-    ),
     ("mint_artists", {}, "Create artists from every track", "Create artists"),
 ]
 

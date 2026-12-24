@@ -10,11 +10,13 @@ provider port, not a persistence port — the caller is the enrichment operation
 and what comes back is scored, not stored verbatim.
 """
 
+from collections.abc import Sequence
 from typing import Protocol
 
 from attrs import define, field
 
 from src.domain.entities.artist import ArtistKind
+from src.domain.matching.batch_answers import BatchAnswers
 
 
 @define(frozen=True, slots=True)
@@ -35,21 +37,6 @@ class ArtistAliasRecord:
 
 
 @define(frozen=True, slots=True)
-class ArtistUrlRel:
-    """An external identifier a source publishes for an artist.
-
-    ``service`` is a Mixd connector name ("spotify", "discogs", "apple",
-    "tidal", "lastfm") and ``identifier`` is that service's own artist id, so
-    the pair drops straight into a ``connector_artists`` row. ``url`` is kept
-    because the detail page links out rather than fetching.
-    """
-
-    service: str
-    identifier: str
-    url: str
-
-
-@define(frozen=True, slots=True)
 class ArtistLookup:
     """One source's full statement about an artist.
 
@@ -63,7 +50,6 @@ class ArtistLookup:
     kind: ArtistKind | None = None
     disambiguation: str | None = None
     aliases: tuple[ArtistAliasRecord, ...] = field(factory=tuple)
-    url_rels: tuple[ArtistUrlRel, ...] = field(factory=tuple)
 
     def alias_names(self) -> tuple[str, ...]:
         """Every name this artist is known by, primary name first."""
@@ -71,16 +57,25 @@ class ArtistLookup:
 
 
 class ArtistEnrichmentProviderProtocol(Protocol):
-    """Port for a source of artist aliases and external identifiers.
+    """Port for a source of artist identity and aliases. Every question is a batch."""
 
-    Each call raises :class:`~src.domain.exceptions.ServiceUnavailableError` on
-    an outage, which is never "no such artist".
-    """
-
-    async def search_artist(self, name: str) -> list[ArtistLookup]:
-        """Candidate artists for a name, best first. Empty when none match."""
+    async def find_by_spotify_id(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
+        """The artists that each Spotify artist page belongs to, without aliases."""
         ...
 
-    async def lookup_artist(self, mbid: str) -> ArtistLookup | None:
-        """The full record for one artist id, or None when it does not resolve."""
+    async def get_artists(
+        self, mbids: Sequence[str]
+    ) -> BatchAnswers[str, ArtistLookup]:
+        """The full record of each artist."""
+        ...
+
+    async def search_artists(
+        self, names: Sequence[str]
+    ) -> BatchAnswers[str, Sequence[ArtistLookup]]:
+        """Candidate artists for each name, with aliases.
+
+        A name can get the hits of others too: the caller decides which agree.
+        """
         ...

@@ -373,11 +373,10 @@ class TestArtists:
         uow, artists, _ = shelf
         repo = uow.get_artist_repository()
 
+        names = {artist.id: name for name, artist in artists.items()}
+
         async def due() -> list[str]:
-            listed = await repo.list_needing_enrichment(user_id=TEST_USER_ID)
-            count = await repo.count_needing_enrichment(user_id=TEST_USER_ID)
-            assert count == len(listed)
-            return [artist.name for artist in listed]
+            return [names[i] for i in await repo.list_due_ids(user_id=TEST_USER_ID)]
 
         assert await due() == ["Mixed"]
 

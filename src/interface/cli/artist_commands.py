@@ -5,7 +5,6 @@ from typing import Annotated
 from rich.table import Table
 import typer
 
-from src.application.use_cases.enrich_artists import EnrichArtistsResult
 from src.application.use_cases.mint_artists import MintArtistsResult
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.exceptions import NotFoundError
@@ -190,43 +189,23 @@ def enrich_artists(
             "--limit",
             "-n",
             min=1,
-            help="Artists to process in this run (default: all that are due)",
+            help="Artists to look up in this run (default: all that are due)",
         ),
     ] = None,
-    refresh_older_than_days: Annotated[
-        int,
-        typer.Option(
-            "--refresh-older-than-days",
-            min=0,
-            help="Also re-check artists resolved more than N days ago",
-        ),
-    ] = 30,
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Report what would change, write nothing")
-    ] = False,
 ) -> None:
-    """Resolve artist identity against MusicBrainz.
+    """Look up kinds and other names on MusicBrainz for the whole library.
 
-    One run works through every artist that is due, which can take many hours
-    for a large library. It saves as it goes. Run it again to continue one that
-    was interrupted.
+    Opening an artist does this for that artist. This does it for all that
+    nobody opened yet. It saves as it goes: run it again to continue.
     """
+    from src.application.use_cases.enrich_artists import run_enrich_due_artists
 
-    async def _enrich(emitter: ProgressEmitter) -> EnrichArtistsResult:
-        from src.application.use_cases.enrich_artists import run_enrich_artists
-
-        return await run_enrich_artists(
-            user_id=get_cli_user_id(),
-            limit=limit,
-            refresh_older_than_days=refresh_older_than_days,
-            dry_run=dry_run,
-            progress_emitter=emitter,
+    result = run_with_progress(
+        lambda emitter: run_enrich_due_artists(
+            user_id=get_cli_user_id(), limit=limit, progress_emitter=emitter
         )
-
-    result = run_with_progress(_enrich)
-    display_operation_result(result.result)
-    if dry_run:
-        console.print("[dim]Dry run — nothing was written.[/dim]")
+    )
+    display_operation_result(result)
 
 
 @app.command(name="mint")

@@ -66,22 +66,18 @@ export function MusicBrainzField({
   mbid,
 }: {
   entity: "artist" | "release-group";
-  mbid: string | null | undefined;
+  mbid: string;
 }) {
   return (
     <DetailField label="MusicBrainz">
-      {mbid ? (
-        <a
-          href={`https://musicbrainz.org/${entity}/${mbid}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-mono text-xs text-text transition-colors hover:text-primary"
-        >
-          {mbid}
-        </a>
-      ) : (
-        "—"
-      )}
+      <a
+        href={`https://musicbrainz.org/${entity}/${mbid}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-mono text-xs text-text transition-colors hover:text-primary"
+      >
+        {mbid}
+      </a>
     </DetailField>
   );
 }

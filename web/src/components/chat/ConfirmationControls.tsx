@@ -38,7 +38,6 @@ const PLACE_BY_TOOL: Record<string, keyof typeof PLACES> = {
   sync_playlist_link: "activity",
   import_data: "activity",
   rebuild_play_history: "activity",
-  enrich_artists: "activity",
   mint_artists: "activity",
 };
 

@@ -221,11 +221,10 @@ class GetArtistDetailUseCase:
             if artist is None:
                 raise NotFoundError(f"Artist {command.artist_id} not found")
 
-            mappings = (
-                await uow.get_artist_connector_repository().get_full_mappings_for_owner(
-                    command.artist_id, user_id=command.user_id
-                )
+            mapped = await uow.get_artist_connector_repository().get_full_mappings(
+                [command.artist_id], user_id=command.user_id
             )
+            mappings = mapped.get(command.artist_id, [])
             totals = await artist_repo.get_library_totals(
                 [command.artist_id], user_id=command.user_id
             )

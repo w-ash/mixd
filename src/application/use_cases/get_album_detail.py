@@ -148,9 +148,7 @@ class GetAlbumDetailUseCase:
             annotations = await read_track_annotations(track_ids, uow, user_id=user_id)
             covers = await albums.get_cover_urls([album_id], user_id=user_id)
             connectors = uow.get_album_connector_repository()
-            mappings = await connectors.get_full_mappings_for_owner(
-                album_id, user_id=user_id
-            )
+            mappings = await connectors.get_full_mappings([album_id], user_id=user_id)
 
             return GetAlbumDetailResult(
                 album=album,
@@ -160,7 +158,8 @@ class GetAlbumDetailUseCase:
                 annotations=annotations,
                 cover_url=covers.get(album_id),
                 connector_mappings=[
-                    _to_mapping_info(mapping, self.catalog) for mapping in mappings
+                    _to_mapping_info(mapping, self.catalog)
+                    for mapping in mappings.get(album_id, ())
                 ],
             )
 

@@ -564,15 +564,12 @@ class TestCountRunningStartedBefore:
 
 class TestBusyGate:
     @pytest.mark.owner_role(RUNS_AS_OWNER)
-    async def test_a_running_enrichment_blocks_no_deploy_and_an_import_does(
+    async def test_a_run_past_the_reapers_bound_is_counted_as_stale(
         self, db_session: AsyncSession
     ) -> None:
-        """An enrichment lasts for days, and the next run continues it."""
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         for operation_type, hours in (
-            ("artist_enrichment", 1),
-            ("artist_enrichment", 30),
             ("import_lastfm_history", 1),
             ("import_spotify_history", 30),
         ):

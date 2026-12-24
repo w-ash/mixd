@@ -268,10 +268,6 @@ class TestArtistCreditsAndIds:
                         "primary": None,
                     }
                 ],
-                "relations": [
-                    {"type": "discogs", "url": {"resource": "https://discogs/1"}},
-                    {"type": "wikidata"},
-                ],
             },
         })
 
@@ -281,9 +277,6 @@ class TestArtistCreditsAndIds:
         assert credit.artist.disambiguation == "Dan Snaith"
         assert credit.artist.aliases[0].name == "Manitoba"
         assert credit.artist.aliases[0].sort_name == "Manitoba"
-        assert credit.artist.relations[0].url is not None
-        assert credit.artist.relations[0].url.resource == "https://discogs/1"
-        assert credit.artist.relations[1].url is None
 
 
 class TestConvertMusicBrainzTrackToConnectorEdgeCases:

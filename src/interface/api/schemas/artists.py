@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.application.use_cases.get_artist_detail import GetArtistDetailResult
 from src.application.use_cases.list_artists import ListArtistsResult
 from src.domain.entities.artist import Artist, ArtistKind
-from src.interface.api.schemas.common import EnrichmentRequest, PaginatedResponse
+from src.interface.api.schemas.common import PaginatedResponse
 
 
 class ArtistSummarySchema(BaseModel):
@@ -32,7 +32,13 @@ class ArtistSummarySchema(BaseModel):
 
 
 class PaginatedArtistsResponse(PaginatedResponse[ArtistSummarySchema]):
-    """Standard paginated envelope for ``GET /artists``."""
+    """Standard paginated envelope for ``GET /artists``.
+
+    ``details_pending`` says that some of these artists are being looked up, so
+    a later read can have more.
+    """
+
+    details_pending: bool
 
 
 class ArtistConnectorMappingSchema(BaseModel):
@@ -65,8 +71,12 @@ class RelatedProjectSchema(BaseModel):
 
 
 class ArtistDetailSchema(ArtistSummarySchema):
-    """Full artist detail: the summary plus mappings and related names."""
+    """Full artist detail: the summary plus mappings and related names.
 
+    ``details_pending`` is as on the list.
+    """
+
+    details_pending: bool
     connector_mappings: list[ArtistConnectorMappingSchema] = Field(default_factory=list)
     related: list[RelatedProjectSchema] = Field(default_factory=list)
 
@@ -79,10 +89,6 @@ class FavoriteArtistResponse(BaseModel):
     artist_id: UUID
     is_favorited: bool
     changed: bool
-
-
-class EnrichArtistsRequest(EnrichmentRequest):
-    """Body for ``POST /artists/enrich``."""
 
 
 class MintArtistsRequest(BaseModel):
@@ -110,7 +116,9 @@ def to_artist_summary(artist: Artist, result: ListArtistsResult) -> ArtistSummar
     )
 
 
-def to_artist_detail(result: GetArtistDetailResult) -> ArtistDetailSchema:
+def to_artist_detail(
+    result: GetArtistDetailResult, *, details_pending: bool
+) -> ArtistDetailSchema:
     """Convert the detail use case result to the API schema."""
     mappings = [
         ArtistConnectorMappingSchema.model_validate(m)
@@ -129,4 +137,5 @@ def to_artist_detail(result: GetArtistDetailResult) -> ArtistDetailSchema:
         connectors=list(dict.fromkeys(m.connector_name for m in mappings)),
         connector_mappings=mappings,
         related=[RelatedProjectSchema.model_validate(r) for r in result.related],
+        details_pending=details_pending,
     )

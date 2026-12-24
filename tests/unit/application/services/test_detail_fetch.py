@@ -12,8 +12,9 @@ from src.application.services.detail_fetch import (
     RETRY_AFTER_SECONDS,
     DetailFetch,
     fetch_album_details,
+    fetch_artist_details,
 )
-from tests.fixtures import TEST_USER_ID, make_album
+from tests.fixtures import TEST_USER_ID, make_album, make_artist
 
 
 class _Service:
@@ -99,22 +100,32 @@ async def test_a_lookup_that_hangs_is_given_up(monkeypatch: pytest.MonkeyPatch) 
     assert not fetch.request(due, service)
 
 
-async def test_only_the_albums_that_are_due_are_looked_up(
+async def test_only_what_is_due_is_looked_up_each_kind_by_its_own_lookup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fetch, service = DetailFetch(), _Service()
+    fetch, for_albums, for_artists = DetailFetch(), _Service(), _Service()
     monkeypatch.setattr(detail_fetch, "_fetch", fetch)
-    monkeypatch.setattr(detail_fetch, "run_enrich_albums", service)
+    monkeypatch.setattr(detail_fetch, "run_enrich_albums", for_albums)
+    monkeypatch.setattr(detail_fetch, "run_enrich_artists", for_artists)
     now = datetime.now(UTC)
-    new = make_album("New")
-    unknown = make_album("Unknown", enriched_at=now - timedelta(days=1))
-    known = make_album(
-        "Known", enriched_at=now - timedelta(days=900), release_group_mbid="rg-1"
-    )
+    recent, old = now - timedelta(days=1), now - timedelta(days=900)
+    album, artist = make_album("New"), make_artist("New")
+    settled_albums = [
+        make_album("Unknown", enriched_at=recent),
+        make_album("Known", enriched_at=old, release_group_mbid="rg-1"),
+    ]
+    settled_artists = [
+        make_artist("Unknown", enriched_at=recent),
+        make_artist("Known", enriched_at=old, mbid="mb-1"),
+    ]
 
-    assert fetch_album_details([new, unknown, known], user_id=TEST_USER_ID)
+    assert fetch_album_details([album, *settled_albums], user_id=TEST_USER_ID)
+    assert fetch_artist_details([artist, *settled_artists], user_id=TEST_USER_ID)
     await asyncio.sleep(0)
-    assert service.batches == [[new.id]]
-    assert not fetch_album_details([unknown, known], user_id=TEST_USER_ID)
+    assert for_albums.batches == [[album.id]]
+    assert for_artists.batches == [[artist.id]]
+    assert not fetch_album_details(settled_albums, user_id=TEST_USER_ID)
+    assert not fetch_artist_details(settled_artists, user_id=TEST_USER_ID)
 
-    await _settle(fetch, service)
+    for_albums.release.set()
+    await _settle(fetch, for_artists)

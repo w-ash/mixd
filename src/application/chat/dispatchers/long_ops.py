@@ -1,7 +1,7 @@
 """Long-running operation tools (Epic 3) — propose half only.
 
 These tools start background operations (imports, playlist sync, bulk
-assignment apply, workflow runs, enrichment). Launching an operation is interface-layer work
+assignment apply, workflow runs). Launching an operation is interface-layer work
 (``launch_sse_operation`` needs the operation registry, progress broker, and
 background dispatch), so these tools carry no application-layer ``executor``;
 they are ``launches_operation`` writes. Confirmation runs them through the
@@ -18,7 +18,6 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``import_data`` — ``{operation, source, limit?, username?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
-- ``enrich_artists`` — ``{operation, limit?, refresh_older_than_days}``
 - ``mint_artists`` — ``{operation, limit?, dry_run}``
 """
 
@@ -391,66 +390,6 @@ async def handle_rebuild_play_history(
     )
 
 
-# --- enrich_artists ----------------------------------------------------------
-
-
-def _enrich_input_schema(noun: str) -> JsonDict:
-    return {
-        "type": "object",
-        "properties": {
-            "limit": {
-                "type": "integer",
-                "description": (
-                    f"Cap how many {noun}s this run processes (1-10000). Leave "
-                    "it out to process all that are due."
-                ),
-            },
-            "refresh_older_than_days": {
-                "type": "integer",
-                "description": (
-                    f"Also re-check {noun}s whose identity was last resolved more "
-                    "than N days ago (default 30)."
-                ),
-            },
-        },
-        "additionalProperties": False,
-    }
-
-
-async def _propose_enrichment(
-    noun: str, adds: str, tool_input: Mapping[str, JsonValue], ctx: ToolContext
-) -> JsonValue:
-    # 0 is the "not given" sentinel -> None, which is every one that is due.
-    limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=10000)
-    refresh_days = opt_int(
-        tool_input, "refresh_older_than_days", default=30, minimum=0, maximum=3650
-    )
-    scope = f"{limit:,} {noun}{plural(limit)}" if limit else f"all {noun}s due for it"
-    operation = f"enrich_{noun}s"
-    details: JsonDict = {
-        "operation": operation,
-        "limit": limit or None,
-        "refresh_older_than_days": refresh_days,
-        "changes": [f"It adds {adds}"],
-    }
-    return await propose_action(
-        ctx,
-        operation,
-        tool_input,
-        f"Look up {scope} on MusicBrainz",
-        details,
-        label=f"Look up {noun}s",
-    )
-
-
-async def handle_enrich_artists(
-    tool_input: Mapping[str, JsonValue], ctx: ToolContext
-) -> JsonValue:
-    return await _propose_enrichment(
-        "artist", "other names and links to your services", tool_input, ctx
-    )
-
-
 # --- mint_artists ------------------------------------------------------------
 
 MINT_ARTISTS_INPUT_SCHEMA: JsonDict = {
@@ -576,22 +515,6 @@ SPECS: list[dict[str, object]] = [
         "input_schema": REBUILD_PLAY_HISTORY_INPUT_SCHEMA,
         "dispatch": handle_rebuild_play_history,
         "use_cases": ("RebuildPlayHistoryUseCase",),
-        "kind": "write",
-        "launches_operation": True,
-    },
-    {
-        "name": "enrich_artists",
-        "description": (
-            "Call this to resolve the user's artists against MusicBrainz — "
-            "filling in MBIDs, alternate names and per-service links so artist "
-            "pages and cross-service matching work. It runs in the background "
-            "with progress and works through every artist that is due, which can "
-            "take many hours. It saves as it goes, and a new run continues an "
-            "interrupted one. Pass a limit to do a slice first."
-        ),
-        "input_schema": _enrich_input_schema("artist"),
-        "dispatch": handle_enrich_artists,
-        "use_cases": ("EnrichArtistsUseCase",),
         "kind": "write",
         "launches_operation": True,
     },

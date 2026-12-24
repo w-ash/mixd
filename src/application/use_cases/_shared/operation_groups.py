@@ -7,7 +7,7 @@ from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
 from src.domain.entities.activity import WORKFLOW_RUN_OPERATION_TYPE
 
 # A plain alias, not PEP 695: it annotates a FastAPI query parameter.
-OperationGroup = Literal["plays", "likes", "playlists", "enrichment", "workflows"]
+OperationGroup = Literal["plays", "likes", "playlists", "artists", "workflows"]
 
 _LAUNCHED: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
     "plays": (
@@ -23,7 +23,7 @@ _LAUNCHED: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
         "apply_assignments_bulk",
         "sync_playlist_link",
     ),
-    "enrichment": ("artist_enrichment", "artist_minting"),
+    "artists": ("artist_minting",),
     "workflows": (WORKFLOW_RUN_OPERATION_TYPE,),
 }
 

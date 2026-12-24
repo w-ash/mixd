@@ -93,10 +93,6 @@ const RULES: readonly Rule[] = [
     match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync/,
     owns: "operation-runs",
   },
-  {
-    match: /^\/api\/v1\/artists\/enrich/,
-    owns: "operation-runs",
-  },
 
   // ── resources ───────────────────────────────────────────────────────────
   // A play, a like, a preference, a tag or a playlist entry can bring a track

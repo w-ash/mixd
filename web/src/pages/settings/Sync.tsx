@@ -1,7 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { useEnrichArtistsApiV1ArtistsEnrichPost } from "#/api/generated/artists/artists";
 import {
   useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet,
   useSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPut,
@@ -646,35 +645,6 @@ function SpotifyHistoryImport() {
   );
 }
 
-/**
- * A run that completes the library's artists from public sources.
- *
- * Not keyed to a connector account: MusicBrainz is a public API, so the card
- * carries no sync target and gates only on work already in flight.
- */
-function ArtistEnrichment() {
-  const operation = useImportOperation(
-    useEnrichArtistsApiV1ArtistsEnrichPost(),
-    "artist enrichment",
-  );
-  return (
-    <OperationCard
-      title="Enrich Artists"
-      description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored. One run works through every artist that is due. That can take many hours, but it saves as it goes, and Enrich continues a run that was interrupted."
-      connector="musicbrainz"
-      // No checkpoint: enrichment re-reads whatever has gone stale rather than
-      // resuming from a cursor.
-      checkpoint={undefined}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType="artist_enrichment"
-      isPending={operation.isPending}
-      triggerLabel="Enrich"
-      onTrigger={() => operation.trigger({ data: {} })}
-    />
-  );
-}
-
 // ─── Page ───────────────────────────────────────────────────────
 
 export function Sync() {
@@ -759,22 +729,6 @@ export function Sync() {
                   style={{ animationDelay: "75ms" }}
                 >
                   <LastfmLikesExport checkpoints={checkpoints} />
-                </div>
-              </div>
-            </section>
-
-            {/* ── Artists ───────────────────────────────── */}
-            <section className="space-y-3">
-              <SectionHeader
-                title="Artists"
-                description="Who made the music — identity resolved once, then reused everywhere."
-              />
-              <div className="space-y-3">
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "0ms" }}
-                >
-                  <ArtistEnrichment />
                 </div>
               </div>
             </section>

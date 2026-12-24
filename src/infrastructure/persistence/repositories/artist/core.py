@@ -6,7 +6,7 @@ favorite timestamp that one sort orders by is a correlated subquery on
 ``artist_favorites``.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, cast, override
 from uuid import UUID
@@ -109,12 +109,6 @@ def _favorited_at_column(user_id: str) -> ColumnElement[object]:
     )
 
 
-def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
-    """No MBID, or last touched before ``older_than``."""
-    due = DBArtist.mbid.is_(None)
-    return due if older_than is None else or_(due, DBArtist.updated_at < older_than)
-
-
 # Every sort the domain declares ``computed`` that is not a total. The keyset
 # unit suite asserts that none is missing.
 COMPUTED_SORT_COLUMNS: Final[Mapping[str, AttachSortColumn[DBArtist]]] = {
@@ -137,6 +131,7 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
                 DBArtistMapping.__table__.c, ARTIST_MAPPING_SHAPE
             ),
             library_tracks=_library_tracks,
+            mbid_column="mbid",
             computed_sorts=COMPUTED_SORT_COLUMNS,
         )
         self.favorites = ArtistFavoriteRepository(session)
@@ -155,29 +150,12 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         """Get one artist, scoped to the user."""
         return await self._find_owned(artist_id, user_id=user_id)
 
-    @db_operation("list_needing_enrichment")
-    async def list_needing_enrichment(
-        self,
-        *,
-        user_id: str,
-        older_than: datetime | None = None,
-        limit: int = 100,
-        excluding: Collection[UUID] = (),
+    @db_operation("get_artists")
+    async def get_artists(
+        self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> list[Artist]:
-        """Library artists with no MBID, or last touched before ``older_than``."""
-        return await self._least_recently_touched(
-            _due_for_enrichment(older_than),
-            user_id=user_id,
-            limit=limit,
-            excluding=excluding,
-        )
-
-    @db_operation("count_needing_enrichment")
-    async def count_needing_enrichment(
-        self, *, user_id: str, older_than: datetime | None = None
-    ) -> int:
-        """Count what :meth:`list_needing_enrichment` would list without a limit."""
-        return await self._count_due(_due_for_enrichment(older_than), user_id=user_id)
+        """The user's artists of a batch."""
+        return await self._find_owned_batch(artist_ids, user_id=user_id)
 
     @db_operation("get_library_totals")
     async def get_library_totals(

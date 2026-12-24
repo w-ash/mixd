@@ -37,19 +37,10 @@ FAILED_STATUSES: Final[frozenset[str]] = frozenset({"error", "partial"})
 # single place that decides what is retryable.
 _RETRYABLE_OPERATION_TYPES: Final[frozenset[str]] = frozenset({
     "import_connector_playlists",
-    # Enrichment is resumable rather than item-targeted: each entity's own row
-    # holds the resume marker, so a retry is the same run again and it picks up
-    # where the last one stopped.
-    "artist_enrichment",
-    # Artist minting is resumable the same way: a minted credit stops being
-    # NULL, so it leaves the candidate query and a retry is the same run again.
+    # Artist minting is resumable rather than item-targeted: a minted credit
+    # stops being NULL, so it leaves the candidate query and a retry is the same
+    # run again.
     "artist_minting",
-})
-
-# Operation types that a server restart may cut off. Such a run saves its work
-# in small steps and the next one continues it, so it does not block a deploy.
-INTERRUPTIBLE_OPERATION_TYPES: Final[frozenset[str]] = frozenset({
-    "artist_enrichment",
 })
 
 

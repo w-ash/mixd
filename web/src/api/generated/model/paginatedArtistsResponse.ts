@@ -9,6 +9,9 @@ import type { ArtistSummarySchema } from './artistSummarySchema.ts';
 
 /**
  * Standard paginated envelope for ``GET /artists``.
+ *
+ * ``details_pending`` says that some of these artists are being looked up, so
+ * a later read can have more.
  */
 export interface PaginatedArtistsResponse {
   data: ArtistSummarySchema[];
@@ -16,4 +19,5 @@ export interface PaginatedArtistsResponse {
   limit: number;
   offset: number;
   next_cursor?: string | null;
+  details_pending: boolean;
 }

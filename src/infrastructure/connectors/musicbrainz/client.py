@@ -7,14 +7,13 @@ Provides a thin wrapper around the MusicBrainz JSON API with:
 - Centralized retry policy via tenacity
 - ISRC lookup via dedicated ``/isrc/{isrc}`` endpoint
 - Recording search via Lucene query syntax
-- Artist search (``artist:`` OR ``alias:``) and artist lookup with
-  ``inc=aliases+url-rels``
-- Release and release-group search, for album identity
+- Artist, release and release-group search, every page of it
+- Which artists the pages of another service are linked to
 
 No authentication required — MusicBrainz read-only endpoints are public.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from http import HTTPStatus
 from typing import ClassVar, Final, override
 
@@ -36,16 +35,13 @@ from src.infrastructure.connectors._shared.retry_policies import (
 from src.infrastructure.connectors.base import BaseAPIClient
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtist,
+    MusicBrainzPage,
     MusicBrainzRecording,
     MusicBrainzRelease,
     MusicBrainzReleaseGroup,
 )
 
 logger = get_logger(__name__).bind(service="musicbrainz_client")
-
-# Enough hits to disambiguate a colliding name (Justice, Jungle, Bob Moses and
-# Tourist collide on every service) without paying for a long page at 1 req/s.
-_ARTIST_SEARCH_LIMIT: Final = 5
 
 # The most hits that MusicBrainz puts on one page of a search.
 _SEARCH_PAGE_SIZE: Final = 100
@@ -182,62 +178,33 @@ class MusicBrainzAPIClient(BaseAPIClient):
             return MusicBrainzRecording.model_validate(recordings_val[0])
         return None
 
-    # ── Artist Search and Lookup ─────────────────────────────────────────
+    # ── Artists ──────────────────────────────────────────────────────────
 
-    async def search_artist(
-        self, name: str, *, limit: int = _ARTIST_SEARCH_LIMIT
-    ) -> list[MusicBrainzArtist]:
-        """Search for artists by name, ranked by MusicBrainz relevance.
+    async def search_artists(self, query: str) -> list[MusicBrainzArtist]:
+        """Every artist that a Lucene query matches, best first."""
+        return await self._search_all("/artist", "artists", query, MusicBrainzArtist)
 
-        Empty when nothing matches. A hit is a candidate only: an artist is
-        never minted from a name search alone.
+    async def get_pages(self, urls: Sequence[str]) -> list[MusicBrainzPage]:
+        """The artists linked to each page of another service, 100 pages at most.
+
+        A page that MusicBrainz has no link to is left out.
         """
-        results = await self._answered(
-            "musicbrainz_search_artist",
-            self._search_artist_impl,
-            name,
-            limit,
-        )
-        return results if results is not None else []
-
-    async def _search_artist_impl(
-        self, name: str, limit: int
-    ) -> list[MusicBrainzArtist]:
-        """Search via Lucene query on the /artist endpoint.
-
-        The query covers ``artist:`` **and** ``alias:``. The fielded ``artist:``
-        search alone ranks "Kanye West Tribute Band" above the renamed primary
-        "Ye" and returns nothing at all for "STRFKR", whose only entry is an
-        alias — both observed in the 51-artist census.
-        """
-        if not name:
+        answer = await self._answered("musicbrainz_get_pages", self._pages_impl, urls)
+        if not answer:
             return []
+        # One known page comes alone, several in a list.
+        pages = answer.get("urls", [answer])
+        if not isinstance(pages, list):
+            return []
+        return [MusicBrainzPage.model_validate(p) for p in pages if isinstance(p, dict)]
 
-        escaped = escape_lucene(name)
-        query = f'artist:"{escaped}" OR alias:"{escaped}"'
-        return await self._search("/artist", "artists", query, limit, MusicBrainzArtist)
-
-    async def get_artist(self, mbid: str) -> MusicBrainzArtist | None:
-        """Get one artist by MBID with its aliases and external URL relations."""
-        return await self._answered(
-            "musicbrainz_get_artist",
-            self._get_artist_impl,
-            mbid,
+    async def _pages_impl(self, urls: Sequence[str]) -> JsonDict:
+        """One GET /url, with a ``resource`` for each page."""
+        response = await self._client.get(
+            "/url", params={"resource": list(urls), "inc": "artist-rels"}
         )
-
-    async def _get_artist_impl(self, mbid: str) -> MusicBrainzArtist | None:
-        """Look up /artist/{mbid} with ``inc=aliases+url-rels``.
-
-        One request carries both halves artist resolution needs: the alias
-        names that feed the equivalence cache, and the url-rels that seed
-        Spotify/Discogs/Apple/Tidal mappings.
-        """
-        if not mbid:
-            return None
-
-        return await self._lookup(
-            f"/artist/{mbid}", "aliases+url-rels", MusicBrainzArtist
-        )
+        response.raise_for_status()
+        return parse_json_response(response)
 
     # ── Release and Release-Group Search ─────────────────────────────────
 
@@ -316,28 +283,3 @@ class MusicBrainzAPIClient(BaseAPIClient):
         )
         response.raise_for_status()
         return parse_json_response(response)
-
-    async def _search[ModelT: BaseModel](
-        self, path: str, key: str, query: str, limit: int, model: type[ModelT]
-    ) -> list[ModelT]:
-        """One Lucene search attempt; the hits are the array under ``key``."""
-        response = await self._client.get(
-            path, params={"query": query, "limit": str(limit)}
-        )
-        response.raise_for_status()
-        hits = parse_json_response(response).get(key)
-        if not isinstance(hits, list):
-            return []
-        return [model.model_validate(hit) for hit in hits if isinstance(hit, dict)]
-
-    async def _lookup[ModelT: BaseModel](
-        self, path: str, inc: str, model: type[ModelT]
-    ) -> ModelT | None:
-        """One lookup attempt; a body without an id is no entity."""
-        response = await self._client.get(path, params={"inc": inc})
-        response.raise_for_status()
-        data = parse_json_response(response)
-        if not data.get("id"):
-            logger.debug(f"MusicBrainz has nothing at {path}")
-            return None
-        return model.model_validate(data)

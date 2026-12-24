@@ -4,7 +4,7 @@ Provides the standard response envelopes used across all endpoints:
 paginated lists and generic wrappers.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class PaginatedResponse[T](BaseModel):
@@ -21,10 +21,3 @@ class PaginatedResponse[T](BaseModel):
     limit: int
     offset: int
     next_cursor: str | None = None
-
-
-class EnrichmentRequest(BaseModel):
-    """Which entities an enrichment run takes."""
-
-    limit: int | None = Field(default=None, ge=1, le=10_000)
-    refresh_older_than_days: int = Field(default=30, ge=0, le=3650)

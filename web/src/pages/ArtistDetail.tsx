@@ -2,6 +2,7 @@ import { useParams } from "react-router";
 
 import { isNotFound } from "#/api/client";
 import { useGetArtistDetailApiV1ArtistsArtistIdGet } from "#/api/generated/artists/artists";
+import { STALE, whileDetailsPending } from "#/api/query-client";
 import { ArtistAlbumsSection } from "#/components/artist/ArtistAlbumsSection";
 import { ArtistTracksSection } from "#/components/artist/ArtistTracksSection";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -65,7 +66,7 @@ export function ArtistDetail() {
   const artistId = id ?? "";
 
   const { data, error } = useGetArtistDetailApiV1ArtistsArtistIdGet(artistId, {
-    query: { staleTime: 2 * 60_000 },
+    query: { staleTime: STALE.SLOW, refetchInterval: whileDetailsPending },
   });
 
   const { toggle } = useArtistFavorite();
@@ -116,10 +117,12 @@ export function ArtistDetail() {
 
       {/* Core metadata */}
       <DetailFields>
-        <DetailField label="Kind">
-          {artist.kind ? (KIND_LABELS[artist.kind] ?? artist.kind) : "—"}
-        </DetailField>
-        <MusicBrainzField entity="artist" mbid={artist.mbid} />
+        {artist.kind && (
+          <DetailField label="Kind">
+            {KIND_LABELS[artist.kind] ?? artist.kind}
+          </DetailField>
+        )}
+        {artist.mbid && <MusicBrainzField entity="artist" mbid={artist.mbid} />}
         <DetailField label="Tracks">
           <span className="tabular-nums">
             {formatCount(trackCount)} track{pluralSuffix(trackCount)}

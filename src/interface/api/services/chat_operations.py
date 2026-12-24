@@ -18,7 +18,6 @@ the frontend ``ToolResultCard`` can dispatch a progress card on
 """
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Protocol
 from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction
@@ -38,8 +37,6 @@ from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
 from src.domain.exceptions import ToolExecutionError
-from src.interface.api.schemas.imports import OperationStartedResponse
-from src.interface.api.services.artist_enrichment import launch_artist_enrichment
 from src.interface.api.services.artist_minting import launch_artist_minting
 from src.interface.api.services.playlist_sync import launch_playlist_link_sync
 from src.interface.api.services.progress import OperationBoundEmitter
@@ -302,39 +299,6 @@ async def _launch_rebuild_play_history(
     return resp.operation_id, resp.run_id
 
 
-class _EnrichmentLauncher(Protocol):
-    """``launch_artist_enrichment`` and ``launch_album_enrichment``."""
-
-    def __call__(
-        self,
-        *,
-        user_id: str,
-        limit: int | None,
-        refresh_older_than_days: int,
-        initiated_by: str,
-    ) -> Awaitable[OperationStartedResponse]: ...
-
-
-async def _launch_enrichment(
-    launch: _EnrichmentLauncher, details: JsonDict, user_id: str
-) -> tuple[str, str | None]:
-    refresh_days = _opt_int(details, "refresh_older_than_days")
-    resp = await launch(
-        user_id=user_id,
-        limit=_opt_int(details, "limit"),
-        refresh_older_than_days=30 if refresh_days is None else refresh_days,
-        initiated_by="assistant",
-    )
-    return resp.operation_id, resp.run_id
-
-
-async def _launch_enrich_artists(
-    details: JsonDict, user_id: str
-) -> tuple[str, str | None]:
-    """Mirror ``mixd artists enrich`` — MusicBrainz identity resolution."""
-    return await _launch_enrichment(launch_artist_enrichment, details, user_id)
-
-
 async def _launch_mint_artists(
     details: JsonDict, user_id: str
 ) -> tuple[str, str | None]:
@@ -358,7 +322,6 @@ _LAUNCHERS: dict[str, _LaunchFn] = {
     "apply_playlist_assignments": _launch_apply_playlist_assignments,
     "import_data": _launch_import_data,
     "rebuild_play_history": _launch_rebuild_play_history,
-    "enrich_artists": _launch_enrich_artists,
     "mint_artists": _launch_mint_artists,
 }
 

@@ -355,7 +355,7 @@ describe("Activity", () => {
       }),
     );
     renderWithProviders(<Activity />, {
-      routerProps: { initialEntries: ["/settings/activity?type=enrichment"] },
+      routerProps: { initialEntries: ["/settings/activity?type=artists"] },
     });
 
     expect(
