@@ -8,7 +8,6 @@ import pytest
 from typer.testing import CliRunner
 
 from src.application.use_cases._shared.track_annotations import TrackAnnotations
-from src.application.use_cases.enrich_albums import EnrichAlbumsResult
 from src.application.use_cases.get_album_detail import (
     AlbumConnectorMappingInfo,
     GetAlbumDetailResult,
@@ -24,38 +23,18 @@ _LIST = "src.application.use_cases.list_albums.run_list_albums"
 _DETAIL = "src.application.use_cases.get_album_detail.run_get_album_detail"
 
 
-def test_enrich_help_says_that_one_run_takes_every_album_due() -> None:
-    result = CliRunner().invoke(
-        app, ["albums", "enrich", "--help"], env={"COLUMNS": "200"}
-    )
-
-    assert "default: all that are due" in result.output
-
-
-def test_enrich_forwards_its_selectors_and_says_a_dry_run_wrote_nothing() -> None:
-    outcome = EnrichAlbumsResult(result=OperationResult(operation_name="Album"))
+def test_enrich_forwards_its_limit_and_prints_what_came_of_it() -> None:
+    outcome = OperationResult(operation_name="Album Enrichment")
+    outcome.summary_metrics.add("resolved", 4, "Albums Identified")
     with patch(
-        "src.application.use_cases.enrich_albums.run_enrich_albums",
+        "src.application.use_cases.enrich_albums.run_enrich_due_albums",
         return_value=outcome,
     ) as run:
-        result = CliRunner().invoke(
-            app,
-            [
-                "albums",
-                "enrich",
-                "--limit",
-                "5",
-                "--refresh-older-than-days",
-                "7",
-                "--dry-run",
-            ],
-        )
+        result = CliRunner().invoke(app, ["albums", "enrich", "--limit", "5"])
 
     assert result.exit_code == 0
-    assert "nothing was written" in result.output
     assert run.call_args.kwargs["limit"] == 5
-    assert run.call_args.kwargs["refresh_older_than_days"] == 7
-    assert run.call_args.kwargs["dry_run"] is True
+    assert "Albums Identified" in plain(result.output)
 
 
 def test_list_forwards_its_filters_and_prints_a_row_per_album() -> None:

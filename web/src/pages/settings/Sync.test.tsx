@@ -204,12 +204,11 @@ describe("automatic-sync controls follow the server's target list", () => {
 });
 
 describe("Sync page", () => {
-  it("renders all eight operation cards", () => {
+  it("renders all seven operation cards", () => {
     setupCheckpointsMock();
     renderWithProviders(<Sync />);
 
     expect(screen.getByText("Enrich Artists")).toBeInTheDocument();
-    expect(screen.getByText("Enrich Albums")).toBeInTheDocument();
     expect(screen.getByText("Scrobble History")).toBeInTheDocument();
     expect(screen.getByText("Import Likes")).toBeInTheDocument();
     expect(screen.getByText("Export Loves")).toBeInTheDocument();
@@ -746,23 +745,6 @@ describe("Enrich artists", () => {
     expect(
       await within(enrichCard()).findByText("Resolving artists"),
     ).toBeInTheDocument();
-  });
-
-  it("starts the album run from the album card", async () => {
-    setupCheckpointsMock();
-    server.use(
-      http.post("*/api/v1/albums/enrich", () =>
-        HttpResponse.json({ operation_id: "op-alb", run_id: "run-alb" }),
-      ),
-    );
-    renderWithProviders(<Sync />);
-    const card = screen
-      .getByText("Enrich Albums")
-      .closest("div.rounded-xl") as HTMLElement;
-
-    await userEvent.click(within(card).getByRole("button", { name: "Enrich" }));
-
-    await waitFor(() => expect(seenOperationIds).toContain("op-alb"));
   });
 
   it("gates the trigger while its own run is in flight", async () => {

@@ -279,7 +279,6 @@ class AlbumPlacementRepository:
         editions = await self._service_editions(album_ids, user_id=user_id)
         line_ups = await self._line_ups(album_ids, user_id=user_id)
         artist_ids = await self._track_artist_ids(editions)
-        proved = await self._on_their_release(album_ids, user_id=user_id)
         return [
             ShelvedAlbum(
                 album=await AlbumMapper.to_domain(row),
@@ -288,7 +287,6 @@ class AlbumPlacementRepository:
                 editions=tuple(editions.get(row.id, ())),
                 line_up=line_ups.get(row.id, (0, ()))[1],
                 track_artist_ids=frozenset(artist_ids.get(row.id, ())),
-                on_its_release=row.id in proved,
             )
             for row in rows
         ]
@@ -401,39 +399,6 @@ class AlbumPlacementRepository:
                     identifier,
                 ))
         return artist_ids
-
-    async def _on_their_release(
-        self, album_ids: Sequence[UUID], *, user_id: str
-    ) -> set[UUID]:
-        """The albums with several tracks on one release of their release group.
-
-        One track is not enough: a title track is on its single too.
-        """
-        rows = await self.session.execute(
-            select(DBAlbum.id)
-            .join(DBTrack, DBTrack.album_id == DBAlbum.id)
-            .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
-            .join(
-                DBConnectorTrack,
-                DBConnectorTrack.id == DBTrackMapping.connector_track_id,
-            )
-            .join(
-                DBConnectorAlbum,
-                DBConnectorAlbum.id == DBConnectorTrack.connector_album_id,
-            )
-            .where(
-                DBAlbum.id.in_(album_ids),
-                DBAlbum.user_id == user_id,
-                DBTrack.user_id == user_id,
-                DBTrackMapping.user_id == user_id,
-                live_only(DBTrackMapping),
-                DBConnectorAlbum.connector_name == _MUSICBRAINZ,
-                DBConnectorAlbum.family_identifier == DBAlbum.release_group_mbid,
-            )
-            .group_by(DBAlbum.id, DBConnectorAlbum.id)
-            .having(func.count(DBTrack.id.distinct()) > 1)
-        )
-        return set(rows.scalars())
 
     @db_operation("list_named_only_tracks")
     async def list_named_only_tracks(

@@ -5,7 +5,7 @@ import { useParams } from "react-router";
 import { isNotFound } from "#/api/client";
 import { useGetAlbumDetailApiV1AlbumsAlbumIdGet } from "#/api/generated/albums/albums";
 import type { AlbumDetailSchema } from "#/api/generated/model/albumDetailSchema";
-import { STALE } from "#/api/query-client";
+import { STALE, whileDetailsPending } from "#/api/query-client";
 import { AlbumArtists } from "#/components/album/AlbumArtists";
 import { AlbumCover } from "#/components/album/AlbumCover";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -113,7 +113,6 @@ function LoadedAlbum({ album }: { album: AlbumDetailSchema }) {
         </DetailSection>
 
         <ConnectorMappingsSection
-          noun="album"
           records={album.connector_mappings.map((m) => ({
             ...m,
             identifier: m.connector_album_identifier,
@@ -135,7 +134,7 @@ function LoadedAlbum({ album }: { album: AlbumDetailSchema }) {
 export function AlbumDetail() {
   const { id } = useParams<{ id: string }>();
   const { data, error } = useGetAlbumDetailApiV1AlbumsAlbumIdGet(id ?? "", {
-    query: { staleTime: STALE.SLOW },
+    query: { staleTime: STALE.SLOW, refetchInterval: whileDetailsPending },
   });
 
   const album = data?.status === 200 ? data.data : undefined;

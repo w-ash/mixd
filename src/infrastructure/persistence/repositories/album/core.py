@@ -113,12 +113,6 @@ def _library_tracks(user_id: str) -> Select[UUID | None, UUID, int]:
     ).where(DBTrack.user_id == user_id, in_library(user_id))
 
 
-def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
-    """Enriched by no run, or by none since ``older_than``."""
-    due = DBAlbum.enriched_at.is_(None)
-    return due if older_than is None else or_(due, DBAlbum.enriched_at < older_than)
-
-
 def _evidenced_artists(
     user_id: str, album_ids: Sequence[UUID] | None = None
 ) -> Subquery:
@@ -231,6 +225,13 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             return None
         (resolved,) = await self._with_credit_artists([album], user_id=user_id)
         return resolved
+
+    @db_operation("get_albums")
+    async def get_albums(
+        self, album_ids: Sequence[UUID], *, user_id: str
+    ) -> list[Album]:
+        """The user's albums of a batch."""
+        return await self._find_owned_batch(album_ids, user_id=user_id)
 
     async def _with_credit_artists(
         self, albums: Sequence[Album], *, user_id: str
@@ -453,6 +454,8 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 )
                 .group_by(held.c.album_id, DBConnectorAlbum.id)
                 .order_by(tracks.desc(), DBConnectorAlbum.id)
+                # Storing a payload changes a row that this read before.
+                .execution_options(populate_existing=True)
             )
         ).all()
         credits = await self.connector_credits({record.id for _, record, _, _ in rows})
@@ -501,30 +504,17 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             )
         return credits
 
-    @db_operation("list_needing_enrichment")
-    async def list_needing_enrichment(
-        self,
-        *,
-        user_id: str,
-        older_than: datetime | None = None,
-        limit: int = 100,
-        excluding: Collection[UUID] = (),
-    ) -> list[Album]:
-        """Library albums no run has enriched, or none has since ``older_than``."""
-        return await self._least_recently_touched(
-            _due_for_enrichment(older_than),
-            DBAlbum.enriched_at.asc().nulls_first(),
+    @db_operation("list_due_ids")
+    async def list_due_ids(
+        self, *, user_id: str, limit: int | None = None
+    ) -> list[UUID]:
+        """The library albums that the services are to be asked about."""
+        return await self._due_ids(
+            DBAlbum.enriched_at,
+            DBAlbum.release_group_mbid,
             user_id=user_id,
             limit=limit,
-            excluding=excluding,
         )
-
-    @db_operation("count_needing_enrichment")
-    async def count_needing_enrichment(
-        self, *, user_id: str, older_than: datetime | None = None
-    ) -> int:
-        """Count what :meth:`list_needing_enrichment` would list without a limit."""
-        return await self._count_due(_due_for_enrichment(older_than), user_id=user_id)
 
     # ── listing ──────────────────────────────────────────────────────
 
@@ -662,9 +652,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         )
 
     @db_operation("mark_enriched")
-    async def mark_enriched(
-        self, album_ids: Sequence[UUID], *, user_id: str, at: datetime | None = None
-    ) -> None:
+    async def mark_enriched(self, album_ids: Sequence[UUID], *, user_id: str) -> None:
         """Stamp ``enriched_at`` on a batch."""
         if not album_ids:
             return
@@ -672,7 +660,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         _ = await self.session.execute(
             update(DBAlbum)
             .where(DBAlbum.id == locked.c.id)
-            .values(enriched_at=at or datetime.now(UTC))
+            .values(enriched_at=datetime.now(UTC))
         )
 
     @db_operation("link_credit_artists")

@@ -4,7 +4,11 @@ import { Link } from "react-router";
 import { useListAlbumsApiV1AlbumsGet } from "#/api/generated/albums/albums";
 import { useGetArtistDetailApiV1ArtistsArtistIdGet } from "#/api/generated/artists/artists";
 import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
-import { keepPreviousRows, STALE } from "#/api/query-client";
+import {
+  keepPreviousRows,
+  STALE,
+  whileDetailsPending,
+} from "#/api/query-client";
 import { AlbumArtists } from "#/components/album/AlbumArtists";
 import { AlbumCoverLink } from "#/components/album/AlbumCoverLink";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -200,7 +204,13 @@ export function Albums() {
     isPlaceholderData,
   } = useListAlbumsApiV1AlbumsGet(
     { ...queryParams, limit, offset, ...(cursor ? { cursor } : {}) },
-    { query: { staleTime: STALE.FAST, placeholderData: keepPreviousRows } },
+    {
+      query: {
+        staleTime: STALE.FAST,
+        placeholderData: keepPreviousRows,
+        refetchInterval: whileDetailsPending,
+      },
+    },
   );
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);

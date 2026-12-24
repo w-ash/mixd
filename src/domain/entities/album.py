@@ -87,6 +87,8 @@ class Album:
         factory=frozenset[str], converter=frozenset, kw_only=True
     )
     release_group_mbid: str | None = field(default=None, kw_only=True)
+    # When the services were last asked about the album. Only a read sets it.
+    enriched_at: datetime | None = field(default=None, kw_only=True)
     id: UUID = field(factory=uuid7, kw_only=True)
 
     @property

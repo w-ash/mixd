@@ -19,7 +19,8 @@ from src.domain.entities import ConnectorPlaylist, ConnectorTrack
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
-from src.domain.matching.album_enrichment import AlbumPayloads
+from src.domain.matching.album_enrichment import AlbumPayload
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
 from src.domain.repositories.track import TrackRepositoryProtocol
 
@@ -169,7 +170,9 @@ class TidalFavoritesConnector(Protocol):
 class AlbumPayloadConnector(Protocol):
     """Connector that can read its service's full album objects."""
 
-    async def get_album_payloads(self, identifiers: Sequence[str]) -> AlbumPayloads:
+    async def get_album_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, AlbumPayload]:
         """Read a batch of albums. A failed request costs only its own ids."""
         ...
 

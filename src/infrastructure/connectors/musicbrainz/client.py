@@ -9,7 +9,7 @@ Provides a thin wrapper around the MusicBrainz JSON API with:
 - Recording search via Lucene query syntax
 - Artist search (``artist:`` OR ``alias:``) and artist lookup with
   ``inc=aliases+url-rels``
-- Release-group search and lookup, for album identity
+- Release and release-group search, for album identity
 
 No authentication required — MusicBrainz read-only endpoints are public.
 """
@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
+from src.domain.entities.shared import JsonDict
 from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors._shared.http_client import (
     make_musicbrainz_client,
@@ -46,16 +47,19 @@ logger = get_logger(__name__).bind(service="musicbrainz_client")
 # Tourist collide on every service) without paying for a long page at 1 req/s.
 _ARTIST_SEARCH_LIMIT: Final = 5
 
-# A tie only shows when both groups are on the page, and an artist can have an
-# album, a single, and a live album under one title.
-_RELEASE_GROUP_SEARCH_LIMIT: Final = 25
+# The most hits that MusicBrainz puts on one page of a search.
+_SEARCH_PAGE_SIZE: Final = 100
+
+# Pages read for one query. The hits are best first, so what is left out agrees
+# least.
+_MAX_SEARCH_PAGES: Final = 5
 
 # Lucene syntax characters that would otherwise turn a name into an operator.
 # Quotes and backslashes are the two that appear in real artist names.
 _LUCENE_ESCAPES: Final[Mapping[str, str]] = {"\\": "\\\\", '"': '\\"'}
 
 
-def _escape_lucene(value: str) -> str:
+def escape_lucene(value: str) -> str:
     """Make *value* safe inside a quoted Lucene phrase."""
     return "".join(_LUCENE_ESCAPES.get(char, char) for char in value)
 
@@ -209,7 +213,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
         if not name:
             return []
 
-        escaped = _escape_lucene(name)
+        escaped = escape_lucene(name)
         query = f'artist:"{escaped}" OR alias:"{escaped}"'
         return await self._search("/artist", "artists", query, limit, MusicBrainzArtist)
 
@@ -235,77 +239,16 @@ class MusicBrainzAPIClient(BaseAPIClient):
             f"/artist/{mbid}", "aliases+url-rels", MusicBrainzArtist
         )
 
-    # ── Release-Group Search and Lookup ──────────────────────────────────
+    # ── Release and Release-Group Search ─────────────────────────────────
 
-    async def search_release_group(
-        self, title: str, artist: str
-    ) -> list[MusicBrainzReleaseGroup]:
-        """Search for release groups by title and artist, best first.
+    async def search_releases(self, query: str) -> list[MusicBrainzRelease]:
+        """Every release that a Lucene query matches, best first."""
+        return await self._search_all("/release", "releases", query, MusicBrainzRelease)
 
-        Empty when nothing matches. A hit is a candidate only: the caller
-        decides whether it agrees.
-        """
-        results = await self._answered(
-            "musicbrainz_search_release_group",
-            self._search_release_group_impl,
-            title,
-            artist,
-        )
-        return results if results is not None else []
-
-    async def _search_release_group_impl(
-        self, title: str, artist: str
-    ) -> list[MusicBrainzReleaseGroup]:
-        """Search via Lucene query on the /release-group endpoint."""
-        if not title or not artist:
-            return []
-
-        query = (
-            f'releasegroup:"{_escape_lucene(title)}"'
-            f' AND artist:"{_escape_lucene(artist)}"'
-        )
-        return await self._search(
-            "/release-group",
-            "release-groups",
-            query,
-            _RELEASE_GROUP_SEARCH_LIMIT,
-            MusicBrainzReleaseGroup,
-        )
-
-    async def get_release_group(self, mbid: str) -> MusicBrainzReleaseGroup | None:
-        """Get one release group by MBID with its releases and external URLs."""
-        return await self._answered(
-            "musicbrainz_get_release_group",
-            self._get_release_group_impl,
-            mbid,
-        )
-
-    async def _get_release_group_impl(
-        self, mbid: str
-    ) -> MusicBrainzReleaseGroup | None:
-        """Look up /release-group/{mbid}; only a lookup states ``url-rels``."""
-        if not mbid:
-            return None
-
-        return await self._lookup(
-            f"/release-group/{mbid}",
-            "artist-credits+releases+url-rels",
-            MusicBrainzReleaseGroup,
-        )
-
-    async def get_release(self, mbid: str) -> MusicBrainzRelease | None:
-        """Get one release by MBID with the release group it belongs to."""
-        return await self._answered(
-            "musicbrainz_get_release", self._get_release_impl, mbid
-        )
-
-    async def _get_release_impl(self, mbid: str) -> MusicBrainzRelease | None:
-        """Look up /release/{mbid} with ``inc=release-groups``."""
-        if not mbid:
-            return None
-
-        return await self._lookup(
-            f"/release/{mbid}", "artist-credits+release-groups", MusicBrainzRelease
+    async def search_release_groups(self, query: str) -> list[MusicBrainzReleaseGroup]:
+        """Every release group that a Lucene query matches, best first."""
+        return await self._search_all(
+            "/release-group", "release-groups", query, MusicBrainzReleaseGroup
         )
 
     # ── Shared request shapes ────────────────────────────────────────────
@@ -334,6 +277,45 @@ class MusicBrainzAPIClient(BaseAPIClient):
             raise ServiceUnavailableError(
                 f"MusicBrainz did not answer: {reason}"
             ) from error
+
+    async def _search_all[ModelT: BaseModel](
+        self, path: str, key: str, query: str, model: type[ModelT]
+    ) -> list[ModelT]:
+        """Every page of one Lucene search, up to ``_MAX_SEARCH_PAGES``.
+
+        A tie between two records only shows when both are read.
+        """
+        hits: list[ModelT] = []
+        for page in range(_MAX_SEARCH_PAGES):
+            answer = await self._answered(
+                f"musicbrainz_search_{key}",
+                self._search_page,
+                path,
+                query,
+                page * _SEARCH_PAGE_SIZE,
+            )
+            found = answer.get(key) if answer else None
+            if not isinstance(found, list):
+                break
+            hits += [
+                model.model_validate(hit) for hit in found if isinstance(hit, dict)
+            ]
+            if len(found) < _SEARCH_PAGE_SIZE:
+                break
+        return hits
+
+    async def _search_page(self, path: str, query: str, offset: int) -> JsonDict:
+        """One page of a Lucene search, as MusicBrainz sent it."""
+        response = await self._client.get(
+            path,
+            params={
+                "query": query,
+                "limit": str(_SEARCH_PAGE_SIZE),
+                "offset": str(offset),
+            },
+        )
+        response.raise_for_status()
+        return parse_json_response(response)
 
     async def _search[ModelT: BaseModel](
         self, path: str, key: str, query: str, limit: int, model: type[ModelT]

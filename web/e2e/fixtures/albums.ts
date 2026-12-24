@@ -349,7 +349,7 @@ const albumPage = (album: AlbumDetailSchema): ApiMocks => ({
   "GET /albums/{album_id}": json(album),
 });
 
-/** As the backfill leaves an album, and before any enrichment. */
+/** An album that no service was asked about yet. */
 const sparseAlbum = makeAlbumDetail(
   ["Kelp", "Room Tone", "Saltmarsh"].map((title) =>
     libraryTrack([null, null], title),

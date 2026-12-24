@@ -594,7 +594,6 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 |--------|----------|----------|--------|
 | List checkpoints | `GET /imports/checkpoints` | Checkpoint query | ✅ Implemented (v0.3.1) |
 | Enrich artists | `POST /api/v1/artists/enrich` | `EnrichArtistsUseCase` | ✅ Implemented (v0.12.1) |
-| Enrich albums | `POST /api/v1/albums/enrich` | `EnrichAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 ---
 
@@ -1449,7 +1448,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Edge cases**:
 - An album is listed with one library song (Flow 2.1). Track counts are of library songs.
-- Backfilled albums may lack release date/type (string-derived) — columns render as em-dash, sortable nulls-last. On phone cards, what is not known is left out.
+- An album can lack its cover, type and year. The list looks up the ones on the page and fills them in, without a reload. A column with nothing to show has an em-dash, sortable nulls-last. On phone cards, what is not known is left out.
 - Only the release year shows: the API does not say whether a date is exact.
 - An album credited to no artist shows "Various Artists".
 
@@ -1473,10 +1472,10 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 - No cover art available from any connector, or one that does not load: placeholder art, no broken image.
 - Multi-disc albums: track listing grouped by disc, then "Other tracks" for those with no number.
 - No service states track numbers: no number column; tracks are in title order.
-- Type, year or MusicBrainz id not known yet: the field is left out.
-- No connector mappings: the page points at **Enrich Albums** in the Import Center.
+- Cover, track order, type or year not known yet: opening the page looks them up and fills them in, without a reload. Until then, and when no service knows it, the field is left out.
+- No connector mappings: the section says so.
 - The album was joined to another one: its old address shows the album that stayed.
-- Two editions of one album: each has a page of its own until **Enrich Albums** has read what they are and joined them.
+- Two editions of one album: each has a page of its own until one of them has been opened or listed. That looks up what they are, and joins them.
 
 ---
 

@@ -68,11 +68,11 @@ describe("OPERATION_TYPES", () => {
     },
   );
 
-  it("says how many albums an enrichment run identified", () => {
-    const { countKeys, title } = OPERATION_TYPES.album_enrichment;
+  it("says how many artists an enrichment run identified", () => {
+    const { countKeys, title } = OPERATION_TYPES.artist_enrichment;
     expect(countKeys[0]).toBe("resolved");
-    expect(title(1)).toBe("Identified 1 album");
-    expect(title(12)).toBe("Identified 12 albums");
+    expect(title(1)).toBe("Identified 1 artist");
+    expect(title(12)).toBe("Identified 12 artists");
     expect(title(0)).toBe("Enrichment complete");
   });
 

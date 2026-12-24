@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +75,10 @@ function renderAlbums(url = "/albums") {
 }
 
 const user = userEvent.setup();
-afterEach(() => void vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 /** The text of each cell in the row of an album. */
 const cellsOf = async (title: string) => {
@@ -85,6 +89,26 @@ const cellsOf = async (title: string) => {
 };
 
 describe("Albums", () => {
+  it("fills in what is being looked up, and stops asking when it is there", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const seen = overrideAlbums([LOW_WATER], () =>
+      seen.length < 3
+        ? {
+            data: [{ ...LOW_WATER, album_type: null }],
+            details_pending: true,
+          }
+        : { details_pending: false },
+    );
+    renderAlbums();
+    expect((await cellsOf("Low Water"))[3]).toBe("—");
+
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+
+    expect((await cellsOf("Low Water"))[3]).toBe("EP");
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(seen).toHaveLength(3);
+  });
+
   it("shows each album's facts, with its own year west of UTC", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     overrideAlbums([LOW_WATER, HARBOUR]);

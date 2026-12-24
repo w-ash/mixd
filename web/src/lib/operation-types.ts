@@ -103,6 +103,7 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     title: (n) =>
       n > 0 ? `Imported ${pluralize(n, "playlist")}` : "Import complete",
   },
+  // Nothing starts one: only runs on record have this type.
   album_enrichment: {
     label: "Album enrichment",
     countKeys: ["resolved", "albums_processed"],

@@ -6,20 +6,16 @@
  * OpenAPI spec version: 0.12.2.3
  */
 import {
-  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
-  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -27,10 +23,6 @@ import type {
 import type {
   AlbumDetailSchema
 } from '../model/albumDetailSchema.ts';
-
-import type {
-  EnrichAlbumsRequest
-} from '../model/enrichAlbumsRequest.ts';
 
 import type {
   HTTPValidationError
@@ -41,39 +33,14 @@ import type {
 } from '../model/listAlbumsApiV1AlbumsGetParams.ts';
 
 import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
-
-import type {
   PaginatedAlbumsResponse
 } from '../model/paginatedAlbumsResponse.ts';
 
 import { customFetch } from '../../client.ts';
-import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
-  const seen = new Set<string>();
-  const layers: [string, string | readonly string[]][][] = [];
-  for (const source of sources.reverse()) {
-    if (!source) continue;
-    const entries = source instanceof Headers
-      ? source.entries()
-      : Symbol.iterator in source
-        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
-    const layer: [string, string | readonly string[]][] = [];
-    for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
-    }
-    for (const [name] of layer) seen.add(name.toLowerCase());
-    layers.push(layer);
-  }
-  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
-};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -231,101 +198,7 @@ export function useListAlbumsApiV1AlbumsGet<TData = Awaited<ReturnType<typeof li
 
 
 
-export type enrichAlbumsApiV1AlbumsEnrichPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type enrichAlbumsApiV1AlbumsEnrichPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type enrichAlbumsApiV1AlbumsEnrichPostResponseSuccess = (enrichAlbumsApiV1AlbumsEnrichPostResponse200) & {
-  headers: Headers;
-};
-export type enrichAlbumsApiV1AlbumsEnrichPostResponseError = (enrichAlbumsApiV1AlbumsEnrichPostResponse422) & {
-  headers: Headers;
-};
-
-export type enrichAlbumsApiV1AlbumsEnrichPostResponse = (enrichAlbumsApiV1AlbumsEnrichPostResponseSuccess | enrichAlbumsApiV1AlbumsEnrichPostResponseError)
-
-export const getEnrichAlbumsApiV1AlbumsEnrichPostUrl = () => {
-
-
-
-
-  return `/api/v1/albums/enrich`
-}
-
-/**
- * Identify albums on MusicBrainz and complete them from Spotify, in the background.
- * @summary Enrich Albums
- */
-export const enrichAlbumsApiV1AlbumsEnrichPost = async (enrichAlbumsRequest: EnrichAlbumsRequest, options?: Parameters<typeof customFetch>[1]): Promise<enrichAlbumsApiV1AlbumsEnrichPostResponse> => {
-
-  return customFetch<enrichAlbumsApiV1AlbumsEnrichPostResponse>(getEnrichAlbumsApiV1AlbumsEnrichPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(enrichAlbumsRequest)
-  }
-);}
-
-
-
-
-
-export const getEnrichAlbumsApiV1AlbumsEnrichPostMutationKey = () => ['enrichAlbumsApiV1AlbumsEnrichPost'] as const;
-
-export const useEnrichAlbumsApiV1AlbumsEnrichPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>, TError,EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>, TError,EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables, TContext> => {
-
-const mutationKey = getEnrichAlbumsApiV1AlbumsEnrichPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>, EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  enrichAlbumsApiV1AlbumsEnrichPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/albums/enrich` });
-
-
-  return  customOptions}
-
-    export type EnrichAlbumsApiV1AlbumsEnrichPostMutationResult = NonNullable<Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>>
-    export type EnrichAlbumsApiV1AlbumsEnrichPostMutationBody = EnrichAlbumsRequest
-    export type EnrichAlbumsApiV1AlbumsEnrichPostMutationError = HTTPValidationError
-    export type EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables = {data: EnrichAlbumsRequest}
-
-    /**
- * Identify albums on MusicBrainz and complete them from Spotify, in the background.
- * @summary Enrich Albums
- */
-export const useEnrichAlbumsApiV1AlbumsEnrichPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>, TError,EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof enrichAlbumsApiV1AlbumsEnrichPost>>,
-        TError,
-        EnrichAlbumsApiV1AlbumsEnrichPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useEnrichAlbumsApiV1AlbumsEnrichPostMutationOptions(options), queryClient);
-    }
-    export type getAlbumDetailApiV1AlbumsAlbumIdGetResponse200 = {
+export type getAlbumDetailApiV1AlbumsAlbumIdGetResponse200 = {
   data: AlbumDetailSchema
   status: 200
 }

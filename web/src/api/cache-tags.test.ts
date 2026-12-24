@@ -95,7 +95,6 @@ describe("write tags", () => {
   });
 
   it.each([
-    "/api/v1/albums/enrich",
     "/api/v1/artists/enrich",
     "/api/v1/imports/lastfm/history",
     "/api/v1/connectors/{service}/playlists/import",

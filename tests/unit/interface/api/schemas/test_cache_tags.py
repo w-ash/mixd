@@ -170,9 +170,11 @@ def test_every_listed_operation_is_in_one_activity_group() -> None:
 
 # Families the client uses but no server operation can emit: they are dirtied by
 # user writes (settings, assistant key, reviews) or never dirtied at all (the
-# static workflow catalog). Pinned so a fifth is a deliberate edit rather than a
+# static workflow catalog). Pinned so a sixth is a deliberate edit rather than a
 # row someone forgot to tag.
 _CLIENT_ONLY_TAGS = {
+    # Read with the tags of whatever can bring a track into the library.
+    "albums",
     "assistant",
     "reviews",
     "settings",

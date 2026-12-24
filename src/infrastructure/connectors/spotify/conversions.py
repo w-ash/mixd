@@ -79,7 +79,7 @@ def spotify_album_dump(album: SpotifyAlbum) -> JsonDict:
 
 
 def spotify_album_payload(identifier: str, album: SpotifyFullAlbum) -> AlbumPayload:
-    """A full album object as the enrichment run stores it.
+    """A full album object as album enrichment stores it.
 
     ``identifier`` is the id the album was asked for by.
     """

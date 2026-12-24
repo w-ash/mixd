@@ -189,7 +189,7 @@ It stops at the first failure and names the run. Fix the cause and run it again.
 
 **Every pushed `v*` tag deploys its own version.** Several releases can wait on `main`: the newest tag carries them all, so never push an older one, or `--tags`.
 
-**Slow data work** does not belong in a migration, because Fly stops the release command after 5 minutes. Make it a run in the app that can continue where it stopped, as album enrichment does.
+**Slow data work** does not belong in a migration, because Fly stops the release command after 5 minutes. Make it work in the app that can continue where it stopped, as `mixd albums enrich` does.
 
 The build hash is baked into the frontend at build time (`__BUILD_HASH__` in `vite.config.ts`). It appears on the login page for deploy verification.
 
@@ -202,7 +202,7 @@ fly tokens create deploy -x 999999h
 
 A deploy replaces the machine, which kills a running import. The deploy job therefore asks every 30 seconds, and goes ahead only when `/api/v1/health?busy=true` answers `busy: false` or Fly shows no running machine. A timeout or an error page counts as "not idle". After 30 minutes it refuses.
 
-A running album or artist enrichment does not count as busy, because one can last for days. The deploy cuts it off, which loses at most the 25 entities in progress. Click **Enrich** again to continue it.
+A running artist enrichment does not count as busy, because one can last for days. The deploy cuts it off, which loses at most the 25 artists in progress. Click **Enrich** again to continue it.
 
 The job's log shows each answer:
 
@@ -238,7 +238,7 @@ fly deploy --image <earlier image> --skip-release-command
 
 First check each newer migration. This works when it only adds tables, columns or indexes, as 067 and 068 do. For one that changes or drops what the earlier release uses, run `alembic downgrade <the earlier release's last revision>` from the current release before you deploy. A downgrade deletes the data of the tables it drops, and 067's deletes every album. `alembic heads` in the earlier release prints that revision.
 
-When you deploy the newer release again, its release command finds nothing to do. Tracks that the earlier release imported are on no album; `mixd albums enrich` puts them on theirs.
+When you deploy the newer release again, its release command finds nothing to do. Tracks that the earlier release imported are on no album; the next play or likes import puts them on theirs.
 
 ### Secrets management
 

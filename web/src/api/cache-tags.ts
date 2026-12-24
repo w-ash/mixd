@@ -94,7 +94,7 @@ const RULES: readonly Rule[] = [
     owns: "operation-runs",
   },
   {
-    match: /^\/api\/v1\/(albums|artists)\/enrich/,
+    match: /^\/api\/v1\/artists\/enrich/,
     owns: "operation-runs",
   },
 

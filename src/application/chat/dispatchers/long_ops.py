@@ -18,7 +18,7 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``import_data`` — ``{operation, source, limit?, username?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
-- ``enrich_artists``, ``enrich_albums`` — ``{operation, limit?, refresh_older_than_days}``
+- ``enrich_artists`` — ``{operation, limit?, refresh_older_than_days}``
 - ``mint_artists`` — ``{operation, limit?, dry_run}``
 """
 
@@ -391,7 +391,7 @@ async def handle_rebuild_play_history(
     )
 
 
-# --- enrich_artists, enrich_albums -------------------------------------------
+# --- enrich_artists ----------------------------------------------------------
 
 
 def _enrich_input_schema(noun: str) -> JsonDict:
@@ -448,17 +448,6 @@ async def handle_enrich_artists(
 ) -> JsonValue:
     return await _propose_enrichment(
         "artist", "other names and links to your services", tool_input, ctx
-    )
-
-
-async def handle_enrich_albums(
-    tool_input: Mapping[str, JsonValue], ctx: ToolContext
-) -> JsonValue:
-    return await _propose_enrichment(
-        "album",
-        "covers, track order and links to your services",
-        tool_input,
-        ctx,
     )
 
 
@@ -603,23 +592,6 @@ SPECS: list[dict[str, object]] = [
         "input_schema": _enrich_input_schema("artist"),
         "dispatch": handle_enrich_artists,
         "use_cases": ("EnrichArtistsUseCase",),
-        "kind": "write",
-        "launches_operation": True,
-    },
-    {
-        "name": "enrich_albums",
-        "description": (
-            "Call this to resolve the user's albums against MusicBrainz and "
-            "complete them from Spotify — filling in release groups, album "
-            "types, cover art and track order so album pages are complete. "
-            "It runs in the background with progress and works through every "
-            "album that is due, which can take many hours. It saves as it goes, "
-            "and a new run continues an interrupted one. Pass a limit to do a "
-            "slice first."
-        ),
-        "input_schema": _enrich_input_schema("album"),
-        "dispatch": handle_enrich_albums,
-        "use_cases": ("EnrichAlbumsUseCase",),
         "kind": "write",
         "launches_operation": True,
     },

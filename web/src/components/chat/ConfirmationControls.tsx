@@ -39,7 +39,6 @@ const PLACE_BY_TOOL: Record<string, keyof typeof PLACES> = {
   import_data: "activity",
   rebuild_play_history: "activity",
   enrich_artists: "activity",
-  enrich_albums: "activity",
   mint_artists: "activity",
 };
 

@@ -23,7 +23,7 @@ _LAUNCHED: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
         "apply_assignments_bulk",
         "sync_playlist_link",
     ),
-    "enrichment": ("album_enrichment", "artist_enrichment", "artist_minting"),
+    "enrichment": ("artist_enrichment", "artist_minting"),
     "workflows": (WORKFLOW_RUN_OPERATION_TYPE,),
 }
 

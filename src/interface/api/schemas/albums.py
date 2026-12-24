@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from src.application.use_cases.get_album_detail import GetAlbumDetailResult
 from src.application.use_cases.list_albums import ListAlbumsResult
 from src.domain.entities.album import Album, AlbumType
-from src.interface.api.schemas.common import EnrichmentRequest, PaginatedResponse
+from src.interface.api.schemas.common import PaginatedResponse
 from src.interface.api.schemas.playlists import ArtistCreditSchema, to_artist_schema
 from src.interface.api.schemas.tracks import LibraryTrackSchema, to_library_track
 
@@ -37,7 +37,13 @@ class AlbumSummarySchema(BaseModel):
 
 
 class PaginatedAlbumsResponse(PaginatedResponse[AlbumSummarySchema]):
-    """Standard paginated envelope for ``GET /albums``."""
+    """Standard paginated envelope for ``GET /albums``.
+
+    ``details_pending`` says that covers, types or dates of these albums are
+    being looked up, so a later read can have more.
+    """
+
+    details_pending: bool
 
 
 class AlbumTrackSchema(BaseModel):
@@ -70,14 +76,13 @@ class AlbumDetailSchema(AlbumSummarySchema):
 
     The tracks are the library's, and ``track_count`` is how many. An album with
     none of them lists its tracks outside the library, each marked, and counts zero.
+    ``details_pending`` is as on the list.
     """
+
+    details_pending: bool
 
     tracks: list[AlbumTrackSchema]
     connector_mappings: list[AlbumConnectorMappingSchema]
-
-
-class EnrichAlbumsRequest(EnrichmentRequest):
-    """Body for ``POST /albums/enrich``."""
 
 
 def _summary(
@@ -115,7 +120,9 @@ def to_album_summary(album: Album, result: ListAlbumsResult) -> AlbumSummarySche
     )
 
 
-def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
+def to_album_detail(
+    result: GetAlbumDetailResult, *, details_pending: bool
+) -> AlbumDetailSchema:
     """Convert the detail use case result to the API schema."""
     summary = _summary(
         result.album,
@@ -127,6 +134,7 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
     )
     return AlbumDetailSchema.model_validate({
         **summary.model_dump(),
+        "details_pending": details_pending,
         "tracks": [
             AlbumTrackSchema(
                 disc_number=entry.disc_number,

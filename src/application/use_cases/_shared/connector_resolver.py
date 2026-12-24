@@ -116,7 +116,7 @@ def resolve_album_payload_connector(
 ) -> AlbumPayloadConnector:
     """Resolve a connector typed for full album reads.
 
-    No registry capability covers this: it serves the enrichment run and is
+    No registry capability covers this: it serves album enrichment and is
     not an operation a user picks, so the protocol check stands alone.
 
     Raises:

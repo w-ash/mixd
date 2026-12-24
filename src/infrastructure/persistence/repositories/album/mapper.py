@@ -97,6 +97,7 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
             ),
             secondary_types=db_model.secondary_types,
             release_group_mbid=db_model.release_group_mbid,
+            enriched_at=ensure_utc(db_model.enriched_at),
             id=db_model.id,
         )
 

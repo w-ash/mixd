@@ -9,6 +9,9 @@ import type { AlbumSummarySchema } from './albumSummarySchema.ts';
 
 /**
  * Standard paginated envelope for ``GET /albums``.
+ *
+ * ``details_pending`` says that covers, types or dates of these albums are
+ * being looked up, so a later read can have more.
  */
 export interface PaginatedAlbumsResponse {
   data: AlbumSummarySchema[];
@@ -16,4 +19,5 @@ export interface PaginatedAlbumsResponse {
   limit: number;
   offset: number;
   next_cursor?: string | null;
+  details_pending: boolean;
 }

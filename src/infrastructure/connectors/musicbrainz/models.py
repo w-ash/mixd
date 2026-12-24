@@ -14,8 +14,7 @@ Endpoint coverage:
 - GET /recording?query=...  → MusicBrainzRecording (via recordings[] array)
 - GET /isrc/{isrc}          → MusicBrainzRecording (via recordings[] array)
 - GET /release-group?query= → MusicBrainzReleaseGroup (via release-groups[] array)
-- GET /release-group/{mbid} → MusicBrainzReleaseGroup
-- GET /release/{mbid}       → MusicBrainzRelease
+- GET /release?query=       → MusicBrainzRelease (via releases[] array)
 - GET /artist?query=...     → MusicBrainzArtist (via artists[] array)
 - GET /artist/{mbid}        → MusicBrainzArtist
 """
@@ -81,7 +80,8 @@ class MusicBrainzArtistCredit(MusicBrainzBaseModel):
 class MusicBrainzReleaseGroup(MusicBrainzBaseModel):
     """The work that a set of releases are editions of.
 
-    A search states no ``relations``, and leaves out a type or date it lacks.
+    A search leaves out a type or date that the group lacks. A group inside a
+    release states neither its credit nor its date.
     """
 
     id: str
@@ -93,9 +93,6 @@ class MusicBrainzReleaseGroup(MusicBrainzBaseModel):
     artist_credit: list[MusicBrainzArtistCredit] = Field(
         default_factory=list, alias="artist-credit"
     )
-    releases: list[MusicBrainzRelease] = Field(default_factory=list)
-    # None when the answer was not asked for relations.
-    relations: list[MusicBrainzRelation] | None = Field(default=None)
 
 
 class MusicBrainzRelease(MusicBrainzBaseModel):
@@ -108,7 +105,7 @@ class MusicBrainzRelease(MusicBrainzBaseModel):
     artist_credit: list[MusicBrainzArtistCredit] = Field(
         default_factory=list, alias="artist-credit"
     )
-    # Only a release lookup states it.
+    # Only a release search states it.
     release_group: MusicBrainzReleaseGroup | None = Field(
         default=None, alias="release-group"
     )

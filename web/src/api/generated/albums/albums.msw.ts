@@ -11,7 +11,6 @@ import {
 } from 'msw';
 import type {
   HttpResponseResolver,
-  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
@@ -20,24 +19,15 @@ import type {
 } from '../model/albumDetailSchema.ts';
 
 import type {
-  EnrichAlbumsRequest
-} from '../model/enrichAlbumsRequest.ts';
-
-import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
-
-import type {
   PaginatedAlbumsResponse
 } from '../model/paginatedAlbumsResponse.ts';
 
 import {
-  getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock,
   getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock,
   getListAlbumsApiV1AlbumsGetResponseMock
 } from './albums.faker.ts';
 
-export { getListAlbumsApiV1AlbumsGetResponseMock, getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock, getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock } from './albums.faker.ts';
+export { getListAlbumsApiV1AlbumsGetResponseMock, getGetAlbumDetailApiV1AlbumsAlbumIdGetResponseMock } from './albums.faker.ts';
 
 
 export const getListAlbumsApiV1AlbumsGetMockHandler = (overrideResponse?: PaginatedAlbumsResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedAlbumsResponse> | PaginatedAlbumsResponse), options?: RequestHandlerOptions) => {
@@ -47,18 +37,6 @@ export const getListAlbumsApiV1AlbumsGetMockHandler = (overrideResponse?: Pagina
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListAlbumsApiV1AlbumsGetResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
-
-export const getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver<PathParams, EnrichAlbumsRequest>>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post<PathParams, EnrichAlbumsRequest>('*/api/v1/albums/enrich', async (info: Parameters<HttpResponseResolver<PathParams, EnrichAlbumsRequest>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getEnrichAlbumsApiV1AlbumsEnrichPostResponseMock(),
       { status: 200
       })
   }, options)
@@ -77,6 +55,5 @@ export const getGetAlbumDetailApiV1AlbumsAlbumIdGetMockHandler = (overrideRespon
 }
 export const getAlbumsMock = () => [
   getListAlbumsApiV1AlbumsGetMockHandler(),
-  getEnrichAlbumsApiV1AlbumsEnrichPostMockHandler(),
   getGetAlbumDetailApiV1AlbumsAlbumIdGetMockHandler()
 ]

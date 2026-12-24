@@ -288,8 +288,10 @@ class APIConfig(BaseModel):
         default_factory=lambda: ConnectorAPIConfig(
             concurrency=5,
             rate_limit=1.0,
+            retry_count=8,
+            retry_max_delay=4.0,
         ),
-        description="MusicBrainz API tuning. rate_limit=1.0 is MusicBrainz's documented 1 req/s policy, enforced process-wide by the shared ConnectorRateLimiter.",
+        description="MusicBrainz API tuning. rate_limit=1.0 is MusicBrainz's documented 1 req/s policy, enforced process-wide by the shared ConnectorRateLimiter. It answers many requests with a 503 that says it is busy (23 of 32 in a probe of 2026-12-24), so it gets many tries a few seconds apart: 8 of them take about half a minute.",
     )
     apple_music: ConnectorAPIConfig = Field(
         default_factory=lambda: ConnectorAPIConfig(

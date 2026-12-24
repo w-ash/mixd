@@ -972,11 +972,12 @@ GET    /albums
        ?artist_id=<uuid>              albums credited to one canonical artist
        ?sort=<field_dir>              play_count_desc, play_count_asc, title_asc, title_desc, release_date_desc, track_count_desc, track_count_asc (default: play_count_desc)
        ?limit=&offset=&cursor=
-       → { data: AlbumSummarySchema[], total, limit, offset, next_cursor }
+       → { data: AlbumSummarySchema[], total, limit, offset, next_cursor, details_pending }
 ```
 - **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.2)
 - **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, play_count, connectors[] }`. Lists the albums with a library track. `track_count` counts those, and `play_count` sums their plays. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
+- **Details on demand**: a read never waits for a service. When an album on the page was never looked up, or MusicBrainz did not know it 90 days ago, the read starts one lookup for all such albums (`services/detail_fetch.py`): covers and track order from Spotify, then type and date from MusicBrainz. `details_pending` is true while any album on the page is being looked up, so read again. It writes no `operation_runs` row.
 
 ```
 GET    /albums/{id}
@@ -984,16 +985,7 @@ GET    /albums/{id}
 ```
 - **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: The tracks are the library's. An album with none of them gives its tracks outside the library, each with `outside_library: true`, and a `track_count` of 0. `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
-
-```
-POST   /albums/enrich
-       { limit?: int, refresh_older_than_days?: int = 30 }
-       → { operation_id, run_id, ... }   (long operation → SSE)
-```
-- **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
-- **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run works through every library album that is due, never-enriched first, unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 20 albums, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 albums. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: The tracks are the library's. An album with none of them gives its tracks outside the library, each with `outside_library: true`, and a `track_count` of 0. `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. `details_pending` is as on the list. The id of an album that was joined to another answers with that one, so `id` can differ from the path.
 
 ---
 

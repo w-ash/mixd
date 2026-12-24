@@ -279,6 +279,7 @@ export function makeAlbumDetail(
     ...makeAlbumSummary({ track_count: tracks.length }),
     tracks,
     connector_mappings: [],
+    details_pending: false,
     ...overrides,
   };
 }

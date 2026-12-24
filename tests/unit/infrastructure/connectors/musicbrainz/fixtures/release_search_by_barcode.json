@@ -1,0 +1,112 @@
+{
+  "created": "2026-12-24T19:20:59.972Z",
+  "count": 27,
+  "offset": 0,
+  "releases": [
+    {
+      "id": "30702389-5c67-4438-9ea0-2351c8de0f1d",
+      "score": 100,
+      "title": "OK Computer",
+      "artist-credit": [
+        {
+          "name": "Radiohead",
+          "artist": {
+            "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+            "name": "Radiohead",
+            "sort-name": "Radiohead"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "b1392450-e666-3926-a536-22c65f834433",
+        "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "title": "OK Computer",
+        "primary-type": "Album"
+      },
+      "barcode": "634904078164",
+      "date": "2016-04-01"
+    },
+    {
+      "id": "7dd7f328-db0b-45a3-a2c9-3a0f9869fd1c",
+      "score": 80,
+      "title": "Grunge Is Dead",
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "fdeebee4-b749-31c4-8a9b-d8d25cd9a43a",
+        "type-id": "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1",
+        "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "title": "Grunge Is Dead",
+        "primary-type": "Album",
+        "secondary-types": [
+          "Compilation"
+        ],
+        "secondary-type-ids": [
+          "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+        ]
+      },
+      "barcode": "720642442524",
+      "date": "1994"
+    },
+    {
+      "id": "43d27d70-3e4f-46f0-b40e-ef4467145b0c",
+      "score": 80,
+      "title": "Nevermind",
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "1b022e01-4da6-387b-8658-8678046e4cef",
+        "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "title": "Nevermind",
+        "primary-type": "Album"
+      },
+      "barcode": "720642442524",
+      "date": ""
+    },
+    {
+      "id": "8e061dc4-790e-4587-ba53-011e7852f88d",
+      "score": 80,
+      "title": "Nevermind",
+      "artist-credit": [
+        {
+          "name": "Nirvana",
+          "artist": {
+            "id": "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+            "name": "Nirvana",
+            "sort-name": "Nirvana",
+            "disambiguation": "1980s–1990s US grunge band"
+          }
+        }
+      ],
+      "release-group": {
+        "id": "1b022e01-4da6-387b-8658-8678046e4cef",
+        "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+        "title": "Nevermind",
+        "primary-type": "Album"
+      },
+      "barcode": "0720642442524",
+      "date": "1991-09-24"
+    }
+  ]
+}

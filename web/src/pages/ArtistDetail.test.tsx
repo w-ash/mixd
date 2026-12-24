@@ -1,6 +1,7 @@
+import { act } from "@testing-library/react";
 import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeAlbumSummary, makeLibraryTrack } from "#/test/factories";
 import { server } from "#/test/setup";
@@ -108,6 +109,8 @@ function overrideAlbums(albums: unknown[] = [], total = albums.length) {
   );
   return seen;
 }
+
+afterEach(() => void vi.useRealTimers());
 
 beforeEach(() => void overrideAlbums());
 
@@ -239,7 +242,7 @@ describe("ArtistDetail", () => {
     expect(screen.getByText("Primary")).toBeInTheDocument();
   });
 
-  it("points an unmapped artist at the enrichment run", async () => {
+  it("says when no service knows the artist", async () => {
     overrideArtist({ ...mockArtist, connector_mappings: [] });
     overrideTracks();
 
@@ -248,9 +251,6 @@ describe("ArtistDetail", () => {
     expect(
       await screen.findByText("Not mapped on any service yet."),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Enrich Artists" }),
-    ).toHaveAttribute("href", "/settings/sync");
   });
 
   it("hides related projects when the connectors named none", async () => {
@@ -376,6 +376,34 @@ describe("ArtistDetail", () => {
       sort: "release_date_desc",
       limit: "6",
     });
+  });
+
+  it("fills in an album that is being looked up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    overrideArtist(mockArtist);
+    overrideTracks();
+    const kidA = makeAlbumSummary({ id: "kid-a", title: "Kid A" });
+    server.use(
+      http.get(
+        "*/api/v1/albums",
+        () =>
+          HttpResponse.json({
+            data: [kidA],
+            total: 1,
+            limit: 6,
+            offset: 0,
+            details_pending: true,
+          }),
+        { once: true },
+      ),
+    );
+    renderArtistDetail();
+    await screen.findByRole("link", { name: "Kid A" });
+
+    overrideAlbums([{ ...kidA, release_date: "2000-10-02T00:00:00Z" }]);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    expect(await screen.findByText(/^2000 · /)).toBeInTheDocument();
   });
 
   it("counts all of the artist's tracks on the second page", async () => {

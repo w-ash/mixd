@@ -7,11 +7,12 @@ with an isolated PostgreSQL test database for full request → response testing.
 from collections.abc import AsyncGenerator, Iterator
 import contextlib
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx2
 import pytest
 
+from src.application.services import detail_fetch
 from src.domain.entities.connector import ConnectorDescriptor
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
@@ -63,6 +64,16 @@ async def client_for(user_id: str) -> AsyncGenerator[httpx2.AsyncClient]:
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def look_nothing_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a read of albums from asking the real services about them.
+
+    The state is per process, so each test gets its own.
+    """
+    monkeypatch.setattr(detail_fetch, "_fetch", detail_fetch.DetailFetch())
+    monkeypatch.setattr(detail_fetch, "run_enrich_albums", AsyncMock())
 
 
 @pytest.fixture

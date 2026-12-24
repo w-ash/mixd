@@ -1,12 +1,11 @@
 """Integration tests for the album API endpoints.
 
 Full request -> route -> use case -> DB -> response, on a fresh database per
-test. The client fixture drops the task that ``POST /albums/enrich`` starts, so one
-test runs that task itself.
+test. The conftest keeps every read from looking albums up; one class does it.
 """
 
 import asyncio
-import contextvars
+from collections.abc import Sequence
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid7
 
@@ -14,19 +13,17 @@ import httpx2
 import pytest
 
 from src.application.runner import execute_use_case
+from src.application.services import detail_fetch
 import src.application.use_cases.enrich_albums as enrich_albums_mod
-from src.config.constants import SSEConstants
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit
-from src.domain.matching.album_enrichment import AlbumPayloads, ReleaseGroup
+from src.domain.matching.album_enrichment import AlbumQuery, ReleaseGroup
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.connector import ConnectorMappingSpec
-from src.infrastructure.persistence.database.user_context import (
-    get_current_user_id_from_context,
-)
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
-import src.interface.api.services.sse_operations as sse_operations_mod
 from tests.fixtures import TEST_USER_ID, make_album, make_track, put_in_library
+from tests.fixtures.mocks import make_mock_album_enrichment_provider
 
 _COVER = "https://img/640"
 
@@ -275,25 +272,13 @@ async def test_tracks_filter_by_album_and_name_it(client: httpx2.AsyncClient) ->
     assert detail["album_id"] == str(swim)
 
 
-class TestEnrichAlbumsEndpoint:
-    """POST /api/v1/albums/enrich."""
+class TestDetailsOnDemand:
+    """A read starts the lookup of what its albums lack, and never waits for it."""
 
-    async def test_returns_an_operation_handle(
-        self, client: httpx2.AsyncClient
-    ) -> None:
-        response = await client.post("/api/v1/albums/enrich", json={"limit": 5})
-
-        assert response.status_code == 200
-        started = response.json()
-        run = (await client.get(f"/api/v1/operation-runs/{started['run_id']}")).json()
-        assert run["operation_type"] == "album_enrichment"
-        assert run["touched"] == ["operation-runs", "albums"]
-
-    async def test_the_background_run_keeps_its_user(
-        self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """As anyone else the policies hide every album, and the run does nothing."""
-        album_id = await _add_album("Swim", "Odessa")
+    @pytest.fixture
+    def lookups(self, monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+        """The real lookup, with a group that MusicBrainz gives on ``set()``."""
+        answer = asyncio.Event()
         group = ReleaseGroup(
             mbid="rg-swim",
             title="Swim",
@@ -302,48 +287,52 @@ class TestEnrichAlbumsEndpoint:
             secondary_types=frozenset(),
             first_release_date=None,
         )
-        musicbrainz = AsyncMock(
-            search_release_groups=AsyncMock(return_value=[group]),
-            lookup_release_group=AsyncMock(return_value=group),
-        )
+
+        async def _search(
+            queries: Sequence[AlbumQuery],
+        ) -> BatchAnswers[AlbumQuery, list[ReleaseGroup]]:
+            _ = await answer.wait()
+            return BatchAnswers({query: [group] for query in queries})
+
+        musicbrainz = make_mock_album_enrichment_provider()
+        musicbrainz.search_release_groups.side_effect = _search
         monkeypatch.setattr(
             DatabaseUnitOfWork, "get_album_enrichment_provider", lambda _: musicbrainz
         )
-        spotify = AsyncMock(
-            get_album_payloads=AsyncMock(return_value=AlbumPayloads(found={}))
-        )
-        connector_users: list[str] = []
-
-        def _connector(_service: str, _uow: object) -> AsyncMock:
-            connector_users.append(get_current_user_id_from_context())
-            return spotify
-
         monkeypatch.setattr(
-            enrich_albums_mod, "resolve_album_payload_connector", _connector
+            enrich_albums_mod,
+            "resolve_album_payload_connector",
+            lambda _service, _uow: AsyncMock(
+                get_album_payloads=AsyncMock(return_value=BatchAnswers())
+            ),
         )
-        launched = []
         monkeypatch.setattr(
-            sse_operations_mod,
-            "launch_background",
-            lambda _name, factory, **_: launched.append(factory),
+            detail_fetch, "run_enrich_albums", enrich_albums_mod.run_enrich_albums
         )
-        monkeypatch.setattr(SSEConstants, "GRACE_PERIOD_SECONDS", 0)
-        started = (await client.post("/api/v1/albums/enrich", json={})).json()
+        return answer
 
-        # A new context, so that the run cannot take its user from the request.
-        (factory,) = launched
-        await asyncio.create_task(factory(), context=contextvars.Context())
+    async def _settled(self) -> None:
+        async with asyncio.timeout(10):
+            await asyncio.gather(*detail_fetch._fetch._tasks)
 
-        run = (await client.get(f"/api/v1/operation-runs/{started['run_id']}")).json()
-        assert (run["status"], run["counts"]["albums_processed"]) == ("complete", 1)
-        album = (await client.get(f"/api/v1/albums/{album_id}")).json()
-        assert album["release_group_mbid"] == "rg-swim"
-        assert connector_users == [TEST_USER_ID]
+    @pytest.mark.parametrize("page", ["list", "detail"])
+    async def test_a_page_says_that_more_is_coming_until_it_is_there(
+        self, client: httpx2.AsyncClient, lookups: asyncio.Event, page: str
+    ) -> None:
+        album_id = await _add_album("Swim", "Odessa")
+        url = "/api/v1/albums" + (f"/{album_id}" if page == "detail" else "")
 
-    async def test_rejects_a_zero_limit(self, client: httpx2.AsyncClient) -> None:
-        response = await client.post("/api/v1/albums/enrich", json={"limit": 0})
+        async def _read() -> tuple[bool, str | None]:
+            body = (await client.get(url)).json()
+            album = body if page == "detail" else body["data"][0]
+            return body["details_pending"], album["release_group_mbid"]
 
-        assert response.status_code == 422
+        assert await _read() == (True, None)
+        assert await _read() == (True, None)
+        lookups.set()
+        await self._settled()
+
+        assert await _read() == (False, "rg-swim")
 
 
 async def test_a_playlist_row_names_its_tracks_album(

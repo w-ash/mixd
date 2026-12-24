@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { Link, Route, Routes } from "react-router";
 import { toast } from "sonner";
@@ -112,9 +113,24 @@ const preferenceOf = (title: string, state: string) =>
 afterEach(() => {
   toast.dismiss();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe("AlbumDetail", () => {
+  it("fills in what is being looked up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bare = { ...LOW_WATER, album_type: null, secondary_types: [] };
+    installAlbum({ ...bare, details_pending: true });
+    renderAlbum();
+    await screen.findByRole("heading", { name: LOW_WATER.title });
+    expect(screen.queryByText("Type")).not.toBeInTheDocument();
+
+    installAlbum({ ...bare, album_type: "ep" });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    expect(await screen.findByText("EP")).toBeInTheDocument();
+  });
+
   it("says that an album's songs are not in the library, and shows them", async () => {
     installAlbum({
       ...LOW_WATER,
@@ -211,10 +227,6 @@ describe("AlbumDetail", () => {
     expect(
       screen.queryByRole("columnheader", { name: "#" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Enrich Albums" })).toHaveAttribute(
-      "href",
-      "/settings/sync",
-    );
   });
 
   /** The next rating waits for the returned function. The one after goes through. */

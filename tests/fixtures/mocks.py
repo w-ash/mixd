@@ -29,6 +29,7 @@ from src.domain.entities.progress import ProgressEmitter
 from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.album import AlbumRepositoryProtocol
 from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.artist import (
@@ -393,7 +394,8 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    _queue_for_enrichment(repo, overrides.pop("list_needing_enrichment", []))
+    repo.get_albums.return_value = overrides.pop("get_albums", [])
+    repo.list_due_ids.return_value = overrides.pop("list_due_ids", [])
     repo.link_credit_artists.return_value = overrides.pop("link_credit_artists", 0)
     repo.set_track_albums.return_value = overrides.pop("set_track_albums", 0)
     _every_row_is_there(repo)
@@ -461,15 +463,10 @@ def make_mock_artist_minter(**overrides) -> NonCallableMagicMock:
 
 
 def make_mock_album_enrichment_provider(**overrides) -> NonCallableMagicMock:
-    """Build a mock of :class:`AlbumEnrichmentProviderProtocol`."""
+    """Build a mock of :class:`AlbumEnrichmentProviderProtocol` that knows nothing."""
     provider = protocol_mock(AlbumEnrichmentProviderProtocol)
-    provider.search_release_groups.return_value = overrides.pop(
-        "search_release_groups", []
-    )
-    provider.lookup_release_group.return_value = overrides.pop(
-        "lookup_release_group", None
-    )
-    provider.lookup_release.return_value = overrides.pop("lookup_release", None)
+    for method in ("find_by_barcode", "get_release_groups", "search_release_groups"):
+        getattr(provider, method).return_value = overrides.pop(method, BatchAnswers())
     for k, v in overrides.items():
         setattr(provider, k, v)
     return provider

@@ -1,6 +1,6 @@
 import { useListAlbumsApiV1AlbumsGet } from "#/api/generated/albums/albums";
 import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
-import { STALE } from "#/api/query-client";
+import { STALE, whileDetailsPending } from "#/api/query-client";
 import { AlbumCoverLink } from "#/components/album/AlbumCoverLink";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
@@ -38,7 +38,9 @@ export function ArtistAlbumsSection({ artistId }: { artistId: string }) {
   const { data, isLoading, isLoadingError, error } =
     useListAlbumsApiV1AlbumsGet(
       { artist_id: artistId, sort: "release_date_desc", limit: SHOWN },
-      { query: { staleTime: STALE.FAST } },
+      {
+        query: { staleTime: STALE.FAST, refetchInterval: whileDetailsPending },
+      },
     );
   const response = data?.status === 200 ? data.data : undefined;
   const albums = response?.data ?? [];

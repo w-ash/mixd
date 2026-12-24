@@ -1,7 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { useEnrichAlbumsApiV1AlbumsEnrichPost } from "#/api/generated/albums/albums";
 import { useEnrichArtistsApiV1ArtistsEnrichPost } from "#/api/generated/artists/artists";
 import {
   useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet,
@@ -38,10 +37,7 @@ import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
-import {
-  type ImportOperation,
-  useImportOperation,
-} from "#/hooks/useImportOperation";
+import { useImportOperation } from "#/hooks/useImportOperation";
 import type { OperationProgress as OperationProgressState } from "#/hooks/useOperationProgress";
 import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
@@ -651,69 +647,30 @@ function SpotifyHistoryImport() {
 }
 
 /**
- * A run that completes the library's artists or albums from public sources.
+ * A run that completes the library's artists from public sources.
  *
  * Not keyed to a connector account: MusicBrainz is a public API, so the card
  * carries no sync target and gates only on work already in flight.
  */
-function EnrichmentCard({
-  operation,
-  noun,
-  description,
-  ...card
-}: {
-  noun: "artist" | "album";
-  description: string;
-  operation: ImportOperation<{ data: Record<string, never> }>;
-} & Pick<
-  React.ComponentProps<typeof OperationCard>,
-  "title" | "operationType"
->) {
-  return (
-    <OperationCard
-      {...card}
-      description={`${description} One run works through every ${noun} that is due. That can take many hours, but it saves as it goes, and Enrich continues a run that was interrupted.`}
-      connector="musicbrainz"
-      // No checkpoint: enrichment re-reads whatever has gone stale rather than
-      // resuming from a cursor.
-      checkpoint={undefined}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      isPending={operation.isPending}
-      triggerLabel="Enrich"
-      onTrigger={() => operation.trigger({ data: {} })}
-    />
-  );
-}
-
 function ArtistEnrichment() {
   const operation = useImportOperation(
     useEnrichArtistsApiV1ArtistsEnrichPost(),
     "artist enrichment",
   );
   return (
-    <EnrichmentCard
-      operation={operation}
+    <OperationCard
       title="Enrich Artists"
-      noun="artist"
-      description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored."
+      description="Resolve artists against MusicBrainz: aliases, kind, and links to every connected service. A library imported before v0.12.1 has no artists to resolve yet — run mixd artists mint first to create them from the credits already stored. One run works through every artist that is due. That can take many hours, but it saves as it goes, and Enrich continues a run that was interrupted."
+      connector="musicbrainz"
+      // No checkpoint: enrichment re-reads whatever has gone stale rather than
+      // resuming from a cursor.
+      checkpoint={undefined}
+      operationId={operation.operationId}
+      runId={operation.runId}
       operationType="artist_enrichment"
-    />
-  );
-}
-
-function AlbumEnrichment() {
-  const operation = useImportOperation(
-    useEnrichAlbumsApiV1AlbumsEnrichPost(),
-    "album enrichment",
-  );
-  return (
-    <EnrichmentCard
-      operation={operation}
-      title="Enrich Albums"
-      noun="album"
-      description="Look albums up on MusicBrainz for their type and release date, and on Spotify for covers and track numbers."
-      operationType="album_enrichment"
+      isPending={operation.isPending}
+      triggerLabel="Enrich"
+      onTrigger={() => operation.trigger({ data: {} })}
     />
   );
 }
@@ -818,22 +775,6 @@ export function Sync() {
                   style={{ animationDelay: "0ms" }}
                 >
                   <ArtistEnrichment />
-                </div>
-              </div>
-            </section>
-
-            {/* ── Albums ────────────────────────────────── */}
-            <section className="space-y-3">
-              <SectionHeader
-                title="Albums"
-                description="The records your tracks are on — covers, years, and running order."
-              />
-              <div className="space-y-3">
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "0ms" }}
-                >
-                  <AlbumEnrichment />
                 </div>
               </div>
             </section>

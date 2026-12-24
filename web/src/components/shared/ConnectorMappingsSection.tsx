@@ -1,5 +1,3 @@
-import { Link } from "react-router";
-
 import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
 import { DetailField, DetailSection } from "#/components/shared/detail";
 import {
@@ -19,38 +17,18 @@ interface ServiceRecord {
   external_url?: string | null;
 }
 
-/** The Import Center run that looks each kind up. */
-const ENRICHMENT = { artist: "Enrich Artists", album: "Enrich Albums" };
-
-interface ConnectorMappingsSectionProps {
-  records: readonly ServiceRecord[];
-  /** What the page shows. */
-  noun: keyof typeof ENRICHMENT;
-}
-
 /** The services that know an artist or an album, one row for each record. */
 export function ConnectorMappingsSection({
   records,
-  noun,
-}: ConnectorMappingsSectionProps) {
+}: {
+  records: readonly ServiceRecord[];
+}) {
   return (
     <DetailSection title="Connectors">
       {records.length === 0 ? (
-        <div className="space-y-1">
-          <p className="text-sm text-text-muted">
-            Not mapped on any service yet.
-          </p>
-          <p className="text-xs text-text-faint">
-            Run{" "}
-            <Link
-              to="/settings/sync"
-              className="text-text-muted underline underline-offset-2 transition-colors hover:text-primary"
-            >
-              {ENRICHMENT[noun]}
-            </Link>{" "}
-            from the Import Center to look this {noun} up on MusicBrainz.
-          </p>
-        </div>
+        <p className="text-sm text-text-muted">
+          Not mapped on any service yet.
+        </p>
       ) : (
         <div className="space-y-2">
           {records.map((record) => (

@@ -66,6 +66,22 @@ export function keepPreviousRows<T extends { data: unknown }>(
   return body?.data?.length === 0 ? undefined : previous;
 }
 
+/** How often a page asks for details that are being looked up. */
+const DETAILS_POLL_MS = 3_000;
+
+/**
+ * `refetchInterval` for a read of albums or artists. The first read starts the
+ * lookup of what they lack, and the server says while it is in progress.
+ */
+export function whileDetailsPending(query: {
+  state: { data?: { data: unknown } };
+}): number | false {
+  const body = query.state.data?.data as
+    | { details_pending?: boolean }
+    | undefined;
+  return body?.details_pending ? DETAILS_POLL_MS : false;
+}
+
 type SettledMutation = Mutation<unknown, unknown, unknown, unknown>;
 
 /** Whether a write is still to run after this one in its `scope`. */

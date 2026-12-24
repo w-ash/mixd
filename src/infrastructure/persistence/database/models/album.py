@@ -62,7 +62,7 @@ class DBAlbum(BaseEntity):
     )
     release_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     release_group_mbid: Mapped[str | None] = mapped_column(String(64))
-    # When an enrichment run last looked at the album. NULL when none has.
+    # When the services last answered for the album. NULL when none has.
     enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     mappings: Mapped[list[DBAlbumMapping]] = relationship(

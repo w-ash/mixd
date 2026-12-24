@@ -18,10 +18,12 @@ and what is a single. It carries a frozen SQL copy of
 ``tests/integration/repositories/test_album_backfill.py`` pins the two to each
 other.
 
-**MusicBrainz.** A release group is an album's only when the title without its
-edition and the primary credit are both equal. No identity is better than a
-wrong one. A release group that a name search found is no more than a name, so
-two albums on one join by the same rule: see :func:`joined_by_release_group`.
+**MusicBrainz.** A release group that a name search found is an album's only
+when the title without its edition and the primary credit are both equal. One
+that the album's barcode led to needs one of the two, because a label can reuse
+a barcode. No identity is better than a wrong one. Two albums on one release
+group are not yet one album: they join by the rule for names, see
+:func:`joined_by_release_group`.
 """
 
 from collections import Counter, defaultdict
@@ -177,9 +179,7 @@ class ShelvedAlbum:
     ``editions`` are the service albums mapped to it, MusicBrainz aside.
     ``line_up`` is the credit that all of the user's tracks on it have, and empty
     when they differ. ``track_artist_ids`` are the services' ids of its tracks'
-    primary artists. ``on_its_release`` is set when several of its tracks are
-    stored on a MusicBrainz release of its release group: that is proof, where
-    the hit of a name search is only a name.
+    primary artists.
     """
 
     album: Album
@@ -188,7 +188,6 @@ class ShelvedAlbum:
     editions: tuple[ConnectorAlbum, ...] = ()
     line_up: tuple[str, ...] = ()
     track_artist_ids: frozenset[tuple[str, str]] = frozenset()
-    on_its_release: bool = False
 
     @property
     def service_formats(self) -> frozenset[str]:
@@ -402,37 +401,6 @@ def placements_by_name(
 # ---------------------------------------------------------------------------
 
 
-# What the services call a release that is shorter than an album.
-_SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
-
-
-def _proved(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
-    """The albums of one release group whose own tracks are on a release of it.
-
-    A match stores one of the releases that a recording is on, and that can be
-    any compilation. So a title that artists use again proves nothing here
-    either: two different "Greatest Hits" can hold the same recordings.
-
-    A single's tracks are on the LP's release too. So an album that a service
-    calls a single or an EP counts only when MusicBrainz calls the group so too,
-    and no service calls another of these an album.
-    """
-    proved = [
-        one
-        for one in group
-        if one.on_its_release
-        and not _title_is_reused(
-            one.album.title,
-            _whole_credit(credit.credited_name for credit in one.album.artists),
-        )
-    ]
-    others = [one for one in proved if not one.service_formats & _SHORT_FORMATS]
-    group_is_short = all(one.album.album_type in _SHORT_FORMATS for one in group)
-    if group_is_short and not any(one.service_formats for one in others):
-        return proved
-    return others
-
-
 def _namesakes(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
     """The albums of one release group that join by the rule for names."""
     named = [one for one in group if joins_by_name(one.description)]
@@ -454,19 +422,13 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
             groups[one.album.release_group_mbid].append(one)
     joined: dict[UUID, UUID] = {}
     for group in groups.values():
-        proved, named = _proved(group), _namesakes(group)
-        works = (
-            [[*proved, *(one for one in named if one not in proved)]]
-            if any(one in proved for one in named)
-            else [proved, named]
+        by_seniority = sorted(
+            _namesakes(group),
+            key=lambda one: (one.created_at, -one.tracks, one.album.id),
         )
-        for work in works:
-            by_seniority = sorted(
-                work, key=lambda one: (one.created_at, -one.tracks, one.album.id)
-            )
-            joined.update({
-                one.album.id: by_seniority[0].album.id for one in by_seniority[1:]
-            })
+        joined.update({
+            one.album.id: by_seniority[0].album.id for one in by_seniority[1:]
+        })
     return joined
 
 
@@ -510,6 +472,8 @@ def _canonical_credits(
 
 # Apple ends the title of an EP or a single with its format.
 _FORMAT_ENDING: Final = re.compile(r"\s+-\s+(EP|Single)$", re.IGNORECASE)
+# What the services call a release that is shorter than an album.
+_SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
 # Another version of an album often has the album's own title. The words that
 # say so, by MusicBrainz secondary type.
 _VERSION_WORDS: Final[Mapping[str, re.Pattern[str]]] = {
@@ -560,8 +524,7 @@ def _calls_it_otherwise(formats: frozenset[str], group_type: str | None) -> bool
 def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> bool:
     """Whether the title and the primary credit both name the release group.
 
-    Nothing is fuzzy. A title of one of the editions that led to the group
-    agrees too. A live, remix or demo group agrees only when the album's title
+    Nothing is fuzzy. A live, remix or demo group agrees only when the album's title
     says that it is one, and a title that ends in "- EP" or "- Single" agrees
     only with a group of that type. A single or EP group never agrees with what
     the services call an album, nor an album group with what they call a single:
@@ -578,9 +541,36 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
         return False
     if _calls_it_otherwise(description.formats, group.album_type):
         return False
-    return any(
-        titles_agree(description.title, title)
-        for title in (group.title, *group.edition_titles)
+    return titles_agree(description.title, group.title)
+
+
+def release_group_by_barcode(
+    description: AlbumDescription, hits: Sequence[ReleaseGroup]
+) -> ReleaseGroup | None:
+    """The one release group that an album's barcodes lead to, or None.
+
+    The title or the primary credit must be the album's own: a hit where both
+    differ is another product under a reused barcode. An album with no single
+    artist has only its title to agree by.
+    """
+    if len({hit.mbid for hit in hits}) != 1:
+        return None
+    artist = description.primary_artist
+    return next(
+        (
+            hit
+            for hit in hits
+            if any(
+                titles_agree(description.title, title)
+                for title in (hit.title, *hit.edition_titles)
+            )
+            or (
+                artist is not None
+                and hit.primary_credit is not None
+                and _comparable(artist) == _comparable(hit.primary_credit)
+            )
+        ),
+        None,
     )
 
 

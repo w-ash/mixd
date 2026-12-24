@@ -15,6 +15,7 @@ import type { ArtistCreditSchema } from './artistCreditSchema.ts';
  *
  * The tracks are the library's, and ``track_count`` is how many. An album with
  * none of them lists its tracks outside the library, each marked, and counts zero.
+ * ``details_pending`` is as on the list.
  */
 export interface AlbumDetailSchema {
   id: string;
@@ -29,6 +30,7 @@ export interface AlbumDetailSchema {
   track_count: number;
   play_count: number;
   connectors: string[];
+  details_pending: boolean;
   tracks: AlbumTrackSchema[];
   connector_mappings: AlbumConnectorMappingSchema[];
 }

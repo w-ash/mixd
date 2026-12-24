@@ -39,7 +39,6 @@ from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
 from src.domain.exceptions import ToolExecutionError
 from src.interface.api.schemas.imports import OperationStartedResponse
-from src.interface.api.services.album_enrichment import launch_album_enrichment
 from src.interface.api.services.artist_enrichment import launch_artist_enrichment
 from src.interface.api.services.artist_minting import launch_artist_minting
 from src.interface.api.services.playlist_sync import launch_playlist_link_sync
@@ -336,13 +335,6 @@ async def _launch_enrich_artists(
     return await _launch_enrichment(launch_artist_enrichment, details, user_id)
 
 
-async def _launch_enrich_albums(
-    details: JsonDict, user_id: str
-) -> tuple[str, str | None]:
-    """Mirror ``mixd albums enrich`` — identity, covers and track order."""
-    return await _launch_enrichment(launch_album_enrichment, details, user_id)
-
-
 async def _launch_mint_artists(
     details: JsonDict, user_id: str
 ) -> tuple[str, str | None]:
@@ -366,7 +358,6 @@ _LAUNCHERS: dict[str, _LaunchFn] = {
     "apply_playlist_assignments": _launch_apply_playlist_assignments,
     "import_data": _launch_import_data,
     "rebuild_play_history": _launch_rebuild_play_history,
-    "enrich_albums": _launch_enrich_albums,
     "enrich_artists": _launch_enrich_artists,
     "mint_artists": _launch_mint_artists,
 }

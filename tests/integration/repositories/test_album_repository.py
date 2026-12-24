@@ -2,7 +2,7 @@
 
 The canonical album round trip, the listing's sorts, search, artist filter,
 side maps and paging, the ordered track listing across two editions, the artist
-of an unlinked credit, the enrichment queue, track placement, and the tenant
+of an unlinked credit, which albums are due, track placement, and the tenant
 scoping that *is* the isolation.
 """
 
@@ -11,8 +11,9 @@ from uuid import UUID, uuid7
 
 from attrs import define, evolve
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities import (
     Album,
@@ -24,10 +25,11 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
+from src.domain.matching.batch_answers import is_due
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.persistence.database.models import DBTrack
+from src.infrastructure.persistence.database.models import DBAlbum, DBTrack
 from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
@@ -683,69 +685,54 @@ class TestCreditArtists:
         assert await library.credit_artists(album) == [stored.id, named.id]
 
 
-class TestEnrichmentQueue:
-    async def _queue(self, library: Library, **query) -> list[str]:
-        due = await library.albums.list_needing_enrichment(
-            user_id=library.user_id, **query
-        )
-        return [album.title for album in due]
+class TestDueAlbums:
+    async def _due(self, library: Library, limit: int | None = None) -> list[UUID]:
+        return await library.albums.list_due_ids(user_id=library.user_id, limit=limit)
 
-    async def test_the_count_is_of_what_is_listed_and_a_read_can_leave_some_out(
-        self, library
+    async def _looked_at(
+        self, db_session: AsyncSession, album: Album, days_ago: int
+    ) -> None:
+        _ = await db_session.execute(
+            update(DBAlbum)
+            .where(DBAlbum.id == album.id)
+            .values(enriched_at=datetime.now(UTC) - timedelta(days=days_ago))
+        )
+
+    async def test_the_query_and_the_rule_name_the_same_albums(
+        self, library, db_session
     ):
-        seen = await library.owned("Seen")
-        await library.albums.mark_enriched([seen.id], user_id=library.user_id)
-        held = await library.owned("Held")
-        await library.owned("New")
-        soon = datetime.now(UTC) + timedelta(minutes=1)
-        count = library.albums.count_needing_enrichment
+        for days_ago in (None, 1, 89, 91):
+            for mbid in (None, "rg-1"):
+                album = await library.owned(f"{days_ago}", release_group_mbid=mbid)
+                if days_ago is not None:
+                    await self._looked_at(db_session, album, days_ago)
+        ids = list(await db_session.scalars(select(DBAlbum.id)))
+        albums = await library.albums.get_albums(ids, user_id=library.user_id)
 
-        assert await count(user_id=library.user_id) == 2
-        assert await count(user_id=library.user_id, older_than=soon) == 3
-        assert await self._queue(library, excluding={held.id}, limit=1) == ["New"]
+        due = await self._due(library)
 
-    async def test_a_new_album_goes_before_the_ones_a_run_has_seen(self, library):
-        """Seen, but with no release group, no cover and an unlinked credit."""
-        seen = await library.owned("Seen")
-        await library.albums.mark_enriched([seen.id], user_id=library.user_id)
-        waiting = await library.owned("Waiting")
-        await library.owned("New")
-        soon = datetime.now(UTC) + timedelta(minutes=1)
-
-        assert await self._queue(library) == ["Waiting", "New"]
-        assert await self._queue(library, older_than=soon) == ["Waiting", "New", "Seen"]
-        assert await self._queue(library, limit=1) == ["Waiting"]
-
-        # Marked as of a time: due when the cutoff has passed it.
-        long_ago = soon - timedelta(days=29)
-        await library.albums.mark_enriched(
-            [seen.id], user_id=library.user_id, at=long_ago
+        assert len(albums) == 8
+        assert sorted(due) == sorted(
+            album.id
+            for album in albums
+            if is_due(
+                album.enriched_at, album.release_group_mbid, now=datetime.now(UTC)
+            )
         )
-        a_day = timedelta(days=1)
-        assert await self._queue(library, older_than=long_ago - a_day) == [
-            "Waiting",
-            "New",
-        ]
-        assert await self._queue(library, older_than=long_ago + a_day) == [
-            "Waiting",
-            "New",
-            "Seen",
-        ]
 
-        # Touched but not marked: still due, behind the others that are.
-        await library.albums.touch([waiting.id], user_id=library.user_id)
-        assert await self._queue(library) == ["New", "Waiting"]
+    async def test_an_album_nobody_asked_about_comes_first(self, library, db_session):
+        old, new = await library.owned("Old"), await library.owned("New")
+        await self._looked_at(db_session, old, 100)
 
-    async def test_the_cutoff_decides_when_an_album_is_due_again(self, library):
-        first, second = await library.owned("First"), await library.owned("Second")
-        for album in (second, first):
-            await library.albums.mark_enriched([album.id], user_id=library.user_id)
-        # A later import touches the album, which is not a look at it.
-        await library.albums.touch([second.id], user_id=library.user_id)
-        soon = datetime.now(UTC) + timedelta(minutes=1)
+        assert await self._due(library) == [new.id, old.id]
+        assert await self._due(library, limit=1) == [new.id]
 
-        assert await self._queue(library, older_than=soon - timedelta(days=1)) == []
-        assert await self._queue(library, older_than=soon) == ["Second", "First"]
+    async def test_a_look_takes_it_off_the_list(self, library):
+        seen, waiting = await library.owned("Seen"), await library.owned("Waiting")
+
+        await library.albums.mark_enriched([seen.id], user_id=library.user_id)
+
+        assert await self._due(library) == [waiting.id]
 
 
 class TestSetIdentity:
@@ -851,8 +838,8 @@ class TestTenantIsolation:
         assert await repo.count_tracks_by_album([album.id], user_id=user_id) == {
             album.id: 0
         }
-        due = await repo.list_needing_enrichment(user_id=user_id)
-        assert [a.id for a in due] == [mine.id]
+        assert await repo.list_due_ids(user_id=user_id) == [mine.id]
+        assert await repo.get_albums([album.id, mine.id], user_id=user_id) == [mine]
         page = await repo.list_albums(user_id=user_id, query="Shared")
         assert [a.id for a in page["albums"]] == [mine.id]
         assert page["track_counts"] == {mine.id: 1}
@@ -871,18 +858,13 @@ class TestTenantIsolation:
             user_id=user_id,
         )
         assert await repo.link_credit_artists([album.id], user_id=user_id) == 0
-        await library.owned("Touched later")
-        await repo.touch([album.id], user_id=user_id)
+        assert await repo.touch([album.id], user_id=user_id) == 0
         await repo.mark_enriched([album.id], user_id=user_id)
         await repo.discard([album.id], user_id=user_id)
 
-        due = await library.albums.list_needing_enrichment(user_id=library.user_id)
-        assert [(a.release_group_mbid, a.artists[0].artist_id) for a in due] == [
-            (None, None),
-            (None, None),
-        ]
-        # Still the older of the two: the stranger's touch did not move it.
-        assert [a.title for a in due] == ["Theirs", "Touched later"]
+        (kept,) = await library.albums.get_albums([album.id], user_id=library.user_id)
+        assert (kept.release_group_mbid, kept.artists[0].artist_id) == (None, None)
+        assert kept.enriched_at is None
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_a_track_and_its_album_must_share_the_tenant(self, library, stranger):

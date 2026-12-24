@@ -6,7 +6,7 @@ listing. :class:`CanonicalRepository` is what the two share; each subclass adds
 its own filters, side maps and writes.
 
 An entity is in the library when one of its tracks is. A subclass names those
-tracks once, and the listing, its totals and the enrichment queue all read them.
+tracks once, and the listing, its totals and what is due for a lookup all read them.
 
 The listing selects its sort column, stored or computed, beside each row: one
 expression orders the page, seeks it and gives the cursor value. A sort by a
@@ -27,16 +27,19 @@ from attrs import define
 from sqlalchemy import (
     ColumnElement,
     Select,
+    SQLColumnExpression,
     Subquery,
     and_,
     delete,
     func,
     not_,
+    or_,
     select,
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.domain.matching.batch_answers import ASK_AGAIN_AFTER
 from src.domain.repositories.keyset import KeysetSort
 from src.domain.repositories.track import LibraryTotals
 from src.infrastructure.persistence.database.models import DatabaseModel
@@ -124,6 +127,19 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return None if row is None else await self.mapper.to_domain(row)
 
+    async def _find_owned_batch(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> list[M]:
+        """The entities of a batch that the user has."""
+        rows = await self._execute_query(
+            self
+            .with_default_relationships(self.select_by_ids(list(entity_ids)))
+            .where(self.user_id_col == user_id)
+            # A write through Core can have changed a row since it was read.
+            .execution_options(populate_existing=True)
+        )
+        return [await self.mapper.to_domain(row) for row in rows]
+
     def _listed(
         self, has_library_track: ColumnElement[bool], *, user_id: str
     ) -> ColumnElement[bool]:
@@ -190,6 +206,32 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             .limit(limit)
         )
         return [await self.mapper.to_domain(row) for row in rows]
+
+    async def _due_ids(
+        self,
+        looked_at: SQLColumnExpression[datetime | None],
+        mbid: SQLColumnExpression[str | None],
+        *,
+        user_id: str,
+        limit: int | None,
+    ) -> list[UUID]:
+        """The library's entities that :func:`is_due` names, never asked first."""
+        ids = await self.session.scalars(
+            select(self.model_class.id)
+            .where(
+                self.user_id_col == user_id,
+                self._in_library(user_id),
+                or_(
+                    looked_at.is_(None),
+                    and_(
+                        mbid.is_(None), looked_at < datetime.now(UTC) - ASK_AGAIN_AFTER
+                    ),
+                ),
+            )
+            .order_by(looked_at.asc().nulls_first(), self.model_class.id)
+            .limit(limit)
+        )
+        return list(ids)
 
     async def _count_due(self, due: ColumnElement[bool], *, user_id: str) -> int:
         """How many of the library's entities match ``due``."""

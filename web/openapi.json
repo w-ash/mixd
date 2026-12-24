@@ -2657,48 +2657,6 @@
         }
       }
     },
-    "/api/v1/albums/enrich": {
-      "post": {
-        "tags": [
-          "albums"
-        ],
-        "summary": "Enrich Albums",
-        "description": "Identify albums on MusicBrainz and complete them from Spotify, in the background.",
-        "operationId": "enrich_albums_api_v1_albums_enrich_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnrichAlbumsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/albums/{album_id}": {
       "get": {
         "tags": [
@@ -6290,6 +6248,10 @@
             "type": "array",
             "title": "Connectors"
           },
+          "details_pending": {
+            "type": "boolean",
+            "title": "Details Pending"
+          },
           "tracks": {
             "items": {
               "$ref": "#/components/schemas/AlbumTrackSchema"
@@ -6319,11 +6281,12 @@
           "track_count",
           "play_count",
           "connectors",
+          "details_pending",
           "tracks",
           "connector_mappings"
         ],
         "title": "AlbumDetailSchema",
-        "description": "Full album detail: the summary plus its ordered tracks and editions.\n\nThe tracks are the library's, and ``track_count`` is how many. An album with\nnone of them lists its tracks outside the library, each marked, and counts zero."
+        "description": "Full album detail: the summary plus its ordered tracks and editions.\n\nThe tracks are the library's, and ``track_count`` is how many. An album with\nnone of them lists its tracks outside the library, each marked, and counts zero.\n``details_pending`` is as on the list."
       },
       "AlbumSortBy": {
         "type": "string",
@@ -8048,33 +8011,6 @@
           "xhigh",
           "max"
         ]
-      },
-      "EnrichAlbumsRequest": {
-        "properties": {
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "refresh_older_than_days": {
-            "type": "integer",
-            "maximum": 3650.0,
-            "minimum": 0.0,
-            "title": "Refresh Older Than Days",
-            "default": 30
-          }
-        },
-        "type": "object",
-        "title": "EnrichAlbumsRequest",
-        "description": "Body for ``POST /albums/enrich``."
       },
       "EnrichArtistsRequest": {
         "properties": {
@@ -9820,16 +9756,21 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "details_pending": {
+            "type": "boolean",
+            "title": "Details Pending"
           }
         },
         "type": "object",
         "required": [
           "data",
           "limit",
-          "offset"
+          "offset",
+          "details_pending"
         ],
         "title": "PaginatedAlbumsResponse",
-        "description": "Standard paginated envelope for ``GET /albums``."
+        "description": "Standard paginated envelope for ``GET /albums``.\n\n``details_pending`` says that covers, types or dates of these albums are\nbeing looked up, so a later read can have more."
       },
       "PaginatedArtistsResponse": {
         "properties": {

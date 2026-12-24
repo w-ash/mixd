@@ -29,6 +29,7 @@ from src.domain.matching.album_resolution import (
     album_links,
     joined_by_release_group,
     placements_by_name,
+    release_group_by_barcode,
     settle_names,
     strip_edition_qualifiers,
     tracks_named_only,
@@ -151,12 +152,6 @@ def _group(
         album_type="album",
         secondary_types=frozenset(secondary_types),
         first_release_date=None,
-    )
-
-
-def _edition_of(mbid: str, group_title: str, edition_title: str) -> ReleaseGroup:
-    return evolve(
-        _group(mbid, group_title, "Radiohead"), edition_titles=(edition_title,)
     )
 
 
@@ -321,16 +316,6 @@ class TestReleaseGroupAgreement:
 
         assert _agreeing(_described("Swim EP", "Caribou"), group) == []
 
-    def test_an_editions_own_title_names_its_group(self) -> None:
-        """OKNOTOK is a release of OK Computer, not a work of its own."""
-        described = _described("OK Computer OKNOTOK 1997 2017", "Radiohead")
-
-        assert _agreeing(
-            described,
-            _edition_of("rg-okc", "OK Computer", "OK Computer OKNOTOK 1997 2017"),
-        ) == ["rg-okc"]
-        assert _agreeing(described, _edition_of("rg-1", "Now 38", "Now 38")) == []
-
     def test_an_album_with_no_single_artist_never_agrees(self) -> None:
         assert (
             _agreeing(
@@ -339,6 +324,60 @@ class TestReleaseGroupAgreement:
             )
             == []
         )
+
+
+class TestReleaseGroupByBarcode:
+    @staticmethod
+    def _found(description: AlbumDescription, *hits: ReleaseGroup) -> str | None:
+        group = release_group_by_barcode(description, hits)
+        return group.mbid if group else None
+
+    @pytest.mark.parametrize(
+        ("title", "artist"),
+        [
+            ("OK Computer", "Radiohead"),
+            # Another spelling of one of the two is still the same product.
+            ("O.K. Computer (Collector's Edition)", "Radiohead"),
+            ("OK Computer", "Radio Head"),
+        ],
+        ids=["both", "artist", "title"],
+    )
+    def test_the_title_or_the_artist_confirms_the_barcode(
+        self, title: str, artist: str
+    ) -> None:
+        described = _described(title, artist)
+
+        assert self._found(described, _group("rg-1", "OK Computer")) == "rg-1"
+
+    def test_the_title_of_the_edition_confirms_it_too(self) -> None:
+        """OKNOTOK is a release of OK Computer, not a work of its own."""
+        edition = evolve(
+            _group("rg-okc", "OK Computer", None),
+            edition_titles=("OK Computer OKNOTOK 1997 2017",),
+        )
+
+        described = _described("OK Computer OKNOTOK 1997 2017", "Radiohead")
+        assert self._found(described, edition) == "rg-okc"
+
+    def test_a_product_that_shares_only_the_barcode_is_refused(self) -> None:
+        described = _described("Swim", "Caribou")
+
+        assert self._found(described, _group("rg-1", "Grunge Is Dead")) is None
+
+    def test_barcodes_that_lead_to_two_groups_lead_to_none(self) -> None:
+        described = _described("OK Computer", "Radiohead")
+        album, other = _group("rg-1", "OK Computer"), _group("rg-2", "OK Computer")
+
+        assert self._found(described, album, album) == "rg-1"
+        assert self._found(described, album, other) is None
+        assert self._found(described) is None
+
+    def test_a_compilation_has_only_its_title_to_agree_by(self) -> None:
+        described = _described("Now 45")
+        various = _group("rg-1", "Now 45", "Various Artists")
+
+        assert self._found(described, various) == "rg-1"
+        assert self._found(described, _group("rg-1", "Now 38", None)) is None
 
 
 CONFIG = create_matching_config()
@@ -629,7 +668,7 @@ class TestAlbumCredits:
 
 
 def _shelved(
-    *editions: Edition, tracks: int = 3, added: int = 1, proved: bool = False, **album
+    *editions: Edition, tracks: int = 3, added: int = 1, **album
 ) -> ShelvedAlbum:
     """An album the user has, as its editions describe it. ``added`` is its day."""
     first = editions[0]
@@ -651,7 +690,6 @@ def _shelved(
         track_artist_ids=frozenset(
             (edition.service, edition.ids()[0]) for edition in editions
         ),
-        on_its_release=proved,
     )
 
 
@@ -964,93 +1002,18 @@ class TestJoiningByReleaseGroup:
             == strip_edition_qualifiers(pair.other.title).casefold()
         )
     )
-    @pytest.mark.parametrize("proved", [(False, False), (True, False)])
-    def test_a_group_found_by_name_proves_no_more_than_the_name(
-        self, pair: Pair, proved: tuple[bool, bool]
-    ) -> None:
-        joined = joined_by_release_group([
-            _on(pair.one, proved=proved[0]),
-            _on(pair.other, proved=proved[1]),
-        ])
+    def test_a_shared_group_proves_no_more_than_the_name(self, pair: Pair) -> None:
+        joined = joined_by_release_group([_on(pair.one), _on(pair.other)])
 
         assert bool(joined) is pair.joins
 
-    def test_the_release_their_own_tracks_are_on_proves_it(self) -> None:
-        """No name could join these: OKNOTOK, and a format nobody states."""
-        okc = _on(Edition("OK Computer"), proved=True)
-        oknotok = _on(Edition("OK Computer OKNOTOK 1997 2017"), proved=True, added=2)
-        unknown = _on(Edition("OK Computer", format=None), proved=True, added=3)
-        by_name = _on(Edition("OK Computer (Deluxe)"), added=4)
-        # The one that joins by name does so through the first.
-        assert joined_by_release_group([okc, oknotok, unknown, by_name]) == {
-            oknotok.album.id: okc.album.id,
-            unknown.album.id: okc.album.id,
-            by_name.album.id: okc.album.id,
-        }
-
     def test_every_album_of_one_work_joins_the_oldest(self) -> None:
         """A duplicate must never point at an album that is itself a duplicate."""
-        oldest_by_name = [
-            _on(added=1),
-            _on(proved=True, added=2),
-            _on(Edition("Swim Reissue", ("Caribou",)), proved=True, added=3),
-        ]
-        oldest_by_release = [
-            _on(evolve(_SWIM, format=None), proved=True, added=1),
-            _on(proved=True, added=2),
-            _on(proved=True, added=3),
-        ]
+        oldest, *others = (_on(added=day) for day in (1, 2, 3))
 
-        for group in (oldest_by_name, oldest_by_release):
-            oldest, *others = (one.album.id for one in group)
-            assert joined_by_release_group(group) == dict.fromkeys(others, oldest)
-
-    def test_albums_joined_by_name_stay_apart_from_those_proved(self) -> None:
-        """Nothing links the two pairs: no album is in both."""
-        by_name = [_on(added=1), _on(added=2)]
-        proved = [
-            _on(evolve(_SWIM, format=None), proved=True, added=day) for day in (3, 4)
-        ]
-
-        assert joined_by_release_group([*by_name, *proved]) == {
-            by_name[1].album.id: by_name[0].album.id,
-            proved[1].album.id: proved[0].album.id,
+        assert joined_by_release_group([*others, oldest]) == {
+            other.album.id: oldest.album.id for other in others
         }
-
-    @_pairs(
-        tuple(p for p in ALBUM_PAIRS if p.id.startswith(("reused", "blue", "self")))
-    )
-    def test_a_reused_title_is_not_proved_by_a_shared_recording(
-        self, pair: Pair
-    ) -> None:
-        """Two "Greatest Hits" hold the same songs, and a match stores either."""
-        assert not joined_by_release_group([
-            _on(pair.one, proved=True),
-            _on(pair.other, proved=True),
-        ])
-
-    @pytest.mark.parametrize(
-        ("group", "one", "other", "join"),
-        [
-            ("album", "album", None, True),
-            # A single's own track is on the LP's release.
-            ("album", "album", "single", False),
-            ("album", None, "single", False),
-            ("album", "single", "single", False),
-            ("ep", "single", "ep", True),
-            ("single", None, "single", True),
-            ("ep", "album", "single", False),
-        ],
-    )
-    def test_even_a_proved_single_never_joins_an_album(
-        self, group: str, one: str | None, other: str | None, join: bool
-    ) -> None:
-        joined = joined_by_release_group([
-            _on(evolve(_SWIM, format=stated), album_type=group, proved=True)
-            for stated in (one, other)
-        ])
-
-        assert bool(joined) is join
 
 
 class TestTheCreditTheEditionStates:

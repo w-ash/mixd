@@ -29,6 +29,7 @@ from src.infrastructure.connectors._shared.release_date import parse_release_dat
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzArtistCredit,
     MusicBrainzRecording,
+    MusicBrainzRelease,
     MusicBrainzReleaseGroup,
 )
 
@@ -158,25 +159,26 @@ def _primary_credit(artist_credit: Sequence[MusicBrainzArtistCredit]) -> str | N
 
 
 def convert_release_group(
-    group: MusicBrainzReleaseGroup, *, edition_titles: tuple[str, ...] = ()
+    group: MusicBrainzReleaseGroup, *, edition: MusicBrainzRelease | None = None
 ) -> ReleaseGroup:
-    """A release group as the domain sees it."""
+    """A release group as the domain sees it.
+
+    ``edition`` is the release that led to it. A group inside a release states
+    no credit, so it takes the release's.
+    """
     primary_type = group.primary_type
     return ReleaseGroup(
         mbid=group.id,
         title=group.title,
-        primary_credit=_primary_credit(group.artist_credit),
+        primary_credit=_primary_credit(
+            edition.artist_credit if edition else group.artist_credit
+        ),
         album_type=_ALBUM_TYPES.get(primary_type.lower(), "other")
         if primary_type
         else None,
         secondary_types=frozenset(name.lower() for name in group.secondary_types),
         first_release_date=_first_release_date(group.first_release_date),
-        edition_titles=edition_titles,
-        urls=None
-        if group.relations is None
-        else tuple(
-            relation.url.resource for relation in group.relations if relation.url
-        ),
+        edition_titles=(edition.title,) if edition else (),
     )
 
 

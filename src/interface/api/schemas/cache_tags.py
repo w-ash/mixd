@@ -123,9 +123,6 @@ _LAUNCHED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
     # dashboard totals hold — but every artist row's identity and service
     # badges move, and a track's credits carry the same artist ids.
     "artist_enrichment": (*_RUN_LOG, "artists", "tracks"),
-    # Album enrichment writes identities, covers, credits and track order, all
-    # of which only an album read shows.
-    "album_enrichment": (*_RUN_LOG, "albums"),
     # Minting is the other half: it creates artist rows and fills the credits
     # that name them, so the artist list appears where it was empty and every
     # track's credits gain their ids. Same families, one of them for the first

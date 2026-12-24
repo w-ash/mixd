@@ -314,16 +314,10 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
         "Look up artists",
     ),
     (
-        "enrich_albums",
-        {"limit": 1},
-        "Look up 1 album on MusicBrainz",
-        "Look up albums",
-    ),
-    (
-        "enrich_albums",
+        "enrich_artists",
         {},
-        "Look up all albums due for it on MusicBrainz",
-        "Look up albums",
+        "Look up all artists due for it on MusicBrainz",
+        "Look up artists",
     ),
     ("mint_artists", {}, "Create artists from every track", "Create artists"),
 ]

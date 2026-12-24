@@ -1,7 +1,7 @@
-"""Album browse, detail and enrichment endpoints.
+"""Album browse and detail endpoints.
 
-``GET /albums`` is the merged list+search the albums page loads. Enrichment is
-a long operation: it returns an ``operation_id`` to subscribe to over SSE.
+``GET /albums`` is the merged list+search the albums page loads. Both reads
+start the lookup of what their albums lack, and do not wait for it.
 """
 
 from typing import Annotated
@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from src.application.runner import execute_use_case
+from src.application.services.detail_fetch import fetch_album_details
 from src.application.use_cases.get_album_detail import (
     GetAlbumDetailCommand,
     GetAlbumDetailUseCase,
@@ -22,13 +23,10 @@ from src.domain.repositories.album import DEFAULT_ALBUM_SORT, AlbumSortBy
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.albums import (
     AlbumDetailSchema,
-    EnrichAlbumsRequest,
     PaginatedAlbumsResponse,
     to_album_detail,
     to_album_summary,
 )
-from src.interface.api.schemas.imports import OperationStartedResponse
-from src.interface.api.services.album_enrichment import launch_album_enrichment
 
 router = APIRouter(prefix="/albums", tags=["albums"])
 
@@ -71,19 +69,7 @@ async def list_albums(
         limit=result.limit,
         offset=result.offset,
         next_cursor=result.next_cursor,
-    )
-
-
-@router.post("/enrich")
-async def enrich_albums(
-    body: EnrichAlbumsRequest,
-    user_id: str = Depends(get_current_user_id),
-) -> OperationStartedResponse:
-    """Identify albums on MusicBrainz and complete them from Spotify, in the background."""
-    return await launch_album_enrichment(
-        user_id=user_id,
-        limit=body.limit,
-        refresh_older_than_days=body.refresh_older_than_days,
+        details_pending=fetch_album_details(result.albums, user_id=user_id),
     )
 
 
@@ -97,4 +83,6 @@ async def get_album_detail(
     result = await execute_use_case(
         lambda uow: GetAlbumDetailUseCase().execute(command, uow), user_id=user_id
     )
-    return to_album_detail(result)
+    return to_album_detail(
+        result, details_pending=fetch_album_details([result.album], user_id=user_id)
+    )

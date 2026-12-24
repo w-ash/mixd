@@ -21,7 +21,8 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.entities.shared import JsonValue
-from src.domain.matching.album_enrichment import AlbumPayloads
+from src.domain.matching.album_enrichment import AlbumPayload
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
 from src.domain.repositories.track import TrackRepositoryProtocol
 from src.infrastructure.connectors.base import BaseAPIConnector
@@ -154,10 +155,12 @@ class SpotifyConnector(BaseAPIConnector):
         """
         return await self._operations.get_tracks_by_ids(track_ids)
 
-    async def get_album_payloads(self, identifiers: Sequence[str]) -> AlbumPayloads:
+    async def get_album_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, AlbumPayload]:
         """Read full album objects, 20 ids a request."""
         fetch = await self._client.get_albums_batched(identifiers)
-        return AlbumPayloads(
+        return BatchAnswers(
             found={
                 identifier: spotify_album_payload(identifier, album)
                 for identifier, album in fetch.found.items()

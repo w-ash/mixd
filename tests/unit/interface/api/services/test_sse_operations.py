@@ -933,12 +933,12 @@ class TestInterruptibleRuns:
         background: list[Callable[[], Awaitable[None]]] = []
 
         async def _enrich(_emitter: OperationBoundEmitter) -> object:
-            return OperationResult(operation_name="Album Enrichment")
+            return OperationResult(operation_name="Artist Enrichment")
 
         async def _start(user_id: str) -> str:
             started = await sse_operations.launch_sse_operation(
                 user_id=user_id,
-                operation_type="album_enrichment",
+                operation_type="artist_enrichment",
                 coro_factory=_enrich,
             )
             return started.operation_id

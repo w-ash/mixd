@@ -571,9 +571,8 @@ class TestBusyGate:
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         for operation_type, hours in (
-            ("album_enrichment", 1),
             ("artist_enrichment", 1),
-            ("album_enrichment", 30),
+            ("artist_enrichment", 30),
             ("import_lastfm_history", 1),
             ("import_spotify_history", 30),
         ):
