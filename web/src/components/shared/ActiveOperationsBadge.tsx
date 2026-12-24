@@ -2,15 +2,16 @@ import { Loader2 } from "lucide-react";
 import { NavLink } from "react-router";
 
 import { useActiveOperations } from "#/hooks/useActiveOperations";
+import { runPath } from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
 import { cn } from "#/lib/utils";
 
 /**
  * "N operations running" affordance — absence = healthy, so it renders nothing
- * at zero and links to the operation-runs surface when something is in flight.
+ * at zero. It links to the one run in flight, or to the activity list for more.
  *
  * Reads `useActiveOperations()` directly (shared cache) rather than the
- * operations provider — it only needs the count, and stays decoupled from
+ * operations provider — it only needs the rows, and stays decoupled from
  * re-attach state.
  */
 export function ActiveOperationsBadge({ className }: { className?: string }) {
@@ -21,7 +22,7 @@ export function ActiveOperationsBadge({ className }: { className?: string }) {
 
   return (
     <NavLink
-      to="/settings/imports"
+      to={count === 1 ? runPath(operations[0]) : "/settings/activity"}
       viewTransition
       className={cn(
         "flex items-center gap-2 rounded-md border-l-2 border-primary bg-surface-elevated px-3 py-2 font-display text-xs text-text-muted transition-colors hover:text-text",

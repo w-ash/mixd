@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { ChatCard } from "#/components/chat/ChatCard";
 import { OperationProgress } from "#/components/shared/OperationProgress";
 import { useOperationProgress } from "#/hooks/useOperationProgress";
+import { runPath } from "#/lib/operation-types";
 
 import type { OperationStartedResult } from "./operation-progress-types";
 
@@ -17,7 +18,7 @@ import type { OperationStartedResult } from "./operation-progress-types";
  * Terminal states (complete/failed/cancelled) are modelled by the hook and
  * rendered by OperationProgress — the card just keeps its shell around them.
  * When the backend recorded a persistent run, "Open run" deep-links to the
- * import-history row (`/settings/imports?run=<id>`), the app's run-detail view.
+ * activity row (`/settings/activity?run=<id>`), the app's run-detail view.
  */
 export function OperationProgressCard({
   result,
@@ -32,7 +33,7 @@ export function OperationProgressCard({
       aside={
         result.run_id && (
           <Link
-            to={`/settings/imports?run=${result.run_id}`}
+            to={runPath({ id: result.run_id })}
             className="inline-flex shrink-0 items-center gap-1 font-display text-xs text-primary underline-offset-2 hover:underline"
           >
             <ExternalLink className="size-3" />

@@ -18,7 +18,7 @@ const PLACES = {
   playlists: { to: "/playlists", name: "your playlists" },
   workflows: { to: "/workflows", name: "your workflows" },
   tags: { to: "/settings/tags", name: "your tags" },
-  imports: { to: "/settings/imports", name: "your import history" },
+  activity: { to: "/settings/activity", name: "your activity" },
 } as const;
 
 const PLACE_BY_TOOL: Record<string, keyof typeof PLACES> = {
@@ -33,14 +33,14 @@ const PLACE_BY_TOOL: Record<string, keyof typeof PLACES> = {
   run_workflow: "workflows",
   manage_tags: "tags",
   favorite_artist: "artists",
-  import_connector_playlists: "imports",
-  apply_playlist_assignments: "imports",
-  sync_playlist_link: "imports",
-  import_data: "imports",
-  rebuild_play_history: "imports",
-  enrich_artists: "imports",
-  enrich_albums: "imports",
-  mint_artists: "imports",
+  import_connector_playlists: "activity",
+  apply_playlist_assignments: "activity",
+  sync_playlist_link: "activity",
+  import_data: "activity",
+  rebuild_play_history: "activity",
+  enrich_artists: "activity",
+  enrich_albums: "activity",
+  mint_artists: "activity",
 };
 
 /** The words for each step, from the button to its outcome. */

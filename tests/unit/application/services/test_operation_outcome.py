@@ -108,7 +108,7 @@ class TestFailureIssues:
         assert failure_issues(result) == [{"message": "x" * 500}]
 
     def test_each_recorded_failure_becomes_its_own_issue(self) -> None:
-        # This is what makes the Import History expandable row answer *which*
+        # This is what makes the expandable Activity row answer *which*
         # tracks couldn't be resolved, rather than only "2 of 100 failed".
         result = _partial_result([
             {

@@ -286,7 +286,7 @@ export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostUrl = (
  * shared ``GET /operations/{operation_id}/progress`` SSE endpoint. The
  * seam-level recorder writes one ``OperationRun`` row of type
  * ``apply_assignments_bulk`` so the result is auditable from the
- * Import History page after the run completes.
+ * Activity page after the run completes.
  * @summary Apply Bulk Assignments
  */
 export const applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost = async ( options?: Parameters<typeof customFetch>[1]): Promise<applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse> => {
@@ -345,7 +345,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * shared ``GET /operations/{operation_id}/progress`` SSE endpoint. The
  * seam-level recorder writes one ``OperationRun`` row of type
  * ``apply_assignments_bulk`` so the result is auditable from the
- * Import History page after the run completes.
+ * Activity page after the run completes.
  * @summary Apply Bulk Assignments
  */
 export const useApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost = <TError = unknown,

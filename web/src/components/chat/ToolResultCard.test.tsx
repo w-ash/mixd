@@ -147,7 +147,7 @@ describe("ToolResultCard dispatch", () => {
     expect(screen.getByText("Importing plays…")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open run/i })).toHaveAttribute(
       "href",
-      "/settings/imports?run=run-456",
+      "/settings/activity?run=run-456",
     );
   });
 

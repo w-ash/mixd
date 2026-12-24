@@ -671,6 +671,9 @@ def make_mock_workflow_run_repo(**overrides) -> NonCallableMagicMock:
     repo.get_active_runs_for_user.return_value = overrides.pop(
         "get_active_runs_for_user", ([], 0)
     )
+    repo.list_activity_for_user.return_value = overrides.pop(
+        "list_activity_for_user", ([], None)
+    )
     repo.get_run_by_id.return_value = overrides.pop("get_run_by_id", None)
     repo.get_latest_run_for_workflow.return_value = overrides.pop(
         "get_latest_run_for_workflow", None

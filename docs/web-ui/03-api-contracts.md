@@ -842,7 +842,7 @@ status: "queued" | "running" | "complete" | "partial" | "error" | "cancelled"
 ```
 - **Use case**: server-side queue sequencer (`interface/api/services/import_queue.py`) → `ImportPlayHistoryUseCase` (file variant via `run_import()`) once per entry
 - **Status**: ✅ Implemented (v0.10.2.6) — clean break from the v0.3.1 single-file form; a single file is a one-entry queue
-- **Queue semantics**: entries drain strictly in upload order, one at a time; a failed entry never stops the rest. `operation_id`/`run_id` are `null` until an entry starts (a queued file has no `operation_runs` row yet), and the running entry's `operation_id` is what the SSE progress stream attaches to. Each entry is its own run in Import History. A reloaded tab re-attaches via the `GET`.
+- **Queue semantics**: entries drain strictly in upload order, one at a time; a failed entry never stops the rest. `operation_id`/`run_id` are `null` until an entry starts (a queued file has no `operation_runs` row yet), and the running entry's `operation_id` is what the SSE progress stream attaches to. Each entry is its own run in Activity. A reloaded tab re-attaches via the `GET`.
 - **Caps**: 100 MB per file, 500 MB and 25 files per queue — enforced on real bytes while streaming, so an oversize request rejects (`413`/`422`) before any entry starts. A second `POST` while a queue is draining returns `409`.
 
 - **Streaming (v0.10.2.13)**: `operation_id` is the **drain's** SSE handle — one id for the whole export, valid until the drain settles (plus the read window), after which the stream 404s and this endpoint is the restore source. Files stream as sub-operations of it: `sub_operation_started` → `sub_progress` → `sub_operation_completed` (carrying that file's `counts`), and the drain's own `progress` counts settled **files**. Every sub-event carries `item_operation_id` naming the file it belongs to, so a phase nested inside a file still attributes to that file's row.
@@ -1060,6 +1060,17 @@ POST   /operations/{operation_id}/cancel
 ```
 - **Use case**: Cancel running operation
 - **Status**: Needs implementation
+
+```
+GET    /operation-runs?type=&status=&limit=20&cursor=
+       → { data: OperationRunSummary[], limit, next_cursor }
+
+GET    /operation-runs/{run_id}
+       → OperationRunDetail   (counts and per-item issues)
+```
+- **Use case**: `ListOperationRunsUseCase`, `GetOperationRunUseCase`
+- **Status**: ✅ Implemented
+- **Note**: Every long-running process, newest first: the `operation_runs` rows and the workflow runs, in one keyset page. A workflow run has `operation_type: "workflow_run"` and `workflow: { workflow_id, name, run_number }`; its detail is at `/workflows/{workflow_id}/runs/{id}`. `type` is one of `plays`, `likes`, `playlists`, `enrichment`, `workflows` (`operation_groups.py`); without it the list holds every type.
 
 ### SSE Event Format
 

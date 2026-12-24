@@ -5,6 +5,7 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.12.2.1
  */
+import type { ListOperationRunsApiV1OperationRunsGetType } from './listOperationRunsApiV1OperationRunsGetType.ts';
 import type { OperationStatus } from './operationStatus.ts';
 
 export type ListOperationRunsApiV1OperationRunsGetParams = {
@@ -14,6 +15,6 @@ export type ListOperationRunsApiV1OperationRunsGetParams = {
    */
   limit?: number;
   cursor?: string | null;
-  type?: string;
+  type?: ListOperationRunsApiV1OperationRunsGetType;
   status?: OperationStatus | null;
 };

@@ -47,6 +47,7 @@ Dashboard and Stats are merged into a single page at `/`. The dashboard IS the s
 | `/workflows/:id/runs/:runId` | Run Detail | Flow 6.3 | Full DAG from definition_snapshot, run output, per-node details (v0.4.1, enhanced v0.4.2) |
 | `/imports` | Import Center | Flow 4.1 | Available operations, checkpoints, activity feed |
 | `/settings` | Settings | Flow 1.1, 1.2 | Connector auth, reconnect, preferences |
+| `/settings/activity` | Activity | Flow 4.6 | Every long-running process; `?type=` filters, `?run=` opens a row |
 
 > **Implementation note**: Playlist creation and editing use modal dialogs on the list/detail page rather than dedicated routes (`/playlists/new`, `/playlists/:id/edit`). This keeps the user in context and avoids unnecessary navigation for lightweight CRUD forms.
 
@@ -64,7 +65,7 @@ Every page has an empty state. Text guides users to the canonical location for t
 | Albums `/albums` | "No albums yet. Import your music to see the records it comes from." [Import Music] |
 | Playlists `/playlists` | "No playlists yet. Create your first playlist to start curating your music collection." [New Playlist] |
 | Workflows `/workflows` | "No workflows yet. Create your first workflow or start from a template." [Create Workflow] [Browse Templates] |
-| Imports `/imports` | "No import history. Connect a service in Settings first." Available operations cards still shown. |
+| Activity `/settings/activity` | "No activity yet. Start an import from Settings → Sync, or run a workflow, and it shows here." |
 | Playlist Detail (no tracks) | "This playlist is empty. Add tracks by linking a connector playlist or using workflows." |
 | Track Detail (no mappings) | "Not mapped to any services. This track exists only in your Mixd library." |
 | Track Detail (no plays) | "No play data. Import listening history from the Import Center." |
@@ -99,7 +100,7 @@ Touch targets: minimum 44x44px per WCAG 2.2 AA.
 
 ## Global UI Elements
 
-- **Sidebar indicator**: Badge on "Imports" when operations are running
+- **Sidebar indicator**: "N operations running" badge; it leads to the one run, or to Activity for more
 - **Active operation toast**: Persistent toast for background operations with progress % and link
 - **Tab title**: Dynamic -- "Mixd (Importing...)" during active operations, otherwise "Mixd - Page Name"
 - **Breadcrumbs**: Shown on detail pages (e.g., Playlists > My Playlist > Links)

@@ -1,12 +1,12 @@
 """OperationRun audit-log endpoints (v0.7.7).
 
 Distinct from ``operations.py`` (which owns the in-memory SSE registry).
-This router surfaces the persisted ``operation_runs`` table — one row per
-long-running SSE operation kicked off by the user, with summary list and
-full detail (including issues) for post-run inspection.
+This router surfaces the persisted record of every long-running process: a
+summary list over ``operation_runs`` and ``workflow_runs``, and the full detail
+(including issues) of an ``operation_runs`` row. A workflow run's detail has its
+own endpoint under ``/workflows``.
 """
 
-from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
@@ -14,6 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.application.runner import execute_use_case
 from src.application.services.progress_broker import get_progress_broker
+from src.application.use_cases._shared.operation_groups import (
+    OPERATION_GROUPS,
+    OperationGroup,
+)
 from src.application.use_cases.get_operation_run import (
     GetOperationRunCommand,
     GetOperationRunUseCase,
@@ -35,6 +39,7 @@ from src.interface.api.schemas.operation_runs import (
     OperationRunDetailSchema,
     OperationRunListResponse,
     OperationRunSummarySchema,
+    WorkflowRunRefSchema,
 )
 from src.interface.api.services.progress import OperationBoundEmitter
 from src.interface.api.services.sse_operations import launch_sse_operation
@@ -46,45 +51,26 @@ _RETRYABLE_OPERATION_TYPE = "import_connector_playlists"
 router = APIRouter(prefix="/operation-runs", tags=["operation-runs"])
 
 
-# Default filter for the Import History UI: surfaces user-triggered
-# import / sync / apply runs but excludes infrastructure-style flows.
-# Pass ``type_filter=all`` to see every persisted run.
-_IMPORT_LIKE_TYPES: Sequence[str] = (
-    "import_lastfm_history",
-    "import_spotify_likes",
-    "export_lastfm_likes",
-    "import_spotify_history",
-    "import_spotify_recent",
-    "import_apple_recent",
-    "import_connector_playlists",
-    "apply_assignments_bulk",
-)
-
-
 @router.get("")
 async def list_operation_runs(
     user_id: Annotated[str, Depends(get_current_user_id)],
     limit: int = Query(20, ge=1, le=100),
     cursor: str | None = Query(None),
-    type_filter: Annotated[str, Query(alias="type")] = "imports",
+    group: Annotated[OperationGroup | None, Query(alias="type")] = None,
     status: Annotated[OperationStatus | None, Query()] = None,
 ) -> OperationRunListResponse:
-    """List the user's audit-log rows newest-first, keyset-paginated.
+    """List the user's long-running processes newest-first, keyset-paginated.
 
-    ``type=imports`` (default) restricts to import/sync/apply runs that
-    surface in the Import History UI. ``type=all`` returns every row.
+    Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+    it to one group of operation types; without it every process is listed.
     ``status=running`` powers operation-awareness: the in-flight rows the
     frontend re-attaches to (each carries its ``operation_id`` SSE handle).
     """
-    operation_types: Sequence[str] | None = (
-        list(_IMPORT_LIKE_TYPES) if type_filter != "all" else None
-    )
-
     command = ListOperationRunsCommand(
         user_id=user_id,
         limit=limit,
         encoded_cursor=cursor,
-        operation_types=operation_types,
+        operation_types=OPERATION_GROUPS[group] if group else None,
         status=status,
     )
     result = await execute_use_case(
@@ -94,19 +80,24 @@ async def list_operation_runs(
     return OperationRunListResponse(
         data=[
             OperationRunSummarySchema(
-                id=r.id,
-                operation_id=r.operation_id,
-                operation_type=r.operation_type,
-                started_at=r.started_at,
-                ended_at=r.ended_at,
-                status=r.status,
-                counts=dict(r.counts),
-                issue_count=len(r.issues),
-                retryable=r.is_retryable,
-                initiated_by=r.initiated_by,
-                trigger_detail=r.trigger_detail,
+                id=entry.run.id,
+                operation_id=entry.run.operation_id,
+                operation_type=entry.run.operation_type,
+                started_at=entry.run.started_at,
+                ended_at=entry.run.ended_at,
+                status=entry.run.status,
+                counts=dict(entry.run.counts),
+                issue_count=len(entry.run.issues),
+                retryable=entry.run.is_retryable,
+                initiated_by=entry.run.initiated_by,
+                trigger_detail=entry.run.trigger_detail,
+                workflow=(
+                    WorkflowRunRefSchema.model_validate(entry.workflow)
+                    if entry.workflow
+                    else None
+                ),
             )
-            for r in result.runs
+            for entry in result.entries
         ],
         limit=limit,
         next_cursor=result.next_cursor,

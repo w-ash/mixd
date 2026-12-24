@@ -102,10 +102,10 @@ export const getListOperationRunsApiV1OperationRunsGetUrl = (params?: ListOperat
 }
 
 /**
- * List the user's audit-log rows newest-first, keyset-paginated.
+ * List the user's long-running processes newest-first, keyset-paginated.
  *
- * ``type=imports`` (default) restricts to import/sync/apply runs that
- * surface in the Import History UI. ``type=all`` returns every row.
+ * Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+ * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs
@@ -156,10 +156,10 @@ export type ListOperationRunsApiV1OperationRunsGetQueryError = HTTPValidationErr
 
 
 /**
- * List the user's audit-log rows newest-first, keyset-paginated.
+ * List the user's long-running processes newest-first, keyset-paginated.
  *
- * ``type=imports`` (default) restricts to import/sync/apply runs that
- * surface in the Import History UI. ``type=all`` returns every row.
+ * Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+ * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs
@@ -175,10 +175,10 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
- * List the user's audit-log rows newest-first, keyset-paginated.
+ * List the user's long-running processes newest-first, keyset-paginated.
  *
- * ``type=imports`` (default) restricts to import/sync/apply runs that
- * surface in the Import History UI. ``type=all`` returns every row.
+ * Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+ * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs
@@ -194,10 +194,10 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
- * List the user's audit-log rows newest-first, keyset-paginated.
+ * List the user's long-running processes newest-first, keyset-paginated.
  *
- * ``type=imports`` (default) restricts to import/sync/apply runs that
- * surface in the Import History UI. ``type=all`` returns every row.
+ * Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+ * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs
@@ -207,10 +207,10 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError> }
 /**
- * List the user's audit-log rows newest-first, keyset-paginated.
+ * List the user's long-running processes newest-first, keyset-paginated.
  *
- * ``type=imports`` (default) restricts to import/sync/apply runs that
- * surface in the Import History UI. ``type=all`` returns every row.
+ * Workflow runs are in the same list, with ``workflow`` set. ``type`` narrows
+ * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
  * @summary List Operation Runs

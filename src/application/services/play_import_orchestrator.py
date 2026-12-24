@@ -61,7 +61,7 @@ _RESOLUTION_COMMIT_CHUNK_SIZE: Final = 50
 
 
 # Bounds the JSONB ``issues`` array on the audit row: every recorded failure
-# becomes one issue the Import History row renders, and an unbounded 198k-play
+# becomes one issue the Activity row renders, and an unbounded 198k-play
 # export would otherwise put a 198k-element array in a single column. The full
 # detail is in the server logs; the row carries the first N plus a count of the
 # rest.
@@ -211,7 +211,7 @@ class _ResolutionFailureLog:
         """Publish the recorded failures onto an ``OperationResult``'s metadata.
 
         The SSE seam turns each entry into its own run issue, which is what makes
-        the exact unresolved tracks visible in the Import History row.
+        the exact unresolved tracks visible in the Activity row.
         """
         if not self.recorded:
             return

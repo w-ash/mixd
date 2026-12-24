@@ -17,9 +17,9 @@ import { toast } from "sonner";
 
 import { ApiError } from "#/api/client";
 import {
-  isRunOperationType,
-  OPERATION_TYPES,
+  operationSpec,
   type RunOperationType,
+  runPath,
 } from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
 
@@ -135,10 +135,8 @@ function runTitle(
   counts: Record<string, unknown>,
   failed: boolean,
 ): string {
-  if (!isRunOperationType(operationType)) {
-    return failed ? "Operation failed" : "Operation complete";
-  }
-  const spec = OPERATION_TYPES[operationType];
+  const spec = operationSpec(operationType);
+  if (!spec) return failed ? "Operation failed" : "Operation complete";
   for (const key of spec.countKeys) {
     const v = counts[key];
     if (typeof v === "number") return spec.title(v);
@@ -202,7 +200,7 @@ export const toasts = {
    * Variant rules:
    * - 0 issues → success toast, no action
    * - ≥1 issues → warning toast with "View log" action that navigates
-   *   to /settings/imports?run=<runId>
+   *   to /settings/activity?run=<runId>
    * - error → error toast with the same action
    *
    * The default "View log" action is omitted when ``runId`` is null (e.g., the
@@ -210,7 +208,7 @@ export const toasts = {
    * Pass ``action`` to override it (e.g. "Retry failed only").
    *
    * ``operationType`` is a plain string: known types get a tailored title from
-   * {@link OPERATION_TYPES}; anything else falls back to a generic phrase, so
+   * {@link operationSpec}; anything else falls back to a generic phrase, so
    * the global operations watcher can announce any run.
    */
   runCompleted({
@@ -240,7 +238,7 @@ export const toasts = {
       runId !== null && (issueCount > 0 || failed)
         ? {
             label: "View log",
-            onClick: () => onNavigate(`/settings/imports?run=${runId}`),
+            onClick: () => onNavigate(runPath({ id: runId })),
           }
         : undefined;
     const action = actionOverride ?? defaultAction;

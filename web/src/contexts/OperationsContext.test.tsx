@@ -6,8 +6,9 @@ import {
   __resetRunToastLedger,
   claimRunToast,
 } from "#/lib/operation-toast-ledger";
+import { Activity } from "#/pages/settings/Activity";
 import { server } from "#/test/setup";
-import { renderWithProviders, waitFor } from "#/test/test-utils";
+import { renderWithProviders, screen, waitFor } from "#/test/test-utils";
 
 import { OperationsProvider } from "./OperationsContext";
 
@@ -178,5 +179,70 @@ describe("OperationsProvider terminal surfacing", () => {
 
     await new Promise((r) => setTimeout(r, 20));
     expect(mockRunCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe("OperationsProvider and the activity list", () => {
+  function serveList(rows: OperationRunSummarySchema[]) {
+    server.use(
+      http.get("*/api/v1/operation-runs", () =>
+        HttpResponse.json({ data: rows, limit: 20, next_cursor: null }),
+      ),
+    );
+  }
+
+  it("shows a run that starts and then ends elsewhere, without a reload", async () => {
+    // No operation id: a scheduled run has no stream to report its end.
+    const run = { ...runningRow("run-5", "op-5"), operation_id: null };
+    stubDetail("run-5", "complete");
+    serveList([]);
+    const { rerender } = renderWithProviders(
+      <OperationsProvider>
+        <Activity />
+      </OperationsProvider>,
+    );
+    expect(await screen.findByText("No activity yet")).toBeInTheDocument();
+
+    serveList([run]);
+    mockActiveOps = [run];
+    rerender(
+      <OperationsProvider>
+        <Activity />
+      </OperationsProvider>,
+    );
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+
+    serveList([{ ...run, status: "complete" }]);
+    mockActiveOps = [];
+    rerender(
+      <OperationsProvider>
+        <Activity />
+      </OperationsProvider>,
+    );
+    expect(await screen.findByText("Complete")).toBeInTheDocument();
+  });
+
+  it("does not look up the outcome of a workflow run", async () => {
+    let lookups = 0;
+    server.use(
+      http.get("*/api/v1/operation-runs/:id", () => {
+        lookups += 1;
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+    mockActiveOps = [
+      {
+        ...runningRow("run-6", "op-6"),
+        workflow: { workflow_id: "w", name: "Mix", run_number: 1 },
+      },
+    ];
+    const { rerender } = renderWithProviders(
+      <OperationsProvider>{null}</OperationsProvider>,
+    );
+    mockActiveOps = [];
+    rerender(<OperationsProvider>{null}</OperationsProvider>);
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lookups).toBe(0);
   });
 });

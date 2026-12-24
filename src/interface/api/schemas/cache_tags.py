@@ -51,8 +51,8 @@ CacheTag = Literal[
     "workflows",
 ]
 
-# Every SSE-tracked operation appends an ``operation_runs`` row, so Import
-# History is stale the moment any of them settles. Folded into the shared
+# Every SSE-tracked operation appends an ``operation_runs`` row, so the activity
+# list is stale the moment any of them settles. Folded into the shared
 # constants rather than repeated on fifteen rows.
 _RUN_LOG: Final[tuple[CacheTag, ...]] = ("operation-runs",)
 
@@ -109,8 +109,9 @@ _LAUNCHED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
     # so ``tracks`` is not optional here. ``dry_run`` writes nothing — tagged
     # anyway; see the module docstring's asymmetry note.
     "rebuild_play_history": (*_RUN_LOG, "plays", "tracks", "stats"),
-    # Workflow runs write ``workflow_runs``, not ``operation_runs`` — hence no
-    # ``operation-runs`` tag — and reach destinations, which are playlists.
+    # Workflow runs write ``workflow_runs``, not ``operation_runs``. The activity
+    # list also reads ``workflow-runs``, so they need no ``operation-runs`` tag.
+    # They reach destinations, which are playlists.
     "workflow_run": ("workflow-runs", "workflows", "playlists", "tracks", "stats"),
     # A preview skips DESTINATION writes only: its source nodes still commit
     # canonical rows (see application-patterns.md § Preview use cases), so a

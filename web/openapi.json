@@ -1596,7 +1596,7 @@
           "playlist-assignments"
         ],
         "summary": "Apply Bulk Assignments",
-        "description": "Apply every active assignment for the user in the background.\n\nReturns immediately with an ``operation_id``. Progress streams via the\nshared ``GET /operations/{operation_id}/progress`` SSE endpoint. The\nseam-level recorder writes one ``OperationRun`` row of type\n``apply_assignments_bulk`` so the result is auditable from the\nImport History page after the run completes.",
+        "description": "Apply every active assignment for the user in the background.\n\nReturns immediately with an ``operation_id``. Progress streams via the\nshared ``GET /operations/{operation_id}/progress`` SSE endpoint. The\nseam-level recorder writes one ``OperationRun`` row of type\n``apply_assignments_bulk`` so the result is auditable from the\nActivity page after the run completes.",
         "operationId": "apply_bulk_assignments_api_v1_playlist_assignments_apply_bulk_post",
         "responses": {
           "202": {
@@ -5245,7 +5245,7 @@
           "operation-runs"
         ],
         "summary": "List Operation Runs",
-        "description": "List the user's audit-log rows newest-first, keyset-paginated.\n\n``type=imports`` (default) restricts to import/sync/apply runs that\nsurface in the Import History UI. ``type=all`` returns every row.\n``status=running`` powers operation-awareness: the in-flight rows the\nfrontend re-attaches to (each carries its ``operation_id`` SSE handle).",
+        "description": "List the user's long-running processes newest-first, keyset-paginated.\n\nWorkflow runs are in the same list, with ``workflow`` set. ``type`` narrows\nit to one group of operation types; without it every process is listed.\n``status=running`` powers operation-awareness: the in-flight rows the\nfrontend re-attaches to (each carries its ``operation_id`` SSE handle).",
         "operationId": "list_operation_runs_api_v1_operation_runs_get",
         "parameters": [
           {
@@ -5281,8 +5281,21 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "default": "imports",
+              "anyOf": [
+                {
+                  "enum": [
+                    "plays",
+                    "likes",
+                    "playlists",
+                    "enrichment",
+                    "workflows"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Type"
             }
           },
@@ -9468,6 +9481,16 @@
             "type": "integer",
             "title": "Issue Count"
           },
+          "workflow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunRefSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "touched": {
             "items": {
               "type": "string",
@@ -9695,7 +9718,7 @@
           "operation_id"
         ],
         "title": "OperationStartedResponse",
-        "description": "Returned immediately when a long-running operation is launched.\n\n``run_id`` is the persistent ``OperationRun`` audit-log row id, present\nwhen the route writes one via the seam-level recorder. The frontend\ncaches it alongside ``operation_id`` so the post-run toast can deep-\nlink to ``/settings/imports?run=<run_id>`` without a second round trip."
+        "description": "Returned immediately when a long-running operation is launched.\n\n``run_id`` is the persistent ``OperationRun`` audit-log row id, present\nwhen the route writes one via the seam-level recorder. The frontend\ncaches it alongside ``operation_id`` so the post-run toast can deep-\nlink to ``/settings/activity?run=<run_id>`` without a second round trip."
       },
       "OperationStatus": {
         "type": "string",
@@ -12391,6 +12414,31 @@
           "status"
         ],
         "title": "WorkflowRunNodeSchema"
+      },
+      "WorkflowRunRefSchema": {
+        "properties": {
+          "workflow_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workflow Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "run_number": {
+            "type": "integer",
+            "title": "Run Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workflow_id",
+          "name",
+          "run_number"
+        ],
+        "title": "WorkflowRunRefSchema",
+        "description": "The workflow whose run a list row shows."
       },
       "WorkflowRunStartedResponse": {
         "properties": {

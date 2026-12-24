@@ -69,6 +69,24 @@ describe("write tags", () => {
     expect(writeTags("/api/v1/tracks/{track_id}/tags")).toEqual(["tracks"]);
   });
 
+  it.each([
+    "/api/v1/albums/enrich",
+    "/api/v1/artists/enrich",
+    "/api/v1/imports/lastfm/history",
+    "/api/v1/connectors/{service}/playlists/import",
+    "/api/v1/playlist-assignments/apply-bulk",
+    "/api/v1/playlists/{playlist_id}/links/{link_id}/sync",
+    "/api/v1/operation-runs/{run_id}/retry-failed",
+  ])("puts the run that %s starts on the activity list", (route) => {
+    expect(writeTags(route)).toEqual(["operation-runs"]);
+  });
+
+  it("does not take a sync preview for a run", () => {
+    expect(
+      writeTags("/api/v1/playlists/{playlist_id}/links/{link_id}/sync/preview"),
+    ).toEqual([]);
+  });
+
   it("is empty for a route with no cache involvement", () => {
     expect(writeTags("/api/v1/workflows/validate")).toEqual([]);
   });

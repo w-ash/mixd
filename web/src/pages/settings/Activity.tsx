@@ -1,23 +1,40 @@
-import { ChevronDown, Sparkles, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, Sparkles, Zap } from "lucide-react";
+import { Link } from "react-router";
 import type {
   OperationRunDetailSchema,
   OperationRunSummarySchema,
 } from "#/api/generated/model";
 import {
+  getListOperationRunsApiV1OperationRunsGetQueryKey,
+  listOperationRunsApiV1OperationRunsGet,
   useGetOperationRunApiV1OperationRunsRunIdGet,
-  useListOperationRunsApiV1OperationRunsGet,
 } from "#/api/generated/operation-runs/operation-runs";
+import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { OperationProgress } from "#/components/shared/OperationProgress";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { RunStatusBadge } from "#/components/shared/RunStatusBadge";
 import { BlocksSkeleton } from "#/components/shared/skeletons";
 import { Button } from "#/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "#/components/ui/select";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useFilterState } from "#/hooks/useFilterState";
+import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { formatDateTime } from "#/lib/format";
-import { operationLabel } from "#/lib/operation-types";
+import {
+  isOperationGroup,
+  OPERATION_GROUP_LABELS,
+  operationLabel,
+  runPath,
+} from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
 import { cn } from "#/lib/utils";
 
@@ -193,122 +210,211 @@ function RunRowDetail({ runId }: { runId: string }) {
   );
 }
 
-export function ImportHistoryPage() {
-  const { searchParams, setFilter } = useFilterState();
-  const deepLinkRunId = searchParams.get("run");
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(
-    deepLinkRunId,
+/** Live progress of a run in flight, from the stream that its own card reads. */
+function RunProgress({ operationId }: { operationId: string }) {
+  const { progress } = useOperationProgress(operationId);
+  return (
+    progress && (
+      <OperationProgress
+        progress={progress}
+        className="px-4 pb-4 pl-11 lg:pl-12"
+      />
+    )
   );
-  const [cursor, setCursor] = useState<string | null>(null);
+}
 
-  const { data, isPending, isLoadingError } =
-    useListOperationRunsApiV1OperationRunsGet({
-      limit: 20,
-      ...(cursor !== null ? { cursor } : {}),
-    });
+/** What a row says about its run, whether the row opens or leads elsewhere. */
+function RunSummary({ run }: { run: OperationRunSummarySchema }) {
+  const trigger =
+    run.trigger_detail ?? (run.initiated_by === "schedule" ? "schedule" : null);
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-display font-medium text-text">
+            {run.workflow
+              ? `${run.workflow.name} · Run #${run.workflow.run_number}`
+              : operationLabel(run.operation_type)}
+          </span>
+          <RunStatusBadge status={run.status} />
+          {run.initiated_by === "assistant" && <AssistantBadge />}
+          {trigger && <TriggerBadge detail={trigger} />}
+        </div>
+        <div className="truncate font-mono text-xs text-text-muted">
+          Started {formatDateTime(run.started_at)}
+          {run.ended_at && ` · ended ${formatDateTime(run.ended_at)}`}
+        </div>
+      </div>
+      {run.issue_count > 0 && (
+        <span className="shrink-0 font-mono text-xs text-text-muted">
+          {pluralize(run.issue_count, "issue")}
+        </span>
+      )}
+    </>
+  );
+}
 
-  // Sync the deep-link from the URL into local state. We only listen for
-  // URL changes — clicks update both ``expandedRunId`` and the URL via
-  // the click handler, so this effect doesn't need to depend on
-  // ``expandedRunId`` (and shouldn't, since that would re-fire on every
-  // expand/collapse with redundant work).
-  useEffect(() => {
-    if (deepLinkRunId !== null) {
-      setExpandedRunId(deepLinkRunId);
-    }
-  }, [deepLinkRunId]);
+const ROW_CLASS =
+  "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-sunken lg:gap-4";
 
-  const toggleExpand = (runId: string) => {
-    const next = expandedRunId === runId ? null : runId;
-    setExpandedRunId(next);
-    setFilter("run", next);
-  };
+function RunRow({
+  run,
+  expanded,
+  onToggle,
+}: {
+  run: OperationRunSummarySchema;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (run.workflow) {
+    return (
+      <Link to={runPath(run)} className={ROW_CLASS}>
+        <ChevronRight className="size-4 shrink-0 text-text-muted" aria-hidden />
+        <RunSummary run={run} />
+      </Link>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className={ROW_CLASS}
+        onClick={onToggle}
+        aria-expanded={expanded}
+      >
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-text-muted transition-transform duration-150",
+            expanded && "rotate-180",
+          )}
+          aria-hidden
+        />
+        <RunSummary run={run} />
+      </button>
+      {run.status === "running" && run.operation_id && (
+        <RunProgress operationId={run.operation_id} />
+      )}
+      {expanded && <RunRowDetail runId={run.id} />}
+    </>
+  );
+}
 
-  const runs = data?.status === 200 ? data.data.data : [];
-  const nextCursor = data?.status === 200 ? data.data.next_cursor : null;
+const PAGE_SIZE = 20;
+/** The filter's own value for "no filter": a select item can't be empty. */
+const ALL_TYPES = "all";
+
+export function Activity() {
+  const { searchParams, setFilter } = useFilterState();
+  const expandedRunId = searchParams.get("run");
+  const typeParam = searchParams.get("type");
+  const type = isOperationGroup(typeParam) ? typeParam : undefined;
+
+  const feed = useInfiniteQuery({
+    queryKey: [
+      ...getListOperationRunsApiV1OperationRunsGetQueryKey({ type }),
+      "infinite",
+    ],
+    queryFn: ({ pageParam }) =>
+      listOperationRunsApiV1OperationRunsGet({
+        type,
+        limit: PAGE_SIZE,
+        cursor: pageParam ?? undefined,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) =>
+      last.status === 200 ? last.data.next_cursor : null,
+    staleTime: STALE.FAST,
+  });
+  const runs = (feed.data?.pages ?? []).flatMap((page) =>
+    page.status === 200 ? page.data.data : [],
+  );
 
   return (
     <div>
-      <title>Import History — Mixd</title>
+      <title>Activity — Mixd</title>
       <PageHeader
-        title="Import History"
-        description="Persistent log of every import, sync, and bulk apply you've kicked off. Expand any row to see counts and per-item issues."
+        title="Activity"
+        description="Every import, sync, enrichment and workflow run, newest first. Open a row to see its counts and the items it couldn't process."
+        action={
+          <Select
+            value={type ?? ALL_TYPES}
+            onValueChange={(value) =>
+              setFilter("type", value === ALL_TYPES ? null : value)
+            }
+          >
+            <SelectTrigger aria-label="Filter by type" className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              <SelectItem value={ALL_TYPES}>All types</SelectItem>
+              {Object.entries(OPERATION_GROUP_LABELS).map(([group, label]) => (
+                <SelectItem key={group} value={group}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
       />
 
       <QueryStates
-        loading={isPending}
-        isError={isLoadingError}
-        errorHeading="Couldn't load import history"
+        loading={feed.isPending}
+        isError={feed.isLoadingError}
+        errorHeading="Couldn't load activity"
         errorDescription="Refresh the page or check your connection."
         skeleton={
           <BlocksSkeleton count={4} className="h-16 w-full rounded-lg" />
         }
         isEmpty={runs.length === 0}
         empty={
-          <EmptyState
-            heading="No imports yet"
-            description="Run one from Settings → Integrations or the CLI, then come back to see the audit row."
-          />
+          type ? (
+            <EmptyState
+              heading="No activity of this type"
+              description={`Nothing under ${OPERATION_GROUP_LABELS[type]} has run yet.`}
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFilter("type", null)}
+                >
+                  Show all types
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              heading="No activity yet"
+              description="Start an import from Settings → Sync, or run a workflow, and it shows here."
+            />
+          )
         }
       >
         <div className="overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-elevated">
           <ul className="divide-y divide-border">
-            {runs.map((run) => {
-              const expanded = expandedRunId === run.id;
-              return (
-                <li key={run.id}>
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-sunken lg:gap-4"
-                    onClick={() => toggleExpand(run.id)}
-                    aria-expanded={expanded}
-                  >
-                    <ChevronDown
-                      className={cn(
-                        "size-4 shrink-0 text-text-muted transition-transform duration-150",
-                        expanded && "rotate-180",
-                      )}
-                      aria-hidden
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-display font-medium text-text">
-                          {operationLabel(run.operation_type)}
-                        </span>
-                        <RunStatusBadge status={run.status} />
-                        {run.initiated_by === "assistant" && <AssistantBadge />}
-                        {run.trigger_detail && (
-                          <TriggerBadge detail={run.trigger_detail} />
-                        )}
-                      </div>
-                      <div className="truncate font-mono text-xs text-text-muted">
-                        Started {formatDateTime(run.started_at)}
-                        {run.ended_at &&
-                          ` · ended ${formatDateTime(run.ended_at)}`}
-                      </div>
-                    </div>
-                    {run.issue_count > 0 && (
-                      <span className="shrink-0 font-mono text-xs text-text-muted">
-                        {pluralize(run.issue_count, "issue")}
-                      </span>
-                    )}
-                  </button>
-                  {expanded && <RunRowDetail runId={run.id} />}
-                </li>
-              );
-            })}
+            {runs.map((run) => (
+              <li key={run.id}>
+                <RunRow
+                  run={run}
+                  expanded={expandedRunId === run.id}
+                  onToggle={() =>
+                    setFilter("run", expandedRunId === run.id ? null : run.id)
+                  }
+                />
+              </li>
+            ))}
           </ul>
         </div>
       </QueryStates>
 
-      {nextCursor && (
+      {feed.hasNextPage && (
         <div className="mt-6 flex justify-center">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setCursor(nextCursor)}
+            disabled={feed.isFetchingNextPage}
+            onClick={() => void feed.fetchNextPage()}
           >
-            Load more
+            {feed.isFetchingNextPage ? "Loading more…" : "Load more"}
           </Button>
         </div>
       )}

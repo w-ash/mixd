@@ -1,6 +1,5 @@
 /**
- * Single source of truth for the operation types that produce an OperationRun
- * audit row (matches the v0.7.7 backend vocabulary).
+ * Single source of truth for how the operation types on the activity list read.
  *
  * One entry per type carries everything the UI needs: the display label for run
  * logs and the terminal-toast spec. The table is keyed on the full union, so a
@@ -8,7 +7,29 @@
  * for it.
  */
 
+import type { ListOperationRunsApiV1OperationRunsGetType } from "#/api/generated/model/listOperationRunsApiV1OperationRunsGetType";
+import type { OperationRunSummarySchema } from "#/api/generated/model/operationRunSummarySchema";
+import type { SyncTargetSchemaId } from "#/api/generated/model/syncTargetSchemaId";
+
 import { pluralize } from "./pluralize";
+
+/** A group that the server filters activity by. It decides what is in each. */
+export type OperationGroup =
+  NonNullable<ListOperationRunsApiV1OperationRunsGetType>;
+
+export const OPERATION_GROUP_LABELS: Record<OperationGroup, string> = {
+  plays: "Listening history",
+  likes: "Likes",
+  playlists: "Playlists",
+  enrichment: "Enrichment",
+  workflows: "Workflows",
+};
+
+export function isOperationGroup(
+  value: string | null,
+): value is OperationGroup {
+  return value !== null && Object.hasOwn(OPERATION_GROUP_LABELS, value);
+}
 
 export type RunOperationType =
   | "import_lastfm_history"
@@ -19,6 +40,8 @@ export type RunOperationType =
   | "import_apple_recent"
   | "import_connector_playlists"
   | "apply_assignments_bulk"
+  | "sync_playlist_link"
+  | "rebuild_play_history"
   | "album_enrichment"
   | "artist_enrichment"
   | "artist_minting";
@@ -104,11 +127,42 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     title: (n) =>
       n > 0 ? `Applied ${pluralize(n, "assignment")}` : "Apply complete",
   },
+  sync_playlist_link: {
+    label: "Playlist sync",
+    countKeys: ["tracks_added"],
+    title: (n) =>
+      n > 0
+        ? `Playlist synced, ${pluralize(n, "track")} added`
+        : "Playlist synced",
+  },
+  rebuild_play_history: {
+    label: "Play history rebuild",
+    countKeys: ["groups_updated"],
+    title: (n) =>
+      n > 0 ? `Rebuilt ${pluralize(n, "play")}` : "Rebuild complete",
+  },
 };
 
-/** Whether a wire-level `operation_type` string is one this build knows. */
-export function isRunOperationType(value: string): value is RunOperationType {
-  return Object.hasOwn(OPERATION_TYPES, value);
+/** A scheduled run is recorded as `sync:<target>`. It does the work named here. */
+const SYNC_TARGET_WORK: Record<SyncTargetSchemaId, RunOperationType> = {
+  "apple:plays": "import_apple_recent",
+  "lastfm:likes": "export_lastfm_likes",
+  "lastfm:plays": "import_lastfm_history",
+  "spotify:likes": "import_spotify_likes",
+  "spotify:plays": "import_spotify_recent",
+};
+
+/** The copy for a wire-level `operation_type`, if this build knows the type. */
+export function operationSpec(
+  operationType: string,
+): OperationTypeSpec | undefined {
+  const target = operationType.replace(/^sync:/, "");
+  const work = Object.hasOwn(SYNC_TARGET_WORK, target)
+    ? SYNC_TARGET_WORK[target as SyncTargetSchemaId]
+    : operationType;
+  return Object.hasOwn(OPERATION_TYPES, work)
+    ? OPERATION_TYPES[work as RunOperationType]
+    : undefined;
 }
 
 /**
@@ -119,7 +173,15 @@ export function isRunOperationType(value: string): value is RunOperationType {
  * unreadable identifier.
  */
 export function operationLabel(operationType: string): string {
-  return isRunOperationType(operationType)
-    ? OPERATION_TYPES[operationType].label
-    : "Operation";
+  return operationSpec(operationType)?.label ?? "Operation";
+}
+
+/** Where a run shows: its own page for a workflow run, else its open row. */
+export function runPath({
+  id,
+  workflow,
+}: Pick<OperationRunSummarySchema, "id" | "workflow">): string {
+  return workflow
+    ? `/workflows/${workflow.workflow_id}/runs/${id}`
+    : `/settings/activity?run=${id}`;
 }

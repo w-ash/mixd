@@ -11,6 +11,7 @@ import {
   useOperationProgress,
 } from "#/hooks/useOperationProgress";
 import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
+import { runPath } from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
 import type { SyncDirection } from "#/lib/sync-direction";
 import { toasts } from "#/lib/toasts";
@@ -108,7 +109,7 @@ export function ImportPlaylistsConfirmDialog({
         auditRunId !== null && (failed > 0 || succeeded > 0)
           ? {
               label: "View log",
-              onClick: () => navigate(`/settings/imports?run=${auditRunId}`),
+              onClick: () => navigate(runPath({ id: auditRunId })),
             }
           : undefined;
       if (failed > 0) {

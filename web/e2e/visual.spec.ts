@@ -24,7 +24,7 @@ const ROUTES = [
   { path: "/settings/integrations", slug: "settings-integrations" },
   { path: "/settings/sync", slug: "settings-sync" },
   { path: "/settings/tags", slug: "settings-tags" },
-  { path: "/settings/imports", slug: "settings-imports" },
+  { path: "/settings/activity", slug: "settings-activity" },
 ] as const;
 
 test.describe("Visual Regression", () => {

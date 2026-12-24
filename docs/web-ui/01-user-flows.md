@@ -561,7 +561,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 
 ### 4.1 Import Center
 
-> **⚠ Superseded IA (re-trued 2026-06-17):** the single "Import Center" page described below was rebuilt as two Settings sub-pages — **`/settings/sync`** (operations + checkpoints) and **`/settings/imports`** (history upload). The endpoint inventory in this section is still accurate; the page layout and the `/imports` route are not.
+> **⚠ Superseded IA (re-trued 2026-06-17):** the single "Import Center" page described below was rebuilt as two Settings sub-pages — **`/settings/sync`** (operations + checkpoints) and **`/settings/activity`** (every run, Flow 4.6). The endpoint inventory in this section is still accurate; the page layout and the `/imports` route are not.
 
 **Trigger**: User clicks **Imports** in the sidebar.
 
@@ -662,7 +662,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 
 4. The card shows a manifest: overall position counted in **files** (`Importing 4 of 13`, advancing only as a file settles, so it never rewinds), a hedged batch estimate once two files have settled, and a per-file row each. Failed rows pin to the top with their reason; the running row expands to an `Ingest → Resolve → Project` step strip plus its live bar; settled rows collapse to plays and duration; waiting rows show queue position and estimated start. The header stays neutral while draining and becomes a receipt at the end.
 
-5. A reloaded tab re-attaches via the queue endpoint, which carries per-file counts and timings — so the view restores whether or not the stream is still alive. Each file is its own run in Import History. **Cancel remaining** drops not-yet-started entries; the running file finishes.
+5. A reloaded tab re-attaches via the queue endpoint, which carries per-file counts and timings — so the view restores whether or not the stream is still alive. Each file is its own run in Activity. **Cancel remaining** drops not-yet-started entries; the running file finishes.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
@@ -677,7 +677,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 - Caps: 100MB per file, 500MB / 25 files per queue — enforced on real bytes while streaming; an oversize request rejects before any entry starts.
 - Partial file set: user uploads only some history files. Backend processes what's given; re-uploads are zero-delta, so re-queueing anything is safe.
 - A second upload while a queue is draining returns `409 QUEUE_ACTIVE`.
-- Queue durability is bounded by the machine: uploads sit on ephemeral disk, so a machine restart loses queued-not-started files (finished runs stand in Import History; the user re-uploads the remainder).
+- Queue durability is bounded by the machine: uploads sit on ephemeral disk, so a machine restart loses queued-not-started files (finished runs stand in Activity; the user re-uploads the remainder).
 
 ---
 
@@ -737,6 +737,28 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
 | Load checkpoints | `GET /imports/checkpoints` | Checkpoint query | ✅ Implemented (v0.3.1) |
+
+---
+
+### 4.6 Activity
+
+**Trigger**: User clicks **Activity** under Settings, or the "N operations running" badge in the sidebar.
+
+**Steps**:
+
+1. The page (`/settings/activity`) lists every import, sync, playlist operation, enrichment and workflow run, newest first, whoever started it. Previews leave no record and are not listed.
+2. A running operation shows its live progress in its row: count of total, and the current message. The row settles when the run ends. A run that starts elsewhere appears without a reload.
+3. Opening a row (`?run=<id>`) shows its counts and the items it couldn't process. A workflow run's row leads to its own run page.
+4. **Filter by type** (`?type=`) narrows the list to listening history, likes, playlists, enrichment or workflows. A scheduled sync is under the work it does.
+5. **Load more** adds older runs below.
+
+With one operation running, the badge leads straight to that run.
+
+**Backend calls**:
+| Action | Endpoint | Use Case | Status |
+|--------|----------|----------|--------|
+| List runs | `GET /operation-runs` | `ListOperationRunsUseCase` | ✅ Implemented |
+| Open a row | `GET /operation-runs/{run_id}` | `GetOperationRunUseCase` | ✅ Implemented |
 
 ---
 
@@ -1222,7 +1244,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 1. The model calls a `kind: "write"` tool. It **never executes**: the tool's propose path stores a `PendingAction` server-side and streams back a `pending_confirmation` payload.
 2. The panel renders a **confirmation card**: a plain-language description plus a standard `changes` list (before/after lines) — detailed enough to decide without leaving chat, so approval is a real decision, never a rubber stamp. An optional `warning` banner renders **before** the Confirm button; `severity: "destructive"` escalates the card to red alert styling.
 3. User clicks **Confirm** (or **Cancel**). The decision goes back as the `confirmation` payload on the next `POST /chat`; the server claims the pending action (owner-checked), executes the same use case the human UI calls, and the model narrates the outcome in the new stream. Cancel discards the action and the model acknowledges.
-4. **Attribution**: assistant-launched background operations are recorded with `initiated_by: "assistant"` and show an **Assistant badge** in the Import History run log (`/settings/imports`) — agent activity is auditable in the same UI a human uses, without trusting one's memory of the chat.
+4. **Attribution**: assistant-launched background operations are recorded with `initiated_by: "assistant"` and show an **Assistant badge** on the Activity page (`/settings/activity`) — agent activity is auditable in the same UI a human uses, without trusting one's memory of the chat.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1244,7 +1266,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 1. The tool proposes like any write (6.5.4). On confirm, the server launches the **same background operation machinery** the REST routes use and returns `{status: "operation_started", operation_id, run_id, description}`.
 2. The panel renders a live **operation progress card** (same `OperationProgress` bar as the settings pages) that subscribes to the operation's SSE stream — no chat-specific progress channel. The card appears *before* the model's narration streams in.
-3. Terminal states (complete/failed/cancelled) render in place; when the backend recorded a persistent run, an **Open run** link deep-links to the run log row (`/settings/imports?run=<id>`).
+3. Terminal states (complete/failed/cancelled) render in place; when the backend recorded a persistent run, an **Open run** link deep-links to the activity row (`/settings/activity?run=<id>`).
 4. The run log row carries the Assistant attribution badge (6.5.4 step 4).
 
 **Backend calls**:

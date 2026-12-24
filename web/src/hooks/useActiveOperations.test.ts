@@ -34,7 +34,7 @@ const ROW = {
 };
 
 describe("useActiveOperations", () => {
-  it("asks for every running operation type and returns the rows", async () => {
+  it("asks for the running processes of every type and returns the rows", async () => {
     const seen: URLSearchParams[] = [];
     server.use(
       http.get("*/api/v1/operation-runs", ({ request }) => {
@@ -49,9 +49,8 @@ describe("useActiveOperations", () => {
 
     await waitFor(() => expect(result.current.data).toHaveLength(1));
     expect(result.current.data?.[0].operation_id).toBe("op-1");
-    // Syncs and applies count toward "something is running", not just imports.
     expect(seen[0].get("status")).toBe("running");
-    expect(seen[0].get("type")).toBe("all");
+    expect(seen[0].get("type")).toBeNull();
   });
 
   it("returns an empty list on a non-200 success response", async () => {

@@ -61,7 +61,7 @@ def failure_issues(result: OperationResult) -> list[JsonDict]:
     per per-item failure the use case recorded, then a truncation notice when the
     producer's cap dropped some. The per-item dicts pass through as-is — they are
     already the user-legible ``{track, spotify_id, reason}`` shape, and this is
-    what puts the exact unresolved tracks in the Import History row.
+    what puts the exact unresolved tracks in the Activity row.
 
     A soft failure's detail lives only in ``OperationResult.metadata``, which
     ``to_counts()`` drops — without this it exists nowhere queryable (the

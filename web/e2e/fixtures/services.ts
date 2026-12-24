@@ -13,7 +13,8 @@ import type {
 } from "../../src/api/generated/model";
 import { makeConnectorMetadata } from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
-import { type ApiMocks, json, pending } from "./route-mock";
+import { type ApiMocks, json, pending, sse } from "./route-mock";
+import { WF_A } from "./workflows";
 
 const CONNECTORS: ConnectorMetadataSchema[] = [
   makeConnectorMetadata({
@@ -157,7 +158,7 @@ export const queueStates = {
   ]),
 } satisfies Record<string, ApiMocks>;
 
-// ─── Import history ──────────────────────────────────────────────────────────
+// ─── Activity ────────────────────────────────────────────────────────────────
 
 const run = (
   n: number,
@@ -195,6 +196,16 @@ const OPERATION_RUNS: OperationRunSummarySchema[] = [
   run(4, { initiated_by: "assistant" }),
   run(5, { status: "cancelled", operation_type: "artist_enrichment" }),
   run(6, { operation_type: "import_spotify_history" }),
+  run(7, {
+    operation_type: "workflow_run",
+    counts: { output_track_count: 48 },
+    workflow: {
+      workflow_id: WF_A,
+      name: "Late Night Rotation",
+      run_number: 12,
+    },
+  }),
+  run(8, { operation_type: "sync:lastfm:plays", initiated_by: "schedule" }),
 ];
 
 const PARTIAL_RUN: OperationRunDetailSchema = {
@@ -206,6 +217,38 @@ const PARTIAL_RUN: OperationRunDetailSchema = {
 };
 
 export const PARTIAL_RUN_ID = PARTIAL_RUN.id;
+
+/** An album enrichment in flight at the top of the list. */
+export const runningActivity: ApiMocks = {
+  "GET /operation-runs": ({ query }) => {
+    const enrichment = run(0, {
+      operation_type: "album_enrichment",
+      operation_id: "op-enrich",
+      started_at: hoursAgo(0.1),
+      ended_at: null,
+      status: "running",
+      counts: {},
+    });
+    return json({
+      data: query.get("status")
+        ? [enrichment]
+        : [enrichment, ...OPERATION_RUNS],
+      limit: 20,
+      next_cursor: null,
+    } satisfies OperationRunListResponse);
+  },
+  "GET /operations/{operation_id}/progress": sse([
+    {
+      event: "progress",
+      data: {
+        current: 187,
+        total: 500,
+        message: "Resolving releases against MusicBrainz",
+        completion_percentage: 37.4,
+      },
+    },
+  ]),
+};
 
 export const serviceMocks: ApiMocks = {
   ...queue(null),

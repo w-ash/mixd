@@ -8,11 +8,18 @@ deliberate-404-for-non-owner contract.
 """
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import httpx2
 
 from src.application.runner import execute_use_case
 from src.domain.entities.operation_run import OperationRun
+from src.domain.entities.workflow import (
+    Workflow,
+    WorkflowDef,
+    WorkflowRun,
+    WorkflowTaskDef,
+)
 from tests.fixtures import make_operation_run
 from tests.fixtures.tenants import TEST_USER_ID
 
@@ -50,6 +57,30 @@ async def _seed_run(
     return await execute_use_case(_do, user_id=user_id)
 
 
+async def _seed_workflow_run(name: str) -> tuple[UUID, UUID]:
+    """Persist a workflow with one run in progress; return both ids."""
+    definition = WorkflowDef(
+        id="wf", name=name, tasks=[WorkflowTaskDef(id="s", type="source.liked_tracks")]
+    )
+
+    async def _do(uow):
+        async with uow:
+            workflow = await uow.get_workflow_repository().save_workflow(
+                Workflow(user_id=TEST_USER_ID, definition=definition)
+            )
+            run = await uow.get_workflow_run_repository().create_run(
+                WorkflowRun(
+                    workflow_id=workflow.id,
+                    status="running",
+                    definition_snapshot=definition,
+                )
+            )
+            await uow.commit()
+            return workflow.id, run.id
+
+    return await execute_use_case(_do, user_id=TEST_USER_ID)
+
+
 class TestListOperationRuns:
     """GET /api/v1/operation-runs — pagination, filtering, scoping."""
 
@@ -79,31 +110,61 @@ class TestListOperationRuns:
             str(oldest.id),
         ]
 
-    async def test_default_filter_excludes_non_import_types(
+    async def test_a_running_enrichment_is_on_the_unfiltered_page(
         self, client: httpx2.AsyncClient
     ) -> None:
-        """The default ``type=imports`` filter hides workflow_run / playlist_sync."""
-        await _seed_run(operation_type="import_lastfm_history")
-        await _seed_run(operation_type="workflow_run")
-        await _seed_run(operation_type="playlist_sync")
+        """What the running badge counts, the page it leads to must list."""
+        older = await _seed_run(started_at=datetime.now(UTC) - timedelta(hours=1))
+        enrichment = await _seed_run(
+            operation_type="album_enrichment", status="running", operation_id="op-1"
+        )
 
-        response = await client.get("/api/v1/operation-runs")
-        assert response.status_code == 200
-        types = {r["operation_type"] for r in response.json()["data"]}
-        assert "import_lastfm_history" in types
-        assert "workflow_run" not in types
-        assert "playlist_sync" not in types
+        rows = (await client.get("/api/v1/operation-runs?limit=20")).json()["data"]
 
-    async def test_type_all_returns_everything(
+        assert [row["id"] for row in rows] == [str(enrichment.id), str(older.id)]
+
+    async def test_type_narrows_the_list_to_one_group(
         self, client: httpx2.AsyncClient
     ) -> None:
+        """A scheduled sync is in the group of the work it does."""
         await _seed_run(operation_type="import_lastfm_history")
-        await _seed_run(operation_type="workflow_run")
+        await _seed_run(operation_type="sync:spotify:plays")
+        await _seed_run(operation_type="import_spotify_likes")
+        await _seed_run(operation_type="album_enrichment")
 
-        response = await client.get("/api/v1/operation-runs?type=all")
-        assert response.status_code == 200
-        types = {r["operation_type"] for r in response.json()["data"]}
-        assert types == {"import_lastfm_history", "workflow_run"}
+        async def types_in(group: str) -> set[str]:
+            rows = (await client.get(f"/api/v1/operation-runs?type={group}")).json()
+            return {row["operation_type"] for row in rows["data"]}
+
+        assert await types_in("plays") == {
+            "import_lastfm_history",
+            "sync:spotify:plays",
+        }
+        assert await types_in("enrichment") == {"album_enrichment"}
+        assert await types_in("workflows") == set()
+
+    async def test_an_unknown_type_is_refused(self, client: httpx2.AsyncClient) -> None:
+        response = await client.get("/api/v1/operation-runs?type=imports")
+        assert response.status_code == 422
+
+    async def test_a_workflow_run_names_its_workflow(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        workflow_id, run_id = await _seed_workflow_run(name="Morning mix")
+
+        for query in ("", "?status=running", "?type=workflows"):
+            rows = (await client.get(f"/api/v1/operation-runs{query}")).json()["data"]
+            assert [(r["id"], r["status"], r["workflow"]) for r in rows] == [
+                (
+                    str(run_id),
+                    "running",
+                    {
+                        "workflow_id": str(workflow_id),
+                        "name": "Morning mix",
+                        "run_number": 1,
+                    },
+                )
+            ]
 
     async def test_pagination_returns_next_cursor(
         self, client: httpx2.AsyncClient
@@ -167,7 +228,7 @@ class TestActiveOperationAwareness:
         await _seed_run(status="complete")
         await _seed_run(status="error")
 
-        response = await client.get("/api/v1/operation-runs?status=running&type=all")
+        response = await client.get("/api/v1/operation-runs?status=running")
         assert response.status_code == 200
         rows = response.json()["data"]
         assert len(rows) == 1
@@ -178,9 +239,9 @@ class TestActiveOperationAwareness:
     ) -> None:
         await _seed_run(status="running", operation_id="op-reattach")
 
-        rows = (
-            await client.get("/api/v1/operation-runs?status=running&type=all")
-        ).json()["data"]
+        rows = (await client.get("/api/v1/operation-runs?status=running")).json()[
+            "data"
+        ]
         # The SSE handle the frontend needs to re-open GET /operations/{id}/progress.
         assert rows[0]["operation_id"] == "op-reattach"
 
@@ -359,7 +420,7 @@ class TestCacheTagsOnRunRows:
     ) -> None:
         run = await _seed_run(operation_type="import_lastfm_history")
 
-        rows = (await client.get("/api/v1/operation-runs?type=all")).json()["data"]
+        rows = (await client.get("/api/v1/operation-runs")).json()["data"]
         row = next(r for r in rows if r["id"] == str(run.id))
 
         # A play import stales the run log, plays, tracks, the sync checkpoint,
@@ -379,7 +440,7 @@ class TestCacheTagsOnRunRows:
         # A row written by an older build must not 500 the list it appears in.
         run = await _seed_run(operation_type="some_retired_operation")
 
-        rows = (await client.get("/api/v1/operation-runs?type=all")).json()["data"]
+        rows = (await client.get("/api/v1/operation-runs")).json()["data"]
         row = next(r for r in rows if r["id"] == str(run.id))
 
         assert row["touched"] == []

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isRunOperationType,
-  OPERATION_TYPES,
-  operationLabel,
-} from "./operation-types";
+import { OPERATION_TYPES, operationLabel } from "./operation-types";
 
 describe("operationLabel", () => {
   it("returns the display label for a known operation type", () => {
@@ -19,12 +15,16 @@ describe("operationLabel", () => {
     );
   });
 
+  it("labels a scheduled sync by the work it does", () => {
+    expect(operationLabel("sync:lastfm:plays")).toBe("Last.fm history import");
+    expect(operationLabel("sync:tidal:plays")).toBe("Operation");
+  });
+
   it("falls back to a generic phrase for a type this build does not know", () => {
     expect(operationLabel("import_tidal_likes")).toBe("Operation");
   });
 
   it("does not treat inherited object keys as operation types", () => {
-    expect(isRunOperationType("toString")).toBe(false);
     expect(operationLabel("constructor")).toBe("Operation");
   });
 });

@@ -89,7 +89,7 @@ async def apply_bulk_assignments(
     shared ``GET /operations/{operation_id}/progress`` SSE endpoint. The
     seam-level recorder writes one ``OperationRun`` row of type
     ``apply_assignments_bulk`` so the result is auditable from the
-    Import History page after the run completes.
+    Activity page after the run completes.
     """
 
     async def _apply(emitter: OperationBoundEmitter) -> object:

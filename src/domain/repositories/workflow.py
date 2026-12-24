@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from src.domain.entities.activity import ActivityEntry
+from src.domain.entities.operation_run import OperationStatus
 from src.domain.entities.workflow import (
     RunStatus,
     Workflow,
@@ -110,6 +112,23 @@ class WorkflowRunRepositoryProtocol(Protocol):
         self, user_id: str, limit: int = 50, offset: int = 0
     ) -> Awaitable[tuple[list[WorkflowRun], int]]:
         """List the user's in-flight (pending/running) runs across all workflows."""
+        ...
+
+    def list_activity_for_user(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        after_started_at: datetime | None = None,
+        after_id: UUID | None = None,
+        status: OperationStatus | None = None,
+    ) -> Awaitable[tuple[list[ActivityEntry], tuple[object, UUID] | None]]:
+        """List the user's runs newest-first as activity, keyset-paginated.
+
+        The paging contract is that of
+        ``OperationRunRepositoryProtocol.list_for_user``. A run starts when it is
+        created, so a pending run has its place in the order too.
+        """
         ...
 
     def get_run_by_id(self, run_id: UUID) -> Awaitable[WorkflowRun]:

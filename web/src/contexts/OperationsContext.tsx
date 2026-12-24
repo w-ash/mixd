@@ -6,7 +6,9 @@
  * via the shared run-completed toast — even if the user navigated away. The
  * toast ledger dedups against any foreground card watching the same run, so a
  * run is announced exactly once. Failed import runs offer a "Retry failed only"
- * action (the server says which runs are `retryable`).
+ * action (the server says which runs are `retryable`). A change in the running
+ * set also refreshes the activity list, for a run that this tab did not start
+ * and one that has no stream to report its end.
  *
  * Mounted INSIDE the router (it needs `useNavigate` for the toast action),
  * wrapping `<Routes>`. The sidebar badge reads `useActiveOperations()` directly
@@ -21,16 +23,20 @@
  */
 
 import { useAuthenticate } from "@neondatabase/auth/react/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 
 import { authEnabled } from "#/api/auth";
+import { invalidateTags } from "#/api/cache-tags";
+import type { OperationRunSummarySchema } from "#/api/generated/model/operationRunSummarySchema";
 import {
   getOperationRunApiV1OperationRunsRunIdGet,
   retryFailedOperationApiV1OperationRunsRunIdRetryFailedPost,
 } from "#/api/generated/operation-runs/operation-runs";
 import { useActiveOperations } from "#/hooks/useActiveOperations";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
+import { runPath } from "#/lib/operation-types";
 import { toasts } from "#/lib/toasts";
 
 export function OperationsProvider({ children }: { children: ReactNode }) {
@@ -60,6 +66,7 @@ function OperationsWatcher({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: activeOperations = [] } = useActiveOperations(isAuthed);
 
   // Re-run only the failed items, then surface the result on the next poll.
@@ -78,7 +85,7 @@ function OperationsWatcher({
       } catch {
         // fall through to the log
       }
-      navigate(`/settings/imports?run=${runId}`);
+      navigate(runPath({ id: runId }));
     },
     [navigate],
   );
@@ -119,21 +126,28 @@ function OperationsWatcher({
   // Diff the running set across polls: a run that left the set is terminal →
   // surface it. Seeded on the first poll so a failure predating mount never
   // retro-toasts.
-  const prevRunningRef = useRef<Set<string> | null>(null);
+  const prevRunningRef = useRef<Map<string, OperationRunSummarySchema> | null>(
+    null,
+  );
   const resolvedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const running = new Set(activeOperations.map((r) => r.id));
+    const running = new Map(activeOperations.map((r) => [r.id, r]));
     const prev = prevRunningRef.current;
     prevRunningRef.current = running;
     if (prev === null) return;
 
-    for (const id of prev) {
-      if (running.has(id) || resolvedRef.current.has(id)) continue;
+    const ended = [...prev.values()].filter((r) => !running.has(r.id));
+    if (ended.length > 0 || running.size > prev.size) {
+      void invalidateTags(queryClient, ["operation-runs"]);
+    }
+    for (const { id, workflow } of ended) {
+      // The workflow surfaces announce their own runs.
+      if (workflow || resolvedRef.current.has(id)) continue;
       resolvedRef.current.add(id);
       void surfaceTerminal(id);
     }
-  }, [activeOperations, surfaceTerminal]);
+  }, [activeOperations, surfaceTerminal, queryClient]);
 
   return <>{children}</>;
 }

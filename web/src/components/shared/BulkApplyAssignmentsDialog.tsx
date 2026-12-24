@@ -19,7 +19,7 @@ interface BulkApplyAssignmentsDialogProps {
  * Re-applies every active playlist→tag/preference assignment for the
  * user. Long-running because it walks each assigned connector playlist's
  * full track list; runs in the background via SSE so the user can leave
- * the page and find the audit row in Settings → Import History later.
+ * the page and find the audit row in Settings → Activity later.
  *
  * Three inline phases share one dialog shell:
  *

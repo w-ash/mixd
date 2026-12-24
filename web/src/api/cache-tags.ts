@@ -43,8 +43,7 @@ type Rule = {
  * Path rules, **first match wins** — specific rows precede general ones.
  *
  * A row with no `owns` is outside the cache model: read-shaped POSTs (preview,
- * validate, chat, key-test) and long-operation starters, whose real invalidation
- * arrives later on the terminal frame's `touched`.
+ * validate, chat, key-test).
  */
 const RULES: readonly Rule[] = [
   // ── no cache involvement ────────────────────────────────────────────────
@@ -56,22 +55,40 @@ const RULES: readonly Rule[] = [
   { match: /^\/webhooks\// },
   { match: /^\/auth\// },
   { match: /^\/api\/v1\/assistant\/key\/test/ },
-  // Long-operation starters: the 202 says nothing changed yet. Listed after the
-  // queue rule below would be wrong — this pattern would shadow it.
-  {
-    match: /^\/api\/v1\/imports\/spotify\/history\/queue/,
-    owns: "import-queue",
-  },
-  { match: /^\/api\/v1\/imports\/(lastfm|spotify|apple)\// },
-  { match: /^\/api\/v1\/connectors\/[^/]+\/playlists\/import/ },
-  { match: /^\/api\/v1\/playlist-assignments\/apply-bulk/ },
-  { match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync/ },
-  { match: /^\/api\/v1\/operation-runs\/[^/]+\/retry-failed/ },
   { match: /^\/api\/v1\/workflows\/(preview|validate)/ },
   { match: /^\/api\/v1\/workflows\/[^/]+\/preview/ },
   { match: /^\/api\/v1\/connectors\/[^/]+\/auth-url/ },
   { match: /^\/api\/v1\/connectors\/apple_music\/musickit-config/ },
-  { match: /^\/api\/v1\/(albums|artists)\/enrich/ },
+  { match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync\/preview/ },
+
+  // ── long-operation starters ─────────────────────────────────────────────
+  // The 202 means a run is on record, so the run log is stale at once. What the
+  // run itself writes arrives later, on the terminal frame's `touched`.
+  // The queue rule is first: the imports pattern would shadow it.
+  {
+    match: /^\/api\/v1\/imports\/spotify\/history\/queue/,
+    owns: "import-queue",
+  },
+  {
+    match: /^\/api\/v1\/imports\/(lastfm|spotify|apple)\//,
+    owns: "operation-runs",
+  },
+  {
+    match: /^\/api\/v1\/connectors\/[^/]+\/playlists\/import/,
+    owns: "operation-runs",
+  },
+  {
+    match: /^\/api\/v1\/playlist-assignments\/apply-bulk/,
+    owns: "operation-runs",
+  },
+  {
+    match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync/,
+    owns: "operation-runs",
+  },
+  {
+    match: /^\/api\/v1\/(albums|artists)\/enrich/,
+    owns: "operation-runs",
+  },
 
   // ── resources ───────────────────────────────────────────────────────────
   // The album page renders its track rows inline, so a like, a preference, a
@@ -150,7 +167,13 @@ const RULES: readonly Rule[] = [
     alsoReads: ["workflow-runs"],
     scoped: true,
   },
-  { match: /^\/api\/v1\/operation-runs/, owns: "operation-runs", scoped: true },
+  // The list holds workflow runs too.
+  {
+    match: /^\/api\/v1\/operation-runs/,
+    owns: "operation-runs",
+    alsoReads: ["workflow-runs"],
+    scoped: true,
+  },
 ];
 
 /** Path segment that scopes a tag to one member, if the path names one. */

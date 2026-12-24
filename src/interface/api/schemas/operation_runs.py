@@ -59,10 +59,22 @@ class _OperationRunBase(BaseModel):
         return list(touches_for(self.operation_type))
 
 
+class WorkflowRunRefSchema(BaseModel):
+    """The workflow whose run a list row shows."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    workflow_id: UUID
+    name: str
+    run_number: int
+
+
 class OperationRunSummarySchema(_OperationRunBase):
     """List row: issue count only, so a 100-issue run doesn't bloat the page."""
 
     issue_count: int
+    # Set only for a workflow run, whose ``id`` is the id of its own run page.
+    workflow: WorkflowRunRefSchema | None = None
 
 
 class OperationRunDetailSchema(_OperationRunBase):

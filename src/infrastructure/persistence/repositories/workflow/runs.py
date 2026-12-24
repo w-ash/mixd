@@ -4,13 +4,20 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, literal, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 
 from src.config import get_logger
 from src.config.constants import WorkflowConstants
+from src.domain.entities.activity import (
+    WORKFLOW_RUN_OPERATION_TYPE,
+    WORKFLOW_RUN_STATUS,
+    ActivityEntry,
+    WorkflowRunRef,
+)
+from src.domain.entities.operation_run import OperationRun, OperationStatus
 from src.domain.entities.workflow import RunStatus, WorkflowRun, WorkflowRunNode
 from src.domain.exceptions import NotFoundError, WorkflowAlreadyRunningError
 from src.infrastructure.persistence.database.models import (
@@ -42,6 +49,36 @@ def _is_active_run_conflict(exc: IntegrityError) -> bool:
     if isinstance(constraint, str):
         return constraint == _ACTIVE_RUN_CONSTRAINT
     return _ACTIVE_RUN_CONSTRAINT in str(getattr(exc, "orig", None) or exc)
+
+
+def _to_activity(
+    db_run: DBWorkflowRun, workflow_name: str, user_id: str
+) -> ActivityEntry:
+    """Show a workflow run in the words of an operation run."""
+    return ActivityEntry(
+        run=OperationRun(
+            id=db_run.id,
+            user_id=user_id,
+            operation_type=WORKFLOW_RUN_OPERATION_TYPE,
+            operation_id=db_run.operation_id,
+            started_at=db_run.created_at,
+            ended_at=db_run.completed_at,
+            status=WORKFLOW_RUN_STATUS[cast("RunStatus", db_run.status)],
+            counts=(
+                {}
+                if db_run.output_track_count is None
+                else {"output_track_count": db_run.output_track_count}
+            ),
+            issues=[{"message": db_run.error_message}] if db_run.error_message else [],
+            triggered_by_schedule_id=db_run.triggered_by_schedule_id,
+            initiated_by="schedule" if db_run.triggered_by_schedule_id else "manual",
+        ),
+        workflow=WorkflowRunRef(
+            workflow_id=db_run.workflow_id,
+            name=workflow_name,
+            run_number=db_run.run_number,
+        ),
+    )
 
 
 class WorkflowRunRepository:
@@ -331,6 +368,51 @@ class WorkflowRunRepository:
             for r in db_runs
         ]
         return runs, total
+
+    @db_operation("list_activity_for_user")
+    async def list_activity_for_user(
+        self,
+        *,
+        user_id: str,
+        limit: int,
+        after_started_at: datetime | None = None,
+        after_id: UUID | None = None,
+        status: OperationStatus | None = None,
+    ) -> tuple[list[ActivityEntry], tuple[object, UUID] | None]:
+        """List the user's runs newest-first as activity, keyset-paginated.
+
+        The definition and the output tracks stay unread: they are large, and
+        activity shows neither. The JOIN to ``workflows`` scopes the runs to the
+        user.
+        """
+        stmt = (
+            select(DBWorkflowRun, DBWorkflow.name)
+            .join(DBWorkflow, DBWorkflowRun.workflow_id == DBWorkflow.id)
+            .where(DBWorkflow.user_id == user_id)
+            .options(
+                defer(DBWorkflowRun.definition_snapshot),
+                defer(DBWorkflowRun.output_tracks),
+            )
+            .order_by(DBWorkflowRun.created_at.desc(), DBWorkflowRun.id.desc())
+            .limit(limit + 1)
+        )
+        if status is not None:
+            stmt = stmt.where(
+                DBWorkflowRun.status.in_([
+                    own for own, shown in WORKFLOW_RUN_STATUS.items() if shown == status
+                ])
+            )
+        if after_started_at is not None and after_id is not None:
+            stmt = stmt.where(
+                tuple_(DBWorkflowRun.created_at, DBWorkflowRun.id)
+                < tuple_(literal(after_started_at), literal(after_id))
+            )
+        rows = (await self.session.execute(stmt)).all()
+        entries = [_to_activity(run, name, user_id) for run, name in rows[:limit]]
+        if len(rows) <= limit or not entries:
+            return entries, None
+        last = entries[-1].run
+        return entries, (last.started_at, last.id)
 
     @db_operation("get_run_by_id")
     async def get_run_by_id(self, run_id: UUID) -> WorkflowRun:

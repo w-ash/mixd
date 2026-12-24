@@ -39,19 +39,6 @@ const UNTAGGED_PATHS = new Set([
   "/api/v1/workflows/validate",
   "/api/v1/workflows/{workflow_id}/preview",
   "/api/v1/playlists/{playlist_id}/links/{link_id}/sync/preview",
-  // Long-operation starters — the terminal frame's `touched` invalidates later.
-  "/api/v1/imports/apple/recent",
-  "/api/v1/imports/lastfm/history",
-  "/api/v1/imports/lastfm/likes",
-  "/api/v1/imports/spotify/history",
-  "/api/v1/imports/spotify/likes",
-  "/api/v1/imports/spotify/recent",
-  "/api/v1/connectors/{service}/playlists/import",
-  "/api/v1/playlist-assignments/apply-bulk",
-  "/api/v1/playlists/{playlist_id}/links/{link_id}/sync",
-  "/api/v1/operation-runs/{run_id}/retry-failed",
-  "/api/v1/albums/enrich",
-  "/api/v1/artists/enrich",
 ]);
 
 /**

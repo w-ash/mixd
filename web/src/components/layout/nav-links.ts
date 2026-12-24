@@ -24,7 +24,7 @@ export const SETTINGS_LINKS: AppLink[] = [
   { to: "/settings/assistant", label: "Assistant", Icon: Sparkles },
   { to: "/settings/sync", label: "Sync", Icon: RefreshCw },
   { to: "/settings/tags", label: "Tags", Icon: Tag },
-  { to: "/settings/imports", label: "Import History", Icon: History },
+  { to: "/settings/activity", label: "Activity", Icon: History },
   ...(authEnabled
     ? [{ to: "/settings/account", label: "Account", Icon: CircleUser }]
     : []),

@@ -39,7 +39,8 @@ from src.application.use_cases.sync_likes import (
     GetSyncCheckpointStatusCommand,
     GetSyncCheckpointStatusUseCase,
 )
-from src.domain.entities.operation_run import OperationRun, OperationStatus
+from src.domain.entities.activity import ActivityEntry
+from src.domain.entities.operation_run import OperationStatus
 from src.domain.entities.shared import JsonDict, JsonValue
 
 _VIEWS = ("run_detail", "run_list", "sync_checkpoint")
@@ -72,9 +73,10 @@ def _project_issue(issue: JsonDict) -> JsonDict:
     }
 
 
-def _run_summary(run: OperationRun) -> JsonDict:
+def _run_summary(entry: ActivityEntry) -> JsonDict:
     """Compact activity-feed row — reusable for both list paging and feeds."""
-    return {
+    run, workflow = entry.run, entry.workflow
+    summary: JsonDict = {
         "run_id": str(run.id),
         "operation_type": run.operation_type,
         "status": run.status,
@@ -82,6 +84,13 @@ def _run_summary(run: OperationRun) -> JsonDict:
         "ended_at": iso(run.ended_at),
         "counts": run.counts,
     }
+    if workflow is not None:
+        summary["workflow"] = {
+            "workflow_id": str(workflow.workflow_id),
+            "name": user_text(workflow.name),
+            "run_number": workflow.run_number,
+        }
+    return summary
 
 
 async def _view_run_detail(
@@ -145,7 +154,7 @@ async def _view_run_list(
         lambda uow: ListOperationRunsUseCase().execute(command, uow),
         user_id=ctx.user_id,
     )
-    runs: list[JsonValue] = [_run_summary(r) for r in result.runs]
+    runs: list[JsonValue] = [_run_summary(entry) for entry in result.entries]
     return {"view": "run_list", "runs": runs, "next_cursor": result.next_cursor}
 
 
@@ -264,11 +273,13 @@ SPECS: list[dict[str, object]] = [
         "description": (
             "Call this to read the user's background-operation history and sync "
             "state. Pick a `view`: 'run_list' for a paginated activity feed of "
-            "recent operation runs (filter by operation_types/status, page with "
-            "cursor), 'run_detail' for one run's full status/counts/issues by "
-            "run_id, 'sync_checkpoint' for a service's likes/plays sync "
-            "checkpoint. Use it before answering questions about what ran, "
-            "whether an import finished, or when a service last synced."
+            "recent operation runs, workflow runs included (filter by "
+            "operation_types/status, page with cursor), 'run_detail' for one "
+            "run's full status/counts/issues by run_id (for a run that has a "
+            "`workflow`, use query_workflow_history instead), 'sync_checkpoint' "
+            "for a service's likes/plays sync checkpoint. Use it before "
+            "answering questions about what ran, whether an import finished, or "
+            "when a service last synced."
         ),
         "input_schema": QUERY_OPERATIONS_INPUT_SCHEMA,
         "dispatch": handle_query_operations,

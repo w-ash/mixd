@@ -41,7 +41,7 @@ describe("ImportQueueManifest", () => {
       entry({ filename: "f.json", position: 5 }),
     ]);
 
-    // Same labels the audit row wears in Import History — a file and the run it
+    // Same labels the audit row wears in Activity — a file and the run it
     // becomes must not disagree about what its status is called.
     expect(screen.getByLabelText("Complete")).toBeInTheDocument();
     expect(screen.getByLabelText("Completed with issues")).toBeInTheDocument();

@@ -12,7 +12,7 @@
  * ``run_id`` is the persistent ``OperationRun`` audit-log row id, present
  * when the route writes one via the seam-level recorder. The frontend
  * caches it alongside ``operation_id`` so the post-run toast can deep-
- * link to ``/settings/imports?run=<run_id>`` without a second round trip.
+ * link to ``/settings/activity?run=<run_id>`` without a second round trip.
  */
 export interface OperationStartedResponse {
   operation_id: string;

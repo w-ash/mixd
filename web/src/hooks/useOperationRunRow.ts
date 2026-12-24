@@ -5,7 +5,7 @@
  * row survives. When the stream is unresumable (bounded resume spent, or closed
  * with no terminal frame) this is what tells the UI how the run actually ended.
  *
- * Endpoint choice: the LIST endpoint (`GET /api/v1/operation-runs?type=all`),
+ * Endpoint choice: the LIST endpoint (`GET /api/v1/operation-runs`),
  * selected down to one `operation_id`. The per-run detail endpoint is keyed by
  * `run_id`, which not every caller holds (chat cards and dialogs only ever see
  * the `operation_id` SSE handle), and the workflow `snapshot` endpoint returns
@@ -33,7 +33,6 @@ export const RUN_ROW_POLL_INTERVAL_MS = 3_000;
 
 /** One page is plenty: the run we lost the stream to is among the newest. */
 const RUN_ROW_PARAMS: ListOperationRunsApiV1OperationRunsGetParams = {
-  type: "all",
   limit: 20,
 };
 

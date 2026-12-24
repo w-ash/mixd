@@ -32,7 +32,12 @@ import {
 } from "./playlists";
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
-import { PARTIAL_RUN_ID, queueStates, serviceMocks } from "./services";
+import {
+  PARTIAL_RUN_ID,
+  queueStates,
+  runningActivity,
+  serviceMocks,
+} from "./services";
 import {
   albumIdOf,
   LIBRARY,
@@ -763,16 +768,21 @@ export const SCENARIOS: Scenario[] = [
   }),
   { name: "settings-tags/tooltip", path: "/settings/tags", act: hoverRename },
   ...readStates(
-    "settings-imports",
-    "/settings/imports",
+    "settings-activity",
+    "/settings/activity",
     "GET /operation-runs",
     {
       "GET /operation-runs": json({ data: [], limit: 20, next_cursor: null }),
     },
   ),
   {
-    name: "settings-imports/run-open",
-    path: `/settings/imports?run=${PARTIAL_RUN_ID}`,
+    name: "settings-activity/run-open",
+    path: `/settings/activity?run=${PARTIAL_RUN_ID}`,
+  },
+  {
+    name: "settings-activity/running",
+    path: "/settings/activity",
+    mocks: runningActivity,
   },
 
   { name: "chat/empty", path: "/chat" },

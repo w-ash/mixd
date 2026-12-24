@@ -1,5 +1,5 @@
 /**
- * App-global "which imports/syncs are running right now" source.
+ * App-global "which long-running processes are running right now" source.
  *
  * Backed by the shared {@link useAdaptivePollingList}: one DB-backed query
  * (`GET /operation-runs?status=running`) is the single source of truth, shared
@@ -14,8 +14,7 @@ import {
 } from "#/api/generated/operation-runs/operation-runs";
 import { useAdaptivePollingList } from "#/hooks/useAdaptivePollingList";
 
-// `type: "all"` so syncs/applies count toward awareness, not just imports.
-const RUNNING_PARAMS = { status: "running", type: "all" } as const;
+const RUNNING_PARAMS = { status: "running" } as const;
 
 type OperationRunsResponse = Awaited<
   ReturnType<typeof listOperationRunsApiV1OperationRunsGet>
@@ -29,7 +28,7 @@ function operationsFromResponse(
 }
 
 /**
- * All of the user's in-flight import/sync operations. Pass `enabled: false`
+ * All of the user's in-flight processes, workflow runs included. Pass `enabled: false`
  * (e.g. while unauthenticated) to suspend polling.
  */
 export function useActiveOperations(enabled = true) {

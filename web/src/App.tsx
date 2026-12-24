@@ -63,10 +63,8 @@ const Account = lazy(() =>
 const Tags = lazy(() =>
   import("./pages/settings/Tags").then((m) => ({ default: m.Tags })),
 );
-const ImportHistoryPage = lazy(() =>
-  import("./pages/settings/ImportHistoryPage").then((m) => ({
-    default: m.ImportHistoryPage,
-  })),
+const Activity = lazy(() =>
+  import("./pages/settings/Activity").then((m) => ({ default: m.Activity })),
 );
 const Library = lazy(() =>
   import("./pages/Library").then((m) => ({ default: m.Library })),
@@ -207,10 +205,7 @@ export function App() {
                     />
                     <Route path="settings/sync" element={page(Sync)} />
                     <Route path="settings/tags" element={page(Tags)} />
-                    <Route
-                      path="settings/imports"
-                      element={page(ImportHistoryPage)}
-                    />
+                    <Route path="settings/activity" element={page(Activity)} />
                     <Route
                       path="settings/assistant"
                       element={page(Assistant)}

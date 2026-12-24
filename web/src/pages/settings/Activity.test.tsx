@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   OperationRunDetailSchema,
@@ -10,11 +10,17 @@ import { server } from "#/test/setup";
 import {
   renderWithProviders,
   screen,
+  userEvent,
   waitFor,
   within,
 } from "#/test/test-utils";
 
-import { ImportHistoryPage } from "./ImportHistoryPage";
+// The transport, not the hook: jsdom has no event stream to read.
+vi.mock("#/api/sse-client", () => ({ connectToSSE: vi.fn() }));
+
+import { connectToSSE } from "#/api/sse-client";
+
+import { Activity } from "./Activity";
 
 function makeSummary(
   overrides: Partial<OperationRunSummarySchema> = {},
@@ -52,12 +58,12 @@ function setupDetailMock(detail: OperationRunDetailSchema) {
   );
 }
 
-describe("ImportHistoryPage", () => {
+describe("Activity", () => {
   it("shows the empty state when there are no runs", async () => {
     setupListMock([]);
-    renderWithProviders(<ImportHistoryPage />);
+    renderWithProviders(<Activity />);
 
-    expect(await screen.findByText(/No imports yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No activity yet/i)).toBeInTheDocument();
   });
 
   it("lists each run with its operation label, status and issue count", async () => {
@@ -80,7 +86,7 @@ describe("ImportHistoryPage", () => {
         status: "error",
       }),
     ]);
-    renderWithProviders(<ImportHistoryPage />);
+    renderWithProviders(<Activity />);
 
     const rows = await screen.findAllByRole("button", { expanded: false });
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -133,8 +139,8 @@ describe("ImportHistoryPage", () => {
       initiated_by: "manual",
     });
 
-    const { container } = renderWithProviders(<ImportHistoryPage />, {
-      routerProps: { initialEntries: [`/settings/imports?run=${targetId}`] },
+    const { container } = renderWithProviders(<Activity />, {
+      routerProps: { initialEntries: [`/settings/activity?run=${targetId}`] },
     });
 
     await waitFor(() => {
@@ -167,7 +173,7 @@ describe("ImportHistoryPage", () => {
         initiated_by: "manual",
       }),
     ]);
-    renderWithProviders(<ImportHistoryPage />);
+    renderWithProviders(<Activity />);
 
     // Exactly one Assistant badge — the manual run does not get one.
     await screen.findByText("Spotify likes import");
@@ -191,8 +197,8 @@ describe("ImportHistoryPage", () => {
       initiated_by: "manual",
     });
 
-    const { container } = renderWithProviders(<ImportHistoryPage />, {
-      routerProps: { initialEntries: [`/settings/imports?run=${targetId}`] },
+    const { container } = renderWithProviders(<Activity />, {
+      routerProps: { initialEntries: [`/settings/activity?run=${targetId}`] },
     });
 
     // Expanded row fires the detail fetch and renders the issue payload. This
@@ -202,5 +208,139 @@ describe("ImportHistoryPage", () => {
       expect(screen.getByText(/no_match/)).toBeInTheDocument();
     });
     expect(container.textContent).toContain('"track_id"');
+  });
+
+  it("shows the live progress of a running operation, and settles its row", async () => {
+    const running = makeSummary({
+      operation_id: "op-1",
+      operation_type: "album_enrichment",
+      status: "running",
+      ended_at: null,
+    });
+    setupListMock([running]);
+    const finish = Promise.withResolvers<void>();
+    vi.mocked(connectToSSE).mockImplementation(async (url) => {
+      expect(url).toContain("/operations/op-1/progress");
+      return (async function* () {
+        yield {
+          event: "progress",
+          id: "evt_1",
+          data: JSON.stringify({
+            current: 120,
+            total: 500,
+            message: "Resolving releases",
+          }),
+        };
+        await finish.promise;
+        yield {
+          event: "complete",
+          id: "evt_2",
+          data: JSON.stringify({ counts: {}, touched: ["operation-runs"] }),
+        };
+      })();
+    });
+
+    renderWithProviders(<Activity />);
+
+    expect(await screen.findByText("Resolving releases")).toBeInTheDocument();
+    expect(screen.getByText("120/500")).toBeInTheDocument();
+
+    setupListMock([{ ...running, status: "complete" }]);
+    finish.resolve();
+
+    const row = screen.getByRole("button", { name: /Album enrichment/ });
+    expect(await within(row).findByText("Complete")).toBeInTheDocument();
+    expect(screen.queryByText("120/500")).not.toBeInTheDocument();
+  });
+
+  it("adds older runs below the ones on screen", async () => {
+    server.use(
+      http.get("*/api/v1/operation-runs", ({ request }) => {
+        const older = new URL(request.url).searchParams.get("cursor") === "c1";
+        return HttpResponse.json({
+          data: [
+            older
+              ? makeSummary({
+                  id: "00000000-0000-0000-0000-000000000002",
+                  operation_type: "import_spotify_likes",
+                })
+              : makeSummary(),
+          ],
+          limit: 20,
+          next_cursor: older ? null : "c1",
+        });
+      }),
+    );
+    renderWithProviders(<Activity />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+
+    expect(await screen.findByText("Spotify likes import")).toBeInTheDocument();
+    expect(screen.getByText("Last.fm history import")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Load more" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks the server for one type, from the URL and from the menu", async () => {
+    server.use(
+      http.get("*/api/v1/operation-runs", ({ request }) => {
+        const type = new URL(request.url).searchParams.get("type");
+        return HttpResponse.json({
+          data:
+            type === "likes"
+              ? [makeSummary({ operation_type: "import_spotify_likes" })]
+              : type === null
+                ? [makeSummary()]
+                : [],
+          limit: 20,
+          next_cursor: null,
+        });
+      }),
+    );
+    renderWithProviders(<Activity />, {
+      routerProps: { initialEntries: ["/settings/activity?type=enrichment"] },
+    });
+
+    expect(
+      await screen.findByText("No activity of this type"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Filter by type" }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Likes" }));
+    expect(await screen.findByText("Spotify likes import")).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Filter by type" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "All types" }),
+    );
+    expect(
+      await screen.findByText("Last.fm history import"),
+    ).toBeInTheDocument();
+  });
+
+  it("leads from a workflow run to the run's own page", async () => {
+    setupListMock([
+      makeSummary({
+        id: "run-9",
+        operation_type: "workflow_run",
+        workflow: {
+          workflow_id: "wf-1",
+          name: "Morning mix",
+          run_number: 9,
+        },
+      }),
+    ]);
+    renderWithProviders(<Activity />);
+
+    expect(
+      await screen.findByRole("link", { name: /Morning mix · Run #9/ }),
+    ).toHaveAttribute("href", "/workflows/wf-1/runs/run-9");
   });
 });

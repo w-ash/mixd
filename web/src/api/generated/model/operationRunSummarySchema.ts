@@ -8,6 +8,7 @@
 import type { JsonDict } from './jsonDict.ts';
 import type { OperationRunSummarySchemaStatus } from './operationRunSummarySchemaStatus.ts';
 import type { OperationRunSummarySchemaTouchedItem } from './operationRunSummarySchemaTouchedItem.ts';
+import type { WorkflowRunRefSchema } from './workflowRunRefSchema.ts';
 
 /**
  * List row: issue count only, so a 100-issue run doesn't bloat the page.
@@ -24,6 +25,7 @@ export interface OperationRunSummarySchema {
   initiated_by: string;
   trigger_detail?: string | null;
   issue_count: number;
+  workflow?: WorkflowRunRefSchema | null;
   /**
      * Cache tags for the poll-recovery path, when the SSE stream dropped.
      *

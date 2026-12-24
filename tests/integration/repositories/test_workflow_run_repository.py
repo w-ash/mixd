@@ -3,10 +3,11 @@
 Tests CRUD, pagination, cascade delete, node status updates, and batch latest-run queries.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 import pytest
+from sqlalchemy import update
 
 from src.config.constants import WorkflowConstants
 from src.domain.entities.workflow import (
@@ -17,6 +18,7 @@ from src.domain.entities.workflow import (
     WorkflowTaskDef,
 )
 from src.domain.exceptions import NotFoundError, WorkflowAlreadyRunningError
+from src.infrastructure.persistence.database.models import DBWorkflowRun
 from src.infrastructure.persistence.repositories.workflow.core import WorkflowRepository
 from src.infrastructure.persistence.repositories.workflow.runs import (
     WorkflowRunRepository,
@@ -840,3 +842,69 @@ class TestActiveRunsForUser:
 
         assert runs == []
         assert total == 0
+
+
+class TestActivityForUser:
+    """list_activity_for_user — every run, in the activity list's own words."""
+
+    NOON = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+
+    async def _run(self, db_session, status: str, hour: int, **fields) -> UUID:
+        """Persist a run of a new workflow, created ``hour`` hours after noon."""
+        workflow = await _create_workflow(db_session)
+        created = await WorkflowRunRepository(db_session).create_run(
+            _make_run(workflow.id, status=status)
+        )
+        await db_session.execute(
+            update(DBWorkflowRun)
+            .where(DBWorkflowRun.id == created.id)
+            .values(created_at=self.NOON + timedelta(hours=hour), **fields)
+        )
+        return created.id
+
+    async def test_pages_newest_first_without_overlap(self, db_session) -> None:
+        repo = WorkflowRunRepository(db_session)
+        old = await self._run(db_session, "completed", 0)
+        # A pending run has no start time of its own and still has its place.
+        new = await self._run(db_session, "pending", 2)
+        middle = await self._run(db_session, "completed", 1)
+
+        page, key = await repo.list_activity_for_user(user_id=TEST_USER_ID, limit=2)
+        assert [e.run.id for e in page] == [new, middle]
+        assert key == (self.NOON + timedelta(hours=1), middle)
+
+        rest, end = await repo.list_activity_for_user(
+            user_id=TEST_USER_ID, limit=2, after_started_at=key[0], after_id=key[1]
+        )
+        assert [e.run.id for e in rest] == [old]
+        assert end is None
+
+    async def test_status_filter_covers_both_words_for_it(self, db_session) -> None:
+        repo = WorkflowRunRepository(db_session)
+        pending = await self._run(db_session, "pending", 0)
+        running = await self._run(db_session, "running", 1)
+        failed = await self._run(db_session, "failed", 2, error_message="No tracks")
+        crashed = await self._run(db_session, "crashed", 3)
+
+        live, _ = await repo.list_activity_for_user(
+            user_id=TEST_USER_ID, limit=9, status="running"
+        )
+        assert [e.run.id for e in live] == [running, pending]
+
+        errors, _ = await repo.list_activity_for_user(
+            user_id=TEST_USER_ID, limit=9, status="error"
+        )
+        assert [(e.run.id, e.run.issues) for e in errors] == [
+            (crashed, []),
+            (failed, [{"message": "No tracks"}]),
+        ]
+
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_scoped_to_user(self, db_session) -> None:
+        await self._run(db_session, "completed", 0)
+
+        entries, _ = await WorkflowRunRepository(db_session).list_activity_for_user(
+            user_id="someone-else", limit=9
+        )
+
+        assert entries == []

@@ -15,6 +15,7 @@ import pytest
 from src.application.chat.dispatchers import operations
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases.list_operation_runs import ListOperationRunsResult
+from src.domain.entities.activity import ActivityEntry
 from src.domain.entities.operations import SyncCheckpointStatus
 from src.domain.exceptions import ToolExecutionError
 from tests.fixtures import make_operation_run
@@ -46,7 +47,9 @@ class TestRunListView:
         )
         _patch(
             monkeypatch,
-            ListOperationRunsResult(runs=[run], next_cursor="next-page"),
+            ListOperationRunsResult(
+                entries=[ActivityEntry(run)], next_cursor="next-page"
+            ),
         )
 
         result = await operations.handle_query_operations({}, _CTX)

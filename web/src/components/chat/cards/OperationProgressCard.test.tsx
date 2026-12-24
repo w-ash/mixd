@@ -82,13 +82,13 @@ describe("OperationProgressCard", () => {
     expect(screen.getByText("Complete")).toBeInTheDocument();
   });
 
-  it("deep-links Open run to the import-history row when a run_id exists", () => {
+  it("deep-links Open run to the activity row when a run_id exists", () => {
     mockProgress(makeProgress());
     renderWithProviders(<OperationProgressCard result={RESULT} />);
 
     expect(screen.getByRole("link", { name: /open run/i })).toHaveAttribute(
       "href",
-      "/settings/imports?run=run-456",
+      "/settings/activity?run=run-456",
     );
   });
 

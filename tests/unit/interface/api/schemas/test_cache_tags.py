@@ -8,12 +8,13 @@ silent on an unknown type.
 """
 
 import ast
+from collections import Counter
 from pathlib import Path
 from typing import get_args
 
+from src.application.use_cases._shared.operation_groups import OPERATION_GROUPS
 from src.application.use_cases._shared.sync_targets import SYNC_TARGETS, SyncTarget
 import src.interface.api as api_pkg
-from src.interface.api.routes.operation_runs import _IMPORT_LIKE_TYPES
 from src.interface.api.schemas.cache_tags import (
     OPERATION_TOUCHES,
     CacheTag,
@@ -158,16 +159,13 @@ def test_sync_target_literal_matches_the_registry() -> None:
     assert set(get_args(SyncTarget)) == set(SYNC_TARGETS)
 
 
-def test_import_history_filter_is_a_subset_of_the_tag_table() -> None:
-    """Import History's default filter cannot name an operation nothing tags.
+def test_every_listed_operation_is_in_one_activity_group() -> None:
+    """A type in no group vanishes from every filtered activity list.
 
-    ``_IMPORT_LIKE_TYPES`` is maintained by hand next to the route. Without this,
-    a new import route can be correctly tagged yet still vanish from the UI.
+    A preview is the one tagged operation that leaves no record to list.
     """
-    unknown = set(_IMPORT_LIKE_TYPES) - OPERATION_TOUCHES.keys()
-    assert not unknown, (
-        f"Import-history types absent from OPERATION_TOUCHES: {sorted(unknown)}"
-    )
+    grouped = Counter(t for types in OPERATION_GROUPS.values() for t in types)
+    assert grouped == Counter(OPERATION_TOUCHES.keys() - {"workflow_preview"})
 
 
 # Families the client uses but no server operation can emit: they are dirtied by

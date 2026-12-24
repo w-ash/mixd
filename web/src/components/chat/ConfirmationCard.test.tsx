@@ -159,7 +159,7 @@ describe("ConfirmationCard", () => {
 
   it.each([
     ["manage_playlist", "your playlists", "/playlists"],
-    ["import_data", "your import history", "/settings/imports"],
+    ["import_data", "your activity", "/settings/activity"],
     // A tool with no place of its own.
     ["merge_tracks", "your library", "/library"],
   ])("sends the user to where the effect of %s shows", (toolName, name, to) => {
