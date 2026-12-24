@@ -14,7 +14,7 @@ import { pluralize } from "#/lib/pluralize";
  * a moment: use `formatReleaseDate`.
  */
 export function formatDate(
-  dateStr: string | null | undefined,
+  dateStr: string | Date | null | undefined,
   options?: { timeZone?: string },
 ): string {
   if (!dateStr) return "\u2014";
@@ -24,6 +24,24 @@ export function formatDate(
     year: "numeric",
     timeZone: options?.timeZone,
   });
+}
+
+/** Format a month as "Jul 2014". The full year keeps it from reading as a day. */
+export function formatMonth(dateStr: string): string {
+  return new Date(dateStr).toLocaleDateString(undefined, {
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/**
+ * Format the days from `from` up to, but not including, `to`:
+ * "Jul 7, 2014 – Jul 13, 2014", or "Jul 7, 2014" for one day.
+ */
+export function formatDateSpan(from: string, to: string): string {
+  const first = formatDate(from);
+  const last = formatDate(new Date(new Date(to).getTime() - 1));
+  return first === last ? first : `${first} – ${last}`;
 }
 
 /**

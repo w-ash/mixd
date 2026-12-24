@@ -1,6 +1,6 @@
 import { fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "#/test/setup";
 import { renderWithProviders, screen, waitFor } from "#/test/test-utils";
@@ -44,6 +44,8 @@ function overridePlays(events: unknown[]) {
     ),
   );
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("PlaysHistoryView", () => {
   it("groups the feed under day headers", async () => {
@@ -139,6 +141,7 @@ describe("PlaysHistoryView", () => {
   });
 
   it("a bar click narrows the feed to that bin, both bounds applied", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
     const requests: string[] = [];
     server.use(
       http.get("*/api/v1/plays", ({ request }) => {
@@ -151,8 +154,8 @@ describe("PlaysHistoryView", () => {
       http.get("*/api/v1/plays/histogram", () =>
         HttpResponse.json(
           {
-            bins: [{ bucket_start: "2026-08-02T00:00:00Z", count: 3 }],
-            bucket: "day",
+            bins: [{ bucket_start: "2014-07-01T00:00:00", count: 3 }],
+            bucket: "month",
           },
           { status: 200 },
         ),
@@ -172,11 +175,12 @@ describe("PlaysHistoryView", () => {
 
     await waitFor(() => {
       const last = new URL(requests[requests.length - 1]);
-      expect(last.searchParams.get("since")).toBe("2026-08-02T00:00:00.000Z");
-      expect(last.searchParams.get("until")).toBe("2026-08-03T00:00:00.000Z");
+      expect(last.searchParams.get("since")).toBe("2014-07-01T07:00:00.000Z");
+      expect(last.searchParams.get("until")).toBe("2014-08-01T07:00:00.000Z");
     });
     expect(
       screen.getByRole("button", { name: "Clear date range" }),
     ).toBeVisible();
+    expect(screen.getByText("Jul 1, 2014 – Jul 31, 2014")).toBeVisible();
   });
 });

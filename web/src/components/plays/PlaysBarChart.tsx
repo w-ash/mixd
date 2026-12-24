@@ -8,6 +8,8 @@ import {
 } from "recharts";
 import type { HistogramBinSchema } from "#/api/generated/model";
 import type { PlayHistogramResponseBucket } from "#/api/generated/model/playHistogramResponseBucket";
+import { formatDateSpan, formatMonth } from "#/lib/format";
+import { bucketRange } from "#/lib/play-feed";
 import { pluralize } from "#/lib/pluralize";
 
 interface PlaysBarChartProps {
@@ -19,15 +21,25 @@ interface PlaysBarChartProps {
   width?: number;
 }
 
-function formatBinLabel(
-  iso: string,
+function formatBinTick(
+  binStart: string,
   bucket: PlayHistogramResponseBucket,
 ): string {
-  const d = new Date(iso);
-  if (bucket === "month") {
-    return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
-  }
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (bucket === "month") return formatMonth(binStart);
+  return new Date(binStart).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** Name the whole period of a bin: its month, its first and last day, or its day. */
+function formatBinPeriod(
+  binStart: string,
+  bucket: PlayHistogramResponseBucket,
+): string {
+  if (bucket === "month") return formatMonth(binStart);
+  const { from, to } = bucketRange(binStart, bucket);
+  return formatDateSpan(from, to);
 }
 
 interface TooltipEntry {
@@ -48,7 +60,7 @@ function ChartTooltip({
   return (
     <div className="rounded-md border border-border bg-surface-elevated px-3 py-2 shadow-md">
       <p className="font-display text-xs text-text-muted">
-        {formatBinLabel(bin.bucket_start, bucket)}
+        {formatBinPeriod(bin.bucket_start, bucket)}
       </p>
       <p className="font-mono text-sm tabular-nums text-text">
         {pluralize(bin.count, "play")}
@@ -79,7 +91,7 @@ export function PlaysBarChart({
     >
       <XAxis
         dataKey="bucket_start"
-        tickFormatter={(v: string) => formatBinLabel(v, bucket)}
+        tickFormatter={(v: string) => formatBinTick(v, bucket)}
         interval="preserveStartEnd"
         minTickGap={48}
         tickLine={false}

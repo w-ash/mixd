@@ -14,7 +14,7 @@ import { EmptyState } from "#/components/shared/EmptyState";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { useFilterState } from "#/hooks/useFilterState";
-import { browserTimezone, formatDate } from "#/lib/format";
+import { browserTimezone, formatDateSpan } from "#/lib/format";
 import { bucketRange, groupPlaysByDay } from "#/lib/play-feed";
 
 const PAGE_SIZE = 100;
@@ -117,7 +117,7 @@ export function PlaysHistoryView({
       {from && to && (
         <div className="flex items-center gap-2 text-xs">
           <DismissibleChip
-            label={`${formatDate(from)} – ${formatDate(to)}`}
+            label={formatDateSpan(from, to)}
             onRemove={clearRange}
             ariaRemoveLabel="Clear date range"
           />
