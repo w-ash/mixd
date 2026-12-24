@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { OperationRunSummarySchema } from "#/api/generated/model";
 import { createTestQueryClient } from "#/test/query-utils";
@@ -106,13 +106,33 @@ describe("useOperationRunRow", () => {
     expect(requests).toBe(2);
   });
 
-  it("fetches nothing while disabled", async () => {
+  it("asks again every three seconds until the run has ended", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let requests = 0;
+    mockRuns([row({ status: "running", ended_at: null })], () => {
+      requests += 1;
+    });
+    renderHook(() => useOperationRunRow("op-1", { enabled: true }), {
+      wrapper: wrapper(),
+    });
+    await waitFor(() => expect(requests).toBe(1));
+
+    await vi.advanceTimersByTimeAsync(3_100);
+
+    await waitFor(() => expect(requests).toBe(2));
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["while disabled", "op-1", false],
+    ["without an operation", null, true],
+  ])("fetches nothing %s", async (_name, operationId, enabled) => {
     let requests = 0;
     mockRuns([row()], () => {
       requests += 1;
     });
 
-    renderHook(() => useOperationRunRow("op-1", { enabled: false }), {
+    renderHook(() => useOperationRunRow(operationId, { enabled }), {
       wrapper: wrapper(),
     });
 
