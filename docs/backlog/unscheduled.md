@@ -64,6 +64,12 @@ The larger question — what "ownership of listening data" means architecturally
 
 - ~~**Continuous Personal Archive (exit rights made real)**~~ → Scheduled as **[v0.15.0: Data Sovereignty — Archive & Exit Rights](v0.15.x.md#v0150-data-sovereignty--archive--exit-rights)** (2026-07-02; renumbered 2026-07-16) — deliberately sequenced immediately before the v1.0.0 gate: exit rights ship before other people's data lives on hosted instances. Direction-neutral under PDR-001.
 
+- **Ignore plays that weren't yours** (L, needs investigation, added 2026-12-24) — A user whose account was signed in on a shared computer wants those plays out of their counts, so that "most played" is their own taste. In one library, a single computer made about a fifth of all plays and put artists at the top that the user hardly knows: the top artist fell from 440 plays to 6 without it.
+    - **Ways to ignore, to choose from**: a device; a date range; both together; one play, track or artist; days of nearly round-the-clock playback, as a suggestion only.
+    - **Direction**: an ignored play stays stored and stops counting, and the user can undo it. So it belongs where plays are projected (`domain/matching/play_projection.py`), not in the import: play counts, the library rule (`repositories/track/library.py`), artist and album totals, and workflows then follow.
+    - **What is known**: the Spotify history export states the device of each play, stored in `connector_plays.raw_metadata -> 'service_metadata' ->> 'platform'` (for example `OS X 10.9.5 [x86 4]`). Spotify's recent-plays API and Last.fm state none ([findings](play-import-convergence-findings.md)), so a device rule covers imported history only. The string changes with each system update, so one computer has several.
+    - **Open questions**: how to show devices so that a user recognizes one; whether a rule also applies to later imports; what happens to a play that Last.fm has too; songs known only from ignored plays leave the library, and the user should see how many before they confirm.
+
 ## Enrichment Sources
 
 - ~~**Discogs Enrichment Provider**~~ → Scheduled as [v0.13.1: Physical Media & Discogs](v0.13.x.md#v0131-physical-media--discogs)
