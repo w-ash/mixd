@@ -552,6 +552,20 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "artist-detail/not-looked-up",
+    path: ARTIST,
+    mocks: {
+      "GET /artists/{artist_id}": json({
+        ...ARTIST_DETAIL,
+        mbid: null,
+        kind: null,
+        related: [],
+        connector_mappings: ARTIST_DETAIL.connector_mappings?.slice(0, 1),
+        details_pending: true,
+      }),
+    },
+  },
+  {
     name: "artist-detail/no-albums",
     path: ARTIST,
     mocks: { "GET /albums": paged([]) },

@@ -21,6 +21,8 @@ For a **deterministic full-state inventory** — every state of a page (loading/
 5. **`browser_evaluate`** — `window.getComputedStyle(el).padding` etc. when neither tree nor pixels resolve the question (e.g., a Tailwind class you suspect didn't apply).
 6. Full-page screenshots only when a layout problem affects the whole composition. Last resort.
 
+Look at both themes when color or contrast changes. When you look at only one, look at **dark**: it is the default that people see.
+
 ## Tool selection cheat sheet
 
 | Question | Tool | Why |
