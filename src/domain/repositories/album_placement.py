@@ -48,8 +48,10 @@ class AlbumPlacementRepositoryProtocol(Protocol):
     ) -> Awaitable[list[UnplacedTrack]]:
         """The tracks on no album that a service puts on one of its albums.
 
-        One entry for each track, from its best primary mapping, with those of
-        one service album together. MusicBrainz does not count: a match stores
+        One entry for each track, with those of one service album together. Of
+        the track's live mappings that name an album, a primary one decides,
+        then one whose album has the track's own album name, then the most
+        confident, then the oldest. MusicBrainz does not count: a match stores
         one of the releases that a recording is on, which can be a compilation.
         """
         ...

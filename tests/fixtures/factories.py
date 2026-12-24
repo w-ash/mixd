@@ -14,7 +14,10 @@ Usage::
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
+import json
+from pathlib import Path
 from uuid import UUID, uuid7
 
 import attrs
@@ -728,3 +731,44 @@ async def discover_one(provider, probe_track, artist_name, track_name, uow, *, u
         user_id=user_id,
     )
     return outcomes[0]
+
+
+# ---------------------------------------------------------------------------
+# Spotify export files
+# ---------------------------------------------------------------------------
+
+
+def write_spotify_export(
+    file_path: Path,
+    *,
+    track_id: str = "2374M0fQpWi3dLnB54qaLX",
+    title: str = "Achilles Last Stand",
+    artist: str = "Led Zeppelin",
+    album: str = "Presence",
+    ms_played: int = 214_000,
+    played_at: Sequence[str] = ("2024-04-02T19:21:07Z", "2024-04-03T19:21:07Z"),
+) -> Path:
+    """Write a minimal but real Spotify GDPR export: full plays of one track."""
+    _ = file_path.write_text(
+        json.dumps([
+            {
+                "ts": ts,
+                "spotify_track_uri": f"spotify:track:{track_id}",
+                "master_metadata_track_name": title,
+                "master_metadata_album_artist_name": artist,
+                "master_metadata_album_album_name": album,
+                "ms_played": ms_played,
+                "platform": "ios",
+                "conn_country": "GB",
+                "reason_start": "trackdone",
+                "reason_end": "trackdone",
+                "shuffle": False,
+                "skipped": False,
+                "offline": False,
+                "incognito_mode": False,
+            }
+            for ts in played_at
+        ]),
+        encoding="utf-8",
+    )
+    return file_path

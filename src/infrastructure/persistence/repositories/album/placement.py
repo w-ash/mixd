@@ -6,6 +6,7 @@ repository writes connector albums through this package.
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import starmap
 from typing import Final, cast
 from uuid import UUID
 
@@ -99,8 +100,9 @@ class AlbumPlacementRepository:
         self, *, user_id: str, track_ids: Sequence[UUID] | None = None
     ) -> int:
         """Link the stored payloads of unplaced tracks to the album they name."""
-        # The table is global, so the rows are locked in the order that every
-        # other batch takes them.
+        # Only the rows that the statements below can link, because this locks
+        # them. The table is global, so in the order that every other batch takes.
+        stored = DBConnectorTrack.raw_metadata
         unlinked = (
             await self.session.scalars(
                 select(DBConnectorTrack.id)
@@ -114,10 +116,19 @@ class AlbumPlacementRepository:
                     DBTrackMapping.user_id == user_id,
                     live_only(DBTrackMapping),
                     DBConnectorTrack.connector_album_id.is_(None),
-                    func.jsonb_exists_any(
-                        DBConnectorTrack.raw_metadata,
-                        sa_cast(["album", "album_id"], ARRAY(Text())),
-                    ),
+                    func.nullif(
+                        func.coalesce(
+                            func.jsonb_extract_path_text(stored, "album", "id"),
+                            func.jsonb_extract_path_text(stored, "album_id"),
+                        ),
+                        "",
+                    ).is_not(None),
+                    # The dump of a relinked track describes another id.
+                    func.coalesce(
+                        func.jsonb_extract_path_text(stored, "id"),
+                        DBConnectorTrack.connector_track_identifier,
+                    )
+                    == DBConnectorTrack.connector_track_identifier,
                 )
                 .order_by(
                     DBConnectorTrack.connector_name,
@@ -140,33 +151,36 @@ class AlbumPlacementRepository:
     ) -> list[UnplacedTrack]:
         """The tracks on no album that a service puts on one of its albums."""
         rows = await self.session.execute(
-            select(DBConnectorTrack.id, DBConnectorTrack.connector_album_id)
+            select(DBConnectorTrack.id, DBConnectorAlbum.id)
             .join(
                 DBTrackMapping,
                 DBTrackMapping.connector_track_id == DBConnectorTrack.id,
             )
             .join(DBTrack, DBTrack.id == DBTrackMapping.track_id)
+            .join(
+                DBConnectorAlbum,
+                DBConnectorAlbum.id == DBConnectorTrack.connector_album_id,
+            )
             .where(
                 _unplaced(user_id, track_ids),
                 DBTrackMapping.user_id == user_id,
-                DBTrackMapping.is_primary.is_(True),
                 live_only(DBTrackMapping),
                 DBTrackMapping.connector_name != _MUSICBRAINZ,
-                DBConnectorTrack.connector_album_id.is_not(None),
             )
             .ext(distinct_on(DBTrackMapping.track_id))
             .order_by(
                 DBTrackMapping.track_id,
+                DBTrackMapping.is_primary.desc(),
+                # NULL for each of its records when the track names no album.
+                (
+                    func.lower(DBConnectorAlbum.title) == func.lower(DBTrack.album)
+                ).desc(),
                 DBTrackMapping.confidence.desc(),
                 DBTrackMapping.id,
             )
         )
         return sorted(
-            (
-                UnplacedTrack(connector_track_id, connector_album_id)
-                for connector_track_id, connector_album_id in rows
-                if connector_album_id is not None
-            ),
+            starmap(UnplacedTrack, rows),
             key=lambda track: (track.connector_album_id, track.connector_track_id),
         )
 

@@ -211,8 +211,9 @@ class ConnectorPlaylistProcessingService:
     ) -> dict[str, Track]:
         """Resolve unique tracks to domain tracks, ingesting any that are new.
 
-        Bulk-looks up existing tracks, then ingests only the truly-new ones
-        through ``TrackResolutionService.ingest_isolating``, which owns the
+        Bulk-looks up existing tracks, then ingests the new ones, and those on
+        no album, because the payload can name it. That goes through
+        ``TrackResolutionService.ingest_isolating``, which owns the
         savepoint-per-attempt discipline a continue-on-error loop needs and
         the contention-fails-the-run rule. Returns the connector-track-id →
         domain ``Track`` map.
@@ -231,7 +232,7 @@ class ConnectorPlaylistProcessingService:
 
         # Separate existing vs new tracks
         track_id_to_domain_track: dict[str, Track] = {}
-        new_connector_tracks: list[ConnectorTrack] = []
+        to_ingest: list[ConnectorTrack] = []
 
         for connector_track in unique_connector_tracks:
             lookup_key = (connector_name, connector_track.connector_track_identifier)
@@ -240,15 +241,15 @@ class ConnectorPlaylistProcessingService:
                 track_id_to_domain_track[connector_track.connector_track_identifier] = (
                     domain_track
                 )
-            else:
-                new_connector_tracks.append(connector_track)
+            if domain_track is None or domain_track.album_id is None:
+                to_ingest.append(connector_track)
 
-        # Ingest only truly new tracks; a payload that fails even alone is
-        # left out, and its playlist positions are recorded UNRESOLVED.
-        if new_connector_tracks:
-            logger.info(f"Creating {len(new_connector_tracks)} new tracks in database")
+        # A new track whose payload fails even alone is left out, and its
+        # playlist positions are recorded UNRESOLVED.
+        if to_ingest:
+            logger.info(f"Ingesting {len(to_ingest)} tracks")
             ingested, _failed = await self.resolution.ingest_isolating(
-                connector_name, new_connector_tracks, uow, user_id=user_id
+                connector_name, to_ingest, uow, user_id=user_id
             )
             for track in ingested:
                 connector_track_id = track.connector_track_identifiers.get(
@@ -260,7 +261,7 @@ class ConnectorPlaylistProcessingService:
         logger.info(
             f"Track processing complete: {len(track_id_to_domain_track)} unique tracks resolved",
             existing=len(existing_tracks_map),
-            created=len(new_connector_tracks),
+            ingested=len(to_ingest),
         )
 
         return track_id_to_domain_track

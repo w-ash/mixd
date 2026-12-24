@@ -9,12 +9,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.runner import execute_use_case
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.persistence.database.models import (
+    DBAlbum,
     DBConnectorPlaylist,
     DBConnectorTrack,
     DBTrack,
@@ -140,3 +141,15 @@ async def commit_mapped_track(
             await uow.commit()
 
     await execute_use_case(_save, user_id=user_id)
+
+
+async def read_album_placements(
+    session: AsyncSession, user_id: str = TEST_USER_ID
+) -> dict[str, str | None]:
+    """The title of each of the user's tracks, and of the album it is on."""
+    rows = await session.execute(
+        select(DBTrack.title, DBAlbum.title)
+        .outerjoin(DBAlbum, DBAlbum.id == DBTrack.album_id)
+        .where(DBTrack.user_id == user_id)
+    )
+    return dict(rows.all())

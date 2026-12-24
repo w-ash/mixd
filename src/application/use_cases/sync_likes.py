@@ -15,6 +15,7 @@ from attrs import Factory, define
 
 from src.application.connector_protocols import LoveTrackConnector
 from src.application.services.track_resolution import TrackResolutionService
+from src.application.use_cases._shared.album_placement import place_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import (
     resolve_liked_track_connector,
@@ -267,6 +268,7 @@ class ImportLikesUseCase:
             # 2. Partition into existing vs new
             new_tracks: list[ConnectorTrack] = []
             existing_ids: list[UUID] = []
+            on_no_album: list[ConnectorTrack] = []
             # Map connector_track_identifier → ConnectorTrack for liked_at extraction
             ct_by_id: dict[str, ConnectorTrack] = {
                 ct.connector_track_identifier: ct for ct in tracks
@@ -277,6 +279,8 @@ class ImportLikesUseCase:
                 existing_track = existing_map.get(key)
                 if existing_track and existing_track.id:
                     existing_ids.append(existing_track.id)
+                    if existing_track.album_id is None:
+                        on_no_album.append(ct)
                 else:
                     new_tracks.append(ct)
 
@@ -309,6 +313,12 @@ class ImportLikesUseCase:
                     if track.id:
                         needs_likes.append(track.id)
                         new_in_batch += 1
+
+            # The payload can name the album that the stored record does not.
+            if on_no_album:
+                _ = await self.resolution.ingest_isolating(
+                    service, on_no_album, uow, user_id=command.user_id, describe="likes"
+                )
 
             # 5. Build track_id → liked_at mapping from ConnectorTrack metadata
             liked_at_map: dict[UUID, datetime | None] = {}
@@ -411,6 +421,7 @@ class ImportLikesUseCase:
         )
 
         await uow.commit()  # commit checkpoint before "complete" SSE fires
+        await place_after_import(uow, user_id=command.user_id)
         result = OperationResult(operation_name=f"{display_name} Likes Import")
         total = imported + already_synced
 

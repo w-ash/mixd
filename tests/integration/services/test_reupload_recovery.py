@@ -22,8 +22,6 @@ true from its call site:
 Drop either one and stranded rows can never be healed by a re-upload.
 """
 
-import json
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -42,42 +40,12 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID, make_track
-
-_TRACK_URI = "spotify:track:2374M0fQpWi3dLnB54qaLX"
-_MS = 214_000
+from tests.fixtures.factories import write_spotify_export
 
 # Two listens of the same track a day apart: enough for the projection to build
 # two distinct canonical plays, so a re-upload that silently re-resolved only
 # one of them would show up as a count.
 _EXPORT_TIMESTAMPS = ("2024-04-02T19:21:07Z", "2024-04-03T19:21:07Z")
-
-
-def _write_export(tmp_path: Path) -> Path:
-    """A minimal but real Spotify GDPR export file."""
-    file_path = tmp_path / "Streaming_History_Audio_2024.json"
-    _ = file_path.write_text(
-        json.dumps([
-            {
-                "ts": ts,
-                "spotify_track_uri": _TRACK_URI,
-                "master_metadata_track_name": "Achilles Last Stand",
-                "master_metadata_album_artist_name": "Led Zeppelin",
-                "master_metadata_album_album_name": "Presence",
-                "ms_played": _MS,
-                "platform": "ios",
-                "conn_country": "GB",
-                "reason_start": "trackdone",
-                "reason_end": "trackdone",
-                "shuffle": False,
-                "skipped": False,
-                "offline": False,
-                "incognito_mode": False,
-            }
-            for ts in _EXPORT_TIMESTAMPS
-        ]),
-        encoding="utf-8",
-    )
-    return file_path
 
 
 class _FixedTrackResolver:
@@ -164,7 +132,9 @@ class TestReuploadRecovery:
                 connector_track_identifiers={},
             )
         )
-        file_path = _write_export(tmp_path)
+        file_path = write_spotify_export(
+            tmp_path / "Streaming_History_Audio_2024.json", played_at=_EXPORT_TIMESTAMPS
+        )
 
         _ = await SpotifyPlayImporter().import_plays(
             uow,

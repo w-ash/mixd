@@ -1,8 +1,8 @@
 """Put stored tracks on albums, through the code that an import runs.
 
-An import skips a track that the library already has, so a track can be on no
-album although its service record names one: a release before albums wrote it,
-or the user unlinked a record. These functions hand the stored payloads to
+An import skips a track that the library already has, and it can map one to a
+record that names no album. So a track can be on no album although one of its
+service records names one. These functions hand the stored payloads to
 ``uow.mint_canonicals()``, which decides as it does for a new payload. What is
 left can only name an album, and goes on the one album that has the name.
 """
@@ -28,6 +28,21 @@ logger = get_logger(__name__)
 _BATCH_TRACKS: Final = 500
 
 
+async def place_after_import(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
+    """Leave no track of the user off an album that one of its services names.
+
+    The last step of an import, which has committed its own work. A failure here
+    is logged and does not change the import's result: the next import tries
+    again.
+    """
+    try:
+        _ = await place_library_tracks(uow, user_id=user_id)
+        _ = await place_library_tracks_by_name(uow, user_id=user_id)
+    except Exception:
+        logger.exception("Tracks not placed on albums after an import")
+        await uow.rollback()
+
+
 async def place_library_tracks(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
     """Place every track of the user that is on no album, and count them.
 
@@ -47,7 +62,8 @@ async def place_library_tracks_by_name(uow: UnitOfWorkProtocol, *, user_id: str)
     """Place the user's tracks that only name an album, and count them.
 
     A name leads only to an album that a service calls one, so this comes after
-    a run has asked. Commits each batch, as :func:`place_library_tracks` does.
+    the import or the run that can have learned of one. Commits each batch, as
+    :func:`place_library_tracks` does.
     """
     run = partial(_commit_unless_contended, uow, user_id=user_id)
     placed = 0

@@ -67,6 +67,13 @@ def ingest():
         yield fake
 
 
+@pytest.fixture(autouse=True)
+def placement():
+    """The album step has commits of its own, which are not a page's."""
+    with patch("src.application.use_cases.sync_likes.place_after_import") as fake:
+        yield fake
+
+
 class TestImportLikesIncrementalCommit:
     """Verify commit_batch() is called per batch and checkpoints advance."""
 

@@ -222,6 +222,24 @@ class TestImportTracksUseCase:
         assert result.service == "apple"
         assert runner.call_args.kwargs["params"] == AppleRecentImportParams(force=False)
 
+    async def test_a_failed_album_step_does_not_fail_the_import(self):
+        """The plays are committed first, and only the album step is undone."""
+        uow = _uow()
+        uow.get_album_placement_repository().list_unplaced_tracks.side_effect = (
+            RuntimeError("no albums today")
+        )
+        cmd = ImportTracksCommand(user_id="test-user", service="lastfm", mode="recent")
+        imported = OperationResult(operation_name="test")
+
+        with self._patched_two_phase(imported):
+            result = await ImportTracksUseCase().execute(cmd, uow)
+
+        assert result.operation_result is imported
+        assert not imported.is_failure
+        steps = [name for name, _, _ in uow.mock_calls]
+        assert steps.index("commit_batch") < steps.index("savepoint")
+        uow.rollback.assert_awaited_once_with()
+
     async def test_unconfirmed_full_history_is_cancelled(self):
         """An unconfirmed full history import never reaches the runner."""
         uow = _uow()

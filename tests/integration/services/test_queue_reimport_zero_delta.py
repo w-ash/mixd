@@ -18,7 +18,6 @@ relying on savepoint rollback.
 """
 
 import asyncio
-import json
 from pathlib import Path
 import time
 
@@ -35,39 +34,15 @@ from src.interface.api.services import import_queue
 from src.interface.api.services.background import _background_tasks
 from src.interface.api.services.import_queue import QueueEntry, start_queue
 from tests.fixtures.db_seeds import commit_mapped_track
+from tests.fixtures.factories import write_spotify_export
 from tests.fixtures.tenants import TEST_USER_ID
 
 _SPOTIFY_ID = "2374M0fQpWi3dLnB54qaLX"
-_TRACK_URI = f"spotify:track:{_SPOTIFY_ID}"
-_EXPORT_TIMESTAMPS = ("2024-04-02T19:21:07Z", "2024-04-03T19:21:07Z")
 
 
-def _write_export(directory: Path, name: str) -> Path:
-    """A minimal but real Spotify GDPR export file (two listens, a day apart)."""
-    file_path = directory / name
-    _ = file_path.write_text(
-        json.dumps([
-            {
-                "ts": ts,
-                "spotify_track_uri": _TRACK_URI,
-                "master_metadata_track_name": "Achilles Last Stand",
-                "master_metadata_album_artist_name": "Led Zeppelin",
-                "master_metadata_album_album_name": "Presence",
-                "ms_played": 214_000,
-                "platform": "ios",
-                "conn_country": "GB",
-                "reason_start": "trackdone",
-                "reason_end": "trackdone",
-                "shuffle": False,
-                "skipped": False,
-                "offline": False,
-                "incognito_mode": False,
-            }
-            for ts in _EXPORT_TIMESTAMPS
-        ]),
-        encoding="utf-8",
-    )
-    return file_path
+def _write_export(directory: Path) -> Path:
+    """Two listens to the mapped track, a day apart."""
+    return write_spotify_export(directory / "000.json", track_id=_SPOTIFY_ID)
 
 
 async def _drain_queue_pass(user_id: str, tmpdir: Path, export: Path) -> None:
@@ -138,9 +113,7 @@ class TestQueueReimportZeroDelta:
         await commit_mapped_track(user_id, "spotify", _SPOTIFY_ID, duration_ms=214_000)
         first_dir = tmp_path / "pass-1"
         first_dir.mkdir()
-        await _drain_queue_pass(
-            user_id, first_dir, _write_export(first_dir, "000.json")
-        )
+        await _drain_queue_pass(user_id, first_dir, _write_export(first_dir))
 
         ledger_first, plays_first, sources_first = await _state(db_session, user_id)
         assert ledger_first == 2
@@ -149,9 +122,7 @@ class TestQueueReimportZeroDelta:
         # The user re-queues the same export file, uncertain what landed.
         second_dir = tmp_path / "pass-2"
         second_dir.mkdir()
-        await _drain_queue_pass(
-            user_id, second_dir, _write_export(second_dir, "000.json")
-        )
+        await _drain_queue_pass(user_id, second_dir, _write_export(second_dir))
 
         ledger_second, plays_second, sources_second = await _state(db_session, user_id)
         assert ledger_second == ledger_first

@@ -29,10 +29,10 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorAlbum,
     DBConnectorTrack,
     DBResolutionEvent,
-    DBTrack,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID, make_connector_track, make_spotify_track
+from tests.fixtures.db_seeds import read_album_placements
 from tests.fixtures.tenants import acting_as
 
 
@@ -68,16 +68,6 @@ async def _ingest(session, user_id: str, *payloads: ConnectorTrack) -> list[UUID
     return [track.id for track in tracks]
 
 
-async def _placements(session, user_id: str) -> dict[str, str | None]:
-    """Track title to album title."""
-    rows = await session.execute(
-        select(DBTrack.title, DBAlbum.title)
-        .outerjoin(DBAlbum, DBAlbum.id == DBTrack.album_id)
-        .where(DBTrack.user_id == user_id)
-    )
-    return dict(rows.all())
-
-
 async def _counts(session, user_id: str) -> list[int]:
     """Albums, their mappings, and their accept events."""
     return [
@@ -108,7 +98,7 @@ class TestTrackIngest:
             _payload("Sun", al, "Swim (Deluxe Edition)"),
         )
 
-        assert await _placements(db_session, user_id) == {
+        assert await read_album_placements(db_session, user_id) == {
             "Odessa": "Swim",
             "Sun": "Swim",
         }
@@ -152,7 +142,7 @@ class TestTrackIngest:
 
         _ = await _ingest(db_session, user_id, _payload("Sun", al, "Swim"))
 
-        assert await _placements(db_session, user_id) == {
+        assert await read_album_placements(db_session, user_id) == {
             "Odessa": "Swim",
             "Sun": "Swim",
         }
@@ -171,7 +161,7 @@ class TestTrackIngest:
             ),
         )
 
-        assert set((await _placements(db_session, user_id)).values()) == {
+        assert set((await read_album_placements(db_session, user_id)).values()) == {
             "1989",
             "1989 (Taylor's Version)",
         }
@@ -179,7 +169,7 @@ class TestTrackIngest:
     async def test_a_payload_without_an_album_id_mints_none(self, db_session, user_id):
         _ = await _ingest(db_session, user_id, _payload("Odessa", None, "Swim"))
 
-        assert await _placements(db_session, user_id) == {"Odessa": None}
+        assert await read_album_placements(db_session, user_id) == {"Odessa": None}
 
     async def test_two_users_keep_albums_of_their_own(self, db_session, user_id):
         al = f"al-{uuid7()}"
@@ -215,7 +205,7 @@ class TestInwardResolver:
             [sp], get_unit_of_work(db_session), user_id=user_id
         )
 
-        assert await _placements(db_session, user_id) == {"Odessa": "Swim"}
+        assert await read_album_placements(db_session, user_id) == {"Odessa": "Swim"}
 
     async def test_a_chunk_written_one_by_one_mints_no_album_without_a_track(
         self, db_session, user_id
@@ -260,6 +250,6 @@ class TestInwardResolver:
         assert set(resolved) == {on_album, on_single}
         assert resolved[on_album].id == resolved[on_single].id
         # The resolver decides which id goes first. The track's album is the only one.
-        (placed,) = (await _placements(db_session, user_id)).values()
+        (placed,) = (await read_album_placements(db_session, user_id)).values()
         assert placed in {"Swim", "Odessa"}
         assert (await _counts(db_session, user_id))[:2] == [1, 1]
