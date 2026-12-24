@@ -28,8 +28,10 @@ export default defineConfig({
     },
   ],
   webServer: {
+    // The default suite's server has ended when this one starts, but CI's
+    // container keeps its dead process, which Vite's lock takes for a live one.
     command:
-      "VITE_NEON_AUTH_URL=http://localhost:9999/auth pnpm exec vite --port 5175",
+      "VITE_NEON_AUTH_URL=http://localhost:9999/auth pnpm exec vite --port 5175 --bypass-lock",
     url: "http://localhost:5175",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
