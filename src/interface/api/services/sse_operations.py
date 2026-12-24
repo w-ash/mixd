@@ -83,6 +83,8 @@ _active_operations: set[str] = set()
 # The one run of each interruptible type that a user has in progress. A second
 # start attaches to it: a page that was reloaded no longer knows of the run.
 _interruptible_runs: dict[tuple[str, str], OperationStartedResponse] = {}
+# Held from the look at that table to the entry in it: a start awaits in between.
+_interruptible_start = asyncio.Lock()
 
 # What a run killed by a server shutdown/restart records. Two strings because they
 # land in two places: the terse one in ``counts["error_message"]`` (and so in the
@@ -538,20 +540,23 @@ async def launch_sse_operation(
     """
     interruptible = operation_type in INTERRUPTIBLE_OPERATION_TYPES
     run_key = (user_id, operation_type)
-    if interruptible:
-        if running := _interruptible_runs.get(run_key):
-            return running
-        occupies_slot = False
-    operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
-        user_id=user_id,
-        operation_type=operation_type,
-        request_params=request_params,
-        initiated_by=initiated_by,
-        occupies_slot=occupies_slot,
-    )
-    started = OperationStartedResponse(operation_id=operation_id, run_id=str(run_id))
-    if interruptible:
-        _interruptible_runs[run_key] = started
+    async with _interruptible_start if interruptible else contextlib.nullcontext():
+        if interruptible:
+            if running := _interruptible_runs.get(run_key):
+                return running
+            occupies_slot = False
+        operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
+            user_id=user_id,
+            operation_type=operation_type,
+            request_params=request_params,
+            initiated_by=initiated_by,
+            occupies_slot=occupies_slot,
+        )
+        started = OperationStartedResponse(
+            operation_id=operation_id, run_id=str(run_id)
+        )
+        if interruptible:
+            _interruptible_runs[run_key] = started
 
     def _settle(status: OperationStatus, counts: JsonDict | None) -> None:
         if interruptible:

@@ -920,6 +920,7 @@ class TestLaunchSseOperationThreadsResult:
 
 
 async def _start_run(**_kwargs: object) -> UUID:
+    await asyncio.sleep(0)
     return uuid4()
 
 
@@ -950,8 +951,9 @@ class TestInterruptibleRuns:
                 new=lambda _name, factory: background.append(factory),
             ),
         ):
-            first = await _start("u1")
-            assert await _start("u1") == first
+            # Two clicks at once: the second comes while the first still starts.
+            first, second = await asyncio.gather(_start("u1"), _start("u1"))
+            assert second == first
             theirs = await _start("u2")
             assert theirs != first
             for run in background:

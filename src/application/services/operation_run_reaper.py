@@ -62,7 +62,7 @@ REAP_AGE_BOUND: Final = timedelta(hours=12)
 # this would mean the table itself is wrong, not that the batch is too small.
 REAP_MAX_BATCH: Final = 100
 
-# Terse form for ``counts["error_message"]`` (the Import History cell); the
+# Terse form for ``counts["error_message"]`` (the Activity cell); the
 # per-row issue carries the explanation and next step, mirroring the
 # CANCELLED_* two-string pattern in ``sse_operations``.
 PROCESS_DIED_ERROR_MESSAGE: Final = "process died before the run finished"
