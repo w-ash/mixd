@@ -8,7 +8,7 @@
 import type { LibraryTrackSchema } from './libraryTrackSchema.ts';
 
 /**
- * One library track at its position on the album.
+ * One track at its position on the album.
  *
  * Both numbers are null for a track whose services state no position.
  */

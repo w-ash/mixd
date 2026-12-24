@@ -108,12 +108,13 @@ def show_album(
         raise typer.Exit(1) from e
 
     album = result.album
+    tracks = "only-skipped track(s)" if result.skipped_track_ids else "track(s)"
     console.print(
         f"[bold cyan]{escape(album.title)}[/bold cyan]"
         f" — {escape(album.artists_display)}"
     )
     console.print(
-        f"[dim]{len(result.tracks)} track(s) · released {_released(album)}"
+        f"[dim]{len(result.tracks)} {tracks} · released {_released(album)}"
         f" · type {_type(album)}"
         + (f" · MBID {album.release_group_mbid}" if album.release_group_mbid else "")
         + "[/dim]"

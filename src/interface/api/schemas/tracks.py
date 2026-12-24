@@ -72,6 +72,8 @@ class LibraryTrackSchema(BaseModel):
     isrc: str | None = None
     connector_names: list[str]
     is_liked: bool
+    # Not in the library: no counted play, like, playlist, preference or tag.
+    only_skipped: bool
     preference: PreferenceState | None = None
     tags: list[str] = Field(default_factory=list)
     total_plays: int = 0
@@ -262,6 +264,8 @@ class TrackDetailSchema(BaseModel):
     like_status: dict[str, LikeStatusSchema]
     play_summary: PlaySummarySchema
     playlists: list[PlaylistBriefSchema]
+    # Not in the library: no counted play, like, playlist, preference or tag.
+    only_skipped: bool
     preference: PreferenceState | None = None
     tags: list[str] = Field(default_factory=list)
 
@@ -297,6 +301,7 @@ def to_library_track(
     track: Track,
     *,
     liked_track_ids: set[UUID],
+    skipped_track_ids: set[UUID],
     preference_map: dict[UUID, PreferenceState] | None = None,
     tag_map: dict[UUID, list[str]] | None = None,
 ) -> LibraryTrackSchema:
@@ -305,6 +310,7 @@ def to_library_track(
     Args:
         track: Domain Track entity.
         liked_track_ids: Set of track IDs liked on any service (from track_likes table).
+        skipped_track_ids: Set of track IDs outside the library.
         preference_map: Optional {track_id: state} for preference column.
         tag_map: Optional {track_id: [tag, ...]} for tag chips column.
     """
@@ -318,6 +324,7 @@ def to_library_track(
         isrc=track.isrc,
         connector_names=_get_connector_names(track),
         is_liked=track.id in liked_track_ids,
+        only_skipped=track.id in skipped_track_ids,
         preference=preference_map.get(track.id) if preference_map else None,
         tags=tag_map.get(track.id, []) if tag_map else [],
         total_plays=track.play_count,
@@ -379,6 +386,7 @@ def to_track_detail(result: TrackDetailsResult) -> TrackDetailSchema:
         },
         play_summary=_to_play_summary_schema(result.play_summary),
         playlists=[_to_playlist_brief_schema(p) for p in result.playlists],
+        only_skipped=result.only_skipped,
         preference=result.preference,
         tags=result.tags,
     )

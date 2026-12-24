@@ -1655,7 +1655,7 @@
           "tracks"
         ],
         "summary": "List Tracks",
-        "description": "List tracks with optional search, filters, sorting, and pagination.\n\nSupports both offset-based and cursor-based (keyset) pagination.\nWhen ``cursor`` is provided, it takes precedence over ``offset`` for\nO(1) page seeking regardless of depth.\n\n``tag`` values are validated + normalized at the query boundary via\n``TagString`` (invalid \u2192 422); ``ListTracksCommand`` re-normalizes so\nnon-web callers (CLI) match stored tags too.",
+        "description": "List the library's tracks, with search, filters, sorting and pagination.\n\nSupports both offset-based and cursor-based (keyset) pagination.\nWhen ``cursor`` is provided, it takes precedence over ``offset`` for\nO(1) page seeking regardless of depth.\n\n``tag`` values are validated + normalized at the query boundary via\n``TagString`` (invalid \u2192 422); ``ListTracksCommand`` re-normalizes so\nnon-web callers (CLI) match stored tags too.",
         "operationId": "list_tracks_api_v1_tracks_get",
         "parameters": [
           {
@@ -1892,6 +1892,17 @@
               "title": "Never Played"
             },
             "description": "Only tracks with zero plays"
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryScope",
+              "description": "The library's tracks (in), the only-skipped ones (skipped) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag.",
+              "default": "in"
+            },
+            "description": "The library's tracks (in), the only-skipped ones (skipped) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag."
           },
           {
             "name": "sort",
@@ -6307,7 +6318,7 @@
           "connector_mappings"
         ],
         "title": "AlbumDetailSchema",
-        "description": "Full album detail: the summary plus its ordered tracks and editions."
+        "description": "Full album detail: the summary plus its ordered tracks and editions.\n\nThe tracks are the library's, and ``track_count`` is how many. An album with\nnone of them lists its only-skipped tracks, each marked, and counts zero."
       },
       "AlbumSortBy": {
         "type": "string",
@@ -6456,7 +6467,7 @@
           "track"
         ],
         "title": "AlbumTrackSchema",
-        "description": "One library track at its position on the album.\n\nBoth numbers are null for a track whose services state no position."
+        "description": "One track at its position on the album.\n\nBoth numbers are null for a track whose services state no position."
       },
       "AlbumType": {
         "type": "string",
@@ -8620,6 +8631,14 @@
         "title": "LastRunSchema",
         "description": "Lightweight last-run summary for the workflow list page."
       },
+      "LibraryScope": {
+        "type": "string",
+        "enum": [
+          "in",
+          "skipped",
+          "all"
+        ]
+      },
       "LibraryTrackSchema": {
         "properties": {
           "id": {
@@ -8694,6 +8713,10 @@
             "type": "boolean",
             "title": "Is Liked"
           },
+          "only_skipped": {
+            "type": "boolean",
+            "title": "Only Skipped"
+          },
           "preference": {
             "anyOf": [
               {
@@ -8735,7 +8758,8 @@
           "title",
           "artists",
           "connector_names",
-          "is_liked"
+          "is_liked",
+          "only_skipped"
         ],
         "title": "LibraryTrackSchema",
         "description": "Track in library list views \u2014 lightweight with summary fields."
@@ -11675,6 +11699,10 @@
             "type": "array",
             "title": "Playlists"
           },
+          "only_skipped": {
+            "type": "boolean",
+            "title": "Only Skipped"
+          },
           "preference": {
             "anyOf": [
               {
@@ -11701,7 +11729,8 @@
           "connector_mappings",
           "like_status",
           "play_summary",
-          "playlists"
+          "playlists",
+          "only_skipped"
         ],
         "title": "TrackDetailSchema",
         "description": "Full track detail with assembled metadata from multiple repositories."

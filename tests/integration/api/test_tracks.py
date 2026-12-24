@@ -151,6 +151,44 @@ class TestListTracksEndpoint:
         assert track["total_plays"] == 0
 
 
+class TestLibraryRule:
+    """GET /api/v1/tracks?library=, and what brings a track in."""
+
+    async def test_a_playlist_brings_an_only_skipped_track_into_the_library(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        track_id = await _create_track(client, "Creep")
+
+        async def listed(library: str) -> list[tuple[str, bool]]:
+            params = {"library": library}
+            body = (await client.get("/api/v1/tracks", params=params)).json()
+            return [(t["title"], t["only_skipped"]) for t in body["data"]]
+
+        assert await listed("in") == []
+        assert await listed("skipped") == await listed("all") == [("Creep", True)]
+        detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()
+        assert (detail["title"], detail["only_skipped"]) == ("Creep", True)
+
+        mix = (await client.post("/api/v1/playlists", json={"name": "Mix"})).json()
+        added = await client.post(
+            f"/api/v1/playlists/{mix['id']}/tracks",
+            json={"track_ids": [str(track_id)]},
+        )
+
+        assert added.is_success
+        assert await listed("in") == await listed("all") == [("Creep", False)]
+        assert await listed("skipped") == []
+        detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()
+        assert detail["only_skipped"] is False
+
+    async def test_an_unknown_scope_is_rejected(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        response = await client.get("/api/v1/tracks", params={"library": "out"})
+
+        assert response.status_code == 422
+
+
 class TestGetTrackDetailEndpoint:
     """GET /api/v1/tracks/{id} returns full track details."""
 

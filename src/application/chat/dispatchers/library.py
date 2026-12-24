@@ -14,6 +14,7 @@ compact, user-data-marked dict.
 """
 
 from collections.abc import Mapping
+from typing import cast
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
@@ -69,11 +70,13 @@ from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from src.domain.repositories.album import ALBUM_SORTS, DEFAULT_ALBUM_SORT
 from src.domain.repositories.artist import ARTIST_SORTS, DEFAULT_ARTIST_SORT
+from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 
 _ENTITIES: tuple[str, ...] = ("tracks", "artists", "albums")
 _SCOPES: tuple[str, ...] = ("all", "liked", "preferred", "played")
 _ARTIST_SORTS: tuple[str, ...] = tuple(ARTIST_SORTS)
 _ALBUM_SORTS: tuple[str, ...] = tuple(ALBUM_SORTS)
+_LIBRARY_SCOPES: tuple[str, ...] = ("in", "skipped", "all")
 _PREFERENCE_STATES: tuple[str, ...] = ("hmm", "nah", "yah", "star")
 
 # What each read takes, by scope for tracks and by entity for the others.
@@ -86,6 +89,7 @@ _ACCEPTED: Mapping[str, tuple[str, ...]] = {
         "artist_id",
         "album_id",
         "track_id",
+        "library",
         "limit",
         "cursor",
     ),
@@ -149,11 +153,22 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "enum": list(_SCOPES),
             "description": (
                 "Which slice of the library to read (default 'all'). 'all' "
-                "lists/searches every track and accepts 'query', 'connector', "
-                "'preference', 'tags', 'cursor', and 'track_id'. 'liked' returns "
+                "lists/searches the library's tracks and accepts 'query', 'connector', "
+                "'preference', 'tags', 'library', 'cursor', and 'track_id'. 'liked' returns "
                 "liked tracks and accepts 'connector'. 'preferred' returns tracks "
                 "with one preference state and REQUIRES 'state'. 'played' returns "
                 "recently played tracks and accepts 'connector' and 'days_back'."
+            ),
+        },
+        "library": {
+            "type": "string",
+            "enum": list(_LIBRARY_SCOPES),
+            "description": (
+                "Scope 'all' only. 'in' (default): the library, which is every "
+                "track with a counted play, a like, a playlist, a preference or a "
+                "tag. 'skipped': the tracks the user has only ever skipped. 'all': "
+                "both; a skipped one has 'only_skipped': true. When a search finds "
+                "nothing, search 'skipped' before you say the user doesn't have it."
             ),
         },
         "track_id": {
@@ -323,6 +338,10 @@ async def _list_tracks(
         tags=_optional_tags(tool_input, "tags"),
         artist_id=opt_uuid(tool_input, "artist_id"),
         album_id=opt_uuid(tool_input, "album_id"),
+        library=cast(
+            "LibraryScope",
+            opt_choice(tool_input, "library", _LIBRARY_SCOPES, DEFAULT_LIBRARY_SCOPE),
+        ),
         limit=limit,
         cursor=opt_str(tool_input, "cursor"),
     )
@@ -334,6 +353,7 @@ async def _list_tracks(
         project_track(
             track,
             liked=track.id in result.liked_track_ids,
+            only_skipped=track.id in result.skipped_track_ids,
             preference=result.preference_map.get(track.id),
             tags=result.tag_map.get(track.id),
         )
@@ -355,7 +375,12 @@ async def _track_detail(track_id: UUID, ctx: ToolContext) -> JsonValue:
             "to find real track ids."
         ) from e
 
-    detail = project_track(result.track, preference=result.preference, tags=result.tags)
+    detail = project_track(
+        result.track,
+        only_skipped=result.only_skipped,
+        preference=result.preference,
+        tags=result.tags,
+    )
     detail["play_summary"] = {
         "total_plays": result.play_summary.total_plays,
         "first_played": iso(result.play_summary.first_played),
@@ -567,7 +592,7 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
 
     detail = _project_album(
         result.album,
-        track_count=len(result.tracks),
+        track_count=len(result.tracks) - len(result.skipped_track_ids),
         connectors=[
             {
                 "connector": m.connector_name,
@@ -586,6 +611,7 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
             **project_track(
                 entry.track,
                 liked=entry.track.id in result.liked_track_ids,
+                only_skipped=entry.track.id in result.skipped_track_ids,
                 preference=result.annotations.preferences.get(entry.track.id),
                 tags=result.annotations.tags.get(entry.track.id),
             ),

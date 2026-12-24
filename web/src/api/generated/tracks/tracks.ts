@@ -170,7 +170,7 @@ export const getListTracksApiV1TracksGetUrl = (params?: ListTracksApiV1TracksGet
 }
 
 /**
- * List tracks with optional search, filters, sorting, and pagination.
+ * List the library's tracks, with search, filters, sorting and pagination.
  *
  * Supports both offset-based and cursor-based (keyset) pagination.
  * When ``cursor`` is provided, it takes precedence over ``offset`` for
@@ -227,7 +227,7 @@ export type ListTracksApiV1TracksGetQueryError = HTTPValidationError
 
 
 /**
- * List tracks with optional search, filters, sorting, and pagination.
+ * List the library's tracks, with search, filters, sorting and pagination.
  *
  * Supports both offset-based and cursor-based (keyset) pagination.
  * When ``cursor`` is provided, it takes precedence over ``offset`` for
@@ -249,7 +249,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
- * List tracks with optional search, filters, sorting, and pagination.
+ * List the library's tracks, with search, filters, sorting and pagination.
  *
  * Supports both offset-based and cursor-based (keyset) pagination.
  * When ``cursor`` is provided, it takes precedence over ``offset`` for
@@ -271,7 +271,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
- * List tracks with optional search, filters, sorting, and pagination.
+ * List the library's tracks, with search, filters, sorting and pagination.
  *
  * Supports both offset-based and cursor-based (keyset) pagination.
  * When ``cursor`` is provided, it takes precedence over ``offset`` for
@@ -287,7 +287,7 @@ export function useListTracksApiV1TracksGet<TData = Awaited<ReturnType<typeof li
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTracksApiV1TracksGet>>, TError> }
 /**
- * List tracks with optional search, filters, sorting, and pagination.
+ * List the library's tracks, with search, filters, sorting and pagination.
  *
  * Supports both offset-based and cursor-based (keyset) pagination.
  * When ``cursor`` is provided, it takes precedence over ``offset`` for

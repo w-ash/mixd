@@ -46,7 +46,7 @@ from src.application.use_cases.untag_track import (
     UntagTrackUseCase,
 )
 from src.config.constants import BusinessLimits
-from src.domain.repositories.track import PlayFilters, TrackSortBy
+from src.domain.repositories.track import LibraryScope, PlayFilters, TrackSortBy
 from src.interface.api.deps import get_current_user_id, trigger_play_refresh
 from src.interface.api.schemas.tracks import (
     AddTagRequest,
@@ -122,6 +122,16 @@ async def list_tracks(
     never_played: bool = Query(
         default=False, description="Only tracks with zero plays"
     ),
+    library: Annotated[
+        LibraryScope,
+        Query(
+            description=(
+                "The library's tracks (in), the only-skipped ones (skipped) or both "
+                "(all). A track is in the library with a counted play, a like, a "
+                "playlist entry, a preference or a tag."
+            )
+        ),
+    ] = "in",
     sort: Annotated[
         TrackSortBy,
         Query(description="Sort field and direction"),
@@ -139,7 +149,7 @@ async def list_tracks(
         ),
     ),
 ) -> PaginatedLibraryTracksResponse:
-    """List tracks with optional search, filters, sorting, and pagination.
+    """List the library's tracks, with search, filters, sorting and pagination.
 
     Supports both offset-based and cursor-based (keyset) pagination.
     When ``cursor`` is provided, it takes precedence over ``offset`` for
@@ -166,6 +176,7 @@ async def list_tracks(
             not_played_within=not_played_within,
             never_played=never_played,
         ),
+        library=library,
         sort_by=sort,
         limit=limit,
         offset=offset,
@@ -181,6 +192,7 @@ async def list_tracks(
             to_library_track(
                 t,
                 liked_track_ids=result.liked_track_ids,
+                skipped_track_ids=result.skipped_track_ids,
                 preference_map=result.preference_map,
                 tag_map=result.tag_map,
             )

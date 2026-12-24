@@ -37,11 +37,9 @@ async def _add_album(
     artist: str = "Caribou",
     artist_id: UUID | None = None,
     user_id: str = TEST_USER_ID,
+    in_library: bool = True,
 ) -> UUID:
-    """Save an album whose tracks its Spotify edition lists in reverse order.
-
-    The tracks are in the library.
-    """
+    """Save an album whose tracks its Spotify edition lists in reverse order."""
     credit = ArtistCredit(credited_name=artist, artist_id=artist_id)
     album = make_album(title, user_id=user_id, artists=[credit])
     edition = f"al-{uuid7()}"
@@ -101,7 +99,8 @@ async def _add_album(
                     )
                     for index, track in enumerate(tracks)
                 ])
-            await put_in_library(uow, *(t.id for t in tracks), user_id=user_id)
+            if in_library:
+                await put_in_library(uow, *(t.id for t in tracks), user_id=user_id)
             await uow.commit()
             return album.id
 
@@ -218,6 +217,19 @@ class TestAlbumDetailEndpoint:
         assert mapping["external_url"] == (
             "https://open.spotify.com/album/" + mapping["connector_album_identifier"]
         )
+
+    async def test_an_album_of_only_skipped_tracks_opens_and_marks_them(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        album_id = await _add_album("Swim", "Odessa", in_library=False)
+
+        assert await _titles(client) == []
+        body = (await client.get(f"/api/v1/albums/{album_id}")).json()
+
+        assert body["track_count"] == 0
+        assert [
+            (t["track"]["title"], t["track"]["only_skipped"]) for t in body["tracks"]
+        ] == [("Odessa", True)]
 
     async def test_an_unknown_album_404s_in_the_error_envelope(
         self, client: httpx2.AsyncClient

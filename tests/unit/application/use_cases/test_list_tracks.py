@@ -22,6 +22,7 @@ def _page(
     tracks=(),
     total=0,
     liked_track_ids=frozenset(),
+    skipped_track_ids=frozenset(),
     next_page_key=None,
     facets=None,
 ) -> TrackListingPage:
@@ -30,6 +31,7 @@ def _page(
         tracks=list(tracks),
         total=total,
         liked_track_ids=set(liked_track_ids),
+        skipped_track_ids=set(skipped_track_ids),
         next_page_key=next_page_key,
         facets=facets,
     )
@@ -78,6 +80,7 @@ class TestListTracksUseCase:
             connector="spotify",
             artist_id=artist_id,
             album_id=album_id,
+            library="skipped",
             sort_by="duration_desc",
             limit=25,
             offset=50,
@@ -96,6 +99,7 @@ class TestListTracksUseCase:
             artist_id=artist_id,
             album_id=album_id,
             play_filters=PlayFilters(),
+            library="skipped",
             sort_by="duration_desc",
             limit=25,
             offset=50,

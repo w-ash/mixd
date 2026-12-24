@@ -1,4 +1,4 @@
-"""Use case for listing and searching tracks in the library.
+"""Use case for listing and searching tracks, by default the library's.
 
 Merged search+list: when `query` is provided it's a search, when None it's a
 plain listing. This avoids two nearly-identical use cases and maps cleanly to
@@ -19,9 +19,11 @@ from src.domain.entities.preference import PreferenceState
 from src.domain.entities.tag import normalize_tag
 from src.domain.repositories.keyset import sort_or_default
 from src.domain.repositories.track import (
+    DEFAULT_LIBRARY_SCOPE,
     DEFAULT_TRACK_SORT,
     NO_PLAY_FILTERS,
     TRACK_SORTS,
+    LibraryScope,
     PlayFilters,
     TrackFacets,
     TrackListingPage,
@@ -64,6 +66,7 @@ class ListTracksCommand:
     # Every track on this canonical album.
     album_id: UUID | None = None
     play_filters: PlayFilters = NO_PLAY_FILTERS
+    library: LibraryScope = DEFAULT_LIBRARY_SCOPE
     sort_by: TrackSortBy = field(default=DEFAULT_TRACK_SORT, converter=_known_sort)
     limit: int = field(default=BusinessLimits.DEFAULT_PAGE_SIZE)
     offset: int = 0
@@ -80,6 +83,8 @@ class ListTracksResult:
     limit: int
     offset: int
     liked_track_ids: set[UUID]
+    # The tracks that the user has only ever skipped.
+    skipped_track_ids: set[UUID]
     preference_map: dict[UUID, PreferenceState]
     tag_map: dict[UUID, list[str]] = field(factory=dict)
     next_cursor: str | None = None
@@ -115,6 +120,7 @@ class ListTracksUseCase:
                 artist_id=command.artist_id,
                 album_id=command.album_id,
                 play_filters=command.play_filters,
+                library=command.library,
                 sort_by=command.sort_by,
                 limit=command.limit,
                 offset=command.offset,
@@ -134,6 +140,7 @@ class ListTracksUseCase:
                 limit=command.limit,
                 offset=command.offset,
                 liked_track_ids=page["liked_track_ids"],
+                skipped_track_ids=page["skipped_track_ids"],
                 preference_map=annotations.preferences,
                 tag_map=annotations.tags,
                 next_cursor=next_page_cursor(sort, page["next_page_key"]),

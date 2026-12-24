@@ -22,7 +22,7 @@ from src.application.use_cases.unreject_mapping_candidate import (
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.resolution import NegativeListing
 from src.interface.cli.app import app
-from tests.fixtures import plain
+from tests.fixtures import make_mock_uow, make_track, plain
 
 runner = CliRunner()
 
@@ -32,6 +32,37 @@ runner = CliRunner()
 RUN_LIST_NEGATIVES = (
     "src.application.use_cases.list_resolution_negatives.run_list_resolution_negatives"
 )
+
+
+class TestListCommand:
+    def test_only_skipped_tracks_are_listed_on_request_and_marked(self) -> None:
+        uow = make_mock_uow()
+        skipped, played = make_track(title="Odessa"), make_track(title="Sun")
+        list_tracks = uow.get_track_repository().list_tracks
+        list_tracks.return_value = {
+            "tracks": [skipped, played],
+            "total": 2,
+            "liked_track_ids": set(),
+            "skipped_track_ids": {skipped.id},
+            "next_page_key": None,
+            "facets": None,
+        }
+
+        async def _run(use_case, *, user_id: str):
+            del user_id
+            return await use_case(uow)
+
+        with patch("src.application.runner.execute_use_case", _run):
+            result = runner.invoke(
+                app, ["tracks", "list", "--library", "all"], env={"COLUMNS": "200"}
+            )
+
+        assert result.exit_code == 0
+        assert list_tracks.call_args.kwargs["library"] == "all"
+        rows = plain(result.output).splitlines()
+        marked = [row for row in rows if "(only skipped)" in row]
+        assert len(marked) == 1
+        assert "Odessa" in marked[0]
 
 
 class TestUnrejectCommand:

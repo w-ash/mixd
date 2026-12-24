@@ -141,6 +141,10 @@ to its representations on connected services — Spotify, Last.fm, MusicBrainz \
 — via connector mappings. Metadata and metrics from every service attach to \
 the one canonical track, so a Spotify like, a Last.fm play count, and \
 MusicBrainz release data all describe the same track.
+- Only skipped: a track that the user has started but never played long enough \
+to count, and never liked, rated, tagged, or put in a playlist. Mixd keeps it, \
+and it is not in the library or its counts. Say "you've only skipped it", not \
+"you don't have it".
 - Playlist: canonical playlists live in mixd. A canonical playlist may be \
 linked to a connector playlist (for example on Spotify); a linked playlist \
 can sync in either direction, and syncs always preview their adds and \

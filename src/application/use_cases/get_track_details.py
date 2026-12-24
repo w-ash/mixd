@@ -73,6 +73,8 @@ class TrackDetailsResult:
     like_status: dict[str, LikeInfo]
     play_summary: PlaySummary
     playlists: list[PlaylistSummary]
+    # Not in the library: the user has only ever skipped it.
+    only_skipped: bool = False
     preference: PreferenceState | None = None
     tags: list[str] = field(factory=list)
 
@@ -137,8 +139,12 @@ class GetTrackDetailsUseCase:
         """
         track_id = command.track_id
         async with uow:
-            track = await uow.get_track_repository().get_track_by_id(
+            track_repo = uow.get_track_repository()
+            track = await track_repo.get_track_by_id(
                 track_id, user_id=command.user_id, with_credits=True
+            )
+            in_library = await track_repo.find_library_ids(
+                [track_id], user_id=command.user_id
             )
 
             # Sequential: overhead of TaskGroup not justified for 4 small queries
@@ -170,6 +176,7 @@ class GetTrackDetailsUseCase:
                 like_status=_build_like_status(likes),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
+                only_skipped=track_id not in in_library,
                 preference=annotations.preferences.get(track_id),
                 tags=annotations.tags.get(track_id, []),
             )

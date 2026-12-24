@@ -40,7 +40,7 @@ class PaginatedAlbumsResponse(PaginatedResponse[AlbumSummarySchema]):
 
 
 class AlbumTrackSchema(BaseModel):
-    """One library track at its position on the album.
+    """One track at its position on the album.
 
     Both numbers are null for a track whose services state no position.
     """
@@ -65,7 +65,11 @@ class AlbumConnectorMappingSchema(BaseModel):
 
 
 class AlbumDetailSchema(AlbumSummarySchema):
-    """Full album detail: the summary plus its ordered tracks and editions."""
+    """Full album detail: the summary plus its ordered tracks and editions.
+
+    The tracks are the library's, and ``track_count`` is how many. An album with
+    none of them lists its only-skipped tracks, each marked, and counts zero.
+    """
 
     tracks: list[AlbumTrackSchema]
     connector_mappings: list[AlbumConnectorMappingSchema]
@@ -107,7 +111,7 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
     """Convert the detail use case result to the API schema."""
     summary = _summary(
         result.album,
-        track_count=len(result.tracks),
+        track_count=len(result.tracks) - len(result.skipped_track_ids),
         # Sorted, as the list page's column is.
         connectors=sorted({m.connector_name for m in result.connector_mappings}),
         cover_url=result.cover_url,
@@ -121,6 +125,7 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
                 track=to_library_track(
                     entry.track,
                     liked_track_ids=result.liked_track_ids,
+                    skipped_track_ids=result.skipped_track_ids,
                     preference_map=result.annotations.preferences,
                     tag_map=result.annotations.tags,
                 ),

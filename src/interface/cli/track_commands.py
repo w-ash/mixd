@@ -10,6 +10,7 @@ import typer
 
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.resolution import NegativeListing, NegativeListingKind
+from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     get_cli_user_id,
@@ -212,6 +213,8 @@ def show_track(
         table.add_row("ISRC", track.isrc or "—")
 
         console.print(table)
+        if result.only_skipped:
+            console.print("[yellow]Only skipped, so it isn't in your library.[/yellow]")
 
         # Connector mappings
         if result.connector_mappings:
@@ -286,6 +289,13 @@ def list_tracks(
             ),
         ),
     ] = "last_played_desc",
+    library: Annotated[
+        LibraryScope,
+        typer.Option(
+            "--library",
+            help="Tracks in your library, only-skipped ones, or all of them",
+        ),
+    ] = DEFAULT_LIBRARY_SCOPE,
     limit: Annotated[
         int,
         typer.Option("--limit", "-l", help="Number of tracks to show"),
@@ -321,6 +331,7 @@ def list_tracks(
                     query=query,
                     liked=liked,
                     connector=connector,
+                    library=library,
                     sort_by=sort_by,
                     limit=limit,
                     offset=offset,
@@ -342,6 +353,7 @@ def list_tracks(
                     "artists": [a.credited_name for a in t.artists],
                     "album": t.album,
                     "liked": t.id in result.liked_track_ids if t.id else False,
+                    "only_skipped": t.id in result.skipped_track_ids,
                 }
                 for t in result.tracks
             ]
@@ -361,7 +373,9 @@ def list_tracks(
             is_liked = t.id in result.liked_track_ids if t.id else False
             table.add_row(
                 str(t.id),
-                t.title,
+                f"{t.title} [dim](only skipped)[/dim]"
+                if t.id in result.skipped_track_ids
+                else t.title,
                 t.artists_display,
                 t.album or "—",
                 "[green]Yes[/green]" if is_liked else "—",
