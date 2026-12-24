@@ -1,7 +1,7 @@
 """Use case for listing and searching albums in the library.
 
 One use case serves the search and the plain listing, as ``list_artists.py``
-does. The side maps (track counts, service names, covers) come from the
+does. The side maps (totals, service names, covers) come from the
 repository in one query each for the whole page.
 """
 
@@ -58,6 +58,7 @@ class ListAlbumsResult:
     offset: int
     next_cursor: str | None = None
     track_counts: dict[UUID, int] = field(factory=dict)
+    play_counts: dict[UUID, int] = field(factory=dict)
     connector_names: dict[UUID, list[str]] = field(factory=dict)
     cover_urls: dict[UUID, str] = field(factory=dict)
 
@@ -93,6 +94,7 @@ class ListAlbumsUseCase:
                 offset=command.offset,
                 next_cursor=next_page_cursor(sort, page["next_page_key"]),
                 track_counts=page["track_counts"],
+                play_counts=page["play_counts"],
                 connector_names=page["connector_names"],
                 cover_urls=page["cover_urls"],
             )

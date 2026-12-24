@@ -386,6 +386,7 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
             "albums": [],
             "total": 0,
             "track_counts": {},
+            "play_counts": {},
             "connector_names": {},
             "cover_urls": {},
             "next_page_key": None,

@@ -558,6 +558,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             albums=await self._with_credit_artists(page.entities, user_id=user_id),
             total=page.total,
             track_counts=page.totals.track_counts,
+            play_counts=page.totals.play_counts,
             connector_names=await self._connector_names(album_ids, user_id=user_id),
             cover_urls=await self.get_cover_urls(
                 album_ids, user_id=user_id, min_width=_THUMBNAIL_PX

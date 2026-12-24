@@ -14,6 +14,7 @@ def _page(*albums, next_page_key=None, **maps) -> AlbumListingPage:
         albums=list(albums),
         total=len(albums),
         track_counts=maps.get("track_counts", {}),
+        play_counts=maps.get("play_counts", {}),
         connector_names=maps.get("connector_names", {}),
         cover_urls=maps.get("cover_urls", {}),
         next_page_key=next_page_key,
@@ -30,6 +31,7 @@ async def test_the_side_maps_come_with_the_albums(uow) -> None:
     uow.get_album_repository().list_albums.return_value = _page(
         album,
         track_counts={album.id: 9},
+        play_counts={album.id: 40},
         connector_names={album.id: ["spotify"]},
         cover_urls={album.id: "https://img/640"},
     )
@@ -38,6 +40,7 @@ async def test_the_side_maps_come_with_the_albums(uow) -> None:
 
     assert [a.title for a in result.albums] == ["Swim"]
     assert result.track_counts == {album.id: 9}
+    assert result.play_counts == {album.id: 40}
     assert result.connector_names == {album.id: ["spotify"]}
     assert result.cover_urls == {album.id: "https://img/640"}
     assert result.next_cursor is None
@@ -75,7 +78,7 @@ async def test_the_filters_reach_the_repository_for_this_user(uow) -> None:
 async def test_the_next_cursor_seeks_past_the_last_row_and_skips_the_count(uow) -> None:
     album = make_album("Swim")
     repo = uow.get_album_repository()
-    repo.list_albums.return_value = _page(album, next_page_key=("Swim", album.id))
+    repo.list_albums.return_value = _page(album, next_page_key=(40, album.id))
     first = await ListAlbumsUseCase().execute(ListAlbumsCommand(user_id="u"), uow)
 
     await ListAlbumsUseCase().execute(
@@ -83,9 +86,11 @@ async def test_the_next_cursor_seeks_past_the_last_row_and_skips_the_count(uow) 
     )
 
     kwargs = repo.list_albums.call_args.kwargs
-    assert (kwargs["after_value"], kwargs["after_id"]) == ("Swim", album.id)
+    assert (kwargs["after_value"], kwargs["after_id"]) == (40, album.id)
     assert kwargs["include_total"] is False
 
 
 def test_an_unknown_sort_takes_the_default() -> None:
-    assert ListAlbumsCommand(user_id="u", sort_by="loudest").sort_by == "title_asc"
+    assert (
+        ListAlbumsCommand(user_id="u", sort_by="loudest").sort_by == "play_count_desc"
+    )

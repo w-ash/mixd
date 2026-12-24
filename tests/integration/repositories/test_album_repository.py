@@ -11,6 +11,7 @@ from uuid import UUID, uuid7
 
 from attrs import define, evolve
 import pytest
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from src.domain.entities import (
@@ -26,6 +27,7 @@ from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.infrastructure.persistence.database.models import DBTrack
 from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
@@ -169,6 +171,8 @@ class Library:
         ])
 
     async def listed(self, **query) -> list[str]:
+        """The titles of the first page, A to Z unless ``query`` sorts them."""
+        query = {"sort_by": "title_asc"} | query
         page = await self.albums.list_albums(user_id=self.user_id, **query)
         return [album.title for album in page["albums"]]
 
@@ -248,6 +252,31 @@ class TestListingSorts:
         assert titles[:2] == ["2000", "1997"]
         assert sorted(titles[2:]) == ["Undated 1", "Undated 2"]
 
+    async def test_the_default_order_is_most_plays_first(self, library, db_session):
+        plays = {"Few": (2, 1), "Most": (4, 0), "Never Played": (0,)}
+        by_title = {}
+        for title, counts in plays.items():
+            album = by_title[title] = await library.album(title)
+            tracks = await library.tracks(
+                album, *(f"{title} {n}" for n in range(len(counts)))
+            )
+            for track, count in zip(tracks, counts, strict=True):
+                await db_session.execute(
+                    update(DBTrack)
+                    .where(DBTrack.id == track.id)
+                    .values(play_count=count)
+                )
+
+        page = await library.albums.list_albums(user_id=library.user_id)
+
+        order = ["Most", "Few", "Never Played"]
+        assert [album.title for album in page["albums"]] == order
+        assert {
+            album.title: page["play_counts"][album.id] for album in by_title.values()
+        } == {"Few": 3, "Most": 4, "Never Played": 0}
+        assert await _walk(library, limit=1) == order
+        assert await _walk(library, sort_by="play_count_asc", limit=1) == order[::-1]
+
     async def test_track_count_orders_pages_and_fills_the_counts(self, library):
         few, many = await library.album("Few"), await library.album("Many")
         await library.tracks(few, "a")
@@ -291,10 +320,16 @@ class TestListingPaging:
         for title in ("A", "B", "C", "D"):
             await library.owned(title)
 
-        first = await library.albums.list_albums(user_id=library.user_id, limit=2)
+        first = await library.albums.list_albums(
+            user_id=library.user_id, sort_by="title_asc", limit=2
+        )
         value, last_id = first["next_page_key"]
         second = await library.albums.list_albums(
-            user_id=library.user_id, limit=2, after_value=value, after_id=last_id
+            user_id=library.user_id,
+            sort_by="title_asc",
+            limit=2,
+            after_value=value,
+            after_id=last_id,
         )
 
         assert (first["total"], value) == (4, "B")
@@ -345,7 +380,7 @@ class TestListingFilters:
         await library.owned("Another Burial", "Burial")
 
         page = await library.albums.list_albums(
-            user_id=library.user_id, artist_id=artist.id
+            user_id=library.user_id, artist_id=artist.id, sort_by="title_asc"
         )
 
         assert [album.title for album in page["albums"]] == ["Tunes 2011", "Untrue"]

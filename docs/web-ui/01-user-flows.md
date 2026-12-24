@@ -1438,7 +1438,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Steps**:
 
-1. `/albums` list page renders: cover, title, artist(s), type, release year, track count, connectors. Search by album or artist (`/` focuses the box), sort by title, release date (newest first only) or track count, and paginate. All of it lives in the URL.
+1. `/albums` list page renders: cover, title, artist(s), type, release year, track count, play count. The most-played album is first by default. Search by album or artist (`/` focuses the box), sort by plays, title, release date (newest first only) or track count, and paginate. All of it lives in the URL.
 2. Optional filter by artist (`?artist=`, deep-linked from 8.2). A chip names the artist and clears the filter.
 3. Clicking a row opens the album page (8.4), whose back link returns to the same list.
 

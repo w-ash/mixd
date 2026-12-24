@@ -27,6 +27,7 @@ export interface AlbumDetailSchema {
   release_group_mbid: string | null;
   cover_url: string | null;
   track_count: number;
+  play_count: number;
   connectors: string[];
   tracks: AlbumTrackSchema[];
   connector_mappings: AlbumConnectorMappingSchema[];

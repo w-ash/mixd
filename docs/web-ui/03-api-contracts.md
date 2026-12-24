@@ -970,13 +970,13 @@ connector mapping with its own title.
 GET    /albums
        ?search=<substring>            match on title or credited artist name
        ?artist_id=<uuid>              albums credited to one canonical artist
-       ?sort=<field_dir>              title_asc, title_desc, release_date_desc, track_count_desc, track_count_asc (default: title_asc)
+       ?sort=<field_dir>              play_count_desc, play_count_asc, title_asc, title_desc, release_date_desc, track_count_desc, track_count_asc (default: play_count_desc)
        ?limit=&offset=&cursor=
        → { data: AlbumSummarySchema[], total, limit, offset, next_cursor }
 ```
 - **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. Lists the albums with a library track, and `track_count` counts those. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
+- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, play_count, connectors[] }`. Lists the albums with a library track. `track_count` counts those, and `play_count` sums their plays. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
 
 ```
 GET    /albums/{id}

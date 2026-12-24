@@ -74,6 +74,7 @@ def list_albums(
     table.add_column("Title", style="cyan")
     table.add_column("Artists")
     table.add_column("Tracks", justify="right")
+    table.add_column("Plays", justify="right")
     table.add_column("Released")
     table.add_column("Type")
     table.add_column("Connectors", style="dim")
@@ -83,6 +84,7 @@ def list_albums(
             escape(album.title),
             escape(album.artists_display),
             str(result.track_counts.get(album.id, 0)),
+            str(result.play_counts.get(album.id, 0)),
             _released(album),
             _type(album),
             ", ".join(result.connector_names.get(album.id, [])),

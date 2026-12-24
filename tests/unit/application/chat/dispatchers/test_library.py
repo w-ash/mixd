@@ -493,6 +493,7 @@ class TestAlbumEntity:
                 offset=0,
                 next_cursor="next",
                 track_counts={album.id: 9},
+                play_counts={album.id: 40},
                 connector_names={album.id: ["spotify"]},
             ),
         )
@@ -516,13 +517,14 @@ class TestAlbumEntity:
         assert row["album_id"] == str(album.id)
         assert row["title"] == wrap("Swim")
         assert row["artists"] == [{"name": wrap("Caribou"), "artist_id": None}]
-        assert (row["track_count"], row["connectors"]) == (9, ["spotify"])
+        assert (row["track_count"], row["play_count"]) == (9, 40)
+        assert row["connectors"] == ["spotify"]
 
     async def test_album_detail_gives_the_tracks_with_their_positions(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         album = make_album("Swim", "Caribou")
-        track = make_track(title="Odessa", artist="Caribou")
+        track = make_track(title="Odessa", artist="Caribou", play_count=7)
         result = GetAlbumDetailResult(
             album=album,
             tracks=[AlbumTrack(track, disc_number=1, track_number=3)],
@@ -548,7 +550,7 @@ class TestAlbumEntity:
             {"entity": "albums", "album_id": str(album.id)}, _CTX
         )
 
-        assert out["track_count"] == 1
+        assert (out["track_count"], out["play_count"]) == (1, 7)
         (listed,) = out["tracks"]
         assert (listed["disc_number"], listed["track_number"]) == (1, 3)
         assert listed["title"] == wrap("Odessa")

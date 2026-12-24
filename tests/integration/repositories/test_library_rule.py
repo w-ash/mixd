@@ -264,7 +264,9 @@ _SHELF = {"Mixed": (5, 0), "Skipped": (0,)}
 
 
 class TestAlbums:
-    @pytest.mark.parametrize("sort_by", ["title_asc", "track_count_desc"])
+    @pytest.mark.parametrize(
+        "sort_by", ["title_asc", "track_count_desc", "play_count_desc"]
+    )
     async def test_an_album_is_listed_for_its_library_tracks(self, shelf, sort_by):
         uow, _, albums = shelf
         page = await uow.get_album_repository().list_albums(

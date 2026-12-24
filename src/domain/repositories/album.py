@@ -21,6 +21,8 @@ from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 
 type AlbumSortBy = Literal[
+    "play_count_desc",
+    "play_count_asc",
     "title_asc",
     "title_desc",
     "release_date_desc",
@@ -28,22 +30,24 @@ type AlbumSortBy = Literal[
     "track_count_asc",
 ]
 
-DEFAULT_ALBUM_SORT: Final[AlbumSortBy] = "title_asc"
+DEFAULT_ALBUM_SORT: Final[AlbumSortBy] = "play_count_desc"
 
 # The one album sort registry: the repository orders and seeks by it, the
 # cursor codec encodes by it. ``sorts`` stamps each entry's wire key.
 ALBUM_SORTS: Final[Mapping[AlbumSortBy, KeysetSort]] = sorts(
     {
+        # A total is never NULL.
+        "play_count_desc": KeysetSort("play_count", "desc", computed=True),
+        "play_count_asc": KeysetSort("play_count", "asc", computed=True),
         "title_asc": KeysetSort("title", "asc"),
         "title_desc": KeysetSort("title", "desc"),
         "release_date_desc": KeysetSort(
             "release_date", "desc", nullable=True, is_datetime=True
         ),
-        # A count is never NULL.
         "track_count_desc": KeysetSort("track_count", "desc", computed=True),
         "track_count_asc": KeysetSort("track_count", "asc", computed=True),
     },
-    # Tracks sort by title too, and artists by track count.
+    # Tracks sort by title too, and artists by both totals.
     scope="album_",
 )
 
@@ -57,6 +61,7 @@ class AlbumListingPage(TypedDict):
     albums: list[Album]
     total: int | None  # None when the count was skipped (cursor pages)
     track_counts: dict[UUID, int]
+    play_counts: dict[UUID, int]
     connector_names: dict[UUID, list[str]]
     # Thumbnails. An album whose services state no cover has no key.
     cover_urls: dict[UUID, str]

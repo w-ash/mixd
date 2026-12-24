@@ -525,7 +525,7 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
 
 
 def _project_album(
-    album: Album, *, track_count: int, connectors: JsonValue
+    album: Album, *, track_count: int, play_count: int, connectors: JsonValue
 ) -> JsonDict:
     """Compact model-facing view of an Album. Ids stay raw; free text is marked."""
     return {
@@ -544,6 +544,7 @@ def _project_album(
         "release_date": iso(album.release_date),
         "release_group_mbid": album.release_group_mbid,
         "track_count": track_count,
+        "play_count": play_count,
         "connectors": connectors,
     }
 
@@ -568,6 +569,7 @@ async def _list_albums(
             _project_album(
                 album,
                 track_count=result.track_counts.get(album.id, 0),
+                play_count=result.play_counts.get(album.id, 0),
                 connectors=[*result.connector_names.get(album.id, [])],
             )
             for album in result.albums
@@ -593,6 +595,7 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
     detail = _project_album(
         result.album,
         track_count=len(result.tracks) - len(result.skipped_track_ids),
+        play_count=sum(entry.track.play_count for entry in result.tracks),
         connectors=[
             {
                 "connector": m.connector_name,

@@ -10,6 +10,8 @@ export type AlbumSortBy = typeof AlbumSortBy[keyof typeof AlbumSortBy];
 
 
 export const AlbumSortBy = {
+  play_count_desc: 'play_count_desc',
+  play_count_asc: 'play_count_asc',
   title_asc: 'title_asc',
   title_desc: 'title_desc',
   release_date_desc: 'release_date_desc',

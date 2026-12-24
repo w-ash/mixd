@@ -2587,7 +2587,7 @@
             "schema": {
               "$ref": "#/components/schemas/AlbumSortBy",
               "description": "Sort field and direction",
-              "default": "title_asc"
+              "default": "play_count_desc"
             },
             "description": "Sort field and direction"
           },
@@ -6279,6 +6279,10 @@
             "type": "integer",
             "title": "Track Count"
           },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count"
+          },
           "connectors": {
             "items": {
               "type": "string"
@@ -6313,6 +6317,7 @@
           "release_group_mbid",
           "cover_url",
           "track_count",
+          "play_count",
           "connectors",
           "tracks",
           "connector_mappings"
@@ -6323,6 +6328,8 @@
       "AlbumSortBy": {
         "type": "string",
         "enum": [
+          "play_count_desc",
+          "play_count_asc",
           "title_asc",
           "title_desc",
           "release_date_desc",
@@ -6407,6 +6414,10 @@
             "type": "integer",
             "title": "Track Count"
           },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count"
+          },
           "connectors": {
             "items": {
               "type": "string"
@@ -6427,6 +6438,7 @@
           "release_group_mbid",
           "cover_url",
           "track_count",
+          "play_count",
           "connectors"
         ],
         "title": "AlbumSummarySchema",

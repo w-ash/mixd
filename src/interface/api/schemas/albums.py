@@ -32,6 +32,7 @@ class AlbumSummarySchema(BaseModel):
     release_group_mbid: str | None
     cover_url: str | None
     track_count: int
+    play_count: int
     connectors: list[str]
 
 
@@ -80,7 +81,12 @@ class EnrichAlbumsRequest(EnrichmentRequest):
 
 
 def _summary(
-    album: Album, *, track_count: int, connectors: list[str], cover_url: str | None
+    album: Album,
+    *,
+    track_count: int,
+    play_count: int,
+    connectors: list[str],
+    cover_url: str | None,
 ) -> AlbumSummarySchema:
     return AlbumSummarySchema(
         id=album.id,
@@ -93,6 +99,7 @@ def _summary(
         release_group_mbid=album.release_group_mbid,
         cover_url=cover_url,
         track_count=track_count,
+        play_count=play_count,
         connectors=connectors,
     )
 
@@ -102,6 +109,7 @@ def to_album_summary(album: Album, result: ListAlbumsResult) -> AlbumSummarySche
     return _summary(
         album,
         track_count=result.track_counts.get(album.id, 0),
+        play_count=result.play_counts.get(album.id, 0),
         connectors=result.connector_names.get(album.id, []),
         cover_url=result.cover_urls.get(album.id),
     )
@@ -112,6 +120,7 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
     summary = _summary(
         result.album,
         track_count=len(result.tracks) - len(result.skipped_track_ids),
+        play_count=sum(entry.track.play_count for entry in result.tracks),
         # Sorted, as the list page's column is.
         connectors=sorted({m.connector_name for m in result.connector_mappings}),
         cover_url=result.cover_url,

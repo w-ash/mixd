@@ -25,16 +25,19 @@ interface SortSelectProps<F extends string> {
 /**
  * Sort menu for a card list, which has no column headers to click. It hides at
  * the width where `ResponsiveTable` shows the table, so it needs an `@container`
- * around it, as wide as the list.
+ * around it, as wide as the list. An order that only a column header gives is no
+ * option, and shows as "Sort".
  */
 export function SortSelect<F extends string>({
   label,
   sort,
   options,
 }: SortSelectProps<F>) {
+  const current = toSortParam(sort);
+  const isOption = options.some((option) => toSortParam(option) === current);
   return (
     <Select
-      value={toSortParam(sort)}
+      value={isOption ? current : ""}
       onValueChange={(value) => {
         const option = options.find((o) => toSortParam(o) === value);
         if (option) sort.onSort(option.field, option.dir);
@@ -44,7 +47,7 @@ export function SortSelect<F extends string>({
         aria-label={label}
         className="mobile-tap-area w-38 after:min-w-full @min-[672px]:hidden"
       >
-        <SelectValue />
+        <SelectValue placeholder="Sort" />
       </SelectTrigger>
       <SelectContent position="popper" align="end">
         {options.map((option) => (

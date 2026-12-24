@@ -18,7 +18,7 @@ from src.application.use_cases.list_albums import (
     ListAlbumsCommand,
     ListAlbumsUseCase,
 )
-from src.domain.repositories.album import AlbumSortBy
+from src.domain.repositories.album import DEFAULT_ALBUM_SORT, AlbumSortBy
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.albums import (
     AlbumDetailSchema,
@@ -45,7 +45,7 @@ async def list_albums(
     ] = None,
     sort: Annotated[
         AlbumSortBy, Query(description="Sort field and direction")
-    ] = "title_asc",
+    ] = DEFAULT_ALBUM_SORT,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     cursor: str | None = Query(

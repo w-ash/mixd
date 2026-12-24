@@ -9,7 +9,6 @@ import { AlbumArtists } from "#/components/album/AlbumArtists";
 import { AlbumCoverLink } from "#/components/album/AlbumCoverLink";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { useBackLinkState } from "#/components/shared/BackLink";
-import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { DismissibleChip } from "#/components/shared/DismissibleChip";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { ListSearchInput } from "#/components/shared/ListSearchInput";
@@ -46,11 +45,10 @@ import { pluralize, pluralSuffix } from "#/lib/pluralize";
 const PAGE_SIZE = 50;
 
 const SORT_OPTIONS: readonly SortOption<AlbumSortField>[] = [
+  { field: "play_count", dir: "desc", label: "Most plays" },
   { field: "title", dir: "asc", label: "Title A–Z" },
-  { field: "title", dir: "desc", label: "Title Z–A" },
   { field: "release_date", dir: "desc", label: "Newest release" },
   { field: "track_count", dir: "desc", label: "Most tracks" },
-  { field: "track_count", dir: "asc", label: "Fewest tracks" },
 ];
 
 /* ── Rows ────────────────────────────────────────────────── */
@@ -81,11 +79,12 @@ function AlbumCard({ album }: { album: AlbumSummarySchema }) {
         <span className="shrink-0 tabular-nums">
           {pluralize(album.track_count, "track")}
         </span>
-        <ConnectorIcons
-          names={album.connectors}
-          labelHidden
-          className="ml-auto"
-        />
+        {album.play_count > 0 && (
+          <span className="shrink-0 tabular-nums">
+            {formatCount(album.play_count)} play
+            {pluralSuffix(album.play_count)}
+          </span>
+        )}
       </div>
     </TableCard>
   );
@@ -142,13 +141,9 @@ function AlbumRow({
       <TableCell className="text-right tabular-nums text-text-muted text-sm">
         {formatCount(album.track_count)}
       </TableCell>
-      {/* Sources */}
-      <TableCell>
-        <ConnectorIcons
-          names={album.connectors}
-          labelHidden
-          className="justify-center"
-        />
+      {/* Plays */}
+      <TableCell className="text-right tabular-nums text-text-muted text-sm">
+        {album.play_count ? formatCount(album.play_count) : "—"}
       </TableCell>
     </TableRow>
   );
@@ -332,7 +327,13 @@ export function Albums() {
                     >
                       Tracks
                     </SortableHead>
-                    <TableHead className="w-24 text-center">Sources</TableHead>
+                    <SortableHead
+                      field="play_count"
+                      sort={tableSort}
+                      className="w-24 text-right"
+                    >
+                      Plays
+                    </SortableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -23,6 +23,7 @@ const LOW_WATER = makeAlbumSummary({
   album_type: "ep",
   release_date: "1997-01-01T00:00:00Z",
   track_count: 4,
+  play_count: 1204,
 });
 const HARBOUR = makeAlbumSummary({
   id: "harbour",
@@ -96,7 +97,7 @@ describe("Albums", () => {
       "EP",
       "1997",
       "4",
-      "",
+      "1,204",
     ]);
     expect(await cellsOf("Harbour Lights")).toEqual([
       "",
@@ -105,7 +106,7 @@ describe("Albums", () => {
       "—",
       "—",
       "31",
-      "",
+      "—",
     ]);
     expect(screen.getByRole("link", { name: "Low Water" })).toHaveAttribute(
       "href",
@@ -152,8 +153,25 @@ describe("Albums", () => {
       "descending",
     );
     expect(seen.map(({ sort }) => sort)).toEqual([
-      "title_asc",
+      "play_count_desc",
       "release_date_desc",
+    ]);
+  });
+
+  it("offers fewer orders in its menu than its headers give", async () => {
+    overrideAlbums([LOW_WATER]);
+    renderAlbums("/albums?sort=title_desc");
+    const menu = await screen.findByRole("combobox", { name: "Sort albums" });
+    expect(menu).toHaveTextContent("Sort");
+
+    await user.click(menu);
+
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Most plays",
+      "Title A–Z",
+      "Newest release",
+      "Most tracks",
     ]);
   });
 
@@ -162,7 +180,7 @@ describe("Albums", () => {
     renderAlbums("/albums?sort=release_date_asc");
     await screen.findByText("Low Water");
 
-    expect(seen[0].sort).toBe("title_asc");
+    expect(seen[0].sort).toBe("play_count_desc");
   });
 
   it("names the artist it is narrowed to, and widens again", async () => {

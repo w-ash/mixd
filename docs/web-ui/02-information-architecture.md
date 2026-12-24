@@ -35,7 +35,7 @@ Dashboard and Stats are merged into a single page at `/`. The dashboard IS the s
 | `/library/:id` | Track Detail | Flow 2.2, 2.3 | Metadata, mappings, likes, play history, actions. Opens for an only-skipped song too |
 | `/artists` | Artist List | Flow 8.1 | Artists with a library song, and favorites. Searchable, sortable, favorites filter; default sort = most plays (v0.12.1) |
 | `/artists/:id` | Artist Detail | Flow 8.2 | Connector links, albums, tracks (v0.12.1) |
-| `/albums` | Album List | Flow 8.3 | Albums with a library song. Searchable, sortable; `?artist=` narrows to one artist (v0.12.2) |
+| `/albums` | Album List | Flow 8.3 | Albums with a library song. Searchable, sortable; default sort = most plays; `?artist=` narrows to one artist (v0.12.2) |
 | `/albums/:id` | Album Detail | Flow 8.4 | Cover, ordered tracks, service editions (v0.12.2) |
 | `/playlists` | Playlist List | Flow 3.1 | All canonical playlists. Create uses modal dialog, not a route. |
 | `/playlists/:id` | Playlist Detail | Flow 3.2, 3.3, 3.4, 3.5, 3.6 | Track list, add/remove/reorder. Edit name/description uses inline dialog. |

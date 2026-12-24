@@ -10,15 +10,20 @@ import { type SortState, servedSorts, toSortParam } from "#/hooks/sort-param";
 import { useListFilters } from "#/hooks/useListFilters";
 
 /** Sortable dimensions. `release_date` is descending-only on the backend. */
-export type AlbumSortField = "title" | "release_date" | "track_count";
+export type AlbumSortField =
+  "play_count" | "title" | "release_date" | "track_count";
 
 const ALBUM_SORT_LABELS: Record<AlbumSortField, string> = {
+  play_count: "Plays",
   title: "Title",
   release_date: "Released",
   track_count: "Tracks",
 };
 
-const DEFAULT_SORT: SortState<AlbumSortField> = { field: "title", dir: "asc" };
+const DEFAULT_SORT: SortState<AlbumSortField> = {
+  field: "play_count",
+  dir: "desc",
+};
 
 const isSortable = servedSorts(AlbumSortBy);
 

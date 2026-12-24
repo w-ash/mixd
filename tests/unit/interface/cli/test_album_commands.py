@@ -68,6 +68,7 @@ def test_list_forwards_its_filters_and_prints_a_row_per_album() -> None:
         limit=20,
         offset=0,
         track_counts={album.id: 9},
+        play_counts={album.id: 4031},
         connector_names={album.id: ["spotify"]},
     )
     with patch(_LIST, return_value=listing) as run:
@@ -90,7 +91,7 @@ def test_list_forwards_its_filters_and_prints_a_row_per_album() -> None:
 
     assert result.exit_code == 0
     printed = plain(result.output)
-    for cell in ("Swim [deluxe]", "Various Artists", "9", "spotify"):
+    for cell in ("Swim [deluxe]", "Various Artists", "9", "4031", "spotify"):
         assert cell in printed
     kwargs = run.call_args.kwargs
     assert (kwargs["search"], kwargs["artist_id"]) == ("swi", artist_id)

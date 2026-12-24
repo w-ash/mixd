@@ -61,7 +61,7 @@ class TestSortRegistries:
         ("model", "registry", "computed"),
         [
             (DBArtist, ARTIST_SORTS, {"track_count", "play_count", "favorited_at"}),
-            (DBAlbum, ALBUM_SORTS, {"track_count"}),
+            (DBAlbum, ALBUM_SORTS, {"track_count", "play_count"}),
         ],
     )
     def test_a_computed_sort_is_not_a_stored_column(

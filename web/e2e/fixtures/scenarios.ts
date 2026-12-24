@@ -562,6 +562,7 @@ export const SCENARIOS: Scenario[] = [
   }),
   { name: "albums/many-pages", path: "/albums?page=2", mocks: manyAlbums },
   { name: "albums/newest", path: "/albums?sort=release_date_desc" },
+  { name: "albums/title-desc", path: "/albums?sort=title_desc" },
   { name: "albums/search-none", path: "/albums?q=polka" },
   { name: "albums/search-focused", path: "/albums", act: focusSearch },
   {

@@ -27,5 +27,6 @@ export interface AlbumSummarySchema {
   release_group_mbid: string | null;
   cover_url: string | null;
   track_count: number;
+  play_count: number;
   connectors: string[];
 }

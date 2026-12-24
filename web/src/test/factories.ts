@@ -264,6 +264,7 @@ export function makeAlbumSummary(
     release_group_mbid: null,
     cover_url: null,
     track_count: 0,
+    play_count: 0,
     connectors: ["spotify"],
     ...overrides,
   };

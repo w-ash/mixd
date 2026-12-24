@@ -150,6 +150,7 @@ class TestListAlbumsEndpoint:
                 "release_group_mbid": None,
                 "cover_url": _COVER,
                 "track_count": 2,
+                "play_count": 0,
                 "connectors": ["spotify"],
             }
         ]
@@ -163,7 +164,10 @@ class TestListAlbumsEndpoint:
         await _add_album("Jiaolong", "Ne Noya", artist="Daphni")
 
         assert await _titles(client, search="daph") == ["Jiaolong"]
-        assert await _titles(client, artist_id=str(caribou)) == ["Our Love", "Swim"]
+        assert await _titles(client, artist_id=str(caribou), sort="title_asc") == [
+            "Our Love",
+            "Swim",
+        ]
         by_count = await _titles(client, sort="track_count_desc")
         assert by_count == ["Our Love", "Swim", "Jiaolong"]
 
@@ -173,10 +177,17 @@ class TestListAlbumsEndpoint:
         for title in ("Andorra", "Suddenly", "Swim"):
             await _add_album(title, f"{title}, track 1")
 
-        first = (await client.get("/api/v1/albums", params={"limit": 2})).json()
+        first = (
+            await client.get("/api/v1/albums", params={"sort": "title_asc", "limit": 2})
+        ).json()
         second = (
             await client.get(
-                "/api/v1/albums", params={"limit": 2, "cursor": first["next_cursor"]}
+                "/api/v1/albums",
+                params={
+                    "sort": "title_asc",
+                    "limit": 2,
+                    "cursor": first["next_cursor"],
+                },
             )
         ).json()
 

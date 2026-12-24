@@ -67,6 +67,7 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "2021-10-08T00:00:00Z",
         cover_url: TIDES,
         track_count: 9,
+        play_count: 356,
         connectors: ["spotify", "lastfm", "musicbrainz"],
       },
     ],
@@ -83,11 +84,16 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "1997-01-01T00:00:00Z",
         cover_url: GRID,
         track_count: 48,
+        play_count: 1204,
         connectors: ["spotify", "musicbrainz"],
       },
     ],
     // As the backfill leaves an album: a title, an artist, and its tracks.
-    ["Low Water", ["Halden Fjord"], { track_count: 3, connectors: [] }],
+    [
+      "Low Water",
+      ["Halden Fjord"],
+      { track_count: 3, play_count: 74, connectors: [] },
+    ],
     [
       "Night Bus",
       ["Paper Lanterns"],
@@ -96,6 +102,7 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "2019-05-17T00:00:00Z",
         cover_url: WINDOWS,
         track_count: 4,
+        play_count: 155,
         connectors: ["spotify", "lastfm"],
       },
     ],
@@ -107,12 +114,13 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "2024-02-02T00:00:00Z",
         cover_url: BROKEN,
         track_count: 1,
+        play_count: 3,
       },
     ],
     [
       "Afterimage",
       ["Velour Arcade"],
-      { track_count: 2, connectors: ["spotify", "lastfm"] },
+      { track_count: 2, play_count: 105, connectors: ["spotify", "lastfm"] },
     ],
     ["Copper Wire", ["Static Orchard"], { track_count: 2, connectors: [] }],
     [
@@ -123,6 +131,7 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "2022-11-25T00:00:00Z",
         cover_url: MOTH,
         track_count: 1,
+        play_count: 96,
         connectors: ["spotify", "lastfm", "musicbrainz"],
       },
     ],
@@ -135,6 +144,7 @@ const ALBUMS: AlbumSummarySchema[] = (
         secondary_types: ["compilation"],
         release_date: "2014-01-01T00:00:00Z",
         track_count: 31,
+        play_count: 53,
         connectors: ["spotify", "musicbrainz"],
       },
     ],
@@ -148,6 +158,7 @@ const ALBUMS: AlbumSummarySchema[] = (
         release_date: "2016-08-01T00:00:00Z",
         cover_url: TIDES,
         track_count: 14,
+        play_count: 1,
         connectors: ["spotify", "tidal"],
       },
     ],
@@ -189,6 +200,7 @@ const DISCOGRAPHY = [
 );
 
 const SORTABLE = {
+  play_count: "Plays",
   title: "Title",
   release_date: "Released",
   track_count: "Tracks",
@@ -204,8 +216,8 @@ const listAlbums =
       query.get("sort"),
       SORTABLE,
       {
-        field: "title",
-        dir: "asc",
+        field: "play_count",
+        dir: "desc",
       },
     );
     const found = albums.filter(
@@ -216,8 +228,8 @@ const listAlbums =
         (!artistId || artists.some((a) => a.artist_id === artistId)),
     );
     const order = (a: AlbumSummarySchema, b: AlbumSummarySchema) =>
-      field === "track_count"
-        ? a.track_count - b.track_count
+      field === "track_count" || field === "play_count"
+        ? a[field] - b[field]
         : (a[field] ?? "").localeCompare(b[field] ?? "", "en");
     found.sort((a, b) => (dir === "asc" ? order(a, b) : order(b, a)));
     return paged(found)(request);
