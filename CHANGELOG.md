@@ -6,6 +6,17 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.3] — 2026-12-24
+
+**Your library is the music you chose, and every song in it is on its album.** An import of a full Spotify history brought in every song it ever skipped, and left thousands of played songs off their albums.
+
+- **The library rule.** A song is in your library when you have played it, liked it, rated it, tagged it, or put it in a playlist. Library, Artists, Albums, the dashboard and the assistant show and count only those. Nothing is deleted: the Library header says how many more songs there are and links to them, search for a playlist, a merge or a relink still finds them, and a play, a like or a playlist brings one back. An artist you favorited always stays.
+- **Albums.** A song goes on the album that any of its services names; before, only its main link counted, so a song that was matched to one already in the library could be on none. Every play and likes import now places the songs that are on no album, the ones already stored included.
+- **Albums open on most plays**, with a Plays column, as Artists does.
+- **Enrichment** takes only the albums and artists in the library.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.2] — 2026-12-23
 
 **Signing in takes you where you were going, artists come most played first, and one click enriches the whole library.** All of it was found by using v0.12.2.1 in production.
