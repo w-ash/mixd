@@ -499,6 +499,7 @@ class TestAlbumEntity:
         result = GetAlbumDetailResult(
             album=album,
             tracks=[AlbumTrack(track, disc_number=1, track_number=3)],
+            skipped_track_ids=set(),
             liked_track_ids={track.id},
             annotations=TrackAnnotations(preferences={track.id: "star"}, tags={}),
             cover_url=None,

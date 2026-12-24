@@ -18,6 +18,7 @@ from src.domain.repositories.connector_record import (
     ConnectorRecordRepositoryProtocol,
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
+from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 
 type AlbumSortBy = Literal[
     "title_asc",
@@ -38,7 +39,7 @@ ALBUM_SORTS: Final[Mapping[AlbumSortBy, KeysetSort]] = sorts(
         "release_date_desc": KeysetSort(
             "release_date", "desc", nullable=True, is_datetime=True
         ),
-        # A count is never NULL, and an album with no tracks counts zero.
+        # A count is never NULL.
         "track_count_desc": KeysetSort("track_count", "desc", computed=True),
         "track_count_asc": KeysetSort("track_count", "asc", computed=True),
     },
@@ -115,14 +116,20 @@ class AlbumRepositoryProtocol(Protocol):
         ...
 
     def get_album_tracks(
-        self, album_id: UUID, *, user_id: str
+        self,
+        album_id: UUID,
+        *,
+        user_id: str,
+        library: LibraryScope = DEFAULT_LIBRARY_SCOPE,
     ) -> Awaitable[list[AlbumTrack]]:
         """The album's tracks in disc and track order, each one time.
 
         A track's position is its place on one edition: of the primary
         editions, the one that places the most of these tracks. A track not on
         it takes the position its own primary mapping states. A track with no
-        position comes last, by title. Empty when the album is absent or another tenant's.
+        position comes last, by title. ``library`` keeps the library's tracks,
+        the only-skipped ones, or both. Empty when the album is absent or
+        another tenant's.
         """
         ...
 
@@ -140,7 +147,10 @@ class AlbumRepositoryProtocol(Protocol):
     def count_tracks_by_album(
         self, album_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, int]]:
-        """Count the tracks of each album in one grouped query."""
+        """Count every track of each album, also the ones outside the library.
+
+        An album without any track is one that nothing needs.
+        """
         ...
 
     def list_albums(
@@ -156,7 +166,7 @@ class AlbumRepositoryProtocol(Protocol):
         after_id: UUID | None = None,
         include_total: bool = True,
     ) -> Awaitable[AlbumListingPage]:
-        """List albums with search, artist filter, sorting and pagination.
+        """List the library's albums: the ones that a library track is on.
 
         Keyset paging engages when ``after_id`` is given and falls back to
         OFFSET otherwise. ``query`` is a substring match on the title and on
@@ -183,7 +193,7 @@ class AlbumRepositoryProtocol(Protocol):
         limit: int = 100,
         excluding: Collection[UUID] = (),
     ) -> Awaitable[list[Album]]:
-        """Albums no run has enriched, or none has since ``older_than``.
+        """Library albums no run has enriched, or none has since ``older_than``.
 
         The never-enriched come first, then the least recently enriched.
         Leaves out the ones that ``excluding`` names.

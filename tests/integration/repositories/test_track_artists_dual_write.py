@@ -23,6 +23,7 @@ from src.domain.entities.track import ArtistCredit, Track
 from src.infrastructure.persistence.database.models import DBTrack, DBTrackArtist
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.mapper import CREDIT_LOADER
+from tests.fixtures import put_in_library
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
@@ -446,13 +447,15 @@ class TestReaders:
         (artist,) = await artist_repo.save_artists([
             Artist(name="Caribou", user_id=user_id)
         ])
-        await track_repo.save_tracks([
+        (saved,) = await track_repo.save_tracks([
             _track(
                 user_id,
                 ArtistCredit(credited_name="Caribou", artist_id=artist.id),
                 ArtistCredit(credited_name="Koushik"),
             )
         ])
+
+        await put_in_library(uow, saved.id)
 
         page = await track_repo.list_tracks(user_id=user_id)
 
@@ -479,9 +482,11 @@ class TestReaders:
                 title="Odessa",
             )
         ])
-        await track_repo.save_tracks([
+        (elsewhere,) = await track_repo.save_tracks([
             _track(user_id, ArtistCredit(credited_name="Nobody"), title="Elsewhere")
         ])
+
+        await put_in_library(uow, credited.id, elsewhere.id)
 
         page = await track_repo.list_tracks(user_id=user_id, artist_id=artist.id)
 

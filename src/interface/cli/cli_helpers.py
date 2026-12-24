@@ -405,6 +405,7 @@ def resolve_track_ref(ref: str, *, user_id: str) -> Track:
             page = await uow.get_track_repository().list_tracks(
                 user_id=user_id,
                 query=ref,
+                library="all",
                 limit=_MAX_CANDIDATES_SHOWN + 1,
                 include_total=False,
             )

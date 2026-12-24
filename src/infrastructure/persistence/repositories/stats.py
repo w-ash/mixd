@@ -29,6 +29,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPreference,
 )
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.track.library import in_library
 
 
 class StatsRepository:
@@ -41,7 +42,8 @@ class StatsRepository:
     async def get_dashboard_aggregates(self, *, user_id: str) -> DashboardAggregates:
         """Compute all dashboard counts in 5 round trips, scoped to user.
 
-        Every sub-select is filtered by user_id. For transitively-scoped
+        The track totals count the library's tracks. ``total_plays`` counts
+        every play. Every sub-select is filtered by user_id. For transitively-scoped
         tables (track_mappings, playlist_mappings), we join through the
         user-scoped parent table.
         """
@@ -51,7 +53,7 @@ class StatsRepository:
         # the shorthand collapses to ``Label[Any]``.
         totals_stmt = select(
             select(func.count(DBTrack.id))
-            .where(DBTrack.user_id == user_id)
+            .where(DBTrack.user_id == user_id, in_library(user_id))
             .scalar_subquery()
             .label("total_tracks"),
             select(func.count(DBTrackPlay.id))
@@ -117,7 +119,13 @@ class StatsRepository:
                 DBTrackMapping.connector_name,
                 func.count(distinct(DBTrackMapping.track_id)),
             )
-            .where(DBTrackMapping.user_id == user_id, live_only(DBTrackMapping))
+            .join(DBTrack, DBTrack.id == DBTrackMapping.track_id)
+            .where(
+                DBTrackMapping.user_id == user_id,
+                live_only(DBTrackMapping),
+                DBTrack.user_id == user_id,
+                in_library(user_id),
+            )
             .group_by(DBTrackMapping.connector_name)
         )
         tracks_rows = cast(

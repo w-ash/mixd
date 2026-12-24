@@ -456,6 +456,19 @@ async def seed_aliases(
     )
 
 
+async def put_in_library(
+    uow: UnitOfWorkProtocol, *track_ids: UUID, user_id: str = TEST_USER_ID
+) -> None:
+    """Bring tracks into the user's library with a tag, and no play or like."""
+    _ = await uow.get_tag_repository().add_tags(
+        [
+            make_track_tag(track_id=track_id, tag="kept", user_id=user_id)
+            for track_id in track_ids
+        ],
+        user_id=user_id,
+    )
+
+
 def make_artist_credit(
     credited_name: str = "Test Artist",
     **kwargs,

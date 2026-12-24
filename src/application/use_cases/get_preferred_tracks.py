@@ -63,6 +63,7 @@ class GetPreferredTracksUseCase:
             page = await track_repo.list_tracks(
                 user_id=command.user_id,
                 preference=command.state,
+                library="all",
                 limit=command.limit,
                 include_total=False,
             )

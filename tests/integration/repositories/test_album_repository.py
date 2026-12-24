@@ -26,7 +26,7 @@ from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from tests.fixtures import make_track, seed_db_track
+from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
 _COVER = {"images": [{"url": "https://img/640", "width": 640, "height": 640}]}
@@ -58,6 +58,12 @@ class Library:
         await self.albums.save_albums([album])
         return album
 
+    async def owned(self, title: str, *credits: ArtistCredit | str, **fields) -> Album:
+        """An album in the library: one of its tracks is."""
+        album = await self.album(title, *credits, **fields)
+        _ = await self.tracks(album, f"{title}, track 1")
+        return album
+
     async def artist(self, name: str) -> Artist:
         artist = Artist(name=name, user_id=self.user_id)
         _ = await self.uow.get_artist_repository().save_artists([artist])
@@ -79,7 +85,7 @@ class Library:
         ])
 
     async def tracks(self, album: Album, *titles: str, artists=None) -> list[Track]:
-        """New tracks on ``album``."""
+        """New library tracks on ``album``."""
         saved = await self.uow.get_track_repository().save_tracks([
             make_track(
                 title=title,
@@ -92,6 +98,9 @@ class Library:
             {track.id: album.id for track in saved}, user_id=self.user_id
         )
         assert placed == len(saved)
+        await put_in_library(
+            self.uow, *(track.id for track in saved), user_id=self.user_id
+        )
         return saved
 
     async def edition(
@@ -215,7 +224,7 @@ class TestSaveAndGet:
 class TestListingSorts:
     async def test_title_sorts_both_directions(self, library):
         for title in ("Kid A", "Amnesiac", "OK Computer"):
-            await library.album(title)
+            await library.owned(title)
 
         assert await library.listed(sort_by="title_asc") == [
             "Amnesiac",
@@ -229,10 +238,10 @@ class TestListingSorts:
         ]
 
     async def test_undated_albums_end_the_release_date_sort_across_pages(self, library):
-        await library.album("Undated 1")
-        await library.album("1997", release_date=datetime(1997, 5, 21, tzinfo=UTC))
-        await library.album("Undated 2")
-        await library.album("2000", release_date=datetime(2000, 10, 2, tzinfo=UTC))
+        await library.owned("Undated 1")
+        await library.owned("1997", release_date=datetime(1997, 5, 21, tzinfo=UTC))
+        await library.owned("Undated 2")
+        await library.owned("2000", release_date=datetime(2000, 10, 2, tzinfo=UTC))
 
         titles = await _walk(library, sort_by="release_date_desc", limit=1)
 
@@ -241,7 +250,6 @@ class TestListingSorts:
 
     async def test_track_count_orders_pages_and_fills_the_counts(self, library):
         few, many = await library.album("Few"), await library.album("Many")
-        none = await library.album("None")
         await library.tracks(few, "a")
         await library.tracks(many, "b", "c", "d")
 
@@ -249,10 +257,9 @@ class TestListingSorts:
             user_id=library.user_id, sort_by="track_count_desc"
         )
 
-        assert [album.title for album in page["albums"]] == ["Many", "Few", "None"]
-        assert page["track_counts"] == {many.id: 3, few.id: 1, none.id: 0}
+        assert [album.title for album in page["albums"]] == ["Many", "Few"]
+        assert page["track_counts"] == {many.id: 3, few.id: 1}
         assert await _walk(library, sort_by="track_count_asc", limit=1) == [
-            "None",
             "Few",
             "Many",
         ]
@@ -282,7 +289,7 @@ async def _walk(library: Library, **query) -> list[str]:
 class TestListingPaging:
     async def test_an_exactly_full_last_page_emits_no_next_key(self, library):
         for title in ("A", "B", "C", "D"):
-            await library.album(title)
+            await library.owned(title)
 
         first = await library.albums.list_albums(user_id=library.user_id, limit=2)
         value, last_id = first["next_page_key"]
@@ -310,7 +317,7 @@ class TestListingPaging:
                 user_id=library.user_id, sort_by=sort_by, limit=limit
             )
             costs.append(len(captured_sql))
-            counting = [sql for sql in captured_sql if "GROUP BY tracks" in sql]
+            counting = [sql for sql in captured_sql if ".owner_id IN (" in sql]
             assert len(counting) == 1
 
         assert costs[0] == costs[1]
@@ -318,9 +325,9 @@ class TestListingPaging:
 
 class TestListingFilters:
     async def test_search_covers_the_title_and_every_credited_artist(self, library):
-        await library.album("OK Computer", "Radiohead")
-        await library.album("Lux Prima", "Karen O", "Danger Mouse")
-        await library.album("Mouse on the Moon", "Mars Volta")
+        await library.owned("OK Computer", "Radiohead")
+        await library.owned("Lux Prima", "Karen O", "Danger Mouse")
+        await library.owned("Mouse on the Moon", "Mars Volta")
 
         assert await library.listed(query="computer") == ["OK Computer"]
         assert await library.listed(query="MOUSE") == ["Lux Prima", "Mouse on the Moon"]
@@ -329,13 +336,13 @@ class TestListingFilters:
     async def test_the_artist_filter_keeps_linked_and_evidenced_credits(self, library):
         artist, other = await library.artist("Burial"), await library.artist("Four Tet")
         linked = ArtistCredit(credited_name="Burial", artist_id=artist.id)
-        await library.album("Untrue", linked)
-        await library.album(
+        await library.owned("Untrue", linked)
+        await library.owned(
             "Rounds", ArtistCredit(credited_name="Four Tet", artist_id=other.id)
         )
         evidenced = await library.album("Tunes 2011", "Burial")
         await library.tracks(evidenced, "Kindred", artists=[linked])
-        await library.album("Another Burial", "Burial")
+        await library.owned("Another Burial", "Burial")
 
         page = await library.albums.list_albums(
             user_id=library.user_id, artist_id=artist.id
@@ -348,7 +355,7 @@ class TestListingFilters:
 
 class TestSideMaps:
     async def test_each_album_names_its_services_and_its_cover(self, library):
-        both, bare = await library.album("Both"), await library.album("Bare")
+        both, bare = await library.owned("Both"), await library.owned("Bare")
         await library.edition(both, connector="tidal")
         await library.edition(both, raw_metadata=_COVER)
         await library.edition(bare)
@@ -364,7 +371,7 @@ class TestSideMaps:
     async def test_a_list_shows_a_thumbnail_and_one_album_its_largest_cover(
         self, library
     ):
-        album = await library.album("Kid A")
+        album = await library.owned("Kid A")
         images = [
             {"url": f"https://img/{width}", "width": width} for width in (640, 300, 64)
         ]
@@ -647,10 +654,10 @@ class TestEnrichmentQueue:
     async def test_the_count_is_of_what_is_listed_and_a_read_can_leave_some_out(
         self, library
     ):
-        seen = await library.album("Seen")
+        seen = await library.owned("Seen")
         await library.albums.mark_enriched([seen.id], user_id=library.user_id)
-        held = await library.album("Held")
-        await library.album("New")
+        held = await library.owned("Held")
+        await library.owned("New")
         soon = datetime.now(UTC) + timedelta(minutes=1)
         count = library.albums.count_needing_enrichment
 
@@ -660,10 +667,10 @@ class TestEnrichmentQueue:
 
     async def test_a_new_album_goes_before_the_ones_a_run_has_seen(self, library):
         """Seen, but with no release group, no cover and an unlinked credit."""
-        seen = await library.album("Seen")
+        seen = await library.owned("Seen")
         await library.albums.mark_enriched([seen.id], user_id=library.user_id)
-        waiting = await library.album("Waiting")
-        await library.album("New")
+        waiting = await library.owned("Waiting")
+        await library.owned("New")
         soon = datetime.now(UTC) + timedelta(minutes=1)
 
         assert await self._queue(library) == ["Waiting", "New"]
@@ -691,7 +698,7 @@ class TestEnrichmentQueue:
         assert await self._queue(library) == ["New", "Waiting"]
 
     async def test_the_cutoff_decides_when_an_album_is_due_again(self, library):
-        first, second = await library.album("First"), await library.album("Second")
+        first, second = await library.owned("First"), await library.owned("Second")
         for album in (second, first):
             await library.albums.mark_enriched([album.id], user_id=library.user_id)
         # A later import touches the album, which is not a look at it.
@@ -750,7 +757,7 @@ class TestSetIdentity:
 
 class TestDiscard:
     async def test_only_the_named_albums_go(self, library):
-        gone, _ = await library.album("Gone"), await library.album("Kept")
+        gone, _ = await library.album("Gone"), await library.owned("Kept")
 
         await library.albums.discard([gone.id], user_id=library.user_id)
 
@@ -796,7 +803,7 @@ class TestTenantIsolation:
         album = await library.album("Shared Name", release_group_mbid=None)
         await library.tracks(album, "Song")
         await library.edition(album, raw_metadata=_COVER)
-        mine = await stranger.album("Shared Name", "Other")
+        mine = await stranger.owned("Shared Name", "Other")
         repo, user_id = stranger.albums, stranger.user_id
 
         assert await repo.get_album_by_id(album.id, user_id=user_id) is None
@@ -809,7 +816,7 @@ class TestTenantIsolation:
         assert [a.id for a in due] == [mine.id]
         page = await repo.list_albums(user_id=user_id, query="Shared")
         assert [a.id for a in page["albums"]] == [mine.id]
-        assert page["track_counts"] == {mine.id: 0}
+        assert page["track_counts"] == {mine.id: 1}
         assert await stranger.listed(query="Radiohead") == []
 
     @pytest.mark.owner_role(PREDICATE)
@@ -825,7 +832,7 @@ class TestTenantIsolation:
             user_id=user_id,
         )
         assert await repo.link_credit_artists([album.id], user_id=user_id) == 0
-        await library.album("Touched later")
+        await library.owned("Touched later")
         await repo.touch([album.id], user_id=user_id)
         await repo.mark_enriched([album.id], user_id=user_id)
         await repo.discard([album.id], user_id=user_id)
@@ -856,13 +863,16 @@ class TestTenantIsolation:
         )
 
         assert placed == 0
-        assert await library.track_order(theirs) == []
-        assert await stranger.track_order(mine) == []
+        for one, album in ((library, theirs), (stranger, mine)):
+            counts = await one.albums.count_tracks_by_album(
+                [album.id], user_id=one.user_id
+            )
+            assert counts == {album.id: 0}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_no_placement_reaches_another_tenants_rows(self, library, stranger):
         """The joins and the placements, each asked for by the wrong user."""
-        theirs = [await library.album("Swim"), await library.album("Swim (Live)")]
+        theirs = [await library.album("Swim"), await library.owned("Swim (Live)")]
         await library.albums.set_identity(
             [AlbumIdentity(a.id, "rg-1", "album", frozenset(), None) for a in theirs],
             user_id=library.user_id,

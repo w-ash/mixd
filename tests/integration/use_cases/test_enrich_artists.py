@@ -69,9 +69,10 @@ def make_lookup() -> ArtistLookup:
 
 
 async def seed_artist(db_session, user_id: str, name: str) -> Artist:
-    """Persist one canonical artist with no identity yet."""
+    """Persist one favorited artist with no identity yet."""
     repo = get_unit_of_work(db_session).get_artist_repository()
     (saved,) = await repo.save_artists([Artist(name=name, user_id=user_id)])
+    await repo.favorites.favorite(saved.id, user_id=user_id)
     return saved
 
 

@@ -48,6 +48,20 @@ async def _save_track(uow, track) -> UUID:
         return saved.id
 
 
+async def _create_library_track(
+    client: httpx2.AsyncClient, title: str, artist: str = "Artist"
+) -> UUID:
+    """Create a track, and a playlist that holds it."""
+    track_id = await _create_track(client, title, artist)
+    playlist = (await client.post("/api/v1/playlists", json={"name": "Mix"})).json()
+    added = await client.post(
+        f"/api/v1/playlists/{playlist['id']}/tracks",
+        json={"track_ids": [str(track_id)]},
+    )
+    assert added.is_success
+    return track_id
+
+
 class TestListTracksEndpoint:
     """GET /api/v1/tracks returns paginated track listing."""
 
@@ -62,8 +76,8 @@ class TestListTracksEndpoint:
         assert body["offset"] == 0
 
     async def test_returns_tracks(self, client: httpx2.AsyncClient) -> None:
-        await _create_track(client, "Creep", "Radiohead")
-        await _create_track(client, "Yellow", "Coldplay")
+        await _create_library_track(client, "Creep", "Radiohead")
+        await _create_library_track(client, "Yellow", "Coldplay")
 
         response = await client.get("/api/v1/tracks")
 
@@ -73,7 +87,7 @@ class TestListTracksEndpoint:
 
     async def test_pagination(self, client: httpx2.AsyncClient) -> None:
         for i in range(5):
-            await _create_track(client, f"Track {i}")
+            await _create_library_track(client, f"Track {i}")
 
         response = await client.get("/api/v1/tracks?limit=2&offset=2")
 
@@ -84,8 +98,8 @@ class TestListTracksEndpoint:
         assert len(body["data"]) == 2
 
     async def test_search_by_title(self, client: httpx2.AsyncClient) -> None:
-        await _create_track(client, "Creep", "Radiohead")
-        await _create_track(client, "Yellow", "Coldplay")
+        await _create_library_track(client, "Creep", "Radiohead")
+        await _create_library_track(client, "Yellow", "Coldplay")
 
         response = await client.get("/api/v1/tracks?q=Creep")
 
@@ -94,8 +108,8 @@ class TestListTracksEndpoint:
         assert body["data"][0]["title"] == "Creep"
 
     async def test_search_by_artist(self, client: httpx2.AsyncClient) -> None:
-        await _create_track(client, "Creep", "Radiohead")
-        await _create_track(client, "Yellow", "Coldplay")
+        await _create_library_track(client, "Creep", "Radiohead")
+        await _create_library_track(client, "Yellow", "Coldplay")
 
         response = await client.get("/api/v1/tracks?q=Radiohead")
 
@@ -110,8 +124,8 @@ class TestListTracksEndpoint:
         assert response.status_code == 422
 
     async def test_sort_parameter(self, client: httpx2.AsyncClient) -> None:
-        await _create_track(client, "Zebra")
-        await _create_track(client, "Alpha")
+        await _create_library_track(client, "Zebra")
+        await _create_library_track(client, "Alpha")
 
         response = await client.get("/api/v1/tracks?sort=title_asc")
 
@@ -121,7 +135,7 @@ class TestListTracksEndpoint:
 
     async def test_list_row_for_a_fresh_track(self, client: httpx2.AsyncClient) -> None:
         """A track with no mappings, likes, tags or plays lists with empty summaries."""
-        track_id = await _create_track(client, "Test Song", "Test Artist")
+        track_id = await _create_library_track(client, "Test Song", "Test Artist")
 
         response = await client.get("/api/v1/tracks")
 
@@ -284,8 +298,8 @@ class TestListTracksFacets:
         self, client: httpx2.AsyncClient
     ) -> None:
         """Tracks without a preference row contribute to the 'unrated' bucket."""
-        await _create_track(client, "A")
-        await _create_track(client, "B")
+        await _create_library_track(client, "A")
+        await _create_library_track(client, "B")
 
         response = await client.get("/api/v1/tracks?include_facets=true")
 
@@ -298,7 +312,7 @@ class TestListTracksPlayFilters:
     async def test_min_plays_narrows_the_listing(
         self, client: httpx2.AsyncClient
     ) -> None:
-        await _create_track(client, "A")
+        await _create_library_track(client, "A")
 
         response = await client.get("/api/v1/tracks?min_plays=1")
 

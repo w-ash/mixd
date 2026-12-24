@@ -1,23 +1,21 @@
 """Canonical artist persistence: save, look up, list, enrich.
 
-The listing, its paging and its track counts are the shared
-:class:`CanonicalRepository`. Three of its sorts order by something ``artists``
-does not store. The track count and the play count are each one grouped
-aggregate over the user's credits, outer-joined onto ``artists``; the favorite
-timestamp is a correlated subquery on ``artist_favorites``.
+The listing, its paging and its totals are the shared
+:class:`CanonicalRepository`, over the tracks that credit each artist. The
+favorite timestamp that one sort orders by is a correlated subquery on
+``artist_favorites``.
 """
 
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Final, cast
+from typing import Final, cast, override
 from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
+    Select,
     String,
-    Subquery,
     column as sa_column,
-    func,
     or_,
     select,
     update,
@@ -46,7 +44,6 @@ from src.infrastructure.persistence.database.models import (
 from src.infrastructure.persistence.repositories._shared.canonical import (
     AttachSortColumn,
     CanonicalRepository,
-    Totals,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
 from src.infrastructure.persistence.repositories._shared.values import insert_rows
@@ -58,51 +55,42 @@ from src.infrastructure.persistence.repositories.artist.favorites import (
 )
 from src.infrastructure.persistence.repositories.artist.mapper import ArtistMapper
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.track.library import in_library
 
 logger = get_logger(__name__)
 
 
-def _track_counts_subquery(user_id: str) -> Subquery:
-    """Distinct credited tracks per artist, as ``(owner_id, n)`` rows.
+def _library_tracks(user_id: str) -> Select[UUID | None, UUID, int]:
+    """The library tracks that each artist is credited on.
 
-    One grouped aggregate over the user's credits, which
-    ``ix_track_artists_user_artist`` feeds. Distinct on ``track_id``: a track
-    that credits the same artist twice (a remix crediting the original act
-    again) has two credit rows, one per position, and is one track, not two.
-    An artist with no credits has no row here.
+    A track that credits the same artist twice (a remix that credits the
+    original act again) gives one row for each credit.
     """
     return (
         select(
             DBTrackArtist.artist_id.label("owner_id"),
-            func.count(func.distinct(DBTrackArtist.track_id)).label("n"),
+            DBTrack.id.label("track_id"),
+            DBTrack.play_count,
         )
-        .where(DBTrackArtist.user_id == user_id)
-        .group_by(DBTrackArtist.artist_id)
-        .subquery()
+        .join(DBTrack, DBTrack.id == DBTrackArtist.track_id)
+        .where(
+            DBTrackArtist.user_id == user_id,
+            DBTrack.user_id == user_id,
+            in_library(user_id),
+        )
     )
 
 
-def _play_counts_subquery(user_id: str) -> Subquery:
-    """Plays of the distinct credited tracks per artist, as ``(owner_id, n)`` rows.
-
-    The credits are made distinct before the sum, so a track that credits the
-    same artist twice adds its plays once.
-    """
-    credited = (
-        select(DBTrackArtist.artist_id, DBTrackArtist.track_id)
-        .where(DBTrackArtist.user_id == user_id)
-        .distinct()
-        .subquery()
-    )
+def _is_favorite(user_id: str) -> ColumnElement[bool]:
+    """Whether the user has favorited the artist."""
     return (
-        select(
-            credited.c.artist_id.label("owner_id"),
-            func.sum(DBTrack.play_count).label("n"),
+        select(DBArtistFavorite.artist_id)
+        .where(
+            DBArtistFavorite.artist_id == DBArtist.id,
+            DBArtistFavorite.user_id == user_id,
         )
-        .join(DBTrack, DBTrack.id == credited.c.track_id)
-        .where(DBTrack.user_id == user_id, DBTrack.play_count > 0)
-        .group_by(credited.c.artist_id)
-        .subquery()
+        .correlate(DBArtist)
+        .exists()
     )
 
 
@@ -126,11 +114,6 @@ def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
     return due if older_than is None else or_(due, DBArtist.updated_at < older_than)
 
 
-TOTALS: Final[Mapping[str, Totals]] = {
-    "track_count": _track_counts_subquery,
-    "play_count": _play_counts_subquery,
-}
-
 # Every sort the domain declares ``computed`` that is not a total. The keyset
 # unit suite asserts that none is missing.
 COMPUTED_SORT_COLUMNS: Final[Mapping[str, AttachSortColumn[DBArtist]]] = {
@@ -152,10 +135,17 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
             mapping_columns=MappingColumns.of(
                 DBArtistMapping.__table__.c, ARTIST_MAPPING_SHAPE
             ),
-            totals=TOTALS,
+            library_tracks=_library_tracks,
             computed_sorts=COMPUTED_SORT_COLUMNS,
         )
         self.favorites = ArtistFavoriteRepository(session)
+
+    @override
+    def _listed(
+        self, has_library_track: ColumnElement[bool], *, user_id: str
+    ) -> ColumnElement[bool]:
+        """A favorite is in the library also without a track there."""
+        return or_(has_library_track, _is_favorite(user_id))
 
     # ── reads ────────────────────────────────────────────────────────
 
@@ -173,7 +163,7 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         limit: int = 100,
         excluding: Collection[UUID] = (),
     ) -> list[Artist]:
-        """Artists with no MBID, or last touched before ``older_than``."""
+        """Library artists with no MBID, or last touched before ``older_than``."""
         return await self._least_recently_touched(
             _due_for_enrichment(older_than),
             user_id=user_id,
@@ -192,15 +182,15 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
     async def count_tracks_by_artist(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
-        """Count distinct credited tracks per artist in one grouped query."""
-        return await self._totals_of("track_count", artist_ids, user_id=user_id)
+        """Count the library tracks that credit each artist in one grouped query."""
+        return (await self._totals_of(artist_ids, user_id=user_id)).track_counts
 
     @db_operation("count_plays_by_artist")
     async def count_plays_by_artist(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
         """Sum the plays of each artist's credited tracks in one grouped query."""
-        return await self._totals_of("play_count", artist_ids, user_id=user_id)
+        return (await self._totals_of(artist_ids, user_id=user_id)).play_counts
 
     # ── listing ──────────────────────────────────────────────────────
 
@@ -235,8 +225,8 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         return ArtistListingPage(
             artists=page.entities,
             total=page.total,
-            track_counts=page.totals["track_count"],
-            play_counts=page.totals["play_count"],
+            track_counts=page.totals.track_counts,
+            play_counts=page.totals.play_counts,
             favorited_ids=await self.favorites.get_favorite_status_batch(
                 artist_ids, user_id=user_id
             ),
@@ -253,15 +243,7 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
             # pg_trgm GIN accelerates the substring ILIKE (migration 060).
             conditions.append(DBArtist.name.ilike(f"%{query}%"))
         if favorites_only:
-            conditions.append(
-                select(DBArtistFavorite.artist_id)
-                .where(
-                    DBArtistFavorite.artist_id == DBArtist.id,
-                    DBArtistFavorite.user_id == user_id,
-                )
-                .correlate(DBArtist)
-                .exists()
-            )
+            conditions.append(_is_favorite(user_id))
         return conditions
 
     # ── writes ───────────────────────────────────────────────────────

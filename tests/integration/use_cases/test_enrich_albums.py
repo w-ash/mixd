@@ -37,7 +37,7 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorAlbum,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, make_connector_track
+from tests.fixtures import TEST_USER_ID, make_connector_track, put_in_library
 
 
 class FakeMusicBrainz:
@@ -97,7 +97,7 @@ class Shelf:
     async def imports(
         self, title: str, album_id: str | None, album: str, **fields
     ) -> str:
-        """Import one Spotify track that states no cover and no position."""
+        """Import one library track that states no cover and no position."""
         payload = make_connector_track(
             f"trk-{uuid7()}",
             **{
@@ -110,9 +110,14 @@ class Shelf:
             | fields,
         )
         connector = fields.pop("connector_name", "spotify")
+        uow = get_unit_of_work(self.session)
         _ = await TrackResolutionService().ingest(
-            connector, [payload], get_unit_of_work(self.session), user_id=self.user_id
+            connector, [payload], uow, user_id=self.user_id
         )
+        track_ids = await uow.get_connector_repository().find_tracks_by_connectors(
+            [(connector, payload.connector_track_identifier)], user_id=self.user_id
+        )
+        await put_in_library(uow, *(track.id for track in track_ids.values()))
         await self.session.commit()
         return payload.connector_track_identifier
 

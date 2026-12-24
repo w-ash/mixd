@@ -5,10 +5,14 @@ to and tracks count under, and both are browsed through one keyset-paged
 listing. :class:`CanonicalRepository` is what the two share; each subclass adds
 its own filters, side maps and writes.
 
+An entity is in the library when one of its tracks is. A subclass names those
+tracks once, and the listing, its totals and the enrichment queue all read them.
+
 The listing selects its sort column, stored or computed, beside each row: one
 expression orders the page, seeks it and gives the cursor value. A sort by a
-total aggregates the whole library, and the page reads that total from the sort
-column. Every other total is aggregated for the page's entities only.
+total aggregates the whole library, and that one aggregate also says which
+entities are in it. The totals that a page shows are aggregated for its own
+entities only.
 
 Every query names ``user_id`` in its WHERE clause: repository scoping is the
 tenant isolation, and RLS is only its backstop.
@@ -16,7 +20,7 @@ tenant isolation, and RLS is only its backstop.
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import cast
+from typing import Final, NamedTuple, cast
 from uuid import UUID
 
 from attrs import define
@@ -55,9 +59,19 @@ type AttachSortColumn[DBM: DatabaseModel] = Callable[
     [Select[DBM], str], tuple[Select[DBM], ColumnElement[object]]
 ]
 
+# The library tracks of a user as ``(owner_id, track_id, play_count)`` rows. A
+# row can occur more than once, and ``owner_id`` can be NULL.
+type LibraryTracks = Callable[[str], Select[UUID | None, UUID, int]]
 
-# A user's total per entity, as ``(owner_id, n)`` rows. An entity with no row has 0.
-type Totals = Callable[[str], Subquery]
+# The sums over an entity's library tracks that a listing can be sorted by.
+TOTALS: Final = ("track_count", "play_count")
+
+
+class LibraryTotals(NamedTuple):
+    """``TOTALS`` of a batch of entities. Each one has a number, also if it is 0."""
+
+    track_counts: dict[UUID, int]
+    play_counts: dict[UUID, int]
 
 
 @define(frozen=True, slots=True)
@@ -66,8 +80,7 @@ class EntityPage[M]:
 
     entities: list[M]
     total: int | None
-    # Each total that the repository declares, by its sort column.
-    totals: dict[str, dict[UUID, int]]
+    totals: LibraryTotals
     next_page_key: tuple[object, UUID] | None
 
 
@@ -76,7 +89,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
 
     user_id_col: ColumnElement[str]
     mapping_columns: MappingColumns
-    totals: Mapping[str, Totals]
+    library_tracks: LibraryTracks
     computed_sorts: Mapping[str, AttachSortColumn[DBM]]
 
     def __init__(
@@ -86,20 +99,20 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         model_class: type[DBM],
         mapper: ModelMapper[DBM, M],
         mapping_columns: MappingColumns,
-        totals: Mapping[str, Totals],
+        library_tracks: LibraryTracks,
         computed_sorts: Mapping[str, AttachSortColumn[DBM]] | None = None,
     ) -> None:
-        """Initialize with the entity's model, mapping table and totals.
+        """Initialize with the entity's model, mapping table and library tracks.
 
-        ``totals`` are the sums that a page shows and can be sorted by, by sort
-        column. ``computed_sorts`` has an entry for each other computed sort.
+        ``computed_sorts`` has an entry for each computed sort that is not one
+        of ``TOTALS``.
         """
         super().__init__(session=session, model_class=model_class, mapper=mapper)
         self.user_id_col = cast(
             "ColumnElement[str]", model_class.__table__.c["user_id"]
         )
         self.mapping_columns = mapping_columns
-        self.totals = totals
+        self.library_tracks = library_tracks
         self.computed_sorts = computed_sorts or {}
 
     def _new_rows(self, entities: Sequence[M]) -> list[dict[str, object]]:
@@ -117,6 +130,40 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return None if row is None else await self.mapper.to_domain(row)
 
+    def _listed(
+        self, has_library_track: ColumnElement[bool], *, user_id: str
+    ) -> ColumnElement[bool]:
+        """Whether an entity is in the library, given whether a track of it is."""
+        del user_id
+        return has_library_track
+
+    def _in_library(self, user_id: str) -> ColumnElement[bool]:
+        """Whether an entity is in the library, looked up for each row."""
+        tracks = self.library_tracks(user_id)
+        owner_id: ColumnElement[UUID | None] = tracks.selected_columns.owner_id
+        return self._listed(
+            tracks
+            .where(owner_id == self.model_class.id)
+            .correlate(self.model_class)
+            .exists(),
+            user_id=user_id,
+        )
+
+    def _library_totals(self, user_id: str) -> Subquery:
+        """``TOTALS`` of each entity that has a library track, by ``owner_id``."""
+        tracks = self.library_tracks(user_id)
+        owner_id: ColumnElement[UUID | None] = tracks.selected_columns.owner_id
+        distinct = tracks.where(owner_id.is_not(None)).distinct().subquery()
+        return (
+            select(
+                distinct.c.owner_id,
+                func.count().label("track_count"),
+                func.sum(distinct.c.play_count).label("play_count"),
+            )
+            .group_by(distinct.c.owner_id)
+            .subquery()
+        )
+
     async def _least_recently_touched(
         self,
         due: ColumnElement[bool],
@@ -125,7 +172,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         limit: int,
         excluding: Collection[UUID],
     ) -> list[M]:
-        """The user's entities that match ``due``, oldest ``updated_at`` first.
+        """The library's entities that match ``due``, oldest ``updated_at`` first.
 
         ``after`` are the columns that decide before ``updated_at`` does.
         """
@@ -135,7 +182,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         rows = await self._execute_query(
             self
             .with_default_relationships(self.select())
-            .where(self.user_id_col == user_id, due)
+            .where(self.user_id_col == user_id, self._in_library(user_id), due)
             .order_by(
                 *after, self.model_class.updated_at.asc(), self.model_class.id.asc()
             )
@@ -144,28 +191,33 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         return [await self.mapper.to_domain(row) for row in rows]
 
     async def _count_due(self, due: ColumnElement[bool], *, user_id: str) -> int:
-        """How many of the user's entities match ``due``."""
+        """How many of the library's entities match ``due``."""
         counted = await self.session.execute(
-            self.count([self.user_id_col == user_id, due])
+            self.count([self.user_id_col == user_id, self._in_library(user_id), due])
         )
         return counted.scalar_one()
 
     async def _totals_of(
-        self, total: str, entity_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, int]:
-        """One of the user's totals per entity, in one grouped query."""
-        if not entity_ids:
-            return {}
-        totals = self.totals[total](user_id)
-        owner_id: ColumnElement[UUID] = totals.c.owner_id
-        n: ColumnElement[int] = totals.c.n
-        result = await self.session.execute(
-            select(owner_id, n).where(owner_id.in_(entity_ids))
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> LibraryTotals:
+        """The totals of a batch, in one grouped query."""
+        totals = LibraryTotals(
+            dict.fromkeys(entity_ids, 0), dict.fromkeys(entity_ids, 0)
         )
-        found = dict(result.all())
-        # An entity with no row is a zero, not an absence: callers render the
-        # number straight from this map.
-        return {entity_id: found.get(entity_id, 0) for entity_id in entity_ids}
+        if not entity_ids:
+            return totals
+        summed = self._library_totals(user_id)
+        rows = await self.session.execute(
+            select(
+                cast("ColumnElement[UUID]", summed.c.owner_id),
+                cast("ColumnElement[int]", summed.c.track_count),
+                cast("ColumnElement[int]", summed.c.play_count),
+            ).where(summed.c.owner_id.in_(entity_ids))
+        )
+        for entity_id, tracks, plays in rows:
+            totals.track_counts[entity_id] = tracks
+            totals.play_counts[entity_id] = plays
+        return totals
 
     async def _connector_names(
         self, entity_ids: Sequence[UUID], *, user_id: str
@@ -187,16 +239,19 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
     def _attach_sort(
         self, stmt: Select[DBM], sort: KeysetSort, *, user_id: str
     ) -> tuple[Select[DBM], ColumnElement[object]]:
-        """The statement and the column that ``sort`` orders by."""
-        if not sort.computed:
-            return stmt, self.sort_column(sort)
-        if sort.column not in self.totals:
+        """The statement, kept to the library, and the column of ``sort``."""
+        if sort.column in TOTALS:
+            totals = self._library_totals(user_id)
+            stmt = stmt.outerjoin(totals, totals.c.owner_id == self.model_class.id)
+            has_library_track = totals.c.owner_id.is_not(None)
+            return (
+                stmt.where(self._listed(has_library_track, user_id=user_id)),
+                func.coalesce(totals.c[sort.column], 0),
+            )
+        stmt = stmt.where(self._in_library(user_id))
+        if sort.computed:
             return self.computed_sorts[sort.column](stmt, user_id)
-        totals = self.totals[sort.column](user_id)
-        return (
-            stmt.outerjoin(totals, totals.c.owner_id == self.model_class.id),
-            func.coalesce(totals.c.n, 0),
-        )
+        return stmt, self.sort_column(sort)
 
     async def _fetch_listing(
         self,
@@ -210,24 +265,24 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         after_id: UUID | None,
         include_total: bool,
     ) -> EntityPage[M]:
-        """One page of the user's entities that match, with their totals."""
-        scoped = [self.user_id_col == user_id, *conditions]
-        total: int | None = None
-        if include_total:
-            total = (
-                await self.session.execute(
-                    select(func.count()).select_from(self.model_class).where(*scoped)
-                )
-            ).scalar_one()
-            if total == 0:
-                return EntityPage([], 0, {name: {} for name in self.totals}, None)
-
+        """One page of the library's entities that match, with their totals."""
         stmt, sort_col = self._attach_sort(
-            self.with_default_relationships(self.select()).where(*scoped),
+            self.select().where(self.user_id_col == user_id, *conditions),
             sort,
             user_id=user_id,
         )
-        paged: Select[DBM, object] = stmt.add_columns(sort_col)
+        total: int | None = None
+        if include_total:
+            counted = await self.session.execute(
+                stmt.with_only_columns(func.count(), maintain_column_froms=True)
+            )
+            total = counted.scalar_one()
+            if total == 0:
+                return EntityPage([], 0, LibraryTotals({}, {}), None)
+
+        paged: Select[DBM, object] = self.with_default_relationships(stmt).add_columns(
+            sort_col
+        )
         rows, has_more = await self._fetch_page_tuples(
             paged,
             sort=sort,
@@ -237,18 +292,10 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             after_id=after_id,
             column=sort_col,
         )
-        sort_values = {row.id: value for row, value in rows}
         return EntityPage(
             entities=[await self.mapper.to_domain(row) for row, _ in rows],
             total=total,
-            totals={
-                name: (
-                    cast("dict[UUID, int]", sort_values)
-                    if name == sort.column
-                    else await self._totals_of(name, list(sort_values), user_id=user_id)
-                )
-                for name in self.totals
-            },
+            totals=await self._totals_of([row.id for row, _ in rows], user_id=user_id),
             next_page_key=(rows[-1][1], rows[-1][0].id) if has_more else None,
         )
 

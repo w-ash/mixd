@@ -91,8 +91,12 @@ class TestToolSurface:
         self, mcp_app: FastAPI
     ) -> None:
         async with get_system_session() as session:
-            await seed_db_track(session, title="Alpha Ray", user_id="user-a")
-            await seed_db_track(session, title="Beta Ray", user_id="user-b")
+            await seed_db_track(
+                session, title="Alpha Ray", user_id="user-a", play_count=1
+            )
+            await seed_db_track(
+                session, title="Beta Ray", user_id="user-b", play_count=1
+            )
 
         async with _mcp_session(mcp_app, _token(sub="user-a")) as session_a:
             result_a = await session_a.call_tool("query_library", {"scope": "all"})

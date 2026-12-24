@@ -1,6 +1,6 @@
 """Canonical album persistence: save, look up, list, place tracks, enrich.
 
-The listing, its paging and its track counts are the shared
+The listing, its paging and its totals are the shared
 :class:`CanonicalRepository`. An album's tracks are the ``tracks`` rows that
 name it; their order is an edition fact and is read from ``connector_tracks``.
 """
@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     DateTime,
+    Select,
     String,
     Subquery,
     Text,
@@ -53,6 +54,7 @@ from src.domain.repositories.album import (
     AlbumSortBy,
     AlbumTrack,
 )
+from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
@@ -89,6 +91,10 @@ from src.infrastructure.persistence.repositories.album.mapper import (
 )
 from src.infrastructure.persistence.repositories.base_repo import rows_affected
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.track.library import (
+    in_library,
+    library_conditions,
+)
 from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
     TrackMapper,
@@ -98,17 +104,13 @@ from src.infrastructure.persistence.repositories.track.mapper import (
 _THUMBNAIL_PX: Final = 128
 
 
-def _track_counts_subquery(user_id: str) -> Subquery:
-    """Tracks per album, as ``(owner_id, n)`` rows.
-
-    ``ix_tracks_user_album`` holds both columns this reads.
-    """
-    return (
-        select(DBTrack.album_id.label("owner_id"), func.count().label("n"))
-        .where(DBTrack.user_id == user_id, DBTrack.album_id.is_not(None))
-        .group_by(DBTrack.album_id)
-        .subquery()
-    )
+def _library_tracks(user_id: str) -> Select[UUID | None, UUID, int]:
+    """The library tracks on each album."""
+    return select(
+        DBTrack.album_id.label("owner_id"),
+        DBTrack.id.label("track_id"),
+        DBTrack.play_count,
+    ).where(DBTrack.user_id == user_id, in_library(user_id))
 
 
 def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
@@ -216,7 +218,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             mapping_columns=MappingColumns.of(
                 DBAlbumMapping.__table__.c, ALBUM_MAPPING_SHAPE
             ),
-            totals={"track_count": _track_counts_subquery},
+            library_tracks=_library_tracks,
         )
 
     # ── reads ────────────────────────────────────────────────────────
@@ -266,7 +268,11 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
 
     @db_operation("get_album_tracks")
     async def get_album_tracks(
-        self, album_id: UUID, *, user_id: str
+        self,
+        album_id: UUID,
+        *,
+        user_id: str,
+        library: LibraryScope = DEFAULT_LIBRARY_SCOPE,
     ) -> list[AlbumTrack]:
         """The album's tracks in disc and track order, each one time."""
         # Every position a service states for the album's tracks.
@@ -337,7 +343,11 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         rows = await self.session.execute(
             select(DBTrack, disc_number, track_number)
             .outerjoin(placed, placed.c.track_id == DBTrack.id)
-            .where(DBTrack.album_id == album_id, DBTrack.user_id == user_id)
+            .where(
+                DBTrack.album_id == album_id,
+                DBTrack.user_id == user_id,
+                *library_conditions(library, user_id=user_id),
+            )
             .order_by(
                 track_number.is_(None),
                 # A one-disc payload can leave the disc out.
@@ -383,8 +393,16 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
     async def count_tracks_by_album(
         self, album_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
-        """Count the tracks of each album in one grouped query."""
-        return await self._totals_of("track_count", album_ids, user_id=user_id)
+        """Count every track of each album, also the ones outside the library."""
+        if not album_ids:
+            return {}
+        rows = await self.session.execute(
+            select(DBTrack.album_id, func.count())
+            .where(DBTrack.album_id.in_(album_ids), DBTrack.user_id == user_id)
+            .group_by(DBTrack.album_id)
+        )
+        found = dict(rows.all())
+        return {album_id: found.get(album_id, 0) for album_id in album_ids}
 
     @db_operation("find_editions")
     async def find_editions(
@@ -492,7 +510,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         limit: int = 100,
         excluding: Collection[UUID] = (),
     ) -> list[Album]:
-        """Albums no run has enriched, or none has since ``older_than``."""
+        """Library albums no run has enriched, or none has since ``older_than``."""
         return await self._least_recently_touched(
             _due_for_enrichment(older_than),
             DBAlbum.enriched_at.asc().nulls_first(),
@@ -539,7 +557,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         return AlbumListingPage(
             albums=await self._with_credit_artists(page.entities, user_id=user_id),
             total=page.total,
-            track_counts=page.totals["track_count"],
+            track_counts=page.totals.track_counts,
             connector_names=await self._connector_names(album_ids, user_id=user_id),
             cover_urls=await self.get_cover_urls(
                 album_ids, user_id=user_id, min_width=_THUMBNAIL_PX

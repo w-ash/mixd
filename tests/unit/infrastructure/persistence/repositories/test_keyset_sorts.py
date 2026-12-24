@@ -29,9 +29,9 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackPlay,
 )
+from src.infrastructure.persistence.repositories._shared.canonical import TOTALS
 from src.infrastructure.persistence.repositories.artist.core import (
     COMPUTED_SORT_COLUMNS,
-    TOTALS,
 )
 
 DECLARED: list[tuple[type[DatabaseModel], KeysetSort]] = [

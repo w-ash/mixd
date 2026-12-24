@@ -127,6 +127,7 @@ def test_show_prints_the_tracks_in_order_and_the_editions() -> None:
             AlbumTrack(make_track(title="Odessa"), 1, 1),
             AlbumTrack(make_track(title="Sun"), None, None),
         ],
+        skipped_track_ids=set(),
         liked_track_ids=set(),
         annotations=TrackAnnotations(preferences={}, tags={}),
         cover_url=None,

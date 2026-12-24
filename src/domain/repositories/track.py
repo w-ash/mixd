@@ -70,6 +70,13 @@ class PlayFilters:
 NO_PLAY_FILTERS: Final = PlayFilters()
 
 
+# Which tracks a listing reads: the ones in the library, the ones that the user
+# has only ever skipped, or both.
+type LibraryScope = Literal["in", "skipped", "all"]
+
+DEFAULT_LIBRARY_SCOPE: Final[LibraryScope] = "in"
+
+
 class TrackFacets(TypedDict):
     """Per-facet counts scoped to the currently-applied filters.
 
@@ -129,6 +136,8 @@ class TrackListingPage(TypedDict):
     tracks: list[Track]
     total: int | None  # None when count was skipped (cursor-paginated pages)
     liked_track_ids: set[UUID]
+    # The listed tracks that are not in the library.
+    skipped_track_ids: set[UUID]
     # The last row's (sort value, id); None on the last page. The value's
     # concrete type follows the active sort column — str (title), int
     # (duration_ms, play_count), datetime (created_at, last_played_at), or None
@@ -220,6 +229,16 @@ class TrackRepositoryProtocol(Protocol):
         """
         ...
 
+    def find_library_ids(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[set[UUID]]:
+        """Give the subset of ``track_ids`` that is in the user's library.
+
+        A track is in the library when it has a counted play, a like, a playlist
+        entry, a preference or a tag. The user has only ever skipped the others.
+        """
+        ...
+
     def move_references_to_track(self, from_id: UUID, to_id: UUID) -> Awaitable[None]:
         """Move all foreign key references from one track to another.
 
@@ -302,6 +321,7 @@ class TrackRepositoryProtocol(Protocol):
         tag_mode: Literal["and", "or"] = "and",
         namespace: str | None = None,
         play_filters: PlayFilters = NO_PLAY_FILTERS,
+        library: LibraryScope = DEFAULT_LIBRARY_SCOPE,
         sort_by: TrackSortBy = DEFAULT_TRACK_SORT,
         limit: int = 50,
         offset: int = 0,
@@ -330,6 +350,8 @@ class TrackRepositoryProtocol(Protocol):
                 any listed tag. Ignored when ``tags`` is None.
             namespace: Filter to tracks carrying any tag whose namespace
                 matches (e.g. ``"mood"`` → any ``mood:*`` tag).
+            library: The library's tracks, the only-skipped ones, or both. A
+                caller that must find a track wherever it is passes ``"all"``.
             sort_by: Sort field and direction.
             limit: Maximum tracks to return.
             offset: Number of tracks to skip (ignored when keyset params present).
@@ -340,7 +362,8 @@ class TrackRepositoryProtocol(Protocol):
                 already has the total from page 1).
 
         Returns:
-            TrackListingPage with tracks, total, liked_track_ids, and next_page_key.
+            TrackListingPage with tracks, total, liked_track_ids,
+            skipped_track_ids, and next_page_key.
         """
         ...
 

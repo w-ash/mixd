@@ -15,7 +15,7 @@ from src.application.runner import execute_use_case
 from src.domain.entities.artist import Artist
 from src.domain.entities.operations import TrackPlay
 from src.domain.entities.track import ArtistCredit, Track
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, put_in_library
 
 
 async def _create_artist(name: str = "Radiohead") -> UUID:
@@ -32,7 +32,7 @@ async def _create_artist(name: str = "Radiohead") -> UUID:
 
 
 async def _create_track_credited_to(title: str, artist_id: UUID | None) -> UUID:
-    """Insert a track, optionally resolving its single credit to an artist."""
+    """Insert a library track, its single credit resolved to an artist if given."""
     track = Track(
         id=None,
         title=title,
@@ -48,6 +48,7 @@ async def _create_track_credited_to(title: str, artist_id: UUID | None) -> UUID:
                 await repo.set_credit_artist_ids(
                     [(saved.id, 0, artist_id)], user_id=TEST_USER_ID
                 )
+            await put_in_library(uow, saved.id)
             await uow.commit()
             return saved.id
 
@@ -90,15 +91,15 @@ class TestListArtistsEndpoint:
         assert body["offset"] == 0
 
     async def test_returns_artists(self, client: httpx2.AsyncClient) -> None:
-        await _create_artist("Radiohead")
-        await _create_artist("Coldplay")
+        await _create_track_credited_to("Creep", await _create_artist("Radiohead"))
+        await _create_track_credited_to("Yellow", await _create_artist("Coldplay"))
 
         body = (await client.get("/api/v1/artists", params={"sort": "name_asc"})).json()
 
         assert body["total"] == 2
         assert [a["name"] for a in body["data"]] == ["Coldplay", "Radiohead"]
         assert body["data"][0]["is_favorited"] is False
-        assert body["data"][0]["track_count"] == 0
+        assert body["data"][0]["track_count"] == 1
         assert body["data"][0]["play_count"] == 0
         assert body["data"][0]["connectors"] == []
 
@@ -118,16 +119,16 @@ class TestListArtistsEndpoint:
         ]
 
     async def test_search_filters_by_name(self, client: httpx2.AsyncClient) -> None:
-        await _create_artist("Radiohead")
-        await _create_artist("Coldplay")
+        await _create_track_credited_to("Creep", await _create_artist("Radiohead"))
+        await _create_track_credited_to("Yellow", await _create_artist("Coldplay"))
 
         body = (await client.get("/api/v1/artists", params={"search": "radio"})).json()
 
         assert [a["name"] for a in body["data"]] == ["Radiohead"]
 
     async def test_sort_descending(self, client: httpx2.AsyncClient) -> None:
-        await _create_artist("Radiohead")
-        await _create_artist("Coldplay")
+        await _create_track_credited_to("Creep", await _create_artist("Radiohead"))
+        await _create_track_credited_to("Yellow", await _create_artist("Coldplay"))
 
         body = (
             await client.get("/api/v1/artists", params={"sort": "name_desc"})

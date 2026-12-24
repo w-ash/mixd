@@ -56,9 +56,11 @@ from src.domain.repositories.errors import (
 )
 from src.domain.repositories.resolution import SupersessionEdge
 from src.domain.repositories.track import (
+    DEFAULT_LIBRARY_SCOPE,
     DEFAULT_TRACK_SORT,
     NO_PLAY_FILTERS,
     TRACK_SORTS,
+    LibraryScope,
     PlayFilters,
     TrackFacets,
     TrackListingPage,
@@ -94,6 +96,10 @@ from src.infrastructure.persistence.repositories.base_repo import (
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 from src.infrastructure.persistence.repositories.track.ingest_lock import (
     acquire_user_track_ingest_lock,
+)
+from src.infrastructure.persistence.repositories.track.library import (
+    in_library,
+    library_conditions,
 )
 from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
@@ -554,6 +560,22 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         )
         return set(result)
 
+    @db_operation("find_library_ids")
+    async def find_library_ids(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> set[UUID]:
+        """Give the subset of ``track_ids`` that is in the user's library."""
+        if not track_ids:
+            return set()
+        result = await self.session.scalars(
+            select(DBTrack.id).where(
+                DBTrack.id.in_(track_ids),
+                DBTrack.user_id == user_id,
+                in_library(user_id),
+            )
+        )
+        return set(result)
+
     @db_operation("acquire_ingest_lock")
     async def acquire_ingest_lock(self, user_id: str) -> None:
         """Take the user's canonical-track ingest lock for this transaction.
@@ -880,6 +902,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         tag_mode: Literal["and", "or"] = "and",
         namespace: str | None = None,
         play_filters: PlayFilters = NO_PLAY_FILTERS,
+        library: LibraryScope = DEFAULT_LIBRARY_SCOPE,
         sort_by: TrackSortBy = DEFAULT_TRACK_SORT,
         limit: int = 50,
         offset: int = 0,
@@ -909,6 +932,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             tag_mode=tag_mode,
             namespace=namespace,
             play_filters=play_filters,
+            library=library,
         )
 
         # Count total matching tracks (skipped on cursor-paginated pages)
@@ -925,6 +949,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                     tracks=[],
                     total=0,
                     liked_track_ids=set(),
+                    skipped_track_ids=set(),
                     next_page_key=None,
                     facets=_empty_facets() if include_facets else None,
                 )
@@ -971,6 +996,12 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             tracks=tracks,
             total=total,
             liked_track_ids=liked_ids,
+            skipped_track_ids=(
+                set()
+                if library == "in"
+                else set(track_ids)
+                - await self.find_library_ids(track_ids, user_id=user_id)
+            ),
             next_page_key=next_page_key,
             facets=facets,
         )
@@ -988,7 +1019,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         tags: Sequence[str] | None,
         tag_mode: Literal["and", "or"],
         namespace: str | None,
-        play_filters: PlayFilters = NO_PLAY_FILTERS,
+        play_filters: PlayFilters,
+        library: LibraryScope,
     ) -> list[ColumnElement[bool]]:
         """Build the WHERE conditions for list_tracks — always user-scoped.
 
@@ -998,7 +1030,10 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         ``tag_mode="and"`` branch keeps its distinct-count HAVING trick so a track
         must carry every listed tag; ``"or"`` matches any.
         """
-        conditions: list[ColumnElement[bool]] = [DBTrack.user_id == user_id]
+        conditions = [
+            DBTrack.user_id == user_id,
+            *library_conditions(library, user_id=user_id),
+        ]
 
         if query:
             pattern = f"%{query}%"

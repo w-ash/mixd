@@ -21,6 +21,7 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
+from tests.fixtures import put_in_library
 from tests.fixtures.factories import make_playlist, make_workflow_def
 from tests.fixtures.tenants import PREDICATE
 
@@ -50,7 +51,9 @@ class TestTrackIsolation:
         repo = uow.get_track_repository()
 
         track_a = await repo.save_track(_new_track(USER_A, title="A's Track"))
-        await repo.save_track(_new_track(USER_B, title="B's Track"))
+        track_b = await repo.save_track(_new_track(USER_B, title="B's Track"))
+        await put_in_library(uow, track_a.id, user_id=USER_A)
+        await put_in_library(uow, track_b.id, user_id=USER_B)
 
         result = await repo.list_tracks(user_id=USER_A, limit=50, offset=0)
         assert len(result["tracks"]) == 1
@@ -321,7 +324,8 @@ class TestStatsIsolation:
         stats_repo = uow.get_stats_repository()
 
         for i in range(3):
-            await track_repo.save_track(_new_track(USER_A, title=f"Song {i}"))
+            track = await track_repo.save_track(_new_track(USER_A, title=f"Song {i}"))
+            await put_in_library(uow, track.id, user_id=USER_A)
 
         agg_a = await stats_repo.get_dashboard_aggregates(user_id=USER_A)
         agg_b = await stats_repo.get_dashboard_aggregates(user_id=USER_B)

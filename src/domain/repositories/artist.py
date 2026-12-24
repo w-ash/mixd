@@ -59,7 +59,7 @@ ARTIST_SORTS: Final[Mapping[ArtistSortBy, KeysetSort]] = sorts({
     "play_count_asc": KeysetSort("play_count", "asc", computed=True),
     "name_asc": KeysetSort("name", "asc"),
     "name_desc": KeysetSort("name", "desc"),
-    # A count is never NULL, and an artist with no credits counts zero.
+    # A count is never NULL, and a favorite with no library track counts zero.
     "track_count_desc": KeysetSort("track_count", "desc", computed=True),
     "track_count_asc": KeysetSort("track_count", "asc", computed=True),
     # NULL for an artist the user has not favorited, so the tail is ordered.
@@ -130,7 +130,7 @@ class ArtistRepositoryProtocol(Protocol):
         after_id: UUID | None = None,
         include_total: bool = True,
     ) -> Awaitable[ArtistListingPage]:
-        """List artists with search, favorites filter, sorting and pagination.
+        """List the library's artists: with a library track, or favorited.
 
         Keyset paging engages when ``after_id`` is given and falls back to
         OFFSET otherwise, exactly as the track listing does. ``query`` is a
@@ -146,7 +146,7 @@ class ArtistRepositoryProtocol(Protocol):
         limit: int = 100,
         excluding: Collection[UUID] = (),
     ) -> Awaitable[list[Artist]]:
-        """Artists with no MBID, or whose identity is older than ``older_than``.
+        """Library artists with no MBID, or an identity older than ``older_than``.
 
         Ordered oldest-first so a trickle-scheduled enrichment pass always
         takes the least recently touched rows. Leaves out the ones that
@@ -187,7 +187,7 @@ class ArtistRepositoryProtocol(Protocol):
     def count_tracks_by_artist(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, int]]:
-        """Count distinct credited tracks per artist in one grouped query."""
+        """Count the library tracks that credit each artist in one grouped query."""
         ...
 
     def count_plays_by_artist(

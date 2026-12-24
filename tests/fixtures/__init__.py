@@ -42,6 +42,7 @@ from tests.fixtures.factories import (
     make_workflow,
     make_workflow_def,
     nonexistent_id,
+    put_in_library,
     seed_aliases,
 )
 from tests.fixtures.mocks import (
@@ -147,6 +148,7 @@ __all__ = [
     "make_workflow_def",
     "nonexistent_id",
     "plain",
+    "put_in_library",
     "seed_aliases",
     "seed_db_connector_playlist",
     "seed_db_connector_track",

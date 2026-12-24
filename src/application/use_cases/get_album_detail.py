@@ -55,6 +55,8 @@ class GetAlbumDetailResult:
 
     album: Album
     tracks: list[AlbumTrack]
+    # The tracks that are not in the library: none of them, or all.
+    skipped_track_ids: set[UUID]
     # Liked on any service.
     liked_track_ids: set[UUID]
     annotations: TrackAnnotations
@@ -112,7 +114,8 @@ class GetAlbumDetailUseCase:
         """Read the album and everything the detail page hangs off it.
 
         An album that became part of another answers with that one, so an old
-        link still opens a page.
+        link still opens a page. An album with no library track gives the tracks
+        that the user has only skipped.
 
         Raises:
             NotFoundError: The album does not exist, or belongs to another user.
@@ -123,6 +126,11 @@ class GetAlbumDetailUseCase:
             album = await _find_album(command.album_id, uow, user_id=user_id)
             album_id = album.id
             tracks = await albums.get_album_tracks(album_id, user_id=user_id)
+            only_skipped = not tracks
+            if only_skipped:
+                tracks = await albums.get_album_tracks(
+                    album_id, user_id=user_id, library="skipped"
+                )
             track_ids = [entry.track.id for entry in tracks]
             likes = await uow.get_like_repository().get_liked_status_batch(
                 track_ids, user_id=user_id
@@ -137,6 +145,7 @@ class GetAlbumDetailUseCase:
             return GetAlbumDetailResult(
                 album=album,
                 tracks=tracks,
+                skipped_track_ids=set(track_ids) if only_skipped else set(),
                 liked_track_ids=set(likes),
                 annotations=annotations,
                 cover_url=covers.get(album_id),

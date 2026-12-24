@@ -76,6 +76,29 @@ async def test_each_track_carries_what_the_user_wrote_on_it(uow) -> None:
 
 
 @pytest.mark.parametrize(
+    ("in_library", "shown"), [(["Odessa"], ["Odessa"]), ([], ["Skipped"])]
+)
+async def test_skipped_tracks_show_only_on_an_album_with_no_library_track(
+    uow, in_library, shown
+) -> None:
+    skipped = make_track(title="Skipped")
+    by_scope = {
+        "in": [make_track(title=title) for title in in_library],
+        "skipped": [skipped],
+    }
+    uow.get_album_repository().get_album_tracks.side_effect = (
+        lambda _album_id, *, user_id, library="in": [
+            AlbumTrack(track, 1, 1) for track in by_scope[library]
+        ]
+    )
+
+    result = await _detail(uow, make_album("Swim"))
+
+    assert [entry.track.title for entry in result.tracks] == shown
+    assert result.skipped_track_ids == (set() if in_library else {skipped.id})
+
+
+@pytest.mark.parametrize(
     ("edition", "url"),
     [
         (_edition("spotify", "al-1"), "https://open.spotify.com/album/al-1"),

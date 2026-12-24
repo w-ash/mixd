@@ -17,7 +17,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackMapping,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, put_in_library
 
 
 async def _insert_track(
@@ -30,7 +30,7 @@ async def _insert_track(
     last_played_at: datetime | None = None,
     first_played_at: datetime | None = None,
 ) -> int:
-    """Insert a track directly into the DB and return its ID."""
+    """Insert a library track directly into the DB and return its ID."""
     db_track = DBTrack(
         title=title,
         artists={"names": [artist]},
@@ -47,6 +47,7 @@ async def _insert_track(
     session.add(db_track)
     await session.flush()
     await session.refresh(db_track)
+    await put_in_library(get_unit_of_work(session), db_track.id)
     return db_track.id
 
 

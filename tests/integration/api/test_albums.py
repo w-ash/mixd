@@ -26,7 +26,7 @@ from src.infrastructure.persistence.database.user_context import (
 )
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 import src.interface.api.services.sse_operations as sse_operations_mod
-from tests.fixtures import TEST_USER_ID, make_album, make_track
+from tests.fixtures import TEST_USER_ID, make_album, make_track, put_in_library
 
 _COVER = "https://img/640"
 
@@ -38,7 +38,10 @@ async def _add_album(
     artist_id: UUID | None = None,
     user_id: str = TEST_USER_ID,
 ) -> UUID:
-    """Save an album whose tracks its Spotify edition lists in reverse order."""
+    """Save an album whose tracks its Spotify edition lists in reverse order.
+
+    The tracks are in the library.
+    """
     credit = ArtistCredit(credited_name=artist, artist_id=artist_id)
     album = make_album(title, user_id=user_id, artists=[credit])
     edition = f"al-{uuid7()}"
@@ -98,6 +101,7 @@ async def _add_album(
                     )
                     for index, track in enumerate(tracks)
                 ])
+            await put_in_library(uow, *(t.id for t in tracks), user_id=user_id)
             await uow.commit()
             return album.id
 
@@ -155,9 +159,9 @@ class TestListAlbumsEndpoint:
         self, client: httpx2.AsyncClient
     ) -> None:
         caribou = await _add_artist("Caribou")
-        await _add_album("Swim", "Odessa", artist_id=caribou)
-        await _add_album("Our Love", "Silver", "Mars", artist_id=caribou)
-        await _add_album("Jiaolong", artist="Daphni")
+        await _add_album("Swim", "Odessa", "Sun", artist_id=caribou)
+        await _add_album("Our Love", "Silver", "Mars", "Dive", artist_id=caribou)
+        await _add_album("Jiaolong", "Ne Noya", artist="Daphni")
 
         assert await _titles(client, search="daph") == ["Jiaolong"]
         assert await _titles(client, artist_id=str(caribou)) == ["Our Love", "Swim"]
@@ -168,7 +172,7 @@ class TestListAlbumsEndpoint:
         self, client: httpx2.AsyncClient
     ) -> None:
         for title in ("Andorra", "Suddenly", "Swim"):
-            await _add_album(title)
+            await _add_album(title, f"{title}, track 1")
 
         first = (await client.get("/api/v1/albums", params={"limit": 2})).json()
         second = (
