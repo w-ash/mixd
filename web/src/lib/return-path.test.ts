@@ -18,6 +18,7 @@ describe("returnPath", () => {
     "//evil.example",
     "/.//evil.example",
     "javascript:alert(1)",
+    "http://[",
   ])("sends %s home", (redirectTo) => {
     expect(returnPath(redirectTo)).toBe("/");
   });

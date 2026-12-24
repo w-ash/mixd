@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "#/api/client";
-import { connectErrorMessage, issueCountFromCounts, toasts } from "./toasts";
+import {
+  connectErrorMessage,
+  issueCountFromCounts,
+  type ToastAction,
+  toasts,
+} from "./toasts";
 
 // Mock sonner so we can assert the rendered title (which encodes primaryCount).
 vi.mock("sonner", () => ({
@@ -77,21 +82,27 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
   });
 
   it("uses a generic title for an operation type with no dedicated title", () => {
-    toasts.runCompleted({
+    const run = {
       operationType: "some_future_operation",
       counts: {},
       issueCount: 0,
       runId: "run-1",
-      failed: true,
       onNavigate: noop,
-    });
+    };
+    toasts.runCompleted({ ...run, failed: true });
+    toasts.runCompleted(run);
     expect(toast.error).toHaveBeenCalledWith(
       "Operation failed",
+      expect.anything(),
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Operation complete",
       expect.anything(),
     );
   });
 
   it("a completed run carrying errors toasts as a warning with View log", () => {
+    const onNavigate = vi.fn();
     // The live stream has no `partial` event — `counts.errors` is the whole
     // signal, so this path must not resolve to `toast.success`.
     toasts.runCompleted({
@@ -99,7 +110,7 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
       counts: { track_plays: 98, errors: 2 },
       issueCount: issueCountFromCounts({ track_plays: 98, errors: 2 }),
       runId: "run-1",
-      onNavigate: noop,
+      onNavigate,
     });
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
@@ -109,6 +120,9 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
         action: expect.objectContaining({ label: "View log" }),
       }),
     );
+    const [, shown = {}] = vi.mocked(toast.warning).mock.lastCall ?? [];
+    (shown.action as ToastAction).onClick(new MouseEvent("click") as never);
+    expect(onNavigate).toHaveBeenCalledWith("/settings/activity?run=run-1");
   });
 
   it("uses the supplied action override instead of the default View log", () => {

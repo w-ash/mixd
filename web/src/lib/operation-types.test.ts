@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { OPERATION_TYPES, operationLabel } from "./operation-types";
+import {
+  isOperationGroup,
+  OPERATION_TYPES,
+  operationLabel,
+} from "./operation-types";
 
 describe("operationLabel", () => {
   it("returns the display label for a known operation type", () => {
@@ -18,6 +22,7 @@ describe("operationLabel", () => {
   it("labels a scheduled sync by the work it does", () => {
     expect(operationLabel("sync:lastfm:plays")).toBe("Last.fm history import");
     expect(operationLabel("sync:tidal:plays")).toBe("Operation");
+    expect(operationLabel("resync:lastfm:plays")).toBe("Operation");
   });
 
   it("falls back to a generic phrase for a type this build does not know", () => {
@@ -26,6 +31,17 @@ describe("operationLabel", () => {
 
   it("does not treat inherited object keys as operation types", () => {
     expect(operationLabel("constructor")).toBe("Operation");
+  });
+});
+
+describe("isOperationGroup", () => {
+  it.each([
+    ["enrichment", true],
+    ["imports", false],
+    ["constructor", false],
+    [null, false],
+  ])("reads %s from the URL as a filter: %s", (value, expected) => {
+    expect(isOperationGroup(value)).toBe(expected);
   });
 });
 
@@ -58,5 +74,16 @@ describe("OPERATION_TYPES", () => {
     expect(title(1)).toBe("Identified 1 album");
     expect(title(12)).toBe("Identified 12 albums");
     expect(title(0)).toBe("Enrichment complete");
+  });
+
+  it.each([
+    ["sync_playlist_link", 0, "Playlist synced"],
+    ["sync_playlist_link", 1, "Playlist synced, 1 track added"],
+    ["sync_playlist_link", 4, "Playlist synced, 4 tracks added"],
+    ["rebuild_play_history", 0, "Rebuild complete"],
+    ["rebuild_play_history", 1, "Rebuilt 1 play"],
+    ["rebuild_play_history", 9, "Rebuilt 9 plays"],
+  ] as const)("titles %s with %i as %s", (type, count, title) => {
+    expect(OPERATION_TYPES[type].title(count)).toBe(title);
   });
 });
