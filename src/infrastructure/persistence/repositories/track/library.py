@@ -26,7 +26,10 @@ def in_library(user_id: str) -> ColumnElement[bool]:
     """Whether the ``tracks`` row of the statement is in the user's library.
 
     The marks are one list that the database reads once for a statement. As one
-    ``EXISTS`` for each track, they take it several times longer to total an artist list.
+    ``EXISTS`` for each track, they take it several times longer to total an
+    artist list. The list has to fit in ``work_mem`` times
+    ``hash_mem_multiplier``, or it is read again for each track: about 200,000
+    marks at 4 MB and 2. Raise those settings before a user gets there.
     """
     marks = [
         select(mark.track_id).where(mark.user_id == user_id)
