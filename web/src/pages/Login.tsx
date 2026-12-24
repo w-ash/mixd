@@ -4,6 +4,7 @@ import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import { MixdLogo } from "#/components/shared/MixdLogo";
 import { Button } from "#/components/ui/button";
+import { returnPath } from "#/lib/return-path";
 import { toasts } from "#/lib/toasts";
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -27,19 +28,25 @@ function AuthErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
 export function Login() {
   const { pathname } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: session } = useAuthenticate();
+  const { data: session } = useAuthenticate({ enabled: false });
 
   useEffect(() => {
     const error = searchParams.get("error");
     if (error && AUTH_ERROR_MESSAGES[error]) {
       toasts.message(AUTH_ERROR_MESSAGES[error]);
-      setSearchParams({}, { replace: true });
+      setSearchParams(
+        (current) => {
+          current.delete("error");
+          return current;
+        },
+        { replace: true },
+      );
     }
   }, [searchParams, setSearchParams]);
 
   // Already signed in — client-side redirect to app
   if (session) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={returnPath(searchParams.get("redirectTo"))} replace />;
   }
 
   return (

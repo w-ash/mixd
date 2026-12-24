@@ -1,17 +1,10 @@
-import { NeonAuthUIProvider } from "@neondatabase/auth/react/ui";
 import { LucideProvider } from "lucide-react";
 import { type ComponentType, lazy, Suspense } from "react";
-import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Link as RouterLink,
-  Routes,
-  useNavigate,
-} from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
-import { authClient, authEnabled } from "./api/auth";
+import { authEnabled } from "./api/auth";
 import { AuthGuard } from "./components/auth/AuthGuard";
+import { AuthProvider } from "./components/auth/AuthProvider";
 import { PageLayout } from "./components/layout/PageLayout";
 import { Skeleton } from "./components/ui/skeleton";
 import { Toaster } from "./components/ui/sonner";
@@ -118,40 +111,6 @@ const OAuthConsentPage = lazy(() =>
 const ChatPage = lazy(() =>
   import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })),
 );
-
-function NeonAuthLink({
-  href,
-  children,
-  ...props
-}: {
-  href: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <RouterLink to={href} {...props}>
-      {children}
-    </RouterLink>
-  );
-}
-
-function AuthProvider({ children }: { children: React.ReactNode }) {
-  const navigate = useNavigate();
-  if (!authEnabled || !authClient) return children;
-
-  return (
-    <NeonAuthUIProvider
-      authClient={authClient}
-      credentials={{ confirmPassword: true }}
-      navigate={navigate}
-      Link={NeonAuthLink}
-      redirectTo="/"
-      defaultTheme="dark"
-    >
-      {children}
-    </NeonAuthUIProvider>
-  );
-}
 
 function AppProviders({ children }: { children: React.ReactNode }) {
   return (

@@ -9,14 +9,18 @@ vi.mock("@neondatabase/auth/react/ui", () => ({
   useAuthenticate: mockUseAuthenticate,
 }));
 
-import { Route, Routes } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 
 import { renderWithProviders, screen } from "#/test/test-utils";
 
 import { AuthGuard } from "./AuthGuard";
 
+function SignInPage() {
+  return <div>Sign-in page{useLocation().search}</div>;
+}
+
 /** Guard a page at "/" next to the sign-in route the guard redirects to. */
-function renderGuardedApp() {
+function renderGuardedApp(url = "/") {
   return renderWithProviders(
     <Routes>
       <Route
@@ -27,9 +31,9 @@ function renderGuardedApp() {
           </AuthGuard>
         }
       />
-      <Route path="/auth/sign-in" element={<div>Sign-in page</div>} />
+      <Route path="/auth/sign-in" element={<SignInPage />} />
     </Routes>,
-    { routerProps: { initialEntries: ["/"] } },
+    { routerProps: { initialEntries: [url] } },
   );
 }
 
@@ -50,7 +54,7 @@ describe("AuthGuard", () => {
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // A session still resolving is not a signed-out user: no redirect yet.
-    expect(screen.queryByText("Sign-in page")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign-in page/)).not.toBeInTheDocument();
   });
 
   it("shows error alert when auth fails", () => {
@@ -72,16 +76,18 @@ describe("AuthGuard", () => {
     expect(screen.getByText("Try again")).toBeInTheDocument();
   });
 
-  it("redirects to sign-in when not authenticated", () => {
+  it("redirects to sign-in, which knows the page to come back to", () => {
     mockUseAuthenticate.mockReturnValue({
       data: null,
       isPending: false,
       error: null,
     });
 
-    renderGuardedApp();
+    renderGuardedApp("/?tab=plays");
 
-    expect(screen.getByText("Sign-in page")).toBeInTheDocument();
+    expect(
+      screen.getByText("Sign-in page?redirectTo=%2F%3Ftab%3Dplays"),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 

@@ -26,6 +26,7 @@ function renderLogin(path: string) {
   return renderWithProviders(
     <Routes>
       <Route path="auth/:pathname" element={<Login />} />
+      <Route path="library" element={<div>Library page</div>} />
     </Routes>,
     { routerProps: { initialEntries: [`/auth/${path}`] } },
   );
@@ -67,6 +68,14 @@ describe("Login", () => {
     expect(mockAuthView).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "sign-in" }),
     );
+  });
+
+  it("sends a signed-in user to the page they came for", () => {
+    mockUseAuthenticate.mockReturnValue({ data: { user: {} } });
+
+    renderLogin("sign-in?redirectTo=%2Flibrary");
+
+    expect(screen.getByText("Library page")).toBeInTheDocument();
   });
 
   it("shows error boundary fallback when AuthView crashes", () => {

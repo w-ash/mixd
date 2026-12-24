@@ -227,6 +227,9 @@ jobs:
       - name: Run E2E suite (visual + navigation + playlist-browse)
         run: pnpm test:e2e
 
+      - name: Run auth suite (sign-in)
+        run: pnpm test:e2e:auth
+
       - name: Upload diff artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7

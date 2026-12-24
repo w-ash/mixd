@@ -72,3 +72,74 @@ test.describe("Auth Smoke", () => {
     await expect(page).toHaveURL(/\/auth\/sign-in/, { timeout: 15000 });
   });
 });
+
+const USER = {
+  id: "u1",
+  email: "listener@example.com",
+  name: "Listener",
+  emailVerified: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+test.describe("Signing in", () => {
+  // The auth library reads the session twice after a sign-in, and drops the
+  // first answer. The second read is the one that can fail.
+  for (const [name, secondRead] of [
+    ["the session reads work", "session"],
+    ["the last session read comes back empty", "empty"],
+    ["the last session read fails", "error"],
+  ] as const) {
+    test(`returns to the page the user came for when ${name}`, async ({
+      page,
+    }) => {
+      let signedIn = false;
+      let reads = 0;
+      const session = {
+        user: USER,
+        session: {
+          id: "s1",
+          token: "token",
+          userId: USER.id,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      };
+      await page.route("http://localhost:9999/auth/**", async (route) => {
+        const request = route.request();
+        const url = request.url();
+        let status = 200;
+        let body: unknown = null;
+        if (request.method() !== "OPTIONS") {
+          if (url.includes("/sign-in/email")) {
+            signedIn = true;
+            body = { redirect: false, token: "token", user: USER };
+          } else if (url.includes("/get-session") && signedIn) {
+            reads += 1;
+            // Slow enough for the second read to cancel the first.
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            if (reads !== 2 || secondRead === "session") body = session;
+            else if (secondRead === "error") status = 500;
+          }
+        }
+        await route.fulfill({
+          status,
+          contentType: "application/json",
+          headers: {
+            "access-control-allow-origin": "http://localhost:5175",
+            "access-control-allow-credentials": "true",
+            "access-control-allow-headers": "content-type,x-neon-client-info",
+          },
+          body: JSON.stringify(body),
+        });
+      });
+
+      await page.goto("/library?q=eno");
+      await page.getByLabel("Email").fill(USER.email);
+      await page.getByLabel("Password", { exact: true }).fill("a-password-1");
+      await page.getByRole("button", { name: "Login" }).click();
+
+      await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
+      await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    });
+  }
+});
