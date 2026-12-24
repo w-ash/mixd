@@ -108,14 +108,12 @@ function isMessageIssue(issue: Issue): issue is Issue & { message: string } {
   return typeof issue.message === "string";
 }
 
-/**
- * One item the run couldn't process — the payload the whole feature exists for.
- * `spotify_id` is optional; `track` and `reason` are what make the row legible.
- */
-function isItemFailure(
-  issue: Issue,
-): issue is Issue & { track: string; reason: string } {
-  return typeof issue.track === "string" && typeof issue.reason === "string";
+/** The item that an issue is about: an import names a track, an enrichment an
+ *  album or an artist. */
+function issueSubject(issue: Issue): string | undefined {
+  return [issue.track, issue.album, issue.artist].find(
+    (name) => typeof name === "string",
+  );
 }
 
 /**
@@ -123,12 +121,13 @@ function isItemFailure(
  *
  * The two shapes the backend emits read as prose; anything else keeps the raw
  * JSON so a new shape stays visible instead of being silently dropped. A partial
- * run can carry ~50 item failures, so that row stays single-line: track name
- * reads first, the reason code trails it muted, and `spotify_id` is demoted to a
+ * run can carry ~50 item failures, so that row stays compact: the item's name
+ * reads first, the reason trails it muted, and `spotify_id` is demoted to a
  * tooltip — it's the "look this up" detail, not the finding.
  */
 function IssueRow({ issue }: { issue: Issue }) {
-  if (isItemFailure(issue)) {
+  const subject = issueSubject(issue);
+  if (subject && typeof issue.reason === "string") {
     return (
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span
@@ -139,9 +138,9 @@ function IssueRow({ issue }: { issue: Issue }) {
               : undefined
           }
         >
-          {issue.track}
+          {subject}
         </span>
-        <span className="shrink-0 font-mono text-xs text-text-muted">
+        <span className="max-w-full font-mono text-xs text-text-muted">
           {issue.reason}
         </span>
       </div>
@@ -325,9 +324,23 @@ export function Activity() {
       last.status === 200 ? last.data.next_cursor : null,
     staleTime: STALE.FAST,
   });
-  const runs = (feed.data?.pages ?? []).flatMap((page) =>
+  const listed = (feed.data?.pages ?? []).flatMap((page) =>
     page.status === 200 ? page.data.data : [],
   );
+  // A link can name a run that is older than the pages loaded so far.
+  const isUnlisted =
+    expandedRunId !== null &&
+    type === undefined &&
+    feed.isSuccess &&
+    !listed.some((run) => run.id === expandedRunId);
+  const { data: linked } = useGetOperationRunApiV1OperationRunsRunIdGet(
+    expandedRunId ?? "",
+    { query: { enabled: isUnlisted } },
+  );
+  const runs =
+    isUnlisted && linked?.status === 200
+      ? [{ ...linked.data, issue_count: linked.data.issues.length }, ...listed]
+      : listed;
 
   return (
     <div>

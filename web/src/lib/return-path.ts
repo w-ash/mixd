@@ -5,10 +5,11 @@
  * counts. A sign-in page is not a destination. Anything else gives the home page.
  */
 export function returnPath(redirectTo: string | null): string {
-  if (!redirectTo) return "/";
-  const url = URL.parse(redirectTo, window.location.origin);
+  const { origin } = window.location;
+  if (!redirectTo || !URL.canParse(redirectTo, origin)) return "/";
+  const url = new URL(redirectTo, origin);
   if (
-    url?.origin !== window.location.origin ||
+    url.origin !== origin ||
     url.pathname.startsWith("//") ||
     url.pathname.startsWith("/auth/")
   ) {

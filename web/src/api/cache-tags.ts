@@ -101,8 +101,13 @@ const RULES: readonly Rule[] = [
   },
   // No `alsoReads: ["tracks"]`: a track write cannot change an artist's
   // identity or mappings, and the artist page's track list is its own
-  // `tracks`-tagged query.
-  { match: /^\/api\/v1\/artists/, owns: "artists", scoped: true },
+  // `tracks`-tagged query. Plays do change it: an artist shows their number.
+  {
+    match: /^\/api\/v1\/artists/,
+    owns: "artists",
+    alsoReads: ["plays"],
+    scoped: true,
+  },
   { match: /^\/api\/v1\/assistant\//, owns: "assistant" },
   { match: /^\/api\/v1\/imports\/checkpoints/, owns: "checkpoints" },
   // Proxies the live Spotify/Tidal API — split out of `connectors` so a play

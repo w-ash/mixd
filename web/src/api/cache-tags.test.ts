@@ -54,6 +54,10 @@ describe("read dependencies", () => {
     expect(tagsForPath("/api/v1/connectors")).toEqual(["connectors"]);
   });
 
+  it("refetches an artist when plays change, for the play count", () => {
+    expect(tagsForPath("/api/v1/artists")).toEqual(["artists", "plays"]);
+  });
+
   it("ties sync targets to the connector family, not schedules", () => {
     // The payload has no schedule-derived field — only `available`/
     // `blocked_reason`, both connector state — so a schedule write must not
