@@ -46,12 +46,12 @@ id: evt_42
 event: progress
 data: {"operation_id":"uuid","current":150,"total":5000,"message":"Importing plays...","status":"running","completion_percentage":3.0,"items_per_second":null,"eta_seconds":null}
 
-id: evt_final
+id: evt_<n>
 event: complete
 data: {"operation_id":"uuid","final_status":"completed","run_id":"uuid","track_plays":5000,"duplicates":12,"errors":0}
 ```
 
-Event ids are per-operation counters (`evt_<n>`), except the terminal `evt_final` and the workflow route's one-shot `evt_accept` — both deliberately unmatched by the `^evt_\d+$` resume filter.
+Event ids are per-operation counters (`evt_<n>`), the terminal frame's included. `Last-Event-ID` is a viewer's place in that numbered log, and any number of viewers can read one operation (`services/operation_stream.py`).
 
 Event types — the authority is `WorkflowConstants.SSE_EVENT_*` in `src/config/constants.py`:
 `run_accepted`, `node_status`, `started`, `progress`, `sub_operation_started`, `sub_progress`, `sub_operation_completed`, `complete`, `error`, `preview_complete`. There is **no `cancelled` event**: a cancelled run arrives as `error` carrying `CANCELLED_ERROR_MESSAGE`, and a `partial` run arrives as `complete` with a non-zero `errors` count — the SSE terminal vocabulary is only `complete`/`error`, and the finer distinction lives on the durable `operation_runs` row.

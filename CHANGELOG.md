@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.2] — 2026-12-23
+
+**Signing in takes you where you were going, artists come most played first, and one click enriches the whole library.** All of it was found by using v0.12.2.1 in production.
+
+- **Sign-in.** A successful sign-in could leave you on the sign-in form until you reloaded. It now loads the page you came for, whatever the background session check says. Links to sign up or reset a password open that form, and a failed session check no longer replaces the app of a signed-in user. CI now runs the sign-in tests in a browser.
+- **Artists.** Every artist shows its plays: the sum over its tracks, on the list, the artist page, the API, `mixd artists` and the assistant. Most plays is the default order everywhere; the other orders are still there.
+- **Activity** replaces Import History. It lists every import, sync, enrichment and workflow run, filters by type, and shows live progress for the ones that run now, except workflow runs, which show their status. The "operation running" badge opens the run. "Load more" adds to the list; it used to replace it. Every page and tab that watches a run now gets all of its progress, from wherever it joins, and only its owner can watch it. A scheduled sync refreshes the pages that it changed.
+- **Enrichment.** One run works through every album or artist that is due, not 500 of them. It saves as it goes, stops early when MusicBrainz does not answer, takes no import slot, and never blocks a deploy: a deploy cuts it off, and **Enrich** continues it. A large library can take days at MusicBrainz's pace.
+- **Plays chart.** A month reads "Feb 2015", not "Feb 15", which looked like a day with thousands of plays. The date range after a click on a bar no longer includes one day too many.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.1] — 2026-12-23
 
 **Matches you can trust, playlists that keep up, and a deploy in one command.** mixd no longer mistakes one song for another by the same artist, and a playlist of thousands of tracks edits as fast as a short one. This deploy also carries v0.12.1.5, v0.12.1.6 and v0.12.2, below.
