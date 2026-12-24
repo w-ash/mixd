@@ -167,33 +167,6 @@ describe("Activity", () => {
     expect(screen.getAllByText("Assistant")).toHaveLength(1);
   });
 
-  it("names the album or the artist that an enrichment could not process", async () => {
-    const targetId = "00000000-0000-0000-0000-000000000078";
-    setupListMock([makeOperationRunSummary({ id: targetId, issue_count: 2 })]);
-    setupDetailMock({
-      ...makeOperationRunSummary({
-        id: targetId,
-        operation_type: "album_enrichment",
-      }),
-      issues: [
-        {
-          album: "500 albums",
-          reason: "MusicBrainz answered for none of them",
-        },
-        { artist: "Justice", reason: "ServiceUnavailableError" },
-      ],
-    });
-    renderWithProviders(<Activity />, {
-      routerProps: { initialEntries: [`/settings/activity?run=${targetId}`] },
-    });
-
-    expect(await screen.findByText("500 albums")).toBeInTheDocument();
-    expect(
-      screen.getByText("MusicBrainz answered for none of them"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Justice")).toBeInTheDocument();
-  });
-
   it("puts a linked run on top when it is older than the first page", async () => {
     const linked = "00000000-0000-0000-0000-000000000079";
     setupListMock([
@@ -202,7 +175,7 @@ describe("Activity", () => {
     setupDetailMock({
       ...makeOperationRunSummary({
         id: linked,
-        operation_type: "album_enrichment",
+        operation_type: "import_lastfm_history",
         status: "running",
         ended_at: null,
       }),
@@ -214,21 +187,21 @@ describe("Activity", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: /Album enrichment/,
+        name: /Last.fm history import/,
         expanded: true,
       }),
     ).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("Album enrichment");
+    expect(rows[0]).toHaveTextContent("Last.fm history import");
     expect(rows).toHaveLength(2);
 
     // Closing the row leaves it in place, so that it can be opened again.
     await userEvent.click(
-      screen.getByRole("button", { name: /Album enrichment/ }),
+      screen.getByRole("button", { name: /Last.fm history import/ }),
     );
     expect(
       await screen.findByRole("button", {
-        name: /Album enrichment/,
+        name: /Last.fm history import/,
         expanded: false,
       }),
     ).toBeInTheDocument();
@@ -267,7 +240,7 @@ describe("Activity", () => {
   it("shows the live progress of a running operation, and settles its row", async () => {
     const running = makeOperationRunSummary({
       operation_id: "op-1",
-      operation_type: "album_enrichment",
+      operation_type: "import_lastfm_history",
       status: "running",
       ended_at: null,
     });
@@ -298,7 +271,7 @@ describe("Activity", () => {
     setupListMock([{ ...running, status: "complete" }]);
     finish.resolve();
 
-    const row = screen.getByRole("button", { name: /Album enrichment/ });
+    const row = screen.getByRole("button", { name: /Last.fm history import/ });
     expect(await within(row).findByText("Complete")).toBeInTheDocument();
     expect(screen.queryByText("120/500")).not.toBeInTheDocument();
   });

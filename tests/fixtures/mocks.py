@@ -327,7 +327,7 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    repo.get_artists.return_value = overrides.pop("get_artists", [])
+    repo.get_owned.return_value = overrides.pop("get_owned", [])
     repo.list_due_ids.return_value = overrides.pop("list_due_ids", [])
     repo.get_library_totals.return_value = overrides.pop(
         "get_library_totals", LibraryTotals({}, {})
@@ -389,7 +389,7 @@ def make_mock_album_repo(**overrides) -> NonCallableMagicMock:
             "next_page_key": None,
         },
     )
-    repo.get_albums.return_value = overrides.pop("get_albums", [])
+    repo.get_owned.return_value = overrides.pop("get_owned", [])
     repo.list_due_ids.return_value = overrides.pop("list_due_ids", [])
     repo.link_credit_artists.return_value = overrides.pop("link_credit_artists", 0)
     repo.set_track_albums.return_value = overrides.pop("set_track_albums", 0)

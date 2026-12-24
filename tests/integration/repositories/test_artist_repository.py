@@ -481,7 +481,7 @@ class TestDueArtists:
         await repo.mark_enriched([seen.id], user_id=user_id)
 
         assert await repo.list_due_ids(user_id=user_id) == [waiting.id]
-        (stored,) = await repo.get_artists([seen.id], user_id=user_id)
+        (stored,) = await repo.get_owned([seen.id], user_id=user_id)
         assert stored.enriched_at is not None
 
     async def test_an_artist_nobody_knew_is_due_again_and_a_known_one_is_not(
@@ -588,5 +588,5 @@ class TestTenantIsolation:
         await repo.mark_enriched([theirs.id], user_id=stranger)
         await repo.discard([theirs.id], user_id=stranger)
 
-        assert await repo.get_artists([theirs.id], user_id=stranger) == []
+        assert await repo.get_owned([theirs.id], user_id=stranger) == []
         assert await repo.list_due_ids(user_id=owner) == [theirs.id]

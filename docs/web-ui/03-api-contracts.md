@@ -968,7 +968,7 @@ GET    /albums
 - **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.2)
 - **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, play_count, connectors[] }`. Lists the albums with a library track. `track_count` counts those, and `play_count` sums their plays. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
-- **Details on demand**: a read never waits for a service. When an album on the page was never looked up, or MusicBrainz did not know it 90 days ago, the read starts one lookup for all such albums (`services/detail_fetch.py`): covers and track order from Spotify, then type and date from MusicBrainz. `details_pending` is true while any album on the page is being looked up, so read again. It writes no `operation_runs` row.
+- **Details on demand**: a read never waits for a service. When an album on the page was never looked up, or MusicBrainz did not know it 90 days ago, the read starts one lookup for all such albums (`interface/api/services/detail_fetch.py`): covers and track order from Spotify, then type and date from MusicBrainz. `details_pending` is true while any album on the page is being looked up, so read again. It writes no `operation_runs` row.
 
 ```
 GET    /albums/{id}

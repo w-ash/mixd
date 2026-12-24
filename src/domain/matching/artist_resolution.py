@@ -10,8 +10,7 @@ description is filed only under a connector artist id (``strong_id``) and
 ``ArtistResolutionRules.same`` refuses every name comparison. The id is the
 credit's own ``connector_artist_identifier`` — the connector-track writer
 has already stored the ``connector_artists`` record it names. A credit with
-no id (Apple's song payload) stays a pending credit for the enrichment
-operation to resolve with alias evidence.
+no id (Apple's song payload) stays a pending credit.
 """
 
 from collections.abc import Mapping, Sequence

@@ -6,7 +6,7 @@ and disagree with MusicBrainz about which name is primary, so nothing in this
 module ranks one source above another.
 
 It lives under ``matching/`` rather than ``repositories/`` because it is a
-provider port, not a persistence port — the caller is the enrichment operation,
+provider port, not a persistence port — the caller is a use case,
 and what comes back is scored, not stored verbatim.
 """
 
@@ -33,7 +33,6 @@ class ArtistAliasRecord:
     sort_name: str | None = None
     alias_type: str | None = None
     locale: str | None = None
-    is_primary: bool = False
 
 
 @define(frozen=True, slots=True)

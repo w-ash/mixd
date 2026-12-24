@@ -158,5 +158,5 @@ class TestWorkflowRunsInTheList:
             )
             return [e.run.id for e in result.entries]
 
-        assert await listed("album_enrichment") == [operation.id]
+        assert await listed("import_lastfm_history") == [operation.id]
         assert await listed("workflow_run") == [workflow.run.id]

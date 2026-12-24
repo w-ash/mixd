@@ -707,7 +707,7 @@ class TestDueAlbums:
                 if days_ago is not None:
                     await self._looked_at(db_session, album, days_ago)
         ids = list(await db_session.scalars(select(DBAlbum.id)))
-        albums = await library.albums.get_albums(ids, user_id=library.user_id)
+        albums = await library.albums.get_owned(ids, user_id=library.user_id)
 
         due = await self._due(library)
 
@@ -846,7 +846,7 @@ class TestTenantIsolation:
             album.id: 0
         }
         assert await repo.list_due_ids(user_id=user_id) == [mine.id]
-        assert await repo.get_albums([album.id, mine.id], user_id=user_id) == [mine]
+        assert await repo.get_owned([album.id, mine.id], user_id=user_id) == [mine]
         page = await repo.list_albums(user_id=user_id, query="Shared")
         assert [a.id for a in page["albums"]] == [mine.id]
         assert page["track_counts"] == {mine.id: 1}
@@ -869,7 +869,7 @@ class TestTenantIsolation:
         await repo.mark_enriched([album.id], user_id=user_id)
         await repo.discard([album.id], user_id=user_id)
 
-        (kept,) = await library.albums.get_albums([album.id], user_id=library.user_id)
+        (kept,) = await library.albums.get_owned([album.id], user_id=library.user_id)
         assert (kept.release_group_mbid, kept.artists[0].artist_id) == (None, None)
         assert kept.enriched_at is None
 
@@ -970,15 +970,14 @@ class TestEditions:
         assert [
             (
                 edition.record.connector_album_identifier,
-                edition.tracks,
                 edition.is_primary,
                 edition.record.artists,
             )
             for edition in editions[album.id]
         ] == [
-            (release, 2, False, ()),
-            (compilation, 1, False, ()),
-            (mapped, 0, True, (stated,)),
+            (release, False, ()),
+            (compilation, False, ()),
+            (mapped, True, (stated,)),
         ]
 
     @pytest.mark.owner_role(PREDICATE)

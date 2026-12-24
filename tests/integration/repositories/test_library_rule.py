@@ -2,7 +2,7 @@
 
 A track is in the library with a counted play, a like, a playlist entry, a
 preference or a tag. The tests add and remove each kind of evidence, and check
-that the listings, the counts, the enrichment queues and the dashboard agree.
+that the listings, the counts, what is due for a lookup and the dashboard agree.
 """
 
 from collections.abc import Awaitable, Callable

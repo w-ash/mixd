@@ -150,13 +150,6 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         """Get one artist, scoped to the user."""
         return await self._find_owned(artist_id, user_id=user_id)
 
-    @db_operation("get_artists")
-    async def get_artists(
-        self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> list[Artist]:
-        """The user's artists of a batch."""
-        return await self._find_owned_batch(artist_ids, user_id=user_id)
-
     @db_operation("get_library_totals")
     async def get_library_totals(
         self, artist_ids: Sequence[UUID], *, user_id: str

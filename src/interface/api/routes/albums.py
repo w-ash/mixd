@@ -10,7 +10,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from src.application.runner import execute_use_case
-from src.application.services.detail_fetch import fetch_album_details
 from src.application.use_cases.get_album_detail import (
     GetAlbumDetailCommand,
     GetAlbumDetailUseCase,
@@ -27,6 +26,7 @@ from src.interface.api.schemas.albums import (
     to_album_detail,
     to_album_summary,
 )
+from src.interface.api.services.detail_fetch import fetch_album_details
 
 router = APIRouter(prefix="/albums", tags=["albums"])
 

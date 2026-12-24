@@ -8,8 +8,8 @@ from uuid import UUID, uuid7
 
 import pytest
 
-from src.application.services import detail_fetch
-from src.application.services.detail_fetch import (
+from src.interface.api.services import background, detail_fetch
+from src.interface.api.services.detail_fetch import (
     RETRY_AFTER_SECONDS,
     SETTLING_SECONDS,
     DetailFetch,
@@ -34,9 +34,11 @@ class _Service:
             raise self.error
 
 
-async def _settle(fetch: DetailFetch, service: _Service) -> None:
-    service.release.set()
-    await asyncio.gather(*fetch._tasks)
+async def _settle(*services: _Service) -> None:
+    for service in services:
+        service.release.set()
+    # Logged by ``launch_background``, not raised.
+    _ = await asyncio.gather(*background._background_tasks, return_exceptions=True)
 
 
 async def test_a_second_page_fetches_only_what_the_first_one_does_not() -> None:
@@ -48,14 +50,14 @@ async def test_a_second_page_fetches_only_what_the_first_one_does_not() -> None:
     await asyncio.sleep(0)
 
     assert service.batches == [[one, both], [other]]
-    await _settle(fetch, service)
+    await _settle(service)
 
 
 async def test_nothing_due_starts_nothing() -> None:
     fetch, service = DetailFetch(), _Service()
 
     assert not fetch.request([], service)
-    assert not fetch._tasks
+    assert not background._background_tasks
 
 
 @pytest.fixture
@@ -82,7 +84,7 @@ async def test_a_page_reads_once_more_and_then_stops_waiting(
     fetch, service = DetailFetch(), _Service(error)
     due = [uuid7()]
     assert fetch.request(due, service)
-    await _settle(fetch, service)
+    await _settle(service)
 
     assert fetch.request(due, service)
     clock(SETTLING_SECONDS)
@@ -97,12 +99,12 @@ async def test_what_stays_due_is_tried_again_after_a_while(
     fetch, service = DetailFetch(), _Service()
     due = [uuid7()]
     _ = fetch.request(due, service)
-    await _settle(fetch, service)
+    await _settle(service)
 
     clock(RETRY_AFTER_SECONDS)
     assert fetch.request(due, service)
 
-    await _settle(fetch, service)
+    await _settle(service)
     assert service.batches == [due, due]
 
 
@@ -111,7 +113,7 @@ async def test_a_lookup_that_hangs_is_given_up(monkeypatch: pytest.MonkeyPatch) 
     fetch, service = DetailFetch(), _Service()
     _ = fetch.request([uuid7()], service)
 
-    await asyncio.gather(*fetch._tasks)
+    _ = await asyncio.gather(*background._background_tasks, return_exceptions=True)
 
     assert not fetch._running
 
@@ -143,5 +145,4 @@ async def test_only_what_is_due_is_looked_up_each_kind_by_its_own_lookup(
     assert not fetch_album_details(settled_albums, user_id=TEST_USER_ID)
     assert not fetch_artist_details(settled_artists, user_id=TEST_USER_ID)
 
-    for_albums.release.set()
-    await _settle(fetch, for_artists)
+    await _settle(for_albums, for_artists)

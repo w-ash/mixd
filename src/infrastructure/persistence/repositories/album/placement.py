@@ -7,7 +7,7 @@ repository writes connector albums through this package.
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import starmap
-from typing import Final, cast
+from typing import cast
 from uuid import UUID
 
 from attrs import evolve
@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from src.domain.entities.album import ConnectorAlbum
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.track import ConnectorTrack, Track
 from src.domain.matching.album_resolution import (
     NamedTracks,
@@ -75,8 +76,6 @@ from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
     TrackMapper,
 )
-
-_MUSICBRAINZ: Final = "musicbrainz"
 
 
 def _unplaced(user_id: str, track_ids: Sequence[UUID] | None) -> ColumnElement[bool]:
@@ -165,7 +164,7 @@ class AlbumPlacementRepository:
                 _unplaced(user_id, track_ids),
                 DBTrackMapping.user_id == user_id,
                 live_only(DBTrackMapping),
-                DBTrackMapping.connector_name != _MUSICBRAINZ,
+                DBTrackMapping.connector_name != MUSICBRAINZ_CONNECTOR,
             )
             .ext(distinct_on(DBTrackMapping.track_id))
             .order_by(
@@ -305,7 +304,7 @@ class AlbumPlacementRepository:
                 .where(
                     DBAlbumMapping.album_id.in_(album_ids),
                     DBAlbumMapping.user_id == user_id,
-                    DBAlbumMapping.connector_name != _MUSICBRAINZ,
+                    DBAlbumMapping.connector_name != MUSICBRAINZ_CONNECTOR,
                 )
                 .order_by(DBAlbumMapping.id)
             )

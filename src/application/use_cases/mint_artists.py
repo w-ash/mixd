@@ -270,7 +270,7 @@ async def run_mint_artists(
     dry_run: bool = False,
     progress_emitter: ProgressEmitter | None = None,
 ) -> MintArtistsResult:
-    """Convenience wrapper mirroring ``run_enrich_artists`` for CLI, API and chat."""
+    """Mint via ``execute_use_case``, for CLI, API and chat."""
     from src.application.runner import execute_use_case
 
     command = MintArtistsCommand(user_id=user_id, limit=limit, dry_run=dry_run)

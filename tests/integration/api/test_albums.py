@@ -13,7 +13,6 @@ import httpx2
 import pytest
 
 from src.application.runner import execute_use_case
-from src.application.services import detail_fetch
 import src.application.use_cases.enrich_albums as enrich_albums_mod
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.entities.artist import Artist
@@ -22,6 +21,7 @@ from src.domain.matching.album_enrichment import AlbumQuery, ReleaseGroup
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
+from src.interface.api.services import background, detail_fetch
 from tests.fixtures import TEST_USER_ID, make_album, make_track, put_in_library
 from tests.fixtures.mocks import make_mock_album_enrichment_provider
 
@@ -313,7 +313,7 @@ class TestDetailsOnDemand:
 
     async def _settled(self) -> None:
         async with asyncio.timeout(10):
-            await asyncio.gather(*detail_fetch._fetch._tasks)
+            await asyncio.gather(*background._background_tasks)
 
     @pytest.mark.parametrize("page", ["list", "detail"])
     async def test_a_page_says_that_more_is_coming_until_it_is_there(

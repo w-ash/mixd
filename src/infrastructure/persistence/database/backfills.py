@@ -110,13 +110,14 @@ def backfill_connector_albums_sql() -> str:
     hence the type guard.
 
     No stored payload carries album artists or cover art, and an import does
-    not visit a track the library already has. The enrichment run fills them.
+    not visit a track the library already has. Album
+    enrichment fills them.
 
     ``ON CONFLICT DO NOTHING`` on the identity key: a record the import
     already wrote keeps its own payload, and re-running converges.
 
     ``:connector_track_ids`` keeps the statement to some rows, for the
-    enrichment run, and NULL is all of them.
+    placement after an import, and NULL is all of them.
     """
     return """
         INSERT INTO connector_albums (
@@ -152,7 +153,7 @@ def backfill_connector_track_albums_sql() -> str:
     Reads both payload shapes of :func:`backfill_connector_albums_sql`. The
     dump of a relinked track describes the current id, so a row stored under
     the requested id states no album and stays unlinked. Only an empty link is
-    filled. No stored payload has a disc or track number; the enrichment run
+    filled. No stored payload has a disc or track number; album enrichment
     fills those. ``:connector_track_ids`` is as there.
     """
     return """
@@ -185,9 +186,9 @@ def backfill_albums_sql() -> str:
     ``VARIOUS_ARTISTS_SENTINELS``.
 
     Nothing joins by name. The stored payloads do not say what is an album and
-    what is a single, so two editions are two albums until the enrichment run
-    learns enough to join them. A track that only names an album gets none: the
-    run places it once an album is known to have the name.
+    what is a single, so two editions are two albums until album enrichment
+    learns enough to join them. A track that only names an album gets none: an
+    import places it once an album is known to have the name.
 
     Which album a track gets, first match wins: the one its connector album is
     mapped to; the one most of the connector album's placed tracks are on, then

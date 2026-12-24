@@ -129,9 +129,8 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return None if row is None else await self.mapper.to_domain(row)
 
-    async def _find_owned_batch(
-        self, entity_ids: Sequence[UUID], *, user_id: str
-    ) -> list[M]:
+    @db_operation("get_owned")
+    async def get_owned(self, entity_ids: Sequence[UUID], *, user_id: str) -> list[M]:
         """The entities of a batch that the user has."""
         rows = await self._execute_query(
             self

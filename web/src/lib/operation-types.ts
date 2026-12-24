@@ -42,7 +42,6 @@ export type RunOperationType =
   | "apply_assignments_bulk"
   | "sync_playlist_link"
   | "rebuild_play_history"
-  | "album_enrichment"
   | "artist_minting";
 
 export interface OperationTypeSpec {
@@ -101,13 +100,6 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     countKeys: ["succeeded", "imported"],
     title: (n) =>
       n > 0 ? `Imported ${pluralize(n, "playlist")}` : "Import complete",
-  },
-  // Nothing starts one. A run on record can have this type.
-  album_enrichment: {
-    label: "Album enrichment",
-    countKeys: ["resolved", "albums_processed"],
-    title: (n) =>
-      n > 0 ? `Identified ${pluralize(n, "album")}` : "Enrichment complete",
   },
   artist_minting: {
     label: "Artist minting",

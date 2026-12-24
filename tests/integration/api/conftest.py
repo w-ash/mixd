@@ -12,13 +12,13 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
-from src.application.services import detail_fetch
 from src.domain.entities.connector import ConnectorDescriptor
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.interface.api.app import create_app
 from src.interface.api.deps import get_current_user_id
 import src.interface.api.routes.workflows as _workflows_mod
+from src.interface.api.services import detail_fetch
 import src.interface.api.services.import_queue as _import_queue_mod
 import src.interface.api.services.sse_operations as _sse_operations_mod
 import src.interface.api.services.workflow_execution as _workflow_execution_mod
@@ -90,8 +90,7 @@ def stub_background_launches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     drain sets the real function back through the same ``monkeypatch`` — see
     ``_drain_import_queues_for_real`` in ``test_imports.py``.
 
-    Restores the shared operation slots, and forgets the enrichment runs, on
-    exit. The stub drops the background tasks that release them, so a claim made
+    Restores the shared operation slots on exit. The stub drops the background tasks that release them, so a claim made
     during the test otherwise holds for every later test on the worker.
     """
     slots_before = set(_sse_operations_mod._active_operations)

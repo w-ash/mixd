@@ -24,7 +24,6 @@ key. Both keep the identity, and only the first maps it.
 
 from collections.abc import Mapping, Sequence
 from functools import partial
-from typing import Final
 from uuid import UUID
 
 from attrs import define, field
@@ -34,12 +33,13 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, create_matching_config, get_logger
 from src.domain.entities.artist import Artist, ArtistAlias, ConnectorArtist
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR, SPOTIFY_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.matching.artist_enrichment import (
     ArtistEnrichmentProviderProtocol,
     ArtistLookup,
 )
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.levelled_confidence import calculate_artist_confidence
 from src.domain.matching.text_normalization import normalize_for_comparison
@@ -49,8 +49,6 @@ from src.domain.repositories.connector_record import MappedRecord
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-_MUSICBRAINZ: Final = "musicbrainz"
 
 
 @define(frozen=True, slots=True)
@@ -72,12 +70,8 @@ class EnrichArtistsResult:
     unanswered: frozenset[UUID]
 
 
-@define(slots=True)
-class _Identities:
-    """The artists found, and the ones that nobody answered for."""
-
-    found: dict[UUID, tuple[ArtistLookup, ArtistEvidence]] = field(factory=dict)
-    unanswered: set[UUID] = field(factory=set)
+# What MusicBrainz says each artist is, and why they match.
+type _Identities = BatchAnswers[UUID, tuple[ArtistLookup, ArtistEvidence]]
 
 
 @define(slots=True)
@@ -90,7 +84,7 @@ class EnrichArtistsUseCase:
         """Look up one batch of artists."""
         user_id = command.user_id
         async with uow:
-            artists = await uow.get_artist_repository().get_artists(
+            artists = await uow.get_artist_repository().get_owned(
                 command.artist_ids, user_id=user_id
             )
             mappings = await uow.get_artist_connector_repository().get_full_mappings(
@@ -153,7 +147,8 @@ async def _identify_by_id(
     config: MatchingConfig,
 ) -> _Identities:
     """Read each artist by the MusicBrainz id it has, or that its pages lead to."""
-    identities = _Identities()
+    found: dict[UUID, tuple[ArtistLookup, ArtistEvidence]] = {}
+    unanswered: set[UUID] = set()
     led_to = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
     has_id = frozenset(led_to)
     pages = {i: ids for i, ids in spotify_ids.items() if i not in has_id}
@@ -163,26 +158,26 @@ async def _identify_by_id(
         )
         for artist_id, its_pages in pages.items():
             if its_pages & links.unanswered:
-                identities.unanswered.add(artist_id)
+                unanswered.add(artist_id)
                 continue
             # One artist that all of its pages lead to, or none.
             linked = {mbid for i in its_pages for mbid in links.found.get(i, ())}
             if len(linked) == 1:
                 (led_to[artist_id],) = linked
     if not led_to:
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     known = await provider.get_artists(list(led_to.values()))
     for artist_id, mbid in led_to.items():
         if (lookup := known.found.get(mbid)) is not None:
             level = "mbid" if artist_id in has_id else "connector_id"
-            identities.found[artist_id] = (
+            found[artist_id] = (
                 lookup,
                 calculate_artist_confidence(level, config=config),
             )
         elif mbid in known.unanswered or artist_id not in has_id:
             # Also when the search does not have a linked artist yet.
-            identities.unanswered.add(artist_id)
-    return identities
+            unanswered.add(artist_id)
+    return BatchAnswers(found, frozenset(unanswered))
 
 
 async def _identify_by_name(
@@ -191,14 +186,15 @@ async def _identify_by_name(
     config: MatchingConfig,
 ) -> _Identities:
     """Accept the one artist that has an artist's name."""
-    identities = _Identities()
+    found: dict[UUID, tuple[ArtistLookup, ArtistEvidence]] = {}
+    unanswered: set[UUID] = set()
     if not artists:
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     evaluation = create_evaluation_service()
     hits = await provider.search_artists([artist.name for artist in artists])
     for artist in artists:
         if artist.name in hits.unanswered:
-            identities.unanswered.add(artist.id)
+            unanswered.add(artist.id)
             continue
         agreeing = [
             (hit, evidence)
@@ -212,8 +208,8 @@ async def _identify_by_name(
                 mbids=[hit.mbid for hit, _ in agreeing],
             )
         elif agreeing and evaluation.should_accept_match(agreeing[0][1].final_score):
-            identities.found[artist.id] = agreeing[0]
-    return identities
+            found[artist.id] = agreeing[0]
+    return BatchAnswers(found, frozenset(unanswered))
 
 
 def _agreement(
@@ -268,7 +264,7 @@ async def _write(
     records: Mapping[str, ConnectorArtist] = {}
     if lookups:
         records = await connectors.upsert_records(
-            _MUSICBRAINZ, [_record(lookup) for lookup in lookups.values()]
+            MUSICBRAINZ_CONNECTOR, [_record(lookup) for lookup in lookups.values()]
         )
         _ = await uow.get_artist_alias_repository().replace_aliases(
             [record.id for record in records.values()],
@@ -292,7 +288,7 @@ async def _write(
             "user_id": user_id,
             "artist_id": artist_id,
             "connector_artist_id": records[lookup.mbid].id,
-            "connector_name": _MUSICBRAINZ,
+            "connector_name": MUSICBRAINZ_CONNECTOR,
             "match_method": "mbid",
             "confidence": evidence.final_score,
             "confidence_evidence": evidence.as_dict(),
@@ -307,7 +303,7 @@ async def _write(
 def _record(lookup: ArtistLookup) -> ConnectorArtist:
     """The ``connector_artists`` row for what MusicBrainz said."""
     return ConnectorArtist(
-        connector_name=_MUSICBRAINZ,
+        connector_name=MUSICBRAINZ_CONNECTOR,
         connector_artist_identifier=lookup.mbid,
         name=lookup.name,
         raw_metadata={

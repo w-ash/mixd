@@ -109,14 +109,6 @@ function isMessageIssue(issue: Issue): issue is Issue & { message: string } {
   return typeof issue.message === "string";
 }
 
-/** The item that an issue is about: an import names a track, an enrichment an
- *  album or an artist. */
-function issueSubject(issue: Issue): string | undefined {
-  return [issue.track, issue.album, issue.artist].find(
-    (name) => typeof name === "string",
-  );
-}
-
 /**
  * One issue, rendered by shape.
  *
@@ -127,8 +119,8 @@ function issueSubject(issue: Issue): string | undefined {
  * tooltip — it's the "look this up" detail, not the finding.
  */
 function IssueRow({ issue }: { issue: Issue }) {
-  const subject = issueSubject(issue);
-  if (subject && typeof issue.reason === "string") {
+  const subject = issue.track;
+  if (typeof subject === "string" && typeof issue.reason === "string") {
     return (
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span

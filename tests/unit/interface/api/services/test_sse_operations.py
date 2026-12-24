@@ -917,8 +917,3 @@ class TestLaunchSseOperationThreadsResult:
             "connector_name": "spotify",
             "sync_direction": "pull",
         }
-
-
-async def _start_run(**_kwargs: object) -> UUID:
-    await asyncio.sleep(0)
-    return uuid4()

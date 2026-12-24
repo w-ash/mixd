@@ -1,4 +1,4 @@
-"""Unit tests for the album-enrichment operation.
+"""Unit tests for the album lookup.
 
 What one batch decides: which album is asked about where, what counts as its
 release group, what is saved when, and what an outage or a tie leaves behind.
@@ -85,7 +85,6 @@ def _edition(
             barcode=barcode,
             **record,
         ),
-        tracks=2,
         is_primary=is_primary,
     )
 
@@ -122,7 +121,7 @@ class _Batch:
         self.ids = [album.id for album in albums]
         self.provider = make_mock_album_enrichment_provider(**provider)
         self.albums = make_mock_album_repo(
-            get_albums=list(albums), find_editions=editions or {}
+            get_owned=list(albums), find_editions=editions or {}
         )
         self.placement = make_mock_album_placement_repo()
         self.records = _records_repo()
@@ -406,7 +405,7 @@ class TestSpotify:
             timeline,
             "database",
             batch.albums.find_editions,
-            batch.albums.get_albums,
+            batch.albums.get_owned,
             batch.tracks.store_album_payloads,
             batch.albums.set_identity,
             batch.records.claim_mappings,

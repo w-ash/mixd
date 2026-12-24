@@ -14,7 +14,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from src.application.runner import execute_use_case
-from src.application.services.detail_fetch import fetch_artist_details
 from src.application.use_cases.favorite_artist import (
     FavoriteArtistCommand,
     FavoriteArtistUseCase,
@@ -39,6 +38,7 @@ from src.interface.api.schemas.artists import (
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
 from src.interface.api.services.artist_minting import launch_artist_minting
+from src.interface.api.services.detail_fetch import fetch_artist_details
 
 router = APIRouter(prefix="/artists", tags=["artists"])
 

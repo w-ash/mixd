@@ -28,7 +28,6 @@ the first maps it.
 
 from collections.abc import Collection, Mapping, Sequence, Set as AbstractSet
 from functools import partial
-from typing import Final
 from uuid import UUID
 
 from attrs import define, evolve, field
@@ -42,7 +41,7 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, get_logger
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR, SPOTIFY_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import (
@@ -68,8 +67,6 @@ from src.domain.repositories.resolution import ResolutionDecision
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-_MUSICBRAINZ: Final = "musicbrainz"
 
 
 @define(frozen=True, slots=True)
@@ -107,12 +104,8 @@ class _Question:
         )
 
 
-@define(slots=True)
-class _Identities:
-    """The release groups found, and the albums that nobody answered for."""
-
-    found: dict[UUID, tuple[ReleaseGroup, AlbumEvidence]] = field(factory=dict)
-    unanswered: set[UUID] = field(factory=set)
+# What MusicBrainz says each album is, and why they match.
+type _Identities = BatchAnswers[UUID, tuple[ReleaseGroup, AlbumEvidence]]
 
 
 @define(slots=True)
@@ -129,7 +122,7 @@ class EnrichAlbumsUseCase:
             unread = await _read_spotify_editions(
                 uow, command.album_ids, user_id=user_id
             )
-            albums = await repository.get_albums(command.album_ids, user_id=user_id)
+            albums = await repository.get_owned(command.album_ids, user_id=user_id)
             editions = await repository.find_editions(
                 command.album_ids, user_id=user_id
             )
@@ -261,7 +254,7 @@ def _stated_credit(
 
 def _service_editions(editions: Sequence[AlbumEdition]) -> list[AlbumEdition]:
     """The editions of the streaming services."""
-    return [e for e in editions if e.record.connector_name != _MUSICBRAINZ]
+    return [e for e in editions if e.record.connector_name != MUSICBRAINZ_CONNECTOR]
 
 
 # ---------------------------------------------------------------------------
@@ -285,15 +278,16 @@ async def _identify_by_barcode(
     questions: Mapping[UUID, _Question], provider: AlbumEnrichmentProviderProtocol
 ) -> _Identities:
     """Accept the one group that an album's barcodes lead to."""
-    identities = _Identities()
+    found: dict[UUID, tuple[ReleaseGroup, AlbumEvidence]] = {}
+    unanswered: set[UUID] = set()
     barcodes = {code for question in questions.values() for code in question.barcodes}
     if not barcodes:
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     releases = await provider.find_by_barcode(sorted(barcodes))
     led_to: dict[UUID, ReleaseGroup] = {}
     for album_id, question in questions.items():
         if question.barcodes & releases.unanswered:
-            identities.unanswered.add(album_id)
+            unanswered.add(album_id)
             continue
         hits = [
             hit
@@ -303,16 +297,16 @@ async def _identify_by_barcode(
         if group := release_group_by_barcode(question.description, hits):
             led_to[album_id] = group
     if not led_to:
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     # A release does not state the first release date of its group.
     groups = await provider.get_release_groups([g.mbid for g in led_to.values()])
     for album_id, group in led_to.items():
         if (full := groups.found.get(group.mbid)) is not None:
-            identities.found[album_id] = (full, calculate_album_confidence("barcode"))
+            found[album_id] = (full, calculate_album_confidence("barcode"))
         else:
             # Also when the search does not have the group yet: ask again later.
-            identities.unanswered.add(album_id)
-    return identities
+            unanswered.add(album_id)
+    return BatchAnswers(found, frozenset(unanswered))
 
 
 async def _identify_by_name(
@@ -322,34 +316,35 @@ async def _identify_by_name(
 
     Two or more are a tie, and a tie identifies nothing.
     """
-    identities = _Identities()
+    found: dict[UUID, tuple[ReleaseGroup, AlbumEvidence]] = {}
+    unanswered: set[UUID] = set()
     evidence = calculate_album_confidence("stripped_title")
     if not create_evaluation_service().should_accept_match(evidence.final_score):
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     queries = {
         album_id: query
         for album_id, question in questions.items()
         if (query := question.query) is not None
     }
     if not queries:
-        return identities
+        return BatchAnswers(found, frozenset(unanswered))
     hits = await provider.search_release_groups(list(queries.values()))
     for album_id, query in queries.items():
         if query in hits.unanswered:
-            identities.unanswered.add(album_id)
+            unanswered.add(album_id)
             continue
         agreeing = agreeing_release_groups(
             questions[album_id].description, hits.found.get(query, ())
         )
         if len(agreeing) == 1:
-            identities.found[album_id] = (agreeing[0], evidence)
+            found[album_id] = (agreeing[0], evidence)
         elif agreeing:
             logger.info(
                 "Album left unidentified: several release groups agree",
                 title=query.title,
                 release_groups=[group.mbid for group in agreeing],
             )
-    return identities
+    return BatchAnswers(found, frozenset(unanswered))
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +375,8 @@ async def _write(
         await uow.get_track_repository().acquire_ingest_lock(user_id)
     records = (
         await uow.get_album_connector_repository().upsert_records(
-            _MUSICBRAINZ, [_release_group_record(group) for group, _ in found.values()]
+            MUSICBRAINZ_CONNECTOR,
+            [_release_group_record(group) for group, _ in found.values()],
         )
         if found
         else {}
@@ -411,7 +407,7 @@ async def _write(
                 "user_id": user_id,
                 "album_id": now_on[album_id],
                 "connector_album_id": records[group.mbid].id,
-                "connector_name": _MUSICBRAINZ,
+                "connector_name": MUSICBRAINZ_CONNECTOR,
                 "match_method": "mbid",
                 "confidence": evidence.final_score,
                 "confidence_evidence": evidence.as_dict(),
@@ -472,7 +468,7 @@ async def _join(
             ResolutionDecision(
                 event_type="superseded",
                 entity_kind="album",
-                connector_name=_MUSICBRAINZ,
+                connector_name=MUSICBRAINZ_CONNECTOR,
                 connector_track_id=groups[mbids[album_id]].id,
                 track_id=album_id,
                 payload={"successor_id": str(kept_id)},
@@ -497,7 +493,7 @@ def _identity(album_id: UUID, group: ReleaseGroup) -> AlbumIdentity:
 def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
     """The ``connector_albums`` row for a release group."""
     return ConnectorAlbum(
-        connector_name=_MUSICBRAINZ,
+        connector_name=MUSICBRAINZ_CONNECTOR,
         connector_album_identifier=group.mbid,
         title=group.title,
         artists=(),

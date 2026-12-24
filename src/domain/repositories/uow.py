@@ -148,7 +148,7 @@ class UnitOfWorkProtocol(Protocol):
     def get_artist_enrichment_provider(self) -> ArtistEnrichmentProviderProtocol:
         """Get the source of artist aliases and external identifiers.
 
-        A provider port, not a repository: the enrichment operation asks it
+        A provider port, not a repository: artist enrichment asks it
         for scored statements about an artist and decides what to store.
         """
         ...

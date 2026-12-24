@@ -59,8 +59,7 @@ def test_an_artist_carries_its_kind_and_each_named_alias():
 
     assert (lookup.kind, lookup.disambiguation) == ("group", "US indie band")
     assert lookup.aliases == (
-        ArtistAliasRecord("STRFKR", "STRFKR", None, "en", is_primary=True),
-        # An alias with no "primary" key reads as not primary.
+        ArtistAliasRecord("STRFKR", "STRFKR", None, "en"),
         ArtistAliasRecord("Pyramiddd", "Pyramiddd", "Artist name"),
     )
     assert lookup.alias_names() == ("Starfucker", "STRFKR", "Pyramiddd")

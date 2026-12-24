@@ -62,7 +62,7 @@ async def place_library_tracks_by_name(uow: UnitOfWorkProtocol, *, user_id: str)
     """Place the user's tracks that only name an album, and count them.
 
     A name leads only to an album that a service calls one, so this comes after
-    the import or the run that can have learned of one. Commits each batch, as
+    the import that can have learned of one. Commits each batch, as
     :func:`place_library_tracks` does.
     """
     run = partial(_commit_unless_contended, uow, user_id=user_id)

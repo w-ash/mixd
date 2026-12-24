@@ -20,7 +20,7 @@ from src.infrastructure.connectors.musicbrainz.batches import (
 )
 from src.infrastructure.connectors.musicbrainz.client import (
     MusicBrainzAPIClient,
-    escape_lucene,
+    phrase,
 )
 from src.infrastructure.connectors.musicbrainz.conversions import convert_release_group
 
@@ -69,8 +69,8 @@ class MusicBrainzAlbumEnrichmentProvider:
         ) -> dict[AlbumQuery, Sequence[ReleaseGroup]]:
             hits = await self.client.search_release_groups(
                 " OR ".join(
-                    f'(releasegroup:"{escape_lucene(query.title)}"'
-                    f' AND artist:"{escape_lucene(query.artist)}")'
+                    f"({phrase('releasegroup', query.title)}"
+                    f" AND {phrase('artist', query.artist)})"
                     for query in batch
                 ),
                 one_question=len(batch) == 1,

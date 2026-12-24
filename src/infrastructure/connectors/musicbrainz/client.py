@@ -57,9 +57,14 @@ class SearchTooBroadError(Exception):
     """A search for several things at once has more hits than are read."""
 
 
-def escape_lucene(value: str) -> str:
-    """Make *value* safe inside a quoted Lucene phrase."""
-    return "".join(_LUCENE_ESCAPES.get(char, char) for char in value)
+def phrase(field: str, value: str) -> str:
+    """A Lucene query for a field that holds the value as a phrase.
+
+    >>> print(phrase("artist", 'The "Band"'))
+    artist:"The \\"Band\\""
+    """
+    escaped = "".join(_LUCENE_ESCAPES.get(char, char) for char in value)
+    return f'{field}:"{escaped}"'
 
 
 @define(slots=True)
@@ -126,12 +131,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
         if not isrc:
             return None
 
-        response = await self._client.get(
-            f"/isrc/{isrc}",
-            params={"inc": "artist-credits+releases"},
-        )
-        response.raise_for_status()
-        data = parse_json_response(response)
+        data = await self._get_json(f"/isrc/{isrc}", {"inc": "artist-credits+releases"})
 
         recordings_val = data.get("recordings")
         if not isinstance(recordings_val, list) or not recordings_val:
@@ -167,13 +167,8 @@ class MusicBrainzAPIClient(BaseAPIClient):
         if not artist or not title:
             return None
 
-        query = f'recording:"{title}" AND artist:"{artist}"'
-        response = await self._client.get(
-            "/recording",
-            params={"query": query, "limit": "1"},
-        )
-        response.raise_for_status()
-        data = parse_json_response(response)
+        query = f"{phrase('recording', title)} AND {phrase('artist', artist)}"
+        data = await self._get_json("/recording", {"query": query, "limit": "1"})
 
         recordings_val = data.get("recordings")
         if isinstance(recordings_val, list) and recordings_val:
@@ -195,7 +190,12 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
         A page that MusicBrainz has no link to is left out.
         """
-        answer = await self._answered("musicbrainz_get_pages", self._pages_impl, urls)
+        answer = await self._answered(
+            "musicbrainz_get_pages",
+            self._get_json,
+            "/url",
+            {"resource": list(urls), "inc": "artist-rels"},
+        )
         if not answer:
             return []
         # One known page comes alone, several in a list.
@@ -204,26 +204,15 @@ class MusicBrainzAPIClient(BaseAPIClient):
             return []
         return [MusicBrainzPage.model_validate(p) for p in pages if isinstance(p, dict)]
 
-    async def _pages_impl(self, urls: Sequence[str]) -> JsonDict:
-        """One GET /url, with a ``resource`` for each page."""
-        response = await self._client.get(
-            "/url", params={"resource": list(urls), "inc": "artist-rels"}
-        )
-        response.raise_for_status()
-        return parse_json_response(response)
-
     # ── Release and Release-Group Search ─────────────────────────────────
 
-    async def search_releases(
-        self, query: str, *, one_question: bool = False
-    ) -> list[MusicBrainzRelease]:
+    async def search_releases(self, query: str) -> list[MusicBrainzRelease]:
         """Every release that a Lucene query matches, best first."""
         return await self._search_all(
             "/release",
             "releases",
             query,
             MusicBrainzRelease,
-            one_question=one_question,
         )
 
     async def search_release_groups(
@@ -272,49 +261,45 @@ class MusicBrainzAPIClient(BaseAPIClient):
         query: str,
         model: type[ModelT],
         *,
-        one_question: bool,
+        one_question: bool = False,
     ) -> list[ModelT]:
         """Every page of one Lucene search. A tie only shows when all are read.
 
         Raises :class:`SearchTooBroadError` when the hits are more than
-        ``_MAX_SEARCH_PAGES`` hold. The best hits of ``one_question`` come
-        first, so there the rest is left out instead: it agrees least.
+        ``_MAX_SEARCH_PAGES`` hold. For ``one_question`` it gives the first page
+        instead: the best hits come first, and those that agree are the best.
         """
         hits: list[ModelT] = []
         for page in range(_MAX_SEARCH_PAGES):
             answer = await self._answered(
                 f"musicbrainz_search_{key}",
-                self._search_page,
+                self._get_json,
                 path,
-                query,
-                page * _SEARCH_PAGE_SIZE,
+                {
+                    "query": query,
+                    "limit": str(_SEARCH_PAGE_SIZE),
+                    "offset": str(page * _SEARCH_PAGE_SIZE),
+                },
             )
             found = answer.get(key) if answer else None
             if answer is None or not isinstance(found, list):
                 break
-            count = answer.get("count")
-            if (
-                not one_question
-                and isinstance(count, int)
-                and count > _MAX_SEARCH_PAGES * _SEARCH_PAGE_SIZE
-            ):
-                raise SearchTooBroadError(f"{count} {key}")
             hits += [
                 model.model_validate(hit) for hit in found if isinstance(hit, dict)
             ]
+            count = answer.get("count")
+            if isinstance(count, int) and count > _MAX_SEARCH_PAGES * _SEARCH_PAGE_SIZE:
+                if one_question:
+                    break
+                raise SearchTooBroadError(f"{count} {key}")
             if len(found) < _SEARCH_PAGE_SIZE:
                 break
         return hits
 
-    async def _search_page(self, path: str, query: str, offset: int) -> JsonDict:
-        """One page of a Lucene search, as MusicBrainz sent it."""
-        response = await self._client.get(
-            path,
-            params={
-                "query": query,
-                "limit": str(_SEARCH_PAGE_SIZE),
-                "offset": str(offset),
-            },
-        )
+    async def _get_json(
+        self, path: str, params: Mapping[str, str | list[str]]
+    ) -> JsonDict:
+        """One GET attempt, as MusicBrainz sent the answer."""
+        response = await self._client.get(path, params=dict(params))
         response.raise_for_status()
         return parse_json_response(response)

@@ -727,6 +727,11 @@ BLACKLISTED_USE_CASES: frozenset[str] = frozenset({
     # number of tracks in one statement, with no per-track review; that is an
     # operator's call about their own data, not a turn in a conversation.
     "RepairMissingPrimariesUseCase",
+    # Run by themselves when a page shows an album or an artist that nobody
+    # looked up yet. ``mixd albums enrich`` and ``mixd artists enrich`` do it for
+    # a whole library, which can take hours: nothing to start from a chat.
+    "EnrichAlbumsUseCase",
+    "EnrichArtistsUseCase",
 })
 
 # Excluded because chat has no file input/output channel, not by policy.
@@ -751,10 +756,6 @@ INTERNAL_USE_CASES: frozenset[str] = frozenset({
     # workflows/nodes/factories.py); no direct route or CLI. The agent enriches
     # by generating a workflow with an enricher node and running it.
     "EnrichTracksUseCase",
-    # Run by themselves when a page shows an album or an artist that nobody
-    # looked up yet.
-    "EnrichAlbumsUseCase",
-    "EnrichArtistsUseCase",
     # An internal step of enrich/import that requires a live connector API
     # instance; no direct human surface. Reached via the same workflow path.
     "MatchAndIdentifyTracksUseCase",

@@ -138,8 +138,8 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def get_artists(
-        self, artist_ids: Sequence[UUID], *, user_id: str
+    def get_owned(
+        self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[list[Artist]]:
         """The user's artists of a batch."""
         ...

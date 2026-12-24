@@ -14,10 +14,10 @@ import httpx2
 import pytest
 
 from src.application.runner import execute_use_case
-from src.application.services import detail_fetch
 from src.domain.entities.artist import Artist
 from src.domain.entities.operations import TrackPlay
 from src.domain.entities.track import ArtistCredit, Track
+from src.interface.api.services import background, detail_fetch
 from tests.fixtures import TEST_USER_ID, put_in_library
 
 
@@ -273,7 +273,7 @@ async def test_a_page_looks_up_what_its_artists_lack(
         for _ in range(2)
     ]
     answer.set()
-    await asyncio.gather(*detail_fetch._fetch._tasks)
+    await asyncio.gather(*background._background_tasks)
 
     assert pending == [True, True]
     assert asked == [([artist_id], TEST_USER_ID)]

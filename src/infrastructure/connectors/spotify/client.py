@@ -27,6 +27,7 @@ from src.domain.exceptions import (
     PlaylistAccessRefusedError,
     SpotifyQuotaExhaustedError,
 )
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.play import RECENTLY_PLAYED_PAGE_LIMIT
 from src.infrastructure.connectors._shared.boundary import validated
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
@@ -131,21 +132,9 @@ class SpotifyTracksFetch:
     unanswered: frozenset[str] = frozenset()
 
 
-@define(frozen=True, slots=True)
-class SpotifyBatchFetch[Item]:
-    """What a ``?ids=`` endpoint said about each requested id.
-
-    An id in ``found`` is answered and one in ``unanswered`` got no answer. An
-    id in neither is dead; see :class:`SpotifyTracksFetch`.
-    """
-
-    found: dict[str, Item] = field(factory=dict)
-    unanswered: frozenset[str] = frozenset()
-
-
 def _answers_by_position[Item](
     requested: list[str], returned: Sequence[Item | None] | None, noun: str
-) -> SpotifyBatchFetch[Item]:
+) -> BatchAnswers[str, Item]:
     """Correlate one response with the ids it was asked about.
 
     ``returned`` is None when ``_api_call`` swallowed the failure after its
@@ -159,7 +148,7 @@ def _answers_by_position[Item](
             f"reporting them unanswered, not dead",
             requested=len(requested),
         )
-        return SpotifyBatchFetch(unanswered=frozenset(requested))
+        return BatchAnswers(unanswered=frozenset(requested))
     if len(returned) != len(requested):
         # Positional alignment is the only correlation these endpoints offer;
         # a length mismatch means it stops holding partway. The common prefix
@@ -171,7 +160,7 @@ def _answers_by_position[Item](
             requested=len(requested),
             returned=len(returned),
         )
-    return SpotifyBatchFetch(
+    return BatchAnswers(
         found={
             requested_id: item
             for requested_id, item in zip(requested, returned, strict=False)
@@ -344,17 +333,17 @@ class SpotifyAPIClient(BaseAPIClient):
             noun="tracks",
             progress_callback=progress_callback,
         )
-        return SpotifyTracksFetch(answers.found, answers.unanswered)
+        return SpotifyTracksFetch(dict(answers.found), answers.unanswered)
 
     async def _get_batched[Item](
         self,
         ids: Sequence[str],
-        fetch_chunk: Callable[[list[str]], Awaitable[SpotifyBatchFetch[Item]]],
+        fetch_chunk: Callable[[list[str]], Awaitable[BatchAnswers[str, Item]]],
         *,
         chunk_size: int,
         noun: str,
         progress_callback: Callable[[int, int, str], Awaitable[None]] | None = None,
-    ) -> SpotifyBatchFetch[Item]:
+    ) -> BatchAnswers[str, Item]:
         """Ask a ``?ids=`` endpoint about every id, one bounded chunk per request."""
         found: dict[str, Item] = {}
         unanswered: set[str] = set()
@@ -399,11 +388,11 @@ class SpotifyAPIClient(BaseAPIClient):
             concurrency=settings.api.spotify.concurrency,
             unwrap=(SpotifyQuotaExhaustedError,),
         )
-        return SpotifyBatchFetch(found, frozenset(unanswered))
+        return BatchAnswers(found, frozenset(unanswered))
 
     async def _get_tracks_chunk(
         self, track_ids: list[str]
-    ) -> SpotifyBatchFetch[SpotifyTrack]:
+    ) -> BatchAnswers[str, SpotifyTrack]:
         """One GET /tracks?ids= call, correlated back to the requested ids."""
         data = await self._api_call(
             "get_spotify_tracks_batch", self._get_tracks_batch_impl, track_ids
@@ -449,7 +438,7 @@ class SpotifyAPIClient(BaseAPIClient):
 
     async def get_albums_batched(
         self, album_ids: Sequence[str]
-    ) -> SpotifyBatchFetch[SpotifyFullAlbum]:
+    ) -> BatchAnswers[str, SpotifyFullAlbum]:
         """Fetch full albums via GET /albums?ids=, up to 20 ids per request.
 
         ``found`` is keyed by requested id, and an absent id reads as it does
@@ -468,7 +457,7 @@ class SpotifyAPIClient(BaseAPIClient):
 
     async def _get_albums_chunk(
         self, album_ids: list[str]
-    ) -> SpotifyBatchFetch[SpotifyFullAlbum]:
+    ) -> BatchAnswers[str, SpotifyFullAlbum]:
         """One GET /albums?ids= call, with every track list completed."""
         data = await self._api_call(
             "get_spotify_albums_batch", self._request_batch, "/albums", album_ids
@@ -484,7 +473,7 @@ class SpotifyAPIClient(BaseAPIClient):
             for album_id, album in answers.found.items()
         }
         cut_off = {i for i, album in albums.items() if album.tracks.next}
-        return SpotifyBatchFetch(
+        return BatchAnswers(
             {i: album for i, album in albums.items() if i not in cut_off},
             answers.unanswered | cut_off,
         )

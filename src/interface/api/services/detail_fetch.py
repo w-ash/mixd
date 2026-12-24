@@ -19,12 +19,10 @@ from uuid import UUID
 
 from src.application.use_cases.enrich_albums import run_enrich_albums
 from src.application.use_cases.enrich_artists import run_enrich_artists
-from src.config import get_logger
 from src.domain.entities.album import Album
 from src.domain.entities.artist import Artist
 from src.domain.matching.batch_answers import is_due
-
-logger = get_logger(__name__)
+from src.interface.api.services.background import launch_background
 
 # A service that did not answer is left alone this long, page views or not. A
 # page that waits for it would else start the next lookup as the last one ends.
@@ -45,8 +43,6 @@ class DetailFetch:
     def __init__(self) -> None:
         self._running: set[UUID] = set()
         self._ended: dict[UUID, float] = {}
-        # The loop holds only weak references to its tasks.
-        self._tasks: set[asyncio.Task[None]] = set()
 
     def request(
         self,
@@ -63,9 +59,7 @@ class DetailFetch:
         new = [i for i in due if i not in self._running and i not in self._ended]
         if new:
             self._running.update(new)
-            task = asyncio.create_task(self._run(new, fetch), name="detail_fetch")
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+            launch_background("detail_fetch", lambda: self._run(new, fetch))
         return any(
             i in self._running or now - self._ended.get(i, -inf) < SETTLING_SECONDS
             for i in due
@@ -76,14 +70,10 @@ class DetailFetch:
         entity_ids: Sequence[UUID],
         fetch: Callable[[Sequence[UUID]], Awaitable[object]],
     ) -> None:
-        """One lookup. A failure is only logged: the page has what it had."""
+        """One lookup. After a failure the page has what it had."""
         try:
             async with asyncio.timeout(FETCH_TIMEOUT_SECONDS):
                 _ = await fetch(entity_ids)
-        except Exception:
-            logger.warning(
-                "Details not fetched", entities=len(entity_ids), exc_info=True
-            )
         finally:
             self._running.difference_update(entity_ids)
             ended = monotonic()

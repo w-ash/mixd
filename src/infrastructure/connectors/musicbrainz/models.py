@@ -39,7 +39,6 @@ class MusicBrainzAlias(MusicBrainzBaseModel):
     sort_name: str | None = Field(default=None, alias="sort-name")
     type: str | None = Field(default=None)
     locale: str | None = Field(default=None)
-    primary: bool | None = Field(default=None, alias="primary")
 
 
 class MusicBrainzArtist(MusicBrainzBaseModel):
@@ -93,7 +92,7 @@ class MusicBrainzReleaseGroup(MusicBrainzBaseModel):
 
 
 class MusicBrainzRelease(MusicBrainzBaseModel):
-    """Release (album edition) object nested in a recording or a release group."""
+    """Release (album edition) object of a search hit, or nested in a recording."""
 
     id: str = Field(default="")
     title: str = Field(default="")

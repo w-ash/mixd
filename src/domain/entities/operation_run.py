@@ -37,10 +37,6 @@ FAILED_STATUSES: Final[frozenset[str]] = frozenset({"error", "partial"})
 # single place that decides what is retryable.
 _RETRYABLE_OPERATION_TYPES: Final[frozenset[str]] = frozenset({
     "import_connector_playlists",
-    # Artist minting is resumable rather than item-targeted: a minted credit
-    # stops being NULL, so it leaves the candidate query and a retry is the same
-    # run again.
-    "artist_minting",
 })
 
 

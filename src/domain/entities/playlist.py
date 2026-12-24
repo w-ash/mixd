@@ -19,6 +19,7 @@ DB_PSEUDO_CONNECTOR: Final = "db"
 # Canonical connector identifiers — keep external service names in one place
 # so use cases and connector resolvers can't drift on capitalization.
 SPOTIFY_CONNECTOR: Final = "spotify"
+MUSICBRAINZ_CONNECTOR: Final = "musicbrainz"
 
 
 @define(frozen=True, slots=True)

@@ -24,7 +24,7 @@ from src.infrastructure.connectors.musicbrainz.batches import (
 )
 from src.infrastructure.connectors.musicbrainz.client import (
     MusicBrainzAPIClient,
-    escape_lucene,
+    phrase,
 )
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzAlias,
@@ -61,7 +61,6 @@ def _alias_record(alias: MusicBrainzAlias) -> ArtistAliasRecord:
         sort_name=alias.sort_name,
         alias_type=alias.type,
         locale=alias.locale,
-        is_primary=bool(alias.primary),
     )
 
 
@@ -122,8 +121,8 @@ class MusicBrainzArtistEnrichmentProvider:
         async def ask(batch: Sequence[str]) -> dict[str, Sequence[ArtistLookup]]:
             hits = await self.client.search_artists(
                 " OR ".join(
-                    f'artist:"{name}" OR alias:"{name}"'
-                    for name in map(escape_lucene, batch)
+                    f"{phrase('artist', name)} OR {phrase('alias', name)}"
+                    for name in batch
                 ),
                 one_question=len(batch) == 1,
             )

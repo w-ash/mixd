@@ -85,12 +85,10 @@ class AlbumTrack:
 class AlbumEdition:
     """A service album that a canonical album is on.
 
-    ``tracks`` counts the canonical album's tracks there: none for an edition
-    that is only mapped. ``is_primary`` is False for one that is not mapped.
+    ``is_primary`` is False for one that its tracks are on and that is not mapped.
     """
 
     record: ConnectorAlbum
-    tracks: int
     is_primary: bool = False
 
 
@@ -120,8 +118,8 @@ class AlbumRepositoryProtocol(Protocol):
         """Get one album, scoped to the user. None when absent or another tenant's."""
         ...
 
-    def get_albums(
-        self, album_ids: Sequence[UUID], *, user_id: str
+    def get_owned(
+        self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[list[Album]]:
         """The user's albums of a batch, with their credits as stored."""
         ...

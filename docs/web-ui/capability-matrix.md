@@ -14,6 +14,8 @@ internal plumbing). This table is generated from
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
+| EnrichAlbumsUseCase | — | blacklisted | Human-only by product decision (D4). |
+| EnrichArtistsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | GetUserSettingsUseCase | — | blacklisted | Interface chrome (theme), not music data; the user decides how mixd looks. |
 | PatchUserSettingsUseCase | — | blacklisted | Interface chrome (theme), not music data; an assistant restyling the app mid-conversation is a surprise, not a capability. |
 | RecordChatFeedbackUseCase | — | blacklisted | Feedback about the assistant comes from the human thumbs UI only — the agent must never file feedback on itself. |
@@ -107,8 +109,6 @@ internal plumbing). This table is generated from
 | UpdateWorkflowUseCase | save_workflow | covered | — |
 | UpsertScheduleUseCase | manage_schedule | covered | — |
 | CreateConnectorPlaylistUseCase | — | internal | Workflow destination.* capability built only by the engine; the agent creates a connector playlist by running a workflow with that destination. |
-| EnrichAlbumsUseCase | — | internal | Engine/pipeline plumbing with no direct human surface. |
-| EnrichArtistsUseCase | — | internal | Engine/pipeline plumbing with no direct human surface. |
 | EnrichTracksUseCase | — | internal | Enricher-node step of the workflow engine; the agent enriches by generating and running a workflow with an enricher node. |
 | ExecuteWorkflowRunUseCase | — | internal | Workflow-run executor driven by RunWorkflowUseCase / the scheduler, never called standalone. |
 | GetOperationSnapshotUseCase | — | internal | Frontend SSE-watchdog fallback keyed on an ephemeral operation_id; the agent reads run status via query_operations instead. |

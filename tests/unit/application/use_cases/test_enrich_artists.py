@@ -59,7 +59,7 @@ class _Batch:
     ) -> None:
         self.ids = [artist.id for artist in artists]
         self.provider = make_mock_artist_enrichment_provider(**provider)
-        self.artists = make_mock_artist_repo(get_artists=list(artists))
+        self.artists = make_mock_artist_repo(get_owned=list(artists))
         self.aliases = make_mock_artist_alias_repo()
         self.records = _records_repo(get_full_mappings=dict(pages or {}))
         self.uow = make_mock_uow(
@@ -353,7 +353,7 @@ class TestWrite:
         artist = make_artist("TEED")
         batch = _Batch(artist, search_artists=BatchAnswers({"TEED": [TEED]}))
         timeline: list[str] = []
-        record_calls(timeline, "read", batch.artists.get_artists)
+        record_calls(timeline, "read", batch.artists.get_owned)
         record_calls(timeline, "musicbrainz", batch.provider.search_artists)
         # The records are what two users share, so they are locked first.
         record_calls(

@@ -45,6 +45,17 @@ class TestRecordingByIsrc:
         assert found.id == "rec-1"
 
 
+async def test_a_quoted_song_title_stays_inside_its_phrase(serve: Serve):
+    client, requests = serve({"recordings": []})
+
+    _ = await client.search_recording("Caribou", 'The "Sun"')
+
+    assert (
+        requests[0].url.params["query"]
+        == 'recording:"The \\"Sun\\"" AND artist:"Caribou"'
+    )
+
+
 class TestSearchByName:
     async def test_hits_carry_what_agreement_reads(self, serve: Serve):
         client, requests = serve(live("release_group_search"))
@@ -211,11 +222,11 @@ class TestPages:
         assert len(requests) == 1
 
     async def test_too_many_hits_for_one_question_give_the_best(self, serve: Serve):
-        client, _ = self._serve_hits(serve, 900)
+        client, requests = self._serve_hits(serve, 900)
 
         hits = await client.search_release_groups("anything", one_question=True)
 
-        assert len(hits) == 500
+        assert (len(requests), len(hits)) == (1, 100)
 
 
 type Ask = Callable[[MusicBrainzAPIClient], Awaitable[object]]
