@@ -12,7 +12,7 @@ import {
   manyAlbums,
   writableAlbum,
 } from "./albums";
-import { artistMocks } from "./artists";
+import { ARTIST_DETAIL, artistMocks } from "./artists";
 import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
@@ -42,6 +42,8 @@ import {
   albumIdOf,
   LIBRARY,
   makeTrackDetail,
+  ONLY_SKIPPED,
+  onlySkippedMatches,
   trackMocks,
   writableLibrary,
 } from "./tracks";
@@ -213,6 +215,12 @@ const openBulkPreference = async (page: Page) => {
   await selectTwoTracks(page);
   await page.getByRole("button", { name: "Set preference" }).click();
   await page.getByRole("menu").waitFor();
+};
+
+const searchForDuplicate = async (page: Page) => {
+  await openDialog(/^Merge with/)(page);
+  await page.keyboard.type("elevator");
+  await page.getByRole("option").first().waitFor();
 };
 
 const nameNewPlaylist = async (page: Page) => {
@@ -387,6 +395,12 @@ export const SCENARIOS: Scenario[] = [
     "GET /tracks": paged([]),
   }),
   { name: "library/filters-open", path: "/library", act: openFilters },
+  { name: "library/only-skipped", path: "/library?library=skipped" },
+  {
+    name: "library/search-only-skipped",
+    path: "/library?q=elevator",
+    mocks: onlySkippedMatches,
+  },
   { name: "library/row-hover", path: "/library", act: hoverRow },
   {
     name: "library/preference-menu",
@@ -466,6 +480,20 @@ export const SCENARIOS: Scenario[] = [
 
   ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
   {
+    name: "track-detail/only-skipped",
+    path: TRACK,
+    mocks: {
+      "GET /tracks/{track_id}": json(
+        makeTrackDetail({
+          ...ONLY_SKIPPED[0],
+          like_status: {},
+          play_summary: { total_plays: 0 },
+          playlists: [],
+        }),
+      ),
+    },
+  },
+  {
     name: "track-detail/few-plays",
     path: TRACK,
     mocks: {
@@ -475,6 +503,12 @@ export const SCENARIOS: Scenario[] = [
     },
   },
 
+  {
+    name: "track-detail/dialog-merge",
+    path: TRACK,
+    act: searchForDuplicate,
+    region: dialog,
+  },
   {
     name: "track-detail/dialog-playlist",
     path: TRACK,
@@ -503,6 +537,19 @@ export const SCENARIOS: Scenario[] = [
     name: "artist-detail/many-albums",
     path: ARTIST,
     mocks: longDiscography,
+  },
+  {
+    name: "artist-detail/only-skipped",
+    path: ARTIST,
+    mocks: {
+      ...onlySkippedMatches,
+      "GET /artists/{artist_id}": json({
+        ...ARTIST_DETAIL,
+        track_count: 0,
+        play_count: 0,
+      }),
+      "GET /albums": paged([]),
+    },
   },
   {
     name: "artist-detail/no-albums",

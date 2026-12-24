@@ -41,6 +41,10 @@ const failed = () =>
   );
 
 /** A library that keeps what is written to it. Returns the preference writes. */
+/** The page also asks how many songs were only skipped. */
+const asksForSkipped = (request: Request) =>
+  new URL(request.url).searchParams.get("library") === "skipped";
+
 function installLibrary(...initial: LibraryTrackSchema[]) {
   const tracks = new Map(initial.map((track) => [track.id, track]));
   const writes: PreferenceChangeSchema[][] = [];
@@ -57,6 +61,7 @@ function installLibrary(...initial: LibraryTrackSchema[]) {
       const tag = query.get("tag");
       const data = [...tracks.values()].filter(
         (track) =>
+          track.only_skipped === asksForSkipped(request) &&
           (!preference || track.preference === preference) &&
           (!tag || track.tags?.includes(tag)),
       );
@@ -229,8 +234,8 @@ describe("Library — preference in the row", () => {
         saves += 1;
         await answers[saves - 1].promise;
       }),
-      http.get("*/api/v1/tracks", () => {
-        reads += 1;
+      http.get("*/api/v1/tracks", ({ request }) => {
+        if (!asksForSkipped(request)) reads += 1;
       }),
     );
     await openLibrary();
@@ -636,8 +641,8 @@ describe("Library — keeping your place", () => {
     await openLibrary();
     let refreshes = 0;
     server.use(
-      http.get("*/api/v1/tracks", () => {
-        refreshes += 1;
+      http.get("*/api/v1/tracks", ({ request }) => {
+        if (!asksForSkipped(request)) refreshes += 1;
         return HttpResponse.json(
           { error: { code: "INTERNAL_ERROR", message: "Down" } },
           { status: 500 },

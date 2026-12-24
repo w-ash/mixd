@@ -35,7 +35,14 @@ describe("read dependencies", () => {
 
   it("refetches an album when one of its inline tracks changes", () => {
     const tags = tagsForPath("/api/v1/albums/abc123");
-    expect(tags).toEqual(["albums", "tracks", "tags", "albums:abc123"]);
+    expect(tags).toEqual([
+      "albums",
+      "tracks",
+      "plays",
+      "tags",
+      "playlists",
+      "albums:abc123",
+    ]);
   });
 
   it("keeps the workflow node catalog off the workflow write path", () => {
@@ -54,9 +61,23 @@ describe("read dependencies", () => {
     expect(tagsForPath("/api/v1/connectors")).toEqual(["connectors"]);
   });
 
-  it("refetches an artist when plays change, for the play count", () => {
-    expect(tagsForPath("/api/v1/artists")).toEqual(["artists", "plays"]);
-  });
+  it.each(["tracks", "albums", "artists", "stats"])(
+    "refetches %s when a write can bring a song into the library",
+    (family) => {
+      const writes = [
+        "/api/v1/tracks/{track_id}/preference",
+        "/api/v1/tags/{tag}",
+        "/api/v1/playlists/{playlist_id}/tracks",
+      ];
+      const tags = tagsForPath(`/api/v1/${family}`);
+      for (const write of writes) {
+        expect(tags, write).toEqual(
+          expect.arrayContaining([...writeTags(write)]),
+        );
+      }
+      expect(tags).toContain("plays");
+    },
+  );
 
   it("ties sync targets to the connector family, not schedules", () => {
     // The payload has no schedule-derived field — only `available`/

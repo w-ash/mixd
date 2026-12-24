@@ -164,6 +164,7 @@ GET    /tracks
        ?sort=<field_dir>              title_asc, title_desc, added_asc, added_desc, duration_asc, duration_desc, plays_asc, plays_desc, last_played_asc, last_played_desc (default: last_played_desc; no artist sort until artists are first-class — v0.12.1)
        ?min_plays=<int>               at least N plays (v0.10.4)
        ?never_played=<true>           zero plays (v0.10.4)
+       ?library=<in|skipped|all>      the library's tracks, the only-skipped ones, or both (default: in)
        ?played_within=<days>          played in the last N days (v0.10.4)
        ?not_played_within=<days>      has plays, none in the last N days (v0.10.4)
        ?artist_id=<uuid>              credits resolved to one canonical artist (v0.12.1)
@@ -174,12 +175,13 @@ GET    /tracks
 - **Use case**: `ListTracksUseCase` (merged search+list — `q` param triggers search)
 - **Status**: ✅ Implemented (v0.3.2; play sorts/filters v0.10.4)
 - **Note**: Search uses `ilike` on title, album, and `cast(artists, String)` for JSON column. Sort defaults to `last_played_desc` (NULLS LAST — never-played tracks sort last). `LibraryTrackSchema` carries `total_plays` and `last_played` from denormalized aggregate columns.
+- **The library rule**: a track is in the library when it has a counted play, a like, a playlist entry, a preference or a tag, all of them the user's own. `only_skipped` on `LibraryTrackSchema` and `TrackDetailSchema` is true for a track without any. The rule is one query condition (`repositories/track/library.py`) and nothing is stored, so it follows each write at once. `total` and the facets count the same tracks as the page.
 
 ```
 GET    /tracks/{id}
        → TrackDetailSchema (assembled view with mappings, likes, play summary, playlists)
 ```
-- **Use case**: `GetTrackDetailsUseCase` (assembles from 4 repositories in single UoW scope)
+- **Use case**: `GetTrackDetailsUseCase` (assembles from 4 repositories in single UoW scope). It answers for every track, also one with `only_skipped`.
 - **Status**: ✅ Implemented (v0.3.2)
 
 ```
@@ -918,7 +920,7 @@ GET    /artists
 ```
 - **Use case**: `ListArtistsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. `play_count` sums the plays of the distinct tracks that credit the artist. The four per-row values are batched over the page, one query each. A cursor page skips the count, so `total` is null on it.
+- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. Lists the artists with a library track, and the favorites. `track_count` counts the library tracks that credit the artist, and `play_count` sums their plays. The per-row values are batched over the page. A cursor page skips the count, so `total` is null on it.
 
 ```
 GET    /artists/{id}
@@ -945,7 +947,7 @@ POST   /artists/enrich
 ```
 - **Use case**: `EnrichArtistsUseCase` via `run_enrich_artists`, `operation_type="artist_enrichment"`
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: Resolves artist identity against MusicBrainz. One run works through every artist that is due unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 25 artists, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 artists. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
+- **Note**: Resolves artist identity against MusicBrainz. One run works through every library artist that is due unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 25 artists, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 artists. Subscribe to `/operations/{operation_id}/progress`; the terminal frame's `touched` carries `artists` + `tracks` + `operation-runs`.
 
 ```
 POST   /artists/mint
@@ -974,7 +976,7 @@ GET    /albums
 ```
 - **Use case**: `ListAlbumsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
+- **Note**: `AlbumSummarySchema` = `{ id, title, artists[], is_various, album_type, secondary_types[], release_date, release_group_mbid, cover_url, track_count, connectors[] }`. Lists the albums with a library track, and `track_count` counts those. `cover_url` is the smallest image at least 128 px wide, or the largest when none is. A cursor page skips the count, so `total` is null on it.
 
 ```
 GET    /albums/{id}
@@ -982,7 +984,7 @@ GET    /albums/{id}
 ```
 - **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
+- **Note**: The tracks are the library's. An album with none of them gives its only-skipped tracks, each with `only_skipped: true`, and a `track_count` of 0. `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
 
 ```
 POST   /albums/enrich
@@ -991,7 +993,7 @@ POST   /albums/enrich
 ```
 - **Use case**: `EnrichAlbumsUseCase` via `run_enrich_albums`, `operation_type="album_enrichment"`
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run works through every album that is due, never-enriched first, unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 20 albums, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 albums. The terminal frame's `touched` carries `albums` + `operation-runs`.
+- **Note**: Puts the tracks that are on no album on theirs, joins the editions of one album, and fills covers, barcodes, track positions and credits from Spotify. One run works through every library album that is due, never-enriched first, unless `limit` (at most 10,000) says otherwise. It can take many hours, commits every 20 albums, and a new run continues an interrupted one. A start while one is in progress returns that run. It ends early with an issue when MusicBrainz answers for none of 500 albums. The terminal frame's `touched` carries `albums` + `operation-runs`.
 
 ---
 
@@ -1009,7 +1011,7 @@ GET    /stats/dashboard
            total_favorite_artists: int
          }
 ```
-- **Use case**: `GetDashboardStatsUseCase` (v0.3.3)
+- **Use case**: `GetDashboardStatsUseCase` (v0.3.3). `total_tracks` and `tracks_by_connector` count the library's tracks; `total_plays` counts every play.
 - **Status**: ✅ Implemented (v0.3.3)
 
 ```

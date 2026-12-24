@@ -16,6 +16,7 @@ import {
   DetailSection,
 } from "#/components/shared/detail";
 import { MergeTrackDialog } from "#/components/shared/MergeTrackDialog";
+import { OnlySkippedNote } from "#/components/shared/OnlySkippedNote";
 import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
 import { DetailSkeleton } from "#/components/shared/skeletons";
 import { TagEditor } from "#/components/shared/TagEditor";
@@ -87,6 +88,8 @@ export function TrackDetail() {
         onOpenChange={setPlaylistOpen}
         tracks={[track]}
       />
+
+      {track.only_skipped && <OnlySkippedNote />}
 
       {/* Core metadata */}
       <DetailFields>

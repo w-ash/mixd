@@ -1,10 +1,12 @@
 import { Music } from "lucide-react";
 
+import { LibraryScope } from "#/api/generated/model/libraryScope";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
 import { keepPreviousRows } from "#/api/query-client";
 import { TrackTable } from "#/components/library/TrackTable";
 import { useTrackDialogs } from "#/components/library/useTrackDialogs";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { OnlySkippedNote } from "#/components/shared/OnlySkippedNote";
 import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
@@ -14,7 +16,8 @@ import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 const PAGE_SIZE = 25;
 
 /**
- * Every library track credited to one artist, in the Library's own table.
+ * Every library track credited to one artist, in the Library's own table. An
+ * artist without one shows the tracks that the user has only skipped.
  *
  * Owns its query and its page position so the artist page above it stays a
  * single-resource detail view. Paging follows the Library: `?page=` in the URL
@@ -25,6 +28,20 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
   const { limit, offset, cursor, controls, rememberNextCursor } =
     useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
+  const params = {
+    artist_id: artistId,
+    limit,
+    offset,
+    ...(cursor ? { cursor } : {}),
+  };
+  const query = { staleTime: 30_000, placeholderData: keepPreviousRows };
+  const inLibrary = useListTracksApiV1TracksGet(params, { query });
+  const hasNoneInLibrary =
+    inLibrary.data?.status === 200 && inLibrary.data.data.total === 0;
+  const skipped = useListTracksApiV1TracksGet(
+    { ...params, library: LibraryScope.skipped },
+    { query: { ...query, enabled: hasNoneInLibrary } },
+  );
   const {
     data,
     isLoading,
@@ -32,15 +49,7 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
     isLoadingError,
     error,
     isPlaceholderData,
-  } = useListTracksApiV1TracksGet(
-    {
-      artist_id: artistId,
-      limit,
-      offset,
-      ...(cursor ? { cursor } : {}),
-    },
-    { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
-  );
+  } = hasNoneInLibrary ? skipped : inLibrary;
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
@@ -65,11 +74,12 @@ export function ArtistTracksSection({ artistId }: { artistId: string }) {
         <EmptyState
           icon={<Music className="size-8" />}
           heading="No tracks yet"
-          description="No track in your library is credited to this artist."
+          description="No track is credited to this artist."
         />
       }
     >
       <PendingResults pending={isPlaceholderData}>
+        {hasNoneInLibrary && <OnlySkippedNote plural />}
         <TrackTable tracks={tracks} actions={actions} />
         <TablePagination {...controls} />
         {dialogs}

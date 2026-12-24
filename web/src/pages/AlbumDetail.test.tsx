@@ -115,6 +115,21 @@ afterEach(() => {
 });
 
 describe("AlbumDetail", () => {
+  it("says that an album was only skipped, and shows its songs", async () => {
+    installAlbum({
+      ...LOW_WATER,
+      track_count: 0,
+      tracks: [on(1, { title: "Kelp", only_skipped: true })],
+    });
+    renderAlbum();
+
+    expect(
+      await screen.findByText("Only skipped, so it isn't in your Library."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("In your library")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Kelp").length).toBeGreaterThan(0);
+  });
+
   it("shows the album's facts, its own year west of UTC, and where it is known", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     installAlbum(LOW_WATER);

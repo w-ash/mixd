@@ -33,6 +33,7 @@ const mockWinner: TrackDetailSchema = {
   like_status: {},
   play_summary: { total_plays: 0 },
   playlists: [],
+  only_skipped: false,
   isrc: null,
   duration_ms: null,
 };

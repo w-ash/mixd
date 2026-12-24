@@ -69,22 +69,25 @@ export function recencyLabel(days: string, negated: boolean): string {
 
 /**
  * How many filter groups the play filters contribute. Play count and recency
- * are one group each however they are expressed — "10+ plays" and "never
- * played" are two settings of the same control, not two active filters.
+ * are one group each however they are expressed — "10+ plays", "never
+ * played" and "only skipped" are settings of the same control, not active
+ * filters each.
  */
 export function countPlayFilters({
   minPlays,
   neverPlayed,
+  onlySkipped,
   playedWithin,
   notPlayedWithin,
 }: {
   minPlays: string | null;
   neverPlayed: boolean;
+  onlySkipped: boolean;
   playedWithin: string | null;
   notPlayedWithin: string | null;
 }): number {
   return (
-    (minPlays || neverPlayed ? 1 : 0) +
+    (minPlays || neverPlayed || onlySkipped ? 1 : 0) +
     (playedWithin || notPlayedWithin ? 1 : 0)
   );
 }

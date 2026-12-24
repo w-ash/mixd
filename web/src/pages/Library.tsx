@@ -56,6 +56,7 @@ export function Library() {
     searchInput,
     tableSort,
     toQueryParams,
+    onlySkippedView,
   } = useLibraryFilters({ onMutate: resetLocalState });
 
   // Auto-open when filters become active — from a chip or the URL as much as
@@ -63,11 +64,13 @@ export function Library() {
   // Adjusted during render rather than in an effect, so the panel opens in the
   // same pass the count grows in, and an unrelated URL write (a search
   // keystroke, a sort) leaves a user's collapse alone.
-  const [filterPanelOpen, setFilterPanelOpen] = useState(() => activeCount > 0);
-  const [prevActiveCount, setPrevActiveCount] = useState(activeCount);
-  if (activeCount !== prevActiveCount) {
-    setPrevActiveCount(activeCount);
-    if (activeCount > prevActiveCount) setFilterPanelOpen(true);
+  // The skipped songs are a view that the header leads to, and the header says so.
+  const openerCount = activeCount - (filters.onlySkipped ? 1 : 0);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(() => openerCount > 0);
+  const [prevOpenerCount, setPrevOpenerCount] = useState(openerCount);
+  if (openerCount !== prevOpenerCount) {
+    setPrevOpenerCount(openerCount);
+    if (openerCount > prevOpenerCount) setFilterPanelOpen(true);
   }
 
   const {
@@ -88,6 +91,17 @@ export function Library() {
     },
     { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
   );
+
+  // Only the count: what this search finds outside the library.
+  const { data: skippedData } = useListTracksApiV1TracksGet(
+    { ...onlySkippedView.query, limit: 1 },
+    { query: { staleTime: 30_000, enabled: !filters.onlySkipped } },
+  );
+  const skippedTotal =
+    !filters.onlySkipped && skippedData?.status === 200
+      ? (skippedData.data.total ?? 0)
+      : 0;
+  const onlySkippedLink = { to: onlySkippedView.to, onClick: resetLocalState };
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
@@ -115,9 +129,25 @@ export function Library() {
       <PageHeader
         title="Library"
         description={
-          total
-            ? `${formatCount(total)} track${pluralSuffix(total)} across all services.`
-            : "Your complete track collection."
+          <>
+            {!total
+              ? "Your complete track collection."
+              : filters.onlySkipped
+                ? `${formatCount(total)} track${pluralSuffix(total)} you have only skipped. A play, a like, a rating, a tag or a playlist brings one into your library.`
+                : `${formatCount(total)} track${pluralSuffix(total)} across all services.`}
+            {skippedTotal > 0 && (
+              <>
+                {" "}
+                <Link
+                  {...onlySkippedLink}
+                  className="underline underline-offset-2 transition-colors hover:text-primary"
+                >
+                  {formatCount(skippedTotal)} only skipped
+                </Link>
+                .
+              </>
+            )}
+          </>
         }
       />
       <ResultCount total={total} noun="track" />
@@ -221,6 +251,9 @@ export function Library() {
             icon={<Music className="size-10" />}
             heading={hasFilters ? "No matching tracks" : "No tracks yet"}
             description={(() => {
+              if (skippedTotal > 0) {
+                return `You have only skipped ${formatCount(skippedTotal)} ${hasFilters ? "matching " : ""}track${pluralSuffix(skippedTotal)}.`;
+              }
               if (hasFilters) return "Try adjusting your search or filters.";
               const connectableLabels = connectors
                 .filter((c) => isConnectable(c.auth_method))
@@ -232,7 +265,11 @@ export function Library() {
               return `Import your music from ${source} to see your library here.`;
             })()}
             action={
-              !hasFilters ? (
+              skippedTotal > 0 ? (
+                <Button size="sm" variant="outline" asChild>
+                  <Link {...onlySkippedLink}>Show only skipped</Link>
+                </Button>
+              ) : !hasFilters ? (
                 <Button size="sm" asChild>
                   <Link to="/settings/sync">Import Music</Link>
                 </Button>

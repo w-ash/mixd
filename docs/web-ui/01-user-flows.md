@@ -209,7 +209,9 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 **Steps**:
 
-1. Library page loads with a **paginated track table**.
+1. Library page loads with a **paginated track table** of the songs in the library.
+   - **The library rule**: a song is in the library once the user has played it, liked it, rated it, tagged it, or put it in a playlist. A song without any of these was **only skipped**: started, and never played long enough to count. Mixd keeps it, and Library, Artists, Albums, the Dashboard and enrichment leave it out. A counted play, a like, a rating, a tag or a playlist brings it back on the next load, and losing the last of them takes it out again.
+   - The header says how many songs the same search and filters find only skipped ("40,207 tracks across all services. 16,795 only skipped.") and links to that view, when there are any.
    - Default sort (v0.10.4): most recently played first; never-played tracks sort last.
    - Shows: title, artist(s), album, duration, plays, last played (relative, exact datetime in tooltip), connector icons (which services have this track).
    - Pagination: 50 tracks per page with offset controls.
@@ -223,7 +225,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
    - **Connector**: All / Spotify / Last.fm / Apple Music / MusicBrainz
    - **Liked status**: All / Liked / Not Liked (with service sub-filter)
    - **Has mappings**: All / Mapped to all connectors / Missing mappings
-   - **Play count** (v0.10.4): Any / Never played / 10+ / 50+ presets, plus a custom numeric minimum
+   - **Play count** (v0.10.4): Any / Never played / Only skipped / 10+ / 50+ presets, plus a custom numeric minimum. "Never played" is liked, saved, rated or tagged, but not played. "Only skipped" (`?library=skipped`) shows the songs that are not in the library, and clears every other play filter.
    - **Play recency** (v0.10.4): Any time / Played this week / Played this month / Not played in 2+ years (rediscovery bucket; excludes never-played tracks)
    - Filters are additive (AND logic). Changing a filter resets to page 1.
 
@@ -247,12 +249,14 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Filter by connector | `GET /tracks?connector=spotify` | `ListTracksUseCase` (with filter param) | ✅ Implemented (v0.3.2) |
 | Sort | `GET /tracks?sort=last_played_desc` | `ListTracksUseCase` (with sort param) | ✅ Implemented (v0.3.2; play sorts v0.10.4) |
 | Play filters | `GET /tracks?min_plays=10`, `?never_played=true`, `?played_within=7`, `?not_played_within=730` | `ListTracksUseCase` | ✅ Implemented (v0.10.4) |
+| Only skipped | `GET /tracks?library=skipped`; the header's count asks for `limit=1` | `ListTracksUseCase` | ✅ Implemented |
 | Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.8.11) |
 
 **Edge cases**:
 - Very large libraries (>50,000 tracks): Offset pagination remains functional. Consider adding "jump to page" input for deep navigation.
 - Search returns no results: Show "No tracks matching '...' found." with suggestion to clear filters.
+- Search finds only skipped songs: Say how many, with a **Show only skipped** button.
 - Slow API response: Show skeleton loading state for the table body.
 
 ---
@@ -296,6 +300,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.12.1.5) |
 
 **Edge cases**:
+- Track is not in the library (Flow 2.1): The page opens as any other, with the line "Only skipped, so it isn't in your Library."
 - Track has no connector mappings: Show "Not mapped to any services. This track exists only in your Mixd library."
 - Track has no play history: Show "No play data. Import your listening history to see plays."
 - Track was deleted: 404 response. Show "Track not found" with link back to library.
@@ -473,7 +478,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
    - Results shown as a track list with checkboxes for multi-select.
 
 2. User searches for tracks by title/artist.
-   - Frontend calls `GET /tracks?q=...&limit=20`.
+   - Frontend calls `GET /tracks?q=...&library=all&limit=20`. The search finds every track, and a result says so when the user has only skipped it. Adding it brings it into the library. The merge and relink pickers search the same way.
    - Results appear with: checkbox, title, artist, album, duration.
    - Already-in-playlist tracks are visually indicated (greyed checkbox, "Already added" badge).
 
@@ -1318,7 +1323,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Steps**:
 
 1. Dashboard shows **stat cards** at the top:
-   - Total Tracks (with breakdown by connector)
+   - Total Tracks in the library (Flow 2.1), with breakdown by connector
    - Total Plays (all time)
    - Liked Tracks (with per-service counts)
    - Playlists (canonical count)
@@ -1400,6 +1405,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Edge cases**:
 - Empty library (no artists yet): empty state pointing at Import Center.
+- An artist is listed with one library song (Flow 2.1), or as a favorite. Track counts are of library songs.
 - Same-name artists are distinct rows (names are non-unique by design) — connectors column disambiguates.
 
 ### 8.2 Artist Detail & Favoriting
@@ -1422,6 +1428,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Albums by artist | `GET /api/v1/albums?artist_id=` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
+- Artist with no library song: the Tracks section shows the only-skipped ones, with the line "Only skipped, so they aren't in your Library."
 - Artist with no connector mappings (backfilled from JSON only): sections render, connector links absent.
 - Favorite/unfavorite is idempotent — double-click doesn't error.
 
@@ -1441,6 +1448,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | List/search albums | `GET /api/v1/albums` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
+- An album is listed with one library song (Flow 2.1). Track counts are of library songs.
 - Backfilled albums may lack release date/type (string-derived) — columns render as em-dash, sortable nulls-last. On phone cards, what is not known is left out.
 - Only the release year shows: the API does not say whether a date is exact.
 - An album credited to no artist shows "Various Artists".
@@ -1461,6 +1469,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Detail + tracks | `GET /api/v1/albums/{id}` | `GetAlbumDetailUseCase` | ✅ Implemented (v0.12.2) |
 
 **Edge cases**:
+- Only library songs are listed, with no word of the skipped ones. An album that has none of them opens by link and shows its skipped songs, with the line "Only skipped, so it isn't in your Library."
 - No cover art available from any connector, or one that does not load: placeholder art, no broken image.
 - Multi-disc albums: track listing grouped by disc, then "Other tracks" for those with no number.
 - No service states track numbers: no number column; tracks are in title order.

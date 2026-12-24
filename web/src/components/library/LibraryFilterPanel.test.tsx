@@ -20,6 +20,7 @@ function makeFilters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
     tagMode: "and",
     minPlays: null,
     neverPlayed: false,
+    onlySkipped: false,
     playedWithin: null,
     notPlayedWithin: null,
     sort: { field: "last_played", dir: "desc" },
@@ -88,6 +89,28 @@ describe("LibraryFilterPanel", () => {
     expect(setFilters).toHaveBeenCalledWith({
       minPlays: 5,
       neverPlayed: false,
+      onlySkipped: false,
+    });
+  });
+
+  it("shows only the skipped songs in place of every other play filter", async () => {
+    const user = userEvent.setup();
+    const setFilters = vi.fn();
+    renderWithProviders(
+      <LibraryFilterPanel {...baseProps()} setFilters={setFilters} />,
+    );
+
+    await user.click(screen.getByLabelText("Filter by play count"));
+    await user.click(
+      await screen.findByRole("option", { name: "Only skipped" }),
+    );
+
+    expect(setFilters).toHaveBeenCalledWith({
+      onlySkipped: true,
+      minPlays: null,
+      neverPlayed: false,
+      playedWithin: null,
+      notPlayedWithin: null,
     });
   });
 

@@ -24,6 +24,7 @@ import {
   DetailSection,
 } from "#/components/shared/detail";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { OnlySkippedNote } from "#/components/shared/OnlySkippedNote";
 import {
   BlocksSkeleton,
   DetailHeaderSkeleton,
@@ -38,6 +39,7 @@ const COVER_SIZE = "size-40 sm:size-48";
 /** What is known of the album. A fact that no service states yet is left out. */
 function AlbumFacts({ album }: { album: AlbumDetailSchema }) {
   const type = albumTypeLabel(album);
+  const isInLibrary = album.track_count > 0;
   const durations = album.tracks.map(({ track }) => track.duration_ms);
   const length = durations.reduce<number>((sum, ms) => sum + (ms ?? 0), 0);
   const owned = [pluralize(album.track_count, "track")];
@@ -55,9 +57,11 @@ function AlbumFacts({ album }: { album: AlbumDetailSchema }) {
           </span>
         </DetailField>
       )}
-      <DetailField label="In your library">
-        <span className="tabular-nums">{owned.join(" · ")}</span>
-      </DetailField>
+      {isInLibrary && (
+        <DetailField label="In your library">
+          <span className="tabular-nums">{owned.join(" · ")}</span>
+        </DetailField>
+      )}
       {album.release_group_mbid && (
         <MusicBrainzField
           entity="release-group"
@@ -85,6 +89,7 @@ function LoadedAlbum({ album }: { album: AlbumDetailSchema }) {
         title={album.title}
         description={<AlbumArtists album={album} />}
       />
+      {tracks.some((track) => track.only_skipped) && <OnlySkippedNote />}
       <AlbumFacts album={album} />
 
       <div className="grid grid-cols-1 gap-4">

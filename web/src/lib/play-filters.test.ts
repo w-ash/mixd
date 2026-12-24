@@ -50,6 +50,7 @@ describe("countPlayFilters", () => {
   const none = {
     minPlays: null,
     neverPlayed: false,
+    onlySkipped: false,
     playedWithin: null,
     notPlayedWithin: null,
   };
@@ -61,6 +62,7 @@ describe("countPlayFilters", () => {
   it("counts play count and recency as one group each", () => {
     expect(countPlayFilters({ ...none, minPlays: "10" })).toBe(1);
     expect(countPlayFilters({ ...none, neverPlayed: true })).toBe(1);
+    expect(countPlayFilters({ ...none, onlySkipped: true })).toBe(1);
     expect(countPlayFilters({ ...none, playedWithin: "7" })).toBe(1);
     expect(
       countPlayFilters({ ...none, minPlays: "10", playedWithin: "7" }),

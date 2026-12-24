@@ -78,6 +78,16 @@ export function ActiveFilterChips({
     );
   }
 
+  if (filters.onlySkipped) {
+    chips.push(
+      <DismissibleChip
+        key="only-skipped"
+        label="Only skipped"
+        onRemove={() => setFilter("onlySkipped", null)}
+      />,
+    );
+  }
+
   if (filters.minPlays !== null) {
     chips.push(
       <DismissibleChip

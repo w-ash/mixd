@@ -54,6 +54,7 @@ function row(
     isrc: null,
     connector_names: ["spotify"],
     is_liked: false,
+    only_skipped: false,
     preference: null,
     tags: [],
     total_plays: 0,
@@ -213,6 +214,15 @@ export const LIBRARY: LibraryTrackSchema[] = [
   row("Tomorrow's Paper", "The Tin Swallows", "Parade Weather", 175),
 ];
 
+/** Songs that were started and never played long enough to count. */
+export const ONLY_SKIPPED: LibraryTrackSchema[] = [
+  row("Elevator to Nowhere", "Paper Lanterns", null, 187),
+  row("Forty Winks (Radio Edit)", "Juno Castellane", null, 171),
+  row("Interval Training", ["Cal Merrow", "Odessa Vane"], null, 354, {
+    connector_names: SPOTIFY_LASTFM,
+  }),
+].map((track) => ({ ...track, only_skipped: true }));
+
 const count = (matches: (track: LibraryTrackSchema) => boolean): number =>
   LIBRARY.filter(matches).length;
 
@@ -317,6 +327,7 @@ export function makeTrackDetail(
       ({ id, name, description }) => ({ id, name, description }),
     ),
     preference: track.preference,
+    only_skipped: false,
     tags: track.tags,
     ...overrides,
   };
@@ -341,17 +352,30 @@ const RATED_LIBRARY = LIBRARY.map((track, i) =>
 
 /** `GET /tracks`, over a list that a write can change. */
 const listTracks =
-  (tracks: () => LibraryTrackSchema[]) => (request: MockRequest) =>
-    paged(tracks(), {
+  (tracks: () => LibraryTrackSchema[], skipped = ONLY_SKIPPED) =>
+  (request: MockRequest) => {
+    const scope = request.query.get("library");
+    const found = {
+      in: tracks(),
+      skipped,
+      all: [...skipped, ...tracks()],
+    }[scope === "skipped" || scope === "all" ? scope : "in"];
+    return paged(found, {
       extra: (query) => ({
         facets: query.get("include_facets") === "true" ? FACETS : null,
       }),
     })(request);
+  };
 
 export const trackMocks: ApiMocks = {
   "GET /tracks": listTracks(() => LIBRARY),
   "GET /tracks/{track_id}": json(makeTrackDetail()),
   "GET /tags": json(TAGS),
+};
+
+/** A search that finds nothing but songs that were only skipped. */
+export const onlySkippedMatches: ApiMocks = {
+  "GET /tracks": listTracks(() => [], ONLY_SKIPPED.slice(0, 1)),
 };
 
 /** A library whose first track takes a new preference. One for each test. */

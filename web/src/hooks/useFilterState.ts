@@ -8,6 +8,18 @@ interface UseFilterStateOptions {
   onMutate?: () => void;
 }
 
+/** Write filters into `params`. `null` and "" delete one. The page starts over. */
+export function applyFilters(
+  params: URLSearchParams,
+  updates: Record<string, string | null>,
+) {
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === null || value === "") params.delete(key);
+    else params.set(key, value);
+  }
+  params.delete("page");
+}
+
 /**
  * Shared handlers for URL-driven filter state.
  *
@@ -34,12 +46,7 @@ export function useFilterState({ onMutate }: UseFilterStateOptions = {}) {
   /** Write several params in one navigation. */
   const setFilters = useCallback(
     (updates: Record<string, string | null>) =>
-      writeFilters((params) => {
-        for (const [key, value] of Object.entries(updates)) {
-          if (value === null || value === "") params.delete(key);
-          else params.set(key, value);
-        }
-      }),
+      writeFilters((params) => applyFilters(params, updates)),
     [writeFilters],
   );
 

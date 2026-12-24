@@ -1,9 +1,11 @@
 import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "#/components/ui/sonner";
 import { makePlaylistDetail, makePlaylistSummary } from "#/test/factories";
+import { preferenceWrites } from "#/test/preference-writes";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -82,7 +84,31 @@ function renderTrackDetail(trackId = 42) {
 }
 
 describe("TrackDetail", () => {
-  afterEach(() => void vi.unstubAllEnvs());
+  afterEach(() => {
+    toast.dismiss();
+    vi.unstubAllEnvs();
+  });
+
+  it("says why a song that was only skipped is in no list, until it is rated", async () => {
+    let onlySkipped = true;
+    server.use(
+      http.get("*/api/v1/tracks/:trackId", () =>
+        HttpResponse.json({ ...mockTrack, only_skipped: onlySkipped }),
+      ),
+      preferenceWrites(() => {
+        onlySkipped = false;
+      }),
+    );
+    renderTrackDetail();
+    const note = "Only skipped, so it isn't in your Library.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Star/ }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(note)).not.toBeInTheDocument(),
+    );
+  });
 
   it("shows the release day that the API gives, west of UTC", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");

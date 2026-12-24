@@ -19,9 +19,11 @@
 
 import { useCallback, useMemo } from "react";
 import type { ListTracksApiV1TracksGetParams } from "#/api/generated/model";
+import { LibraryScope } from "#/api/generated/model/libraryScope";
 import type { PreferenceState } from "#/components/shared/PreferenceToggle";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
+import { applyFilters } from "#/hooks/useFilterState";
 import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
 import type { TagMatchMode } from "#/lib/filters-to-workflow";
 import { parsePreferenceParam } from "#/lib/filters-to-workflow";
@@ -55,6 +57,8 @@ export interface LibraryFilters {
   tagMode: TagMatchMode;
   minPlays: number | null;
   neverPlayed: boolean;
+  /** Shows the tracks that are not in the library, and only those. */
+  onlySkipped: boolean;
   playedWithin: number | null;
   notPlayedWithin: number | null;
   sort: LibrarySort;
@@ -67,6 +71,18 @@ type ScalarFilters = Omit<LibraryFilters, "tags" | "sort">;
 export type LibraryFilterPatch = {
   [K in keyof ScalarFilters]?: ScalarFilters[K] | null;
 };
+
+/**
+ * The play filters that show the only-skipped tracks. None of them has a play
+ * that counts, so every other play filter has to go.
+ */
+export const ONLY_SKIPPED = {
+  onlySkipped: true,
+  minPlays: null,
+  neverPlayed: false,
+  playedWithin: null,
+  notPlayedWithin: null,
+} as const satisfies LibraryFilterPatch;
 
 /** The sort is written through `tableSort`. */
 export type SetLibraryFilter = <K extends keyof ScalarFilters | "tags">(
@@ -89,6 +105,7 @@ export type LibraryQueryParams = Pick<
   | "played_within"
   | "not_played_within"
   | "never_played"
+  | "library"
   | "sort"
 >;
 
@@ -102,6 +119,7 @@ const PARAM = {
   tagMode: "tag_mode",
   minPlays: "min_plays",
   neverPlayed: "never_played",
+  onlySkipped: "library",
   playedWithin: "played_within",
   notPlayedWithin: "not_played_within",
 } as const satisfies Record<keyof ScalarFilters | "tags", string>;
@@ -127,9 +145,40 @@ function serialize(
       return value === "or" ? "or" : null;
     case "neverPlayed":
       return value ? "true" : null;
+    case "onlySkipped":
+      return value ? LibraryScope.skipped : null;
     default:
       return String(value);
   }
+}
+
+/** A patch as the search params that it writes. */
+function toParamUpdates(
+  patch: LibraryFilterPatch,
+): Record<string, string | null> {
+  return Object.fromEntries(
+    Object.entries(patch).map(([key, value]) => {
+      const field = key as keyof ScalarFilters;
+      return [PARAM[field], serialize(field, value)];
+    }),
+  );
+}
+
+function toQuery(filters: LibraryFilters): LibraryQueryParams {
+  return {
+    q: filters.search ?? undefined,
+    liked: filters.liked === null ? undefined : filters.liked === "true",
+    connector: filters.connector ?? undefined,
+    preference: filters.preference ?? undefined,
+    tag: filters.tags.length > 0 ? filters.tags : undefined,
+    tag_mode: filters.tagMode,
+    min_plays: filters.minPlays ?? undefined,
+    played_within: filters.playedWithin ?? undefined,
+    not_played_within: filters.notPlayedWithin ?? undefined,
+    never_played: filters.neverPlayed || undefined,
+    library: filters.onlySkipped ? LibraryScope.skipped : undefined,
+    sort: toSortParam(filters.sort),
+  };
 }
 
 /** `countPlayFilters` speaks raw params; the play filters are parsed numbers. */
@@ -172,6 +221,8 @@ export interface UseLibraryFiltersResult {
   searchInput: string;
   tableSort: TableSort<SortField>;
   toQueryParams: () => LibraryQueryParams;
+  /** The same search on the tracks that it finds only skipped. */
+  onlySkippedView: { query: LibraryQueryParams; to: { search: string } };
   /** The URL as this hook projects it, for anything else reading the params. */
   searchParams: URLSearchParams;
 }
@@ -210,6 +261,7 @@ export function useLibraryFilters({
       tagMode: searchParams.get(PARAM.tagMode) === "or" ? "or" : "and",
       minPlays: toNumber(searchParams.get(PARAM.minPlays)),
       neverPlayed: searchParams.get(PARAM.neverPlayed) === "true",
+      onlySkipped: searchParams.get(PARAM.onlySkipped) === LibraryScope.skipped,
       playedWithin: toNumber(searchParams.get(PARAM.playedWithin)),
       notPlayedWithin: toNumber(searchParams.get(PARAM.notPlayedWithin)),
       sort,
@@ -229,14 +281,7 @@ export function useLibraryFilters({
   );
 
   const setFilters = useCallback<SetLibraryFilters>(
-    (patch) => {
-      const updates: Record<string, string | null> = {};
-      for (const [key, value] of Object.entries(patch)) {
-        const field = key as keyof ScalarFilters;
-        updates[PARAM[field]] = serialize(field, value);
-      }
-      setParams(updates);
-    },
+    (patch) => setParams(toParamUpdates(patch)),
     [setParams],
   );
 
@@ -246,26 +291,21 @@ export function useLibraryFilters({
     countPlayFilters({
       minPlays: asParam(filters.minPlays),
       neverPlayed: filters.neverPlayed,
+      onlySkipped: filters.onlySkipped,
       playedWithin: asParam(filters.playedWithin),
       notPlayedWithin: asParam(filters.notPlayedWithin),
     });
 
-  const toQueryParams = useCallback(
-    (): LibraryQueryParams => ({
-      q: filters.search ?? undefined,
-      liked: filters.liked === null ? undefined : filters.liked === "true",
-      connector: filters.connector ?? undefined,
-      preference: filters.preference ?? undefined,
-      tag: filters.tags.length > 0 ? filters.tags : undefined,
-      tag_mode: filters.tagMode,
-      min_plays: filters.minPlays ?? undefined,
-      played_within: filters.playedWithin ?? undefined,
-      not_played_within: filters.notPlayedWithin ?? undefined,
-      never_played: filters.neverPlayed || undefined,
-      sort: toSortParam(filters.sort),
-    }),
-    [filters],
-  );
+  const toQueryParams = useCallback(() => toQuery(filters), [filters]);
+
+  const onlySkippedView = useMemo(() => {
+    const params = new URLSearchParams(searchParams);
+    applyFilters(params, toParamUpdates(ONLY_SKIPPED));
+    return {
+      query: toQuery({ ...filters, ...ONLY_SKIPPED }),
+      to: { search: params.toString() },
+    };
+  }, [searchParams, filters]);
 
   return {
     filters,
@@ -277,6 +317,7 @@ export function useLibraryFilters({
     searchInput,
     tableSort,
     toQueryParams,
+    onlySkippedView,
     searchParams,
   };
 }

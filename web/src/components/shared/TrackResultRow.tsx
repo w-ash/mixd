@@ -28,6 +28,7 @@ export function TrackResultRow({
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium text-text">{track.title}</div>
         <div className="truncate text-xs text-text-muted">
+          {track.only_skipped && "Only skipped · "}
           {formatArtists(track.artists)}
           {track.album && ` — ${track.album}`}
         </div>

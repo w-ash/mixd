@@ -291,6 +291,31 @@ describe("ArtistDetail", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("shows the skipped songs of an artist with no other", async () => {
+    overrideArtist({ ...mockArtist, track_count: 0 });
+    server.use(
+      http.get("*/api/v1/tracks", ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        const data =
+          searchParams.get("library") === "skipped"
+            ? [makeLibraryTrack({ title: "Creep", only_skipped: true })]
+            : [];
+        return HttpResponse.json({
+          data,
+          total: data.length,
+          limit: 25,
+          offset: 0,
+        });
+      }),
+    );
+    renderArtistDetail();
+
+    expect((await screen.findAllByText("Creep")).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Only skipped, so they aren't in your Library."),
+    ).toBeInTheDocument();
+  });
+
   it("lists the newest albums, and leads to all of them", async () => {
     overrideArtist(mockArtist);
     overrideTracks();

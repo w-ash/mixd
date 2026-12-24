@@ -39,6 +39,14 @@ type Rule = {
   readonly scoped?: true;
 };
 
+/** What decides which tracks are in the library. A track write covers likes. */
+const EVIDENCE: readonly CacheFamily[] = [
+  "tracks",
+  "plays",
+  "tags",
+  "playlists",
+];
+
 /**
  * Path rules, **first match wins** — specific rows precede general ones.
  *
@@ -91,21 +99,19 @@ const RULES: readonly Rule[] = [
   },
 
   // ── resources ───────────────────────────────────────────────────────────
-  // The album page renders its track rows inline, so a like, a preference, a
-  // tag or a merge must refetch it.
+  // A play, a like, a preference, a tag or a playlist entry can bring a track
+  // into the library, or its loss take the track out. So each read of a library
+  // list, or of a count over it, depends on all of `EVIDENCE`.
   {
     match: /^\/api\/v1\/albums/,
     owns: "albums",
-    alsoReads: ["tracks", "tags"],
+    alsoReads: EVIDENCE,
     scoped: true,
   },
-  // No `alsoReads: ["tracks"]`: a track write cannot change an artist's
-  // identity or mappings, and the artist page's track list is its own
-  // `tracks`-tagged query. Plays do change it: an artist shows their number.
   {
     match: /^\/api\/v1\/artists/,
     owns: "artists",
-    alsoReads: ["plays"],
+    alsoReads: EVIDENCE,
     scoped: true,
   },
   { match: /^\/api\/v1\/assistant\//, owns: "assistant" },
@@ -140,20 +146,13 @@ const RULES: readonly Rule[] = [
   {
     match: /^\/api\/v1\/stats/,
     owns: "stats",
-    alsoReads: ["tracks", "plays", "artists"],
+    alsoReads: ["artists", ...EVIDENCE],
   },
   { match: /^\/api\/v1\/tags/, owns: "tags", alsoReads: ["tracks"] },
-  // One track's page lists the playlists that hold it.
-  {
-    match: /^\/api\/v1\/tracks\/[^/]+$/,
-    owns: "tracks",
-    alsoReads: ["tags", "playlists"],
-    scoped: true,
-  },
   {
     match: /^\/api\/v1\/tracks/,
     owns: "tracks",
-    alsoReads: ["tags"],
+    alsoReads: ["plays", "tags", "playlists"],
     scoped: true,
   },
   // The node catalog and template gallery are the largest static payloads in the

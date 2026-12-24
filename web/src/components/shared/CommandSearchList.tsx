@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { LibraryTrackSchema } from "#/api/generated/model";
+import { LibraryScope } from "#/api/generated/model/libraryScope";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
 import {
   CommandSearchItem,
@@ -33,7 +34,10 @@ interface CommandSearchListProps {
 }
 
 /**
- * Track search for every picker: the query, its min-2-chars threshold, and the
+ * Track search for every picker. It finds every track, also one that the user
+ * has only skipped, which its row says.
+ *
+ * Holds the query, its min-2-chars threshold, and the
  * shared result row, in a `CommandSearchShell`.
  *
  * Mount it when its surface (a dialog) opens and unmount it on close: that
@@ -54,7 +58,7 @@ export function CommandSearchList({
   const isLongEnough = deferredSearch.length >= MIN_SEARCH_LENGTH;
 
   const { data, isLoading } = useListTracksApiV1TracksGet(
-    { q: deferredSearch || undefined, limit },
+    { q: deferredSearch || undefined, library: LibraryScope.all, limit },
     { query: { enabled: enabled && isLongEnough } },
   );
 

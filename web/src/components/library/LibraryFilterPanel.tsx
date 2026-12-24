@@ -17,10 +17,11 @@ import {
 } from "#/components/ui/select";
 import { Sheet } from "#/components/ui/sheet";
 import { useIsMobile } from "#/hooks/useIsMobile";
-import type {
-  LibraryFilters,
-  SetLibraryFilter,
-  SetLibraryFilters,
+import {
+  type LibraryFilters,
+  ONLY_SKIPPED,
+  type SetLibraryFilter,
+  type SetLibraryFilters,
 } from "#/hooks/useLibraryFilters";
 import {
   findRecencyPreset,
@@ -76,13 +77,15 @@ export function LibraryFilterPanel({
   const isMobile = useIsMobile();
 
   const { minPlays, playedWithin, notPlayedWithin } = filters;
-  const playCountValue = filters.neverPlayed
-    ? "never"
-    : minPlays === null
-      ? "any"
-      : PLAY_COUNT_PRESETS.includes(minPlays)
-        ? String(minPlays)
-        : "custom";
+  const playCountValue = filters.onlySkipped
+    ? "skipped"
+    : filters.neverPlayed
+      ? "never"
+      : minPlays === null
+        ? "any"
+        : PLAY_COUNT_PRESETS.includes(minPlays)
+          ? String(minPlays)
+          : "custom";
   const recencyValue =
     findRecencyPreset(playedWithin, notPlayedWithin)?.value ?? RECENCY_ANY;
 
@@ -132,10 +135,15 @@ export function LibraryFilterPanel({
             value={playCountValue}
             onValueChange={(value) => {
               if (value === "custom") return;
+              if (value === "skipped") {
+                setFilters(ONLY_SKIPPED);
+                return;
+              }
               setFilters({
                 minPlays:
                   value === "any" || value === "never" ? null : Number(value),
                 neverPlayed: value === "never",
+                onlySkipped: false,
               });
             }}
           >
@@ -145,6 +153,7 @@ export function LibraryFilterPanel({
             <SelectContent>
               <SelectItem value="any">Any play count</SelectItem>
               <SelectItem value="never">Never played</SelectItem>
+              <SelectItem value="skipped">Only skipped</SelectItem>
               {PLAY_COUNT_PRESETS.map((n) => (
                 <SelectItem key={n} value={String(n)}>
                   {n}+ plays
@@ -174,6 +183,7 @@ export function LibraryFilterPanel({
                 setFilters({
                   minPlays: raw === "" ? null : Math.max(1, Number(raw)),
                   neverPlayed: false,
+                  onlySkipped: false,
                 });
               }}
               aria-label="Minimum play count"
@@ -187,6 +197,7 @@ export function LibraryFilterPanel({
               setFilters({
                 playedWithin: preset?.playedWithin ?? null,
                 notPlayedWithin: preset?.notPlayedWithin ?? null,
+                onlySkipped: false,
               });
             }}
           >

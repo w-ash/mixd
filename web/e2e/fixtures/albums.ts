@@ -13,7 +13,7 @@ import {
 import { ARTISTS } from "./artists";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
 import { type ApiMocks, json, type MockRequest, paged } from "./route-mock";
-import { albumIdOf, LIBRARY } from "./tracks";
+import { albumIdOf, LIBRARY, ONLY_SKIPPED } from "./tracks";
 
 // ─── Covers ──────────────────────────────────────────────────────────────────
 
@@ -407,6 +407,15 @@ const single = makeAlbumDetail([libraryTrack([1, 1], "Mothlight")], {
   connector_mappings: [mapping("spotify", "Mothlight - Single")],
 });
 
+const onlySkippedAlbum = makeAlbumDetail(
+  ONLY_SKIPPED.slice(0, 2).map((track, i) => ({
+    disc_number: 1,
+    track_number: i + 1,
+    track,
+  })),
+  { ...summaryOf("Afterimage"), track_count: 0 },
+);
+
 export const albumMocks: ApiMocks = {
   "GET /albums": listAlbums(ALBUMS),
   ...albumPage(TIDAL_ROOMS),
@@ -424,6 +433,7 @@ export const albumStates = {
   "several-discs": albumPage(severalDiscs),
   single: albumPage(single),
   "cover-broken": albumPage({ ...TIDAL_ROOMS, cover_url: BROKEN }),
+  "only-skipped": albumPage(onlySkippedAlbum),
   "no-tracks": albumPage({
     ...makeAlbumDetail([], summaryOf("Afterimage")),
     track_count: 0,

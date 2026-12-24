@@ -187,7 +187,7 @@ describe("AddTracksDialog — multi-select add", () => {
       await screen.findByRole("button", { name: /add tracks/i }),
     );
     await user.type(
-      await screen.findByPlaceholderText(/search your library/i),
+      await screen.findByPlaceholderText(/search tracks/i),
       "song",
     );
     await user.click(await screen.findByText("Song One"));

@@ -29,13 +29,42 @@ function makeTracks(count: number) {
 
 function overrideTracks(data: unknown[], total?: number) {
   server.use(
-    http.get("*/api/v1/tracks", () => {
-      return HttpResponse.json(
-        { data, total: total ?? data.length, limit: 50, offset: 0 },
-        { status: 200 },
-      );
+    http.get("*/api/v1/tracks", ({ request }) => {
+      const isSkipped = asksForSkipped(request);
+      return HttpResponse.json({
+        data: isSkipped ? [] : data,
+        total: isSkipped ? 0 : (total ?? data.length),
+        limit: 50,
+        offset: 0,
+      });
     }),
   );
+}
+
+const asksForSkipped = (request: Request) =>
+  new URL(request.url).searchParams.get("library") === "skipped";
+
+const noTracks = () =>
+  HttpResponse.json({ data: [], total: 0, limit: 50, offset: 0 });
+
+/** A library of which `skipped` of the tracks that match were only skipped. */
+function overrideLibrary(data: unknown[], skipped: number): URL[] {
+  const seen: URL[] = [];
+  server.use(
+    http.get("*/api/v1/tracks", ({ request }) => {
+      seen.push(new URL(request.url));
+      const found = asksForSkipped(request)
+        ? makeTracks(skipped).map((track) => ({ ...track, only_skipped: true }))
+        : data;
+      return HttpResponse.json({
+        data: found,
+        total: found.length,
+        limit: 50,
+        offset: 0,
+      });
+    }),
+  );
+  return seen;
 }
 
 describe("Library", () => {
@@ -221,6 +250,7 @@ describe("Library", () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/tracks", ({ request }) => {
+        if (asksForSkipped(request)) return noTracks();
         const hasCursor = new URL(request.url).searchParams.has("cursor");
         return HttpResponse.json(
           {
@@ -273,6 +303,7 @@ describe("Library", () => {
     });
     server.use(
       http.get("*/api/v1/tracks", async ({ request }) => {
+        if (asksForSkipped(request)) return noTracks();
         const isFiltered = new URL(request.url).searchParams.has("tag");
         if (isFiltered) await answered;
         return HttpResponse.json({
@@ -348,6 +379,56 @@ describe("Library", () => {
     });
 
     expect(screen.getAllByLabelText("Liked").length).toBeGreaterThan(0);
+  });
+
+  it("says how many songs were only skipped, and opens that view", async () => {
+    const seen = overrideLibrary(makeTracks(1), 2);
+    renderWithProviders(<Library />, {
+      routerProps: { initialEntries: ["/library?q=track&min_plays=3&page=2"] },
+    });
+
+    await userEvent.click(
+      await screen.findByRole("link", { name: "2 only skipped" }),
+    );
+
+    // The link keeps the search. A song with no counted play has no minimum.
+    expect(
+      await screen.findByText(/^2 tracks you have only skipped\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /only skipped$/ }),
+    ).not.toBeInTheDocument();
+    const { searchParams } = seen.at(-1) ?? new URL("http://none");
+    expect(searchParams.get("library")).toBe("skipped");
+    expect(searchParams.get("q")).toBe("track");
+    expect(searchParams.has("min_plays")).toBe(false);
+    expect(searchParams.get("offset")).toBe("0");
+    expect(
+      screen.getByRole("button", { name: /Only skipped/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the skipped songs out of the header when there are none", async () => {
+    overrideLibrary(makeTracks(3), 0);
+    renderWithProviders(<Library />);
+
+    expect(
+      await screen.findByText("3 tracks across all services."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/only skipped/)).not.toBeInTheDocument();
+  });
+
+  it("offers the skipped songs when a search finds nothing else", async () => {
+    overrideLibrary([], 1);
+    renderWithProviders(<Library />, {
+      routerProps: { initialEntries: ["/library?q=elevator"] },
+    });
+
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Show only skipped" }),
+    );
+
+    expect((await screen.findAllByText("Track 1")).length).toBeGreaterThan(0);
   });
 
   it("displays track count in header", async () => {
@@ -577,6 +658,23 @@ describe("Library — filter panel disclosure", () => {
         "data-state",
         "open",
       ),
+    );
+  });
+
+  it("stays closed on the only-skipped view, whose list it would cover on a phone", async () => {
+    overrideLibrary([], 1);
+    renderWithProviders(<Library />, {
+      routerProps: { initialEntries: ["/library"] },
+    });
+
+    await userEvent.click(
+      await screen.findByRole("link", { name: "1 only skipped" }),
+    );
+
+    expect((await screen.findAllByText("Track 1")).length).toBeGreaterThan(0);
+    expect(document.querySelector("#library-filter-panel")).toHaveAttribute(
+      "data-state",
+      "closed",
     );
   });
 

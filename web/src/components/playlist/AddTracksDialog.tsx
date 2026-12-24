@@ -92,7 +92,6 @@ export function AddTracksDialog({
         enabled={open}
         loop
         listClassName="max-h-72"
-        placeholder="Search your library…"
         onSelect={toggle}
         rowLeading={(track) => {
           const isSelected = selected.has(track.id);

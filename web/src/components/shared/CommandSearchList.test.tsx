@@ -101,6 +101,24 @@ describe("CommandSearchList", () => {
     expect(screen.getByText("Spotify")).toBeInTheDocument();
   });
 
+  it("searches every track, and marks one that was only skipped", async () => {
+    const urls = installTracks([
+      makeTrack({ id: "a", title: "Played" }),
+      makeTrack({ id: "b", title: "Skipped", only_skipped: true }),
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<CommandSearchList onSelect={() => {}} />);
+
+    await user.type(input(), "para");
+
+    const row = await screen.findByRole("option", { name: /^Skipped/ });
+    expect(row).toHaveTextContent("Only skipped");
+    expect(
+      screen.getByRole("option", { name: /^Played/ }),
+    ).not.toHaveTextContent("Only skipped");
+    expect(new URL(urls.at(-1) ?? "").searchParams.get("library")).toBe("all");
+  });
+
   it.each([
     { limit: undefined, expected: "10" },
     { limit: 20, expected: "20" },

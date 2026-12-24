@@ -15,6 +15,7 @@ function makeFilters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
     tagMode: "and",
     minPlays: null,
     neverPlayed: false,
+    onlySkipped: false,
     playedWithin: null,
     notPlayedWithin: null,
     sort: { field: "last_played", dir: "desc" },
