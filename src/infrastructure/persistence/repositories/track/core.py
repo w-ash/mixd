@@ -559,8 +559,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         )
         return set(result)
 
-    @db_operation("find_skipped_ids")
-    async def find_skipped_ids(
+    @db_operation("find_outside_library_ids")
+    async def find_outside_library_ids(
         self, track_ids: Sequence[UUID], *, user_id: str
     ) -> set[UUID]:
         """Give the subset of the user's ``track_ids`` that is not in the library."""
@@ -570,7 +570,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             select(DBTrack.id).where(
                 DBTrack.id.in_(track_ids),
                 DBTrack.user_id == user_id,
-                *library_conditions("skipped", user_id=user_id),
+                *library_conditions("out", user_id=user_id),
             )
         )
         return set(result)
@@ -948,7 +948,7 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                     tracks=[],
                     total=0,
                     liked_track_ids=set(),
-                    skipped_track_ids=set(),
+                    outside_library_ids=set(),
                     next_page_key=None,
                     facets=_empty_facets() if include_facets else None,
                 )
@@ -995,10 +995,10 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             tracks=tracks,
             total=total,
             liked_track_ids=liked_ids,
-            skipped_track_ids=(
+            outside_library_ids=(
                 set()
                 if library == "in"
-                else await self.find_skipped_ids(track_ids, user_id=user_id)
+                else await self.find_outside_library_ids(track_ids, user_id=user_id)
             ),
             next_page_key=next_page_key,
             facets=facets,

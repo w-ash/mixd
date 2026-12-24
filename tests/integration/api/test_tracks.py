@@ -158,7 +158,7 @@ class TestListTracksEndpoint:
 class TestLibraryRule:
     """GET /api/v1/tracks?library=, and what brings a track in."""
 
-    async def test_a_playlist_brings_an_only_skipped_track_into_the_library(
+    async def test_a_playlist_brings_a_track_into_the_library(
         self, client: httpx2.AsyncClient
     ) -> None:
         track_id = await _create_track(client, "Creep")
@@ -166,24 +166,24 @@ class TestLibraryRule:
         async def listed(library: str) -> list[tuple[str, bool]]:
             params = {"library": library}
             body = (await client.get("/api/v1/tracks", params=params)).json()
-            return [(t["title"], t["only_skipped"]) for t in body["data"]]
+            return [(t["title"], t["outside_library"]) for t in body["data"]]
 
         assert await listed("in") == []
-        assert await listed("skipped") == await listed("all") == [("Creep", True)]
+        assert await listed("out") == await listed("all") == [("Creep", True)]
         detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()
-        assert (detail["title"], detail["only_skipped"]) == ("Creep", True)
+        assert (detail["title"], detail["outside_library"]) == ("Creep", True)
 
         await _add_to_new_playlist(client, track_id)
 
         assert await listed("in") == await listed("all") == [("Creep", False)]
-        assert await listed("skipped") == []
+        assert await listed("out") == []
         detail = (await client.get(f"/api/v1/tracks/{track_id}")).json()
-        assert detail["only_skipped"] is False
+        assert detail["outside_library"] is False
 
     async def test_an_unknown_scope_is_rejected(
         self, client: httpx2.AsyncClient
     ) -> None:
-        response = await client.get("/api/v1/tracks", params={"library": "out"})
+        response = await client.get("/api/v1/tracks", params={"library": "nowhere"})
 
         assert response.status_code == 422
 

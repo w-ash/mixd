@@ -110,7 +110,9 @@ def show_album(
         raise typer.Exit(1) from e
 
     album = result.album
-    tracks = "only-skipped track(s)" if result.skipped_track_ids else "track(s)"
+    tracks = (
+        "track(s) not in your library" if result.outside_library_ids else "track(s)"
+    )
     console.print(
         f"[bold cyan]{escape(album.title)}[/bold cyan]"
         f" — {escape(album.artists_display)}"

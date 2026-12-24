@@ -35,15 +35,15 @@ RUN_LIST_NEGATIVES = (
 
 
 class TestListCommand:
-    def test_only_skipped_tracks_are_listed_on_request_and_marked(self) -> None:
+    def test_tracks_outside_the_library_are_listed_on_request_and_marked(self) -> None:
         uow = make_mock_uow()
-        skipped, played = make_track(title="Odessa"), make_track(title="Sun")
+        outside, played = make_track(title="Odessa"), make_track(title="Sun")
         list_tracks = uow.get_track_repository().list_tracks
         list_tracks.return_value = {
-            "tracks": [skipped, played],
+            "tracks": [outside, played],
             "total": 2,
             "liked_track_ids": set(),
-            "skipped_track_ids": {skipped.id},
+            "outside_library_ids": {outside.id},
             "next_page_key": None,
             "facets": None,
         }
@@ -60,7 +60,7 @@ class TestListCommand:
         assert result.exit_code == 0
         assert list_tracks.call_args.kwargs["library"] == "all"
         rows = plain(result.output).splitlines()
-        marked = [row for row in rows if "(only skipped)" in row]
+        marked = [row for row in rows if "(not in your library)" in row]
         assert len(marked) == 1
         assert "Odessa" in marked[0]
 

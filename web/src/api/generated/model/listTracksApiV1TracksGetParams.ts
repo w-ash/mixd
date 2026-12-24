@@ -36,7 +36,7 @@ export type ListTracksApiV1TracksGetParams = {
   not_played_within?: number | null;
   /** Only tracks with zero plays */
   never_played?: boolean;
-  /** The library's tracks (in), the only-skipped ones (skipped) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag. */
+  /** The library's tracks (in), the ones outside it (out) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag. */
   library?: LibraryScope;
   /** Sort field and direction */
   sort?: TrackSortBy;

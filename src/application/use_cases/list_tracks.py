@@ -83,8 +83,8 @@ class ListTracksResult:
     limit: int
     offset: int
     liked_track_ids: set[UUID]
-    # The tracks that the user has only ever skipped.
-    skipped_track_ids: set[UUID]
+    # The listed tracks that are not in the library.
+    outside_library_ids: set[UUID]
     preference_map: dict[UUID, PreferenceState]
     tag_map: dict[UUID, list[str]] = field(factory=dict)
     next_cursor: str | None = None
@@ -140,7 +140,7 @@ class ListTracksUseCase:
                 limit=command.limit,
                 offset=command.offset,
                 liked_track_ids=page["liked_track_ids"],
-                skipped_track_ids=page["skipped_track_ids"],
+                outside_library_ids=page["outside_library_ids"],
                 preference_map=annotations.preferences,
                 tag_map=annotations.tags,
                 next_cursor=next_page_cursor(sort, page["next_page_key"]),

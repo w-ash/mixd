@@ -128,19 +128,19 @@ class TestTracks:
     ):
         uow = get_unit_of_work(db_session)
         song = await seed_db_track(db_session, title="Song")
-        await seed_db_track(db_session, title="Skipped")
+        await seed_db_track(db_session, title="Outside")
         assert await _titles(uow, "in") == []
 
         await evidence(db_session, song.id, TEST_USER_ID)
 
         assert await _titles(uow, "in") == ["Song"]
-        assert await _titles(uow, "skipped") == ["Skipped"]
-        assert await _titles(uow, "all") == ["Skipped", "Song"]
+        assert await _titles(uow, "out") == ["Outside"]
+        assert await _titles(uow, "all") == ["Outside", "Song"]
 
         await _remove_all(db_session, song.id)
 
         assert await _titles(uow, "in") == []
-        assert await _titles(uow, "skipped") == ["Skipped", "Song"]
+        assert await _titles(uow, "out") == ["Outside", "Song"]
 
     @pytest.mark.owner_role(PREDICATE)
     @pytest.mark.parametrize("evidence", [_like, _playlist, _dislike, _tag])
@@ -153,31 +153,31 @@ class TestTracks:
         await evidence(db_session, song.id, "a-stranger")
 
         assert await _titles(uow, "in") == []
-        assert await _titles(uow, "skipped") == ["Song"]
+        assert await _titles(uow, "out") == ["Song"]
 
-    async def test_a_listing_names_the_tracks_that_were_only_skipped(self, db_session):
+    async def test_a_listing_names_the_tracks_outside_the_library(self, db_session):
         uow = get_unit_of_work(db_session)
         repo = uow.get_track_repository()
         played = await seed_db_track(db_session, title="Played", play_count=1)
-        skipped = await seed_db_track(db_session, title="Skipped")
+        outside = await seed_db_track(db_session, title="Outside")
 
         marked = {
             library: (await repo.list_tracks(user_id=TEST_USER_ID, library=library))[
-                "skipped_track_ids"
+                "outside_library_ids"
             ]
-            for library in ("in", "skipped", "all")
+            for library in ("in", "out", "all")
         }
 
-        assert marked == {"in": set(), "skipped": {skipped.id}, "all": {skipped.id}}
-        assert await repo.find_skipped_ids(
-            [played.id, skipped.id], user_id=TEST_USER_ID
-        ) == {skipped.id}
+        assert marked == {"in": set(), "out": {outside.id}, "all": {outside.id}}
+        assert await repo.find_outside_library_ids(
+            [played.id, outside.id], user_id=TEST_USER_ID
+        ) == {outside.id}
 
     async def test_a_playlist_entry_that_matches_no_track_hides_nothing(
         self, db_session
     ):
         uow = get_unit_of_work(db_session)
-        await seed_db_track(db_session, title="Skipped")
+        await seed_db_track(db_session, title="Outside")
         playlist = DBPlaylist(user_id=TEST_USER_ID, name="Mine", track_count=1)
         db_session.add(playlist)
         await db_session.flush()
@@ -191,13 +191,15 @@ class TestTracks:
         )
         await db_session.flush()
 
-        assert await _titles(uow, "skipped") == ["Skipped"]
+        assert await _titles(uow, "out") == ["Outside"]
         assert await _titles(uow, "in") == []
 
-    async def test_never_played_leaves_out_the_only_skipped(self, db_session):
+    async def test_never_played_leaves_out_the_tracks_outside_the_library(
+        self, db_session
+    ):
         uow = get_unit_of_work(db_session)
         await seed_db_track(db_session, title="Played", play_count=1)
-        await seed_db_track(db_session, title="Skipped")
+        await seed_db_track(db_session, title="Outside")
         liked = await seed_db_track(db_session, title="Liked")
         await _like(db_session, liked.id, TEST_USER_ID)
 
@@ -211,8 +213,8 @@ class TestTracks:
             played = await seed_db_track(
                 db_session, title=f"Played {index}", play_count=1
             )
-            skipped = await seed_db_track(db_session, title=f"Skipped {index}")
-            for track in (played, skipped):
+            outside = await seed_db_track(db_session, title=f"Outside {index}")
+            for track in (played, outside):
                 await _map(db_session, track.id, "spotify")
         await _like(db_session, played.id, TEST_USER_ID)
 
@@ -258,8 +260,8 @@ async def _credited_track(
 async def shelf(db_session):
     """Two artists, each with one album.
 
-    "Mixed" has a track with 5 plays and an only-skipped one. "Skipped" has only
-    an only-skipped one.
+    "Mixed" has a track with 5 plays and one outside the library. "Outside" has
+    only one outside the library.
     """
     uow = get_unit_of_work(db_session)
     artists = {name: Artist(name=name, user_id=TEST_USER_ID) for name in _SHELF}
@@ -286,7 +288,7 @@ async def shelf(db_session):
     return uow, artists, albums
 
 
-_SHELF = {"Mixed": (5, 0), "Skipped": (0,)}
+_SHELF = {"Mixed": (5, 0), "Outside": (0,)}
 
 
 class TestAlbums:
@@ -313,9 +315,9 @@ class TestAlbums:
             return [entry.track.title for entry in entries]
 
         assert await titles("Mixed") == ["Mixed 5"]
-        assert await titles("Mixed", library="skipped") == ["Mixed 0"]
-        assert await titles("Skipped") == []
-        assert await titles("Skipped", library="skipped") == ["Skipped 0"]
+        assert await titles("Mixed", library="out") == ["Mixed 0"]
+        assert await titles("Outside") == []
+        assert await titles("Outside", library="out") == ["Outside 0"]
 
     async def test_the_count_that_guards_a_discard_sees_every_track(self, shelf):
         uow, _, albums = shelf
@@ -324,7 +326,7 @@ class TestAlbums:
             [album.id for album in albums.values()], user_id=TEST_USER_ID
         )
 
-        assert counts == {albums["Mixed"].id: 2, albums["Skipped"].id: 1}
+        assert counts == {albums["Mixed"].id: 2, albums["Outside"].id: 1}
 
     async def test_only_library_albums_are_due_for_enrichment(self, shelf, db_session):
         uow, _, albums = shelf
@@ -339,11 +341,11 @@ class TestAlbums:
         assert await due() == ["Mixed"]
 
         (entry,) = await repo.get_album_tracks(
-            albums["Skipped"].id, user_id=TEST_USER_ID, library="skipped"
+            albums["Outside"].id, user_id=TEST_USER_ID, library="out"
         )
         await _tag(db_session, entry.track.id, TEST_USER_ID)
 
-        assert sorted(await due()) == ["Mixed", "Skipped"]
+        assert sorted(await due()) == ["Mixed", "Outside"]
 
 
 class TestArtists:
@@ -352,21 +354,21 @@ class TestArtists:
         self, shelf, sort_by
     ):
         uow, artists, _ = shelf
-        mixed, skipped = artists["Mixed"], artists["Skipped"]
+        mixed, outside = artists["Mixed"], artists["Outside"]
         repo = uow.get_artist_repository()
 
         before = await repo.list_artists(user_id=TEST_USER_ID, sort_by=sort_by)
         await uow.get_artist_favorite_repository().favorite(
-            skipped.id, user_id=TEST_USER_ID
+            outside.id, user_id=TEST_USER_ID
         )
         after = await repo.list_artists(user_id=TEST_USER_ID, sort_by=sort_by)
 
         assert [artist.name for artist in before["artists"]] == ["Mixed"]
         assert before["total"] == 1
-        assert [artist.name for artist in after["artists"]] == ["Mixed", "Skipped"]
+        assert [artist.name for artist in after["artists"]] == ["Mixed", "Outside"]
         assert after["total"] == 2
-        assert after["track_counts"] == {mixed.id: 1, skipped.id: 0}
-        assert after["play_counts"] == {mixed.id: 5, skipped.id: 0}
+        assert after["track_counts"] == {mixed.id: 1, outside.id: 0}
+        assert after["play_counts"] == {mixed.id: 5, outside.id: 0}
 
     async def test_only_library_artists_are_due_for_enrichment(self, shelf):
         uow, artists, _ = shelf
@@ -381,15 +383,15 @@ class TestArtists:
         assert await due() == ["Mixed"]
 
         await uow.get_artist_favorite_repository().favorite(
-            artists["Skipped"].id, user_id=TEST_USER_ID
+            artists["Outside"].id, user_id=TEST_USER_ID
         )
 
-        assert sorted(await due()) == ["Mixed", "Skipped"]
+        assert sorted(await due()) == ["Mixed", "Outside"]
 
 
 class TestDashboard:
     async def test_the_track_totals_count_the_library(self, db_session):
-        for title, plays in (("Played", 1), ("Skipped", 0)):
+        for title, plays in (("Played", 1), ("Outside", 0)):
             track = await seed_db_track(db_session, title=title, play_count=plays)
             await _map(db_session, track.id, "tidal")
 

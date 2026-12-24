@@ -133,7 +133,7 @@ class AlbumRepositoryProtocol(Protocol):
         editions, the one that places the most of these tracks. A track not on
         it takes the position its own primary mapping states. A track with no
         position comes last, by title. ``library`` keeps the library's tracks,
-        the only-skipped ones, or both. Empty when the album is absent or
+        the ones outside it, or both. Empty when the album is absent or
         another tenant's.
         """
         ...

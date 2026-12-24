@@ -11,6 +11,6 @@ export type LibraryScope = typeof LibraryScope[keyof typeof LibraryScope];
 
 export const LibraryScope = {
   in: 'in',
-  skipped: 'skipped',
+  out: 'out',
   all: 'all',
 } as const;

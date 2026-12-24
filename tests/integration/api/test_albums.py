@@ -229,7 +229,7 @@ class TestAlbumDetailEndpoint:
             "https://open.spotify.com/album/" + mapping["connector_album_identifier"]
         )
 
-    async def test_an_album_of_only_skipped_tracks_opens_and_marks_them(
+    async def test_an_album_with_no_library_track_opens_and_marks_them(
         self, client: httpx2.AsyncClient
     ) -> None:
         album_id = await _add_album("Swim", "Odessa", in_library=False)
@@ -239,7 +239,7 @@ class TestAlbumDetailEndpoint:
 
         assert body["track_count"] == 0
         assert [
-            (t["track"]["title"], t["track"]["only_skipped"]) for t in body["tracks"]
+            (t["track"]["title"], t["track"]["outside_library"]) for t in body["tracks"]
         ] == [("Odessa", True)]
 
     async def test_an_unknown_album_404s_in_the_error_envelope(

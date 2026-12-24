@@ -21,7 +21,7 @@ export interface LibraryTrackSchema {
   isrc?: string | null;
   connector_names: string[];
   is_liked: boolean;
-  only_skipped: boolean;
+  outside_library: boolean;
   preference?: PreferenceState | null;
   tags?: string[];
   total_plays?: number;

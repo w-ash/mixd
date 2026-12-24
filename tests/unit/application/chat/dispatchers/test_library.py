@@ -172,7 +172,7 @@ class TestScopeAllListing:
             limit=50,
             offset=0,
             liked_track_ids={track.id},
-            skipped_track_ids=set(),
+            outside_library_ids=set(),
             preference_map={track.id: "star"},
             tag_map={track.id: ["mood:night"]},
             next_cursor="cur123",
@@ -188,7 +188,7 @@ class TestScopeAllListing:
         assert entry["track_id"] == str(track.id)
         assert entry["liked"] is True
         assert entry["preference"] == "star"
-        assert "only_skipped" not in entry
+        assert "outside_library" not in entry
 
     async def test_title_is_marked_user_text(
         self, monkeypatch: pytest.MonkeyPatch
@@ -200,7 +200,7 @@ class TestScopeAllListing:
             limit=50,
             offset=0,
             liked_track_ids=set(),
-            skipped_track_ids=set(),
+            outside_library_ids=set(),
             preference_map={},
         )
         monkeypatch.setattr(library, "execute_use_case", _fake_runner(result))
@@ -224,7 +224,7 @@ class TestScopeAllListing:
             limit=50,
             offset=0,
             liked_track_ids=set(),
-            skipped_track_ids=set(),
+            outside_library_ids=set(),
             preference_map={},
         )
         seen = _capture(monkeypatch, ListTracksUseCase, empty)
@@ -238,7 +238,7 @@ class TestScopeAllListing:
         assert (command.album_id, command.artist_id) == (album_id, artist_id)
         assert command.library == "in"
 
-    async def test_a_track_that_was_only_skipped_is_asked_for_and_marked(
+    async def test_a_track_outside_the_library_is_asked_for_and_marked(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         track = make_track(title="Odessa")
@@ -248,17 +248,17 @@ class TestScopeAllListing:
             limit=50,
             offset=0,
             liked_track_ids=set(),
-            skipped_track_ids={track.id},
+            outside_library_ids={track.id},
             preference_map={},
         )
         seen = _capture(monkeypatch, ListTracksUseCase, found)
 
         out = await library.handle_query_library(
-            {"query": "odessa", "library": "skipped"}, _CTX
+            {"query": "odessa", "library": "out"}, _CTX
         )
 
-        assert seen["command"].library == "skipped"
-        assert out["tracks"][0]["only_skipped"] is True
+        assert seen["command"].library == "out"
+        assert out["tracks"][0]["outside_library"] is True
 
     async def test_bad_limit_rejected(self) -> None:
         with pytest.raises(ToolExecutionError, match="between 1 and 500"):
@@ -528,7 +528,7 @@ class TestAlbumEntity:
         result = GetAlbumDetailResult(
             album=album,
             tracks=[AlbumTrack(track, disc_number=1, track_number=3)],
-            skipped_track_ids=set(),
+            outside_library_ids=set(),
             liked_track_ids={track.id},
             annotations=TrackAnnotations(preferences={track.id: "star"}, tags={}),
             cover_url=None,

@@ -42,8 +42,8 @@ import {
   albumIdOf,
   LIBRARY,
   makeTrackDetail,
-  ONLY_SKIPPED,
-  onlySkippedMatches,
+  OUTSIDE_LIBRARY,
+  outsideLibraryMatches,
   trackMocks,
   writableLibrary,
 } from "./tracks";
@@ -395,11 +395,11 @@ export const SCENARIOS: Scenario[] = [
     "GET /tracks": paged([]),
   }),
   { name: "library/filters-open", path: "/library", act: openFilters },
-  { name: "library/only-skipped", path: "/library?library=skipped" },
+  { name: "library/outside-library", path: "/library?library=out" },
   {
-    name: "library/search-only-skipped",
+    name: "library/search-outside-library",
     path: "/library?q=elevator",
-    mocks: onlySkippedMatches,
+    mocks: outsideLibraryMatches,
   },
   { name: "library/row-hover", path: "/library", act: hoverRow },
   {
@@ -480,12 +480,12 @@ export const SCENARIOS: Scenario[] = [
 
   ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
   {
-    name: "track-detail/only-skipped",
+    name: "track-detail/outside-library",
     path: TRACK,
     mocks: {
       "GET /tracks/{track_id}": json(
         makeTrackDetail({
-          ...ONLY_SKIPPED[0],
+          ...OUTSIDE_LIBRARY[0],
           like_status: {},
           play_summary: { total_plays: 0 },
           playlists: [],
@@ -539,10 +539,10 @@ export const SCENARIOS: Scenario[] = [
     mocks: longDiscography,
   },
   {
-    name: "artist-detail/only-skipped",
+    name: "artist-detail/outside-library",
     path: ARTIST,
     mocks: {
-      ...onlySkippedMatches,
+      ...outsideLibraryMatches,
       "GET /artists/{artist_id}": json({
         ...ARTIST_DETAIL,
         track_count: 0,

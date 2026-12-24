@@ -242,7 +242,7 @@ Track management — search, inspect, merge, and manage connector mappings.
 - `--query` / `-q` — search by title/artist
 - `--liked` / `--not-liked` — filter by liked status
 - `--connector` / `-c` — filter by connector (e.g., `spotify`)
-- `--library` — `in` (default): the tracks with a counted play, a like, a playlist, a rating or a tag; `skipped`: the ones you only skipped; `all`: both
+- `--library` — `in` (default): the tracks with a counted play, a like, a playlist, a rating or a tag; `out`: the ones that are not in your library; `all`: both
 - `--sort` / `-s` — `title_asc`, `title_desc`, `recent` (default: `title_asc`)
 - `--limit` / `-l` — number of tracks (default: 50)
 - `--offset` / `-o` — skip tracks (default: 0)

@@ -267,7 +267,7 @@ def project_track(
     track: Track,
     *,
     liked: bool | None = None,
-    only_skipped: bool = False,
+    outside_library: bool = False,
     preference: PreferenceState | None = None,
     tags: Sequence[str] | None = None,
 ) -> JsonDict:
@@ -283,8 +283,8 @@ def project_track(
         out["isrc"] = track.isrc
     if liked is not None:
         out["liked"] = liked
-    if only_skipped:
-        out["only_skipped"] = True
+    if outside_library:
+        out["outside_library"] = True
     if preference is not None:
         out["preference"] = str(preference)
     if tags:

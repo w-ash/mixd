@@ -164,7 +164,7 @@ GET    /tracks
        ?sort=<field_dir>              title_asc, title_desc, added_asc, added_desc, duration_asc, duration_desc, plays_asc, plays_desc, last_played_asc, last_played_desc (default: last_played_desc; no artist sort until artists are first-class — v0.12.1)
        ?min_plays=<int>               at least N plays (v0.10.4)
        ?never_played=<true>           zero plays (v0.10.4)
-       ?library=<in|skipped|all>      the library's tracks, the only-skipped ones, or both (default: in)
+       ?library=<in|out|all>          the library's tracks, the ones outside it, or both (default: in)
        ?played_within=<days>          played in the last N days (v0.10.4)
        ?not_played_within=<days>      has plays, none in the last N days (v0.10.4)
        ?artist_id=<uuid>              credits resolved to one canonical artist (v0.12.1)
@@ -175,13 +175,13 @@ GET    /tracks
 - **Use case**: `ListTracksUseCase` (merged search+list — `q` param triggers search)
 - **Status**: ✅ Implemented (v0.3.2; play sorts/filters v0.10.4)
 - **Note**: Search uses `ilike` on title, album, and `cast(artists, String)` for JSON column. Sort defaults to `last_played_desc` (NULLS LAST — never-played tracks sort last). `LibraryTrackSchema` carries `total_plays` and `last_played` from denormalized aggregate columns.
-- **The library rule**: a track is in the library when it has a counted play, a like, a playlist entry, a preference or a tag, all of them the user's own. `only_skipped` on `LibraryTrackSchema` and `TrackDetailSchema` is true for a track without any. The rule is one query condition (`repositories/track/library.py`) and nothing is stored, so it follows each write at once. `total` and the facets count the same tracks as the page.
+- **The library rule**: a track is in the library when it has a counted play, a like, a playlist entry, a preference or a tag, all of them the user's own. `outside_library` on `LibraryTrackSchema` and `TrackDetailSchema` is true for a track without any. The rule is one query condition (`repositories/track/library.py`) and nothing is stored, so it follows each write at once. `total` and the facets count the same tracks as the page.
 
 ```
 GET    /tracks/{id}
        → TrackDetailSchema (assembled view with mappings, likes, play summary, playlists)
 ```
-- **Use case**: `GetTrackDetailsUseCase` (assembles from 4 repositories in single UoW scope). It answers for every track, also one with `only_skipped`.
+- **Use case**: `GetTrackDetailsUseCase` (assembles from 4 repositories in single UoW scope). It answers for every track, also one with `outside_library`.
 - **Status**: ✅ Implemented (v0.3.2)
 
 ```
@@ -984,7 +984,7 @@ GET    /albums/{id}
 ```
 - **Use case**: `GetAlbumDetailUseCase` — 404 when the album is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.2)
-- **Note**: The tracks are the library's. An album with none of them gives its only-skipped tracks, each with `only_skipped: true`, and a `track_count` of 0. `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
+- **Note**: The tracks are the library's. An album with none of them gives its tracks outside the library, each with `outside_library: true`, and a `track_count` of 0. `AlbumDetailSchema` adds `tracks[]` (`{ disc_number, track_number, track: LibraryTrackSchema }`, in disc and track order, tracks with no position last) and `connector_mappings[]` (`{ connector_name, connector_album_identifier, title, is_primary, match_method, confidence, external_url }`). `title` on a mapping is the edition's own. `cover_url` is the largest image. The id of an album that a run joined to another answers with that one, so `id` can differ from the path.
 
 ```
 POST   /albums/enrich

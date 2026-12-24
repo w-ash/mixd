@@ -69,7 +69,7 @@ class AlbumDetailSchema(AlbumSummarySchema):
     """Full album detail: the summary plus its ordered tracks and editions.
 
     The tracks are the library's, and ``track_count`` is how many. An album with
-    none of them lists its only-skipped tracks, each marked, and counts zero.
+    none of them lists its tracks outside the library, each marked, and counts zero.
     """
 
     tracks: list[AlbumTrackSchema]
@@ -134,7 +134,7 @@ def to_album_detail(result: GetAlbumDetailResult) -> AlbumDetailSchema:
                 track=to_library_track(
                     entry.track,
                     liked_track_ids=result.liked_track_ids,
-                    skipped_track_ids=result.skipped_track_ids,
+                    outside_library_ids=result.outside_library_ids,
                     preference_map=result.annotations.preferences,
                     tag_map=result.annotations.tags,
                 ),

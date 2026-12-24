@@ -208,7 +208,7 @@ export function makeLibraryTrack(
     isrc: null,
     connector_names: ["spotify"],
     is_liked: false,
-    only_skipped: false,
+    outside_library: false,
     preference: null,
     tags: [],
     ...overrides,

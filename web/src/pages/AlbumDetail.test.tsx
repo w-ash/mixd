@@ -115,16 +115,18 @@ afterEach(() => {
 });
 
 describe("AlbumDetail", () => {
-  it("says that an album was only skipped, and shows its songs", async () => {
+  it("says that an album's songs are not in the library, and shows them", async () => {
     installAlbum({
       ...LOW_WATER,
       track_count: 0,
-      tracks: [on(1, { title: "Kelp", only_skipped: true })],
+      tracks: [on(1, { title: "Kelp", outside_library: true })],
     });
     renderAlbum();
 
     expect(
-      await screen.findByText("Only skipped, so it isn't in your Library."),
+      await screen.findByText(
+        "Not in your library: you haven't played, liked, rated, tagged or saved them.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByText("In your library")).not.toBeInTheDocument();
     expect(screen.getAllByText("Kelp").length).toBeGreaterThan(0);

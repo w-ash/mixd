@@ -193,7 +193,9 @@ def make_mock_track_repo(**overrides) -> NonCallableMagicMock:
     repo = protocol_mock(TrackRepositoryProtocol)
     repo.find_tracks_by_ids.return_value = overrides.pop("find_tracks_by_ids", {})
     repo.find_owned_ids.side_effect = _all_owned
-    repo.find_skipped_ids.return_value = overrides.pop("find_skipped_ids", set())
+    repo.find_outside_library_ids.return_value = overrides.pop(
+        "find_outside_library_ids", set()
+    )
     repo.find_tracks_by_isrcs.return_value = overrides.pop("find_tracks_by_isrcs", {})
     repo.find_tracks_by_title_artist.return_value = overrides.pop(
         "find_tracks_by_title_artist", {}

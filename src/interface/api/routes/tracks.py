@@ -131,7 +131,7 @@ async def list_tracks(
         LibraryScope,
         Query(
             description=(
-                "The library's tracks (in), the only-skipped ones (skipped) or both "
+                "The library's tracks (in), the ones outside it (out) or both "
                 "(all). A track is in the library with a counted play, a like, a "
                 "playlist entry, a preference or a tag."
             )
@@ -197,7 +197,7 @@ async def list_tracks(
             to_library_track(
                 t,
                 liked_track_ids=result.liked_track_ids,
-                skipped_track_ids=result.skipped_track_ids,
+                outside_library_ids=result.outside_library_ids,
                 preference_map=result.preference_map,
                 tag_map=result.tag_map,
             )

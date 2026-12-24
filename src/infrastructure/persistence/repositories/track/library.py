@@ -1,8 +1,8 @@
 """The library rule: which of a user's tracks are in their library.
 
 A track is in the library when the user has a counted play, a like, a playlist
-entry, a preference or a tag on it. Without any of them, the user has only ever
-skipped it. Nothing is stored: each read states the rule as a condition.
+entry, a preference or a tag on it. Nothing is stored: each read states the rule
+as a condition.
 
 A read that shows the user their library applies the rule. A read that resolves,
 imports, projects, places or merges tracks must not: a track outside the library
@@ -52,7 +52,7 @@ def library_conditions(
     match scope:
         case "in":
             return [in_library(user_id)]
-        case "skipped":
+        case "out":
             return [not_(in_library(user_id))]
         case "all":
             return []

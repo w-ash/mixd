@@ -6,7 +6,7 @@ import { keepPreviousRows } from "#/api/query-client";
 import { TrackTable } from "#/components/library/TrackTable";
 import { useTrackDialogs } from "#/components/library/useTrackDialogs";
 import { EmptyState } from "#/components/shared/EmptyState";
-import { OnlySkippedNote } from "#/components/shared/OnlySkippedNote";
+import { OutsideLibraryNote } from "#/components/shared/OutsideLibraryNote";
 import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
@@ -25,11 +25,14 @@ const PAGE_SIZE = 25;
  */
 export function ArtistTracksSection({
   artistId,
-  onlySkipped = false,
+  outsideLibrary,
 }: {
   artistId: string;
-  /** The artist has no library track: show the skipped ones, and say so. */
-  onlySkipped?: boolean;
+  /**
+   * The artist has no library track: show the ones outside it, and say so.
+   * Undefined until the artist is known.
+   */
+  outsideLibrary?: boolean;
 }) {
   const { limit, offset, cursor, controls, rememberNextCursor } =
     useKeysetPagination({ defaultLimit: PAGE_SIZE });
@@ -44,7 +47,7 @@ export function ArtistTracksSection({
   } = useListTracksApiV1TracksGet(
     {
       artist_id: artistId,
-      ...(onlySkipped ? { library: LibraryScope.skipped } : {}),
+      ...(outsideLibrary ? { library: LibraryScope.out } : {}),
       limit,
       offset,
       ...(cursor ? { cursor } : {}),
@@ -52,7 +55,13 @@ export function ArtistTracksSection({
     { query: { staleTime: 30_000, placeholderData: keepPreviousRows } },
   );
 
-  const isLeavingPage = usePageInRange({ data, isFetching }, limit);
+  // Until the artist is known, an empty page proves nothing: the page in the URL
+  // can be one of the tracks outside the library.
+  const isScopeKnown = outsideLibrary !== undefined;
+  const isLeavingPage = usePageInRange(
+    { data, isFetching: isFetching || !isScopeKnown },
+    limit,
+  );
   const response = data?.status === 200 ? data.data : undefined;
   const tracks = response?.data ?? [];
   rememberNextCursor(isPlaceholderData ? undefined : response);
@@ -60,7 +69,9 @@ export function ArtistTracksSection({
 
   return (
     <QueryStates
-      loading={isLoading || isLeavingPage}
+      loading={
+        isLoading || isLeavingPage || (!isScopeKnown && tracks.length === 0)
+      }
       isError={isLoadingError}
       error={error}
       errorHeading="Failed to load tracks"
@@ -80,7 +91,7 @@ export function ArtistTracksSection({
       }
     >
       <PendingResults pending={isPlaceholderData}>
-        {onlySkipped && <OnlySkippedNote plural />}
+        {outsideLibrary && <OutsideLibraryNote plural />}
         <TrackTable tracks={tracks} actions={actions} />
         <TablePagination {...controls} />
         {dialogs}

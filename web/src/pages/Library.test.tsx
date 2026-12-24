@@ -11,7 +11,7 @@ import {
   userEvent,
   waitFor,
 } from "#/test/test-utils";
-import { asksForSkipped } from "#/test/track-requests";
+import { asksOutsideLibrary } from "#/test/track-requests";
 
 import { Library } from "./Library";
 
@@ -32,22 +32,22 @@ const listing = (data: unknown[], total = data.length) =>
   HttpResponse.json({ data, total, limit: 50, offset: 0 });
 
 /**
- * Answer `GET /tracks` with a library of which `skipped` more matches were only
- * skipped. Returns each request, newest last.
+ * Answer `GET /tracks` with `data`, and with `outside` more matches that are not in
+ * the library. Returns each request, newest last.
  */
 function overrideTracks(
   data: unknown[],
-  { total, skipped = 0 }: { total?: number; skipped?: number } = {},
+  { total, outside = 0 }: { total?: number; outside?: number } = {},
 ): URL[] {
   const seen: URL[] = [];
   server.use(
     http.get("*/api/v1/tracks", ({ request }) => {
       seen.push(new URL(request.url));
-      return asksForSkipped(request)
+      return asksOutsideLibrary(request)
         ? listing(
-            makeTracks(skipped).map((track) => ({
+            makeTracks(outside).map((track) => ({
               ...track,
-              only_skipped: true,
+              outside_library: true,
             })),
           )
         : listing(data, total);
@@ -239,7 +239,7 @@ describe("Library", () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/tracks", ({ request }) => {
-        if (asksForSkipped(request)) return listing([]);
+        if (asksOutsideLibrary(request)) return listing([]);
         const hasCursor = new URL(request.url).searchParams.has("cursor");
         return HttpResponse.json(
           {
@@ -292,7 +292,7 @@ describe("Library", () => {
     });
     server.use(
       http.get("*/api/v1/tracks", async ({ request }) => {
-        if (asksForSkipped(request)) return listing([]);
+        if (asksOutsideLibrary(request)) return listing([]);
         const isFiltered = new URL(request.url).searchParams.has("tag");
         if (isFiltered) await answered;
         return HttpResponse.json({
@@ -370,51 +370,56 @@ describe("Library", () => {
     expect(screen.getAllByLabelText("Liked").length).toBeGreaterThan(0);
   });
 
-  it("says how many songs were only skipped, and opens that view", async () => {
-    const seen = overrideTracks(makeTracks(1), { skipped: 2 });
+  it("says how many more songs are not in the library, and opens that view", async () => {
+    const seen = overrideTracks(makeTracks(1), { outside: 2 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library?q=track&min_plays=3&page=2"] },
     });
 
     await userEvent.click(
-      await screen.findByRole("link", { name: "2 only skipped" }),
+      await screen.findByRole("link", {
+        name: "2 more are not in your library.",
+      }),
     );
 
     // The link keeps the search. A song with no counted play has no minimum.
     expect(
-      await screen.findByText(/^2 tracks you have only skipped\./),
+      await screen.findByText(/^2 tracks not in your library\./),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /only skipped$/ }),
+      screen.queryByRole("link", { name: /not in your library/ }),
     ).not.toBeInTheDocument();
     const { searchParams } = seen.at(-1) ?? new URL("http://none");
-    expect(searchParams.get("library")).toBe("skipped");
+    expect(searchParams.get("library")).toBe("out");
     expect(searchParams.get("q")).toBe("track");
     expect(searchParams.has("min_plays")).toBe(false);
     expect(searchParams.get("offset")).toBe("0");
     expect(
-      screen.getByRole("button", { name: /Only skipped/ }),
+      screen.getByRole("button", { name: /Not in library/ }),
     ).toBeInTheDocument();
   });
 
-  it("leaves the skipped songs out of the header when there are none", async () => {
-    overrideTracks(makeTracks(3), { skipped: 0 });
+  it("leaves the songs outside the library out of the header when there are none", async () => {
+    overrideTracks(makeTracks(3), { outside: 0 });
     renderWithProviders(<Library />);
 
     expect(
       await screen.findByText("3 tracks across all services."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/only skipped/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not in your library/)).not.toBeInTheDocument();
   });
 
-  it("offers the skipped songs when a search finds nothing else", async () => {
-    overrideTracks([], { skipped: 1 });
+  it("offers the songs outside the library when a search finds nothing else", async () => {
+    overrideTracks([], { outside: 1 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library?q=elevator"] },
     });
 
+    expect(
+      await screen.findByText("1 matching track is not in your library."),
+    ).toBeInTheDocument();
     await userEvent.click(
-      await screen.findByRole("link", { name: "Show only skipped" }),
+      screen.getByRole("link", { name: "Show tracks not in library" }),
     );
 
     expect((await screen.findAllByText("Track 1")).length).toBeGreaterThan(0);
@@ -488,7 +493,7 @@ describe("Library", () => {
     renderWithProviders(<Library />);
 
     await screen.findByText("No tracks yet");
-    // The count of skipped songs has no order.
+    // The count of songs outside the library has no order.
     expect(seen.map(({ searchParams }) => searchParams.get("sort"))).toEqual([
       "last_played_desc",
       null,
@@ -644,14 +649,16 @@ describe("Library — filter panel disclosure", () => {
     );
   });
 
-  it("stays closed on the only-skipped view, whose list it would cover on a phone", async () => {
-    overrideTracks([], { skipped: 1 });
+  it("stays closed on the view outside the library, whose list it would cover on a phone", async () => {
+    overrideTracks([], { outside: 1 });
     renderWithProviders(<Library />, {
       routerProps: { initialEntries: ["/library"] },
     });
 
     await userEvent.click(
-      await screen.findByRole("link", { name: "1 only skipped" }),
+      await screen.findByRole("link", {
+        name: "1 more is not in your library.",
+      }),
     );
 
     expect((await screen.findAllByText("Track 1")).length).toBeGreaterThan(0);

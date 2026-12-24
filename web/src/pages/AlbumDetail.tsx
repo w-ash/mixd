@@ -24,7 +24,7 @@ import {
   DetailSection,
 } from "#/components/shared/detail";
 import { EmptyState } from "#/components/shared/EmptyState";
-import { OnlySkippedNote } from "#/components/shared/OnlySkippedNote";
+import { OutsideLibraryNote } from "#/components/shared/OutsideLibraryNote";
 import {
   BlocksSkeleton,
   DetailHeaderSkeleton,
@@ -89,7 +89,9 @@ function LoadedAlbum({ album }: { album: AlbumDetailSchema }) {
         title={album.title}
         description={<AlbumArtists album={album} />}
       />
-      {tracks.some((track) => track.only_skipped) && <OnlySkippedNote />}
+      {tracks.some((track) => track.outside_library) && (
+        <OutsideLibraryNote plural />
+      )}
       <AlbumFacts album={album} />
 
       <div className="grid grid-cols-1 gap-4">

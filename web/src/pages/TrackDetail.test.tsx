@@ -89,18 +89,19 @@ describe("TrackDetail", () => {
     vi.unstubAllEnvs();
   });
 
-  it("says why a song that was only skipped is in no list, until it is rated", async () => {
-    let onlySkipped = true;
+  it("says why a song outside the library is in no list, until it is rated", async () => {
+    let outsideLibrary = true;
     server.use(
       http.get("*/api/v1/tracks/:trackId", () =>
-        HttpResponse.json({ ...mockTrack, only_skipped: onlySkipped }),
+        HttpResponse.json({ ...mockTrack, outside_library: outsideLibrary }),
       ),
       preferenceWrites(() => {
-        onlySkipped = false;
+        outsideLibrary = false;
       }),
     );
     renderTrackDetail();
-    const note = "Only skipped, so it isn't in your Library.";
+    const note =
+      "Not in your library: you haven't played, liked, rated, tagged or saved it.";
     expect(await screen.findByText(note)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /^Star/ }));

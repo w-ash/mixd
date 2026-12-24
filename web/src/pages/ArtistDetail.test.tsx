@@ -69,6 +69,34 @@ function overrideTracks(tracks: unknown[] = [], seen: URL[] = []) {
   return seen;
 }
 
+/**
+ * Answer the tracks of an artist with none in the library, and two pages
+ * outside it. Returns each request, newest last.
+ */
+function overrideOutsideLibrary() {
+  const seen: URL[] = [];
+  server.use(
+    http.get("*/api/v1/tracks", ({ request }) => {
+      const url = new URL(request.url);
+      seen.push(url);
+      const isOutside = url.searchParams.get("library") === "out";
+      const hasCursor = url.searchParams.has("cursor");
+      const offset = Number(url.searchParams.get("offset"));
+      const title = offset > 0 ? "Lift" : "Creep";
+      return HttpResponse.json({
+        data: isOutside
+          ? [makeLibraryTrack({ title, outside_library: true })]
+          : [],
+        total: hasCursor ? null : isOutside ? 26 : 0,
+        limit: 25,
+        offset,
+        next_cursor: isOutside && offset === 0 ? "second" : null,
+      });
+    }),
+  );
+  return seen;
+}
+
 /** Answer the albums section, and capture the queries it fires. */
 function overrideAlbums(albums: unknown[] = [], total = albums.length) {
   const seen: URL[] = [];
@@ -83,12 +111,12 @@ function overrideAlbums(albums: unknown[] = [], total = albums.length) {
 
 beforeEach(() => void overrideAlbums());
 
-function renderArtistDetail(artistId = ARTIST_ID) {
+function renderArtistDetail(search = "") {
   return renderWithProviders(
     <Routes>
       <Route path="artists/:id" element={<ArtistDetail />} />
     </Routes>,
-    { routerProps: { initialEntries: [`/artists/${artistId}`] } },
+    { routerProps: { initialEntries: [`/artists/${ARTIST_ID}${search}`] } },
   );
 }
 
@@ -291,35 +319,40 @@ describe("ArtistDetail", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows the skipped songs of an artist with no other", async () => {
+  it("shows the songs outside the library of an artist with no other", async () => {
     overrideArtist({ ...mockArtist, track_count: 0 });
-    server.use(
-      http.get("*/api/v1/tracks", ({ request }) => {
-        const { searchParams } = new URL(request.url);
-        const isSecondPage = searchParams.has("cursor");
-        const isSkipped = searchParams.get("library") === "skipped";
-        const title = isSecondPage ? "Lift" : "Creep";
-        return HttpResponse.json({
-          data: isSkipped
-            ? [makeLibraryTrack({ title, only_skipped: true })]
-            : [],
-          total: isSecondPage ? null : isSkipped ? 26 : 0,
-          limit: 25,
-          offset: isSecondPage ? 25 : 0,
-          next_cursor: isSecondPage ? null : "second",
-        });
-      }),
-    );
+    overrideOutsideLibrary();
     renderArtistDetail();
 
     expect((await screen.findAllByText("Creep")).length).toBeGreaterThan(0);
     expect(
-      screen.getByText("Only skipped, so they aren't in your Library."),
+      screen.getByText(
+        "Not in your library: you haven't played, liked, rated, tagged or saved them.",
+      ),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByLabelText("Go to next page"));
 
     expect((await screen.findAllByText("Lift")).length).toBeGreaterThan(0);
+  });
+
+  it("stays on the second page of those songs when it loads there", async () => {
+    const seen = overrideOutsideLibrary();
+    server.use(
+      http.get("*/api/v1/artists/:artistId", async () => {
+        // The tracks do not wait for the artist, and they answer first.
+        await waitFor(() => expect(seen).not.toHaveLength(0));
+        await delay(50);
+        return HttpResponse.json({ ...mockArtist, track_count: 0 });
+      }),
+    );
+    renderArtistDetail("?page=2");
+
+    expect((await screen.findAllByText("Lift")).length).toBeGreaterThan(0);
+    expect(seen.map((url) => url.searchParams.get("offset"))).toEqual([
+      "25",
+      "25",
+    ]);
   });
 
   it("lists the newest albums, and leads to all of them", async () => {

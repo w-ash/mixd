@@ -14,7 +14,7 @@ import type { ArtistCreditSchema } from './artistCreditSchema.ts';
  * Full album detail: the summary plus its ordered tracks and editions.
  *
  * The tracks are the library's, and ``track_count`` is how many. An album with
- * none of them lists its only-skipped tracks, each marked, and counts zero.
+ * none of them lists its tracks outside the library, each marked, and counts zero.
  */
 export interface AlbumDetailSchema {
   id: string;

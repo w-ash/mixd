@@ -73,8 +73,8 @@ class TrackDetailsResult:
     like_status: dict[str, LikeInfo]
     play_summary: PlaySummary
     playlists: list[PlaylistSummary]
-    # Not in the library: the user has only ever skipped it.
-    only_skipped: bool = False
+    # No counted play, like, playlist, preference or tag.
+    outside_library: bool = False
     preference: PreferenceState | None = None
     tags: list[str] = field(factory=list)
 
@@ -143,7 +143,7 @@ class GetTrackDetailsUseCase:
             track = await track_repo.get_track_by_id(
                 track_id, user_id=command.user_id, with_credits=True
             )
-            skipped = await track_repo.find_skipped_ids(
+            outside_library = await track_repo.find_outside_library_ids(
                 [track_id], user_id=command.user_id
             )
 
@@ -176,7 +176,7 @@ class GetTrackDetailsUseCase:
                 like_status=_build_like_status(likes),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
-                only_skipped=track_id in skipped,
+                outside_library=track_id in outside_library,
                 preference=annotations.preferences.get(track_id),
                 tags=annotations.tags.get(track_id, []),
             )

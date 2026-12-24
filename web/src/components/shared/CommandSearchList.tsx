@@ -34,8 +34,8 @@ interface CommandSearchListProps {
 }
 
 /**
- * Track search for every picker. It finds every track, also one that the user
- * has only skipped, which its row says.
+ * Track search for every picker. It finds every track, also one outside the
+ * library, which its row says.
  *
  * Holds the query, its min-2-chars threshold, and the
  * shared result row, in a `CommandSearchShell`.

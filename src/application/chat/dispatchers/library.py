@@ -166,9 +166,9 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "Scope 'all' only. 'in' (default): the library, which is every "
                 "track with a counted play, a like, a playlist, a preference or a "
-                "tag. 'skipped': the tracks the user has only ever skipped. 'all': "
-                "both; a skipped one has 'only_skipped': true. When a search finds "
-                "nothing, search 'skipped' before you say the user doesn't have it."
+                "tag. 'out': the tracks that are not in the library. 'all': both; "
+                "one outside the library has 'outside_library': true. When a search "
+                "finds nothing, search 'out' before you say the user doesn't have it."
             ),
         },
         "track_id": {
@@ -353,7 +353,7 @@ async def _list_tracks(
         project_track(
             track,
             liked=track.id in result.liked_track_ids,
-            only_skipped=track.id in result.skipped_track_ids,
+            outside_library=track.id in result.outside_library_ids,
             preference=result.preference_map.get(track.id),
             tags=result.tag_map.get(track.id),
         )
@@ -377,7 +377,7 @@ async def _track_detail(track_id: UUID, ctx: ToolContext) -> JsonValue:
 
     detail = project_track(
         result.track,
-        only_skipped=result.only_skipped,
+        outside_library=result.outside_library,
         preference=result.preference,
         tags=result.tags,
     )
@@ -614,7 +614,7 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
             **project_track(
                 entry.track,
                 liked=entry.track.id in result.liked_track_ids,
-                only_skipped=entry.track.id in result.skipped_track_ids,
+                outside_library=entry.track.id in result.outside_library_ids,
                 preference=result.annotations.preferences.get(entry.track.id),
                 tags=result.annotations.tags.get(entry.track.id),
             ),

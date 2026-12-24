@@ -1899,10 +1899,10 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/LibraryScope",
-              "description": "The library's tracks (in), the only-skipped ones (skipped) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag.",
+              "description": "The library's tracks (in), the ones outside it (out) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag.",
               "default": "in"
             },
-            "description": "The library's tracks (in), the only-skipped ones (skipped) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag."
+            "description": "The library's tracks (in), the ones outside it (out) or both (all). A track is in the library with a counted play, a like, a playlist entry, a preference or a tag."
           },
           {
             "name": "sort",
@@ -6323,7 +6323,7 @@
           "connector_mappings"
         ],
         "title": "AlbumDetailSchema",
-        "description": "Full album detail: the summary plus its ordered tracks and editions.\n\nThe tracks are the library's, and ``track_count`` is how many. An album with\nnone of them lists its only-skipped tracks, each marked, and counts zero."
+        "description": "Full album detail: the summary plus its ordered tracks and editions.\n\nThe tracks are the library's, and ``track_count`` is how many. An album with\nnone of them lists its tracks outside the library, each marked, and counts zero."
       },
       "AlbumSortBy": {
         "type": "string",
@@ -8647,7 +8647,7 @@
         "type": "string",
         "enum": [
           "in",
-          "skipped",
+          "out",
           "all"
         ]
       },
@@ -8725,9 +8725,9 @@
             "type": "boolean",
             "title": "Is Liked"
           },
-          "only_skipped": {
+          "outside_library": {
             "type": "boolean",
-            "title": "Only Skipped"
+            "title": "Outside Library"
           },
           "preference": {
             "anyOf": [
@@ -8771,7 +8771,7 @@
           "artists",
           "connector_names",
           "is_liked",
-          "only_skipped"
+          "outside_library"
         ],
         "title": "LibraryTrackSchema",
         "description": "Track in library list views \u2014 lightweight with summary fields."
@@ -11711,9 +11711,9 @@
             "type": "array",
             "title": "Playlists"
           },
-          "only_skipped": {
+          "outside_library": {
             "type": "boolean",
-            "title": "Only Skipped"
+            "title": "Outside Library"
           },
           "preference": {
             "anyOf": [
@@ -11742,7 +11742,7 @@
           "like_status",
           "play_summary",
           "playlists",
-          "only_skipped"
+          "outside_library"
         ],
         "title": "TrackDetailSchema",
         "description": "Full track detail with assembled metadata from multiple repositories."

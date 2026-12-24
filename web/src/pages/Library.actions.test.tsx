@@ -22,7 +22,7 @@ import {
   waitFor,
   within,
 } from "#/test/test-utils";
-import { asksForSkipped } from "#/test/track-requests";
+import { asksOutsideLibrary } from "#/test/track-requests";
 
 import { Library } from "./Library";
 import { TrackDetail } from "./TrackDetail";
@@ -58,7 +58,7 @@ function installLibrary(...initial: LibraryTrackSchema[]) {
       const tag = query.get("tag");
       const data = [...tracks.values()].filter(
         (track) =>
-          track.only_skipped === asksForSkipped(request) &&
+          track.outside_library === asksOutsideLibrary(request) &&
           (!preference || track.preference === preference) &&
           (!tag || track.tags?.includes(tag)),
       );
@@ -232,7 +232,7 @@ describe("Library — preference in the row", () => {
         await answers[saves - 1].promise;
       }),
       http.get("*/api/v1/tracks", ({ request }) => {
-        if (!asksForSkipped(request)) reads += 1;
+        if (!asksOutsideLibrary(request)) reads += 1;
       }),
     );
     await openLibrary();
@@ -639,7 +639,7 @@ describe("Library — keeping your place", () => {
     let refreshes = 0;
     server.use(
       http.get("*/api/v1/tracks", ({ request }) => {
-        if (!asksForSkipped(request)) refreshes += 1;
+        if (!asksOutsideLibrary(request)) refreshes += 1;
         return HttpResponse.json(
           { error: { code: "INTERNAL_ERROR", message: "Down" } },
           { status: 500 },

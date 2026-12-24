@@ -70,9 +70,8 @@ class PlayFilters:
 NO_PLAY_FILTERS: Final = PlayFilters()
 
 
-# Which tracks a listing reads: the ones in the library, the ones that the user
-# has only ever skipped, or both.
-type LibraryScope = Literal["in", "skipped", "all"]
+# Which tracks a listing reads: the ones in the library, the ones outside it, or both.
+type LibraryScope = Literal["in", "out", "all"]
 
 DEFAULT_LIBRARY_SCOPE: Final[LibraryScope] = "in"
 
@@ -148,7 +147,7 @@ class TrackListingPage(TypedDict):
     total: int | None  # None when count was skipped (cursor-paginated pages)
     liked_track_ids: set[UUID]
     # The listed tracks that are not in the library.
-    skipped_track_ids: set[UUID]
+    outside_library_ids: set[UUID]
     # The last row's (sort value, id); None on the last page. The value's
     # concrete type follows the active sort column — str (title), int
     # (duration_ms, play_count), datetime (created_at, last_played_at), or None
@@ -240,13 +239,13 @@ class TrackRepositoryProtocol(Protocol):
         """
         ...
 
-    def find_skipped_ids(
+    def find_outside_library_ids(
         self, track_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[set[UUID]]:
         """Give the subset of the user's ``track_ids`` that is not in the library.
 
         A track is in the library when it has a counted play, a like, a playlist
-        entry, a preference or a tag. The user has only ever skipped the others.
+        entry, a preference or a tag.
         """
         ...
 
@@ -361,7 +360,7 @@ class TrackRepositoryProtocol(Protocol):
                 any listed tag. Ignored when ``tags`` is None.
             namespace: Filter to tracks carrying any tag whose namespace
                 matches (e.g. ``"mood"`` → any ``mood:*`` tag).
-            library: The library's tracks, the only-skipped ones, or both. A
+            library: The library's tracks, the ones outside it, or both. A
                 caller that must find a track wherever it is passes ``"all"``.
             sort_by: Sort field and direction.
             limit: Maximum tracks to return.
@@ -374,7 +373,7 @@ class TrackRepositoryProtocol(Protocol):
 
         Returns:
             TrackListingPage with tracks, total, liked_track_ids,
-            skipped_track_ids, and next_page_key.
+            outside_library_ids, and next_page_key.
         """
         ...
 

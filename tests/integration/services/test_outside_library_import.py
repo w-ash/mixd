@@ -1,4 +1,4 @@
-"""An import still finds a track that the user has only ever skipped.
+"""An import still finds a track that is not in the library.
 
 The library rule hides such a track from every list. A resolver that applied the
 rule would mint a second track, or fail on the ISRC that the hidden one holds,

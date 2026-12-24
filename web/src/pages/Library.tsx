@@ -33,6 +33,8 @@ import { pluralSuffix } from "#/lib/pluralize";
 
 const PAGE_SIZE = 50;
 
+const isOrAre = (count: number) => (count === 1 ? "is" : "are");
+
 export function Library() {
   const { limit, offset, cursor, total, controls, rememberNextCursor } =
     useKeysetPagination({ defaultLimit: PAGE_SIZE });
@@ -56,7 +58,7 @@ export function Library() {
     searchInput,
     tableSort,
     toQueryParams,
-    onlySkippedView,
+    outsideLibraryView,
   } = useLibraryFilters({ onMutate: resetLocalState });
 
   // Auto-open when filters become active — from a chip or the URL as much as
@@ -64,8 +66,9 @@ export function Library() {
   // Adjusted during render rather than in an effect, so the panel opens in the
   // same pass the count grows in, and an unrelated URL write (a search
   // keystroke, a sort) leaves a user's collapse alone.
-  // The skipped songs are a view that the header leads to, and the header says so.
-  const openerCount = activeCount - (filters.onlySkipped ? 1 : 0);
+  // The songs outside the library are a view that the header leads to, and the
+  // header says so.
+  const openerCount = activeCount - (filters.outsideLibrary ? 1 : 0);
   const [filterPanelOpen, setFilterPanelOpen] = useState(() => openerCount > 0);
   const [prevOpenerCount, setPrevOpenerCount] = useState(openerCount);
   if (openerCount !== prevOpenerCount) {
@@ -93,15 +96,18 @@ export function Library() {
   );
 
   // Only the count: what this search finds outside the library.
-  const { data: skippedData } = useListTracksApiV1TracksGet(
-    { ...onlySkippedView.query, sort: undefined, limit: 1 },
-    { query: { staleTime: 30_000, enabled: !filters.onlySkipped } },
+  const { data: outsideData } = useListTracksApiV1TracksGet(
+    { ...outsideLibraryView.query, sort: undefined, limit: 1 },
+    { query: { staleTime: 30_000, enabled: !filters.outsideLibrary } },
   );
-  const skippedTotal =
-    !filters.onlySkipped && skippedData?.status === 200
-      ? (skippedData.data.total ?? 0)
+  const outsideTotal =
+    !filters.outsideLibrary && outsideData?.status === 200
+      ? (outsideData.data.total ?? 0)
       : 0;
-  const onlySkippedLink = { to: onlySkippedView.to, onClick: resetLocalState };
+  const outsideLibraryLink = {
+    to: outsideLibraryView.to,
+    onClick: resetLocalState,
+  };
 
   const isLeavingPage = usePageInRange({ data, isFetching }, limit);
   const response = data?.status === 200 ? data.data : undefined;
@@ -132,19 +138,19 @@ export function Library() {
           <>
             {!total
               ? "Your complete track collection."
-              : filters.onlySkipped
-                ? `${formatCount(total)} track${pluralSuffix(total)} you have only skipped. A play, a like, a rating, a tag or a playlist brings one into your library.`
+              : filters.outsideLibrary
+                ? `${formatCount(total)} track${pluralSuffix(total)} not in your library. A play, a like, a rating, a tag or a playlist brings one in.`
                 : `${formatCount(total)} track${pluralSuffix(total)} across all services.`}
-            {skippedTotal > 0 && (
+            {outsideTotal > 0 && (
               <>
                 {" "}
                 <Link
-                  {...onlySkippedLink}
+                  {...outsideLibraryLink}
                   className="underline underline-offset-2 transition-colors hover:text-primary"
                 >
-                  {formatCount(skippedTotal)} only skipped
+                  {formatCount(outsideTotal)} more {isOrAre(outsideTotal)} not
+                  in your library.
                 </Link>
-                .
               </>
             )}
           </>
@@ -251,8 +257,8 @@ export function Library() {
             icon={<Music className="size-10" />}
             heading={hasFilters ? "No matching tracks" : "No tracks yet"}
             description={(() => {
-              if (skippedTotal > 0) {
-                return `You have only skipped ${formatCount(skippedTotal)} ${hasFilters ? "matching " : ""}track${pluralSuffix(skippedTotal)}.`;
+              if (outsideTotal > 0) {
+                return `${formatCount(outsideTotal)} ${hasFilters ? "matching " : ""}track${pluralSuffix(outsideTotal)} ${isOrAre(outsideTotal)} not in your library.`;
               }
               if (hasFilters) return "Try adjusting your search or filters.";
               const connectableLabels = connectors
@@ -265,9 +271,11 @@ export function Library() {
               return `Import your music from ${source} to see your library here.`;
             })()}
             action={
-              skippedTotal > 0 ? (
+              outsideTotal > 0 ? (
                 <Button size="sm" variant="outline" asChild>
-                  <Link {...onlySkippedLink}>Show only skipped</Link>
+                  <Link {...outsideLibraryLink}>
+                    Show tracks not in library
+                  </Link>
                 </Button>
               ) : !hasFilters ? (
                 <Button size="sm" asChild>

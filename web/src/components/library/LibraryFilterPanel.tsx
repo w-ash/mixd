@@ -20,7 +20,7 @@ import { useIsMobile } from "#/hooks/useIsMobile";
 import {
   ANY_PLAY_COUNT,
   type LibraryFilters,
-  ONLY_SKIPPED,
+  OUTSIDE_LIBRARY,
   type SetLibraryFilter,
   type SetLibraryFilters,
 } from "#/hooks/useLibraryFilters";
@@ -53,11 +53,11 @@ interface LibraryFilterPanelProps {
 
 /** The option of the play-count select that the filters are on. */
 function playCountValue({
-  onlySkipped,
+  outsideLibrary,
   neverPlayed,
   minPlays,
 }: LibraryFilters): string {
-  if (onlySkipped) return "skipped";
+  if (outsideLibrary) return "out";
   if (neverPlayed) return "never";
   if (minPlays === null) return "any";
   return PLAY_COUNT_PRESETS.includes(minPlays) ? String(minPlays) : "custom";
@@ -140,7 +140,7 @@ export function LibraryFilterPanel({
             value={playCount}
             onValueChange={(value) => {
               if (value === "any") setFilters(ANY_PLAY_COUNT);
-              else if (value === "skipped") setFilters(ONLY_SKIPPED);
+              else if (value === "out") setFilters(OUTSIDE_LIBRARY);
               else if (value === "never") {
                 setFilters({ ...ANY_PLAY_COUNT, neverPlayed: true });
               } else if (value !== "custom") {
@@ -154,7 +154,7 @@ export function LibraryFilterPanel({
             <SelectContent>
               <SelectItem value="any">Any play count</SelectItem>
               <SelectItem value="never">Never played</SelectItem>
-              <SelectItem value="skipped">Only skipped</SelectItem>
+              <SelectItem value="out">Not in library</SelectItem>
               {PLAY_COUNT_PRESETS.map((n) => (
                 <SelectItem key={n} value={String(n)}>
                   {n}+ plays
@@ -197,7 +197,7 @@ export function LibraryFilterPanel({
               setFilters({
                 playedWithin: preset?.playedWithin ?? null,
                 notPlayedWithin: preset?.notPlayedWithin ?? null,
-                onlySkipped: false,
+                outsideLibrary: false,
               });
             }}
           >

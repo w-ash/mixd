@@ -101,21 +101,21 @@ describe("CommandSearchList", () => {
     expect(screen.getByText("Spotify")).toBeInTheDocument();
   });
 
-  it("searches every track, and marks one that was only skipped", async () => {
+  it("searches every track, and marks one outside the library", async () => {
     const urls = installTracks([
       makeTrack({ id: "a", title: "Played" }),
-      makeTrack({ id: "b", title: "Skipped", only_skipped: true }),
+      makeTrack({ id: "b", title: "Outside", outside_library: true }),
     ]);
     const user = userEvent.setup();
     renderWithProviders(<CommandSearchList onSelect={() => {}} />);
 
     await user.type(input(), "para");
 
-    const row = await screen.findByRole("option", { name: /^Skipped/ });
-    expect(row).toHaveTextContent("Only skipped");
+    const row = await screen.findByRole("option", { name: /^Outside/ });
+    expect(row).toHaveTextContent("Not in your library");
     expect(
       screen.getByRole("option", { name: /^Played/ }),
-    ).not.toHaveTextContent("Only skipped");
+    ).not.toHaveTextContent("Not in your library");
     expect(new URL(urls.at(-1) ?? "").searchParams.get("library")).toBe("all");
   });
 

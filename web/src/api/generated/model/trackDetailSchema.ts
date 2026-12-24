@@ -28,7 +28,7 @@ export interface TrackDetailSchema {
   like_status: TrackDetailSchemaLikeStatus;
   play_summary: PlaySummarySchema;
   playlists: PlaylistBriefSchema[];
-  only_skipped: boolean;
+  outside_library: boolean;
   preference?: PreferenceState | null;
   tags?: string[];
 }

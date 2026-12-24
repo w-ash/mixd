@@ -78,12 +78,12 @@ export function ActiveFilterChips({
     );
   }
 
-  if (filters.onlySkipped) {
+  if (filters.outsideLibrary) {
     chips.push(
       <DismissibleChip
-        key="only-skipped"
-        label="Only skipped"
-        onRemove={() => setFilter("onlySkipped", null)}
+        key="outside-library"
+        label="Not in library"
+        onRemove={() => setFilter("outsideLibrary", null)}
       />,
     );
   }

@@ -76,15 +76,15 @@ async def test_each_track_carries_what_the_user_wrote_on_it(uow) -> None:
 
 
 @pytest.mark.parametrize(
-    ("in_library", "shown"), [(["Odessa"], ["Odessa"]), ([], ["Skipped"])]
+    ("in_library", "shown"), [(["Odessa"], ["Odessa"]), ([], ["Outside"])]
 )
-async def test_skipped_tracks_show_only_on_an_album_with_no_library_track(
+async def test_tracks_outside_the_library_show_only_on_an_album_with_no_library_track(
     uow, in_library, shown
 ) -> None:
-    skipped = make_track(title="Skipped")
+    outside = make_track(title="Outside")
     by_scope = {
         "in": [make_track(title=title) for title in in_library],
-        "skipped": [skipped],
+        "out": [outside],
     }
     uow.get_album_repository().get_album_tracks.side_effect = (
         lambda _album_id, *, user_id, library="in": [
@@ -95,7 +95,7 @@ async def test_skipped_tracks_show_only_on_an_album_with_no_library_track(
     result = await _detail(uow, make_album("Swim"))
 
     assert [entry.track.title for entry in result.tracks] == shown
-    assert result.skipped_track_ids == (set() if in_library else {skipped.id})
+    assert result.outside_library_ids == (set() if in_library else {outside.id})
 
 
 @pytest.mark.parametrize(
