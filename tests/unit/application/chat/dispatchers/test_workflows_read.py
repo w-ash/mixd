@@ -64,7 +64,7 @@ def _fake_raising_runner(exc: Exception):
 
 def _fake_preview_cls(result: PreviewWorkflowResult):
     class _FakePreview:
-        async def execute(self, workflow_def, sse_queue=None, user_id="default"):
+        async def execute(self, workflow_def, stream=None, user_id="default"):
             return result
 
     return _FakePreview
@@ -72,7 +72,7 @@ def _fake_preview_cls(result: PreviewWorkflowResult):
 
 def _fake_preview_raising(exc: Exception):
     class _FakePreview:
-        async def execute(self, workflow_def, sse_queue=None, user_id="default"):
+        async def execute(self, workflow_def, stream=None, user_id="default"):
             raise exc
 
     return _FakePreview

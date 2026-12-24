@@ -8,7 +8,6 @@ raising, and the workflow executors — which push outside ``run_sse_operation``
 — must inherit exactly that.
 """
 
-import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -17,8 +16,10 @@ import pytest
 import structlog
 
 from src.config.constants import WorkflowConstants
+from src.interface.api.services.operation_stream import OperationStream
 import src.interface.api.services.sse_operations as sse_ops
 import src.interface.api.services.workflow_execution as wf_exec
+from tests.fixtures.streams import StreamReader
 
 
 @asynccontextmanager
@@ -29,10 +30,6 @@ async def _null_track_run():
 def _rejected_payload(*_args: object, **_kwargs: object) -> object:
     """What ``build_terminal_event`` does with a field its schema forbids."""
     raise ValueError("not_a_field")
-
-
-def _drain(queue: asyncio.Queue[object]) -> list[object]:
-    return [queue.get_nowait() for _ in range(queue.qsize())]
 
 
 @pytest.fixture
@@ -50,12 +47,11 @@ def grace_calls(monkeypatch) -> list[float | None]:
 
 
 class TestPushTerminalBestEffort:
-    async def test_valid_frame_reaches_the_queue(self):
-        queue: asyncio.Queue[object] = asyncio.Queue()
+    async def test_valid_frame_reaches_the_stream(self):
+        stream = OperationStream()
 
-        await sse_ops.push_terminal_best_effort(
-            queue,
-            "evt_final",
+        sse_ops.push_terminal_best_effort(
+            stream,
             WorkflowConstants.SSE_EVENT_COMPLETE,
             "op-1",
             "completed",
@@ -63,7 +59,7 @@ class TestPushTerminalBestEffort:
             counts={"imported": 3},
         )
 
-        frame = _drain(queue)
+        frame = await StreamReader(stream).drain()
         assert len(frame) == 1
         assert frame[0]["event"] == "complete"
         assert frame[0]["data"]["counts"] == {"imported": 3}
@@ -77,15 +73,13 @@ class TestPushTerminalBestEffort:
         ]
 
     async def test_rejected_payload_is_logged_not_raised(self, monkeypatch):
-        queue: asyncio.Queue[object] = asyncio.Queue()
+        stream = OperationStream()
         monkeypatch.setattr(sse_ops, "build_terminal_event", _rejected_payload)
 
         with structlog.testing.capture_logs() as logs:
-            await sse_ops.push_terminal_best_effort(
-                queue, "evt_final", "complete", "op-1", "completed"
-            )
+            sse_ops.push_terminal_best_effort(stream, "complete", "op-1", "completed")
 
-        assert _drain(queue) == []
+        assert await StreamReader(stream).drain() == []
         assert any(
             entry["log_level"] == "error"
             and entry["event"] == "Failed to push terminal SSE event"
@@ -95,13 +89,12 @@ class TestPushTerminalBestEffort:
 
     async def test_log_context_names_the_stream_at_fault(self, monkeypatch):
         """A push onto someone else's stream needs more than its own id."""
-        queue: asyncio.Queue[object] = asyncio.Queue()
+        stream = OperationStream()
         monkeypatch.setattr(sse_ops, "build_terminal_event", _rejected_payload)
 
         with structlog.testing.capture_logs() as logs:
-            await sse_ops.push_terminal_best_effort(
-                queue,
-                "evt_7",
+            sse_ops.push_terminal_best_effort(
+                stream,
                 "sub_operation_completed",
                 "op-child",
                 "completed",
@@ -133,14 +126,14 @@ class TestWorkflowTerminalPushIsBestEffort:
                 )
             ),
         )
-        queue: asyncio.Queue[object] = asyncio.Queue()
+        stream = OperationStream()
 
         with structlog.testing.capture_logs() as logs:
             await wf_exec.execute_workflow_background(
-                "op-run", MagicMock(), uuid4(), queue, "user"
+                "op-run", MagicMock(), uuid4(), stream, "user"
             )
 
-        assert _drain(queue) == []
+        assert await StreamReader(stream).drain() == []
         assert grace_calls == [None]
         assert any(
             entry["event"] == "Failed to push terminal SSE event" for entry in logs
@@ -166,7 +159,7 @@ class TestWorkflowTerminalPushIsBestEffort:
 
         with structlog.testing.capture_logs() as logs:
             await wf_exec.execute_preview_background(
-                "op-preview", MagicMock(), asyncio.Queue(), "user"
+                "op-preview", MagicMock(), OperationStream(), "user"
             )
 
         assert grace_calls == [None]

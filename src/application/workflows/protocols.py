@@ -11,7 +11,7 @@ and enable comprehensive testing through dependency injection. They aggregate
 into WorkflowContext, which provides unified access to all workflow dependencies.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import NotRequired, Protocol, TypedDict, Unpack
 from uuid import UUID
@@ -206,6 +206,12 @@ class RunStatusKwargs(TypedDict, total=False):
     output_track_count: int | None
     output_tracks: list[dict[str, object]] | None
     error_message: str
+
+
+class EventStream(Protocol):
+    """Where a run publishes its live events. The interface layer owns the impl."""
+
+    def publish(self, event: str, data: Mapping[str, object]) -> None: ...
 
 
 class RunStatusUpdater(Protocol):

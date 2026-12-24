@@ -5,7 +5,6 @@ task would blow the 15s shutdown drain) and re-raise so the task ends
 cancelled — mirroring ``run_sse_operation``.
 """
 
-import asyncio
 from asyncio import CancelledError
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
@@ -13,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.interface.api.services.operation_stream import OperationStream
 import src.interface.api.services.sse_operations as sse_ops
 import src.interface.api.services.workflow_execution as wf_exec
 
@@ -47,7 +47,7 @@ class TestCancellationSkipsGraceAndReraises:
 
         with pytest.raises(CancelledError):
             await wf_exec.execute_workflow_background(
-                "op-run", MagicMock(), uuid4(), asyncio.Queue(), "user"
+                "op-run", MagicMock(), uuid4(), OperationStream(), "user"
             )
 
         assert grace_calls == [0.0]
@@ -61,7 +61,7 @@ class TestCancellationSkipsGraceAndReraises:
 
         with pytest.raises(CancelledError):
             await wf_exec.execute_preview_background(
-                "op-preview", MagicMock(), asyncio.Queue(), "user"
+                "op-preview", MagicMock(), OperationStream(), "user"
             )
 
         assert grace_calls == [0.0]
@@ -83,7 +83,7 @@ class TestCancellationSkipsGraceAndReraises:
         )
 
         await wf_exec.execute_preview_background(
-            "op-clean", MagicMock(), asyncio.Queue(), "user"
+            "op-clean", MagicMock(), OperationStream(), "user"
         )
 
         assert grace_calls == [None]

@@ -27,6 +27,7 @@ class ListOperationRunsCommand:
     encoded_cursor: str | None = None
     operation_types: Sequence[str] | None = None
     status: OperationStatus | None = None
+    operation_id: str | None = None
 
 
 @define(frozen=True, slots=True)
@@ -79,6 +80,7 @@ class ListOperationRunsUseCase:
                     after_id=after_id,
                     operation_types=types,
                     status=command.status,
+                    operation_id=command.operation_id,
                 )
                 entries += [ActivityEntry(run) for run in runs]
                 has_more |= runs_key is not None
@@ -92,6 +94,7 @@ class ListOperationRunsUseCase:
                     after_started_at=after_started_at,
                     after_id=after_id,
                     status=command.status,
+                    operation_id=command.operation_id,
                 )
                 entries += workflow_entries
                 has_more |= workflows_key is not None

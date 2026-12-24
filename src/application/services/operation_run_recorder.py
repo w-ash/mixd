@@ -37,7 +37,7 @@ async def start_run(
 
     Returns the new ``run_id`` so the route can pass it to
     :func:`run_sse_operation` for terminal finalization. ``operation_id`` is the
-    SSE queue key (set by the seam so snapshot / active-operations endpoints can
+    SSE stream key (set by the seam so snapshot / active-operations endpoints can
     resolve the row). ``triggered_by_schedule_id`` is set by the scheduler so a
     scheduled sync's audit row traces back to its schedule (None for
     user-initiated operations). ``request_params`` records how to re-invoke the

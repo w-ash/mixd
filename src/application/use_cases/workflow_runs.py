@@ -20,6 +20,7 @@ from attrs import define
 
 from src.application.utilities.timing import ExecutionTimer
 from src.application.workflows.protocols import (
+    EventStream,
     HeartbeatBumper,
     NodeStatusUpdater,
     RunStatusUpdater,
@@ -428,7 +429,7 @@ class ExecuteWorkflowRunUseCase:
         self,
         workflow_def: WorkflowDef,
         run_id: UUID,
-        sse_queue: asyncio.Queue[object] | None = None,
+        stream: EventStream | None = None,
         user_id: str = BusinessLimits.DEFAULT_USER_ID,
     ) -> ExecuteWorkflowRunResult:
         from src.application.workflows.engine.executor import WorkflowCancelledError
@@ -445,7 +446,7 @@ class ExecuteWorkflowRunUseCase:
                     return await self._run_to_completion(
                         workflow_def,
                         run_id,
-                        sse_queue,
+                        stream,
                         user_id,
                         timer,
                     )
@@ -536,7 +537,7 @@ class ExecuteWorkflowRunUseCase:
         self,
         workflow_def: WorkflowDef,
         run_id: UUID,
-        sse_queue: asyncio.Queue[object] | None,
+        stream: EventStream | None,
         user_id: str,
         timer: ExecutionTimer,
     ) -> ExecuteWorkflowRunResult:
@@ -572,7 +573,7 @@ class ExecuteWorkflowRunUseCase:
         observer = RunHistoryObserver(
             run_id=run_id,
             update_node_status=self.update_node_status,
-            sse_queue=sse_queue,
+            stream=stream,
         )
         logger.info("Calling run_workflow", run_id=str(run_id))
         result = await run_workflow(

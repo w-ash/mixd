@@ -12,13 +12,12 @@ survive.
 Results are delivered via SSE, ending with a ``preview_complete`` event.
 """
 
-import asyncio
-
 from attrs import define, field
 
 from src.application.use_cases.workflow_runs import serialize_output_tracks
 from src.application.utilities.timing import ExecutionTimer
 from src.application.workflows.engine.observers import NodePreviewSummary
+from src.application.workflows.protocols import EventStream
 from src.config.constants import BusinessLimits, WorkflowConstants
 from src.config.logging import get_logger, logging_context
 from src.domain.entities.workflow import WorkflowDef
@@ -48,7 +47,7 @@ class PreviewWorkflowUseCase:
     async def execute(
         self,
         workflow_def: WorkflowDef,
-        sse_queue: asyncio.Queue[object] | None = None,
+        stream: EventStream | None = None,
         user_id: str = BusinessLimits.DEFAULT_USER_ID,
     ) -> PreviewWorkflowResult:
         from src.application.workflows.definition.validation import (
@@ -69,7 +68,7 @@ class PreviewWorkflowUseCase:
             mode="preview",
         ):
             try:
-                return await self._run_preview(workflow_def, sse_queue, user_id, timer)
+                return await self._run_preview(workflow_def, stream, user_id, timer)
 
             except Exception:
                 logger.error("Preview execution failed", exc_info=True)
@@ -78,7 +77,7 @@ class PreviewWorkflowUseCase:
     async def _run_preview(
         self,
         workflow_def: WorkflowDef,
-        sse_queue: asyncio.Queue[object] | None,
+        stream: EventStream | None,
         user_id: str,
         timer: ExecutionTimer,
     ) -> PreviewWorkflowResult:
@@ -92,7 +91,7 @@ class PreviewWorkflowUseCase:
         from src.application.workflows.engine.observers import PreviewNodeObserver
 
         progress_broker = get_progress_broker()
-        observer = PreviewNodeObserver(sse_queue=sse_queue)
+        observer = PreviewNodeObserver(stream=stream)
 
         result = await run_workflow(
             workflow_def,

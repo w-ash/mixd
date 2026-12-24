@@ -5161,7 +5161,7 @@
           "operations"
         ],
         "summary": "Stream Operation Progress",
-        "description": "Stream real-time progress for an operation via Server-Sent Events.\n\nUses FastAPI's built-in EventSourceResponse encoding which provides:\n- Automatic 15s keep-alive pings (prevents proxy timeouts)\n- Cache-Control: no-cache and X-Accel-Buffering: no headers\n- Proper SSE wire-format encoding including multi-line data handling",
+        "description": "Stream real-time progress for an operation via Server-Sent Events.\n\nEach viewer reads the whole stream from its own place: the start, or the\nframe after ``Last-Event-ID``.\n\nUses FastAPI's built-in EventSourceResponse encoding which provides:\n- Automatic 15s keep-alive pings (prevents proxy timeouts)\n- Cache-Control: no-cache and X-Accel-Buffering: no headers\n- Proper SSE wire-format encoding including multi-line data handling",
         "operationId": "stream_operation_progress_api_v1_operations__operation_id__progress_get",
         "parameters": [
           {
@@ -5245,7 +5245,7 @@
           "operation-runs"
         ],
         "summary": "List Operation Runs",
-        "description": "List the user's long-running processes newest-first, keyset-paginated.\n\nWorkflow runs are in the same list, with ``workflow`` set. ``type`` narrows\nit to one group of operation types; without it every process is listed.\n``status=running`` powers operation-awareness: the in-flight rows the\nfrontend re-attaches to (each carries its ``operation_id`` SSE handle).",
+        "description": "List the user's long-running processes newest-first, keyset-paginated.\n\nWorkflow runs are in the same list, with ``workflow`` set. ``type`` narrows\nit to one group of operation types; without it every process is listed.\n``status=running`` powers operation-awareness: the in-flight rows the\nfrontend re-attaches to (each carries its ``operation_id`` SSE handle).\n``operation_id`` finds the one run of a stream that was lost, at any age.",
         "operationId": "list_operation_runs_api_v1_operation_runs_get",
         "parameters": [
           {
@@ -5313,6 +5313,22 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "name": "operation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Id"
             }
           }
         ],

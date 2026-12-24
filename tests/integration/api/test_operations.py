@@ -12,7 +12,6 @@ import pytest
 import src.application.workflows.engine.executor as _executor_mod
 import src.interface.api.services.progress as _progress_mod
 from src.interface.api.services.progress import (
-    SSE_SENTINEL,
     SSEOperationRegistry,
     get_operation_registry,
 )
@@ -56,23 +55,21 @@ class TestStreamOperationProgress:
 
     async def test_streams_progress_events(self, client: httpx2.AsyncClient):
         registry = get_operation_registry()
-        queue = await registry.register("op-stream")
+        stream = await registry.register("op-stream")
 
-        # Pre-populate queue with events the SSE generator will consume
-        await queue.put({
-            "id": "evt_1",
-            "event": "started",
-            "data": {
+        # Publish the events before the viewer connects
+        stream.publish(
+            "started",
+            {
                 "operation_id": "op-stream",
                 "description": "Testing",
                 "total": 10,
                 "status": "in_progress",
             },
-        })
-        await queue.put({
-            "id": "evt_2",
-            "event": "progress",
-            "data": {
+        )
+        stream.publish(
+            "progress",
+            {
                 "operation_id": "op-stream",
                 "current": 5,
                 "total": 10,
@@ -80,8 +77,8 @@ class TestStreamOperationProgress:
                 "status": "in_progress",
                 "completion_percentage": 50.0,
             },
-        })
-        await queue.put(SSE_SENTINEL)
+        )
+        stream.close()
 
         # `client.sse()` decodes the wire format for us, so these assert on
         # parsed events rather than on substrings of the raw body.
@@ -100,10 +97,10 @@ class TestStreamOperationProgress:
         """A shutdown signal ends the stream through the real endpoint wiring.
 
         The deadlock this guards: uvicorn drains in-flight requests before
-        running lifespan shutdown, and the lifespan is what pushes SSE_SENTINEL.
-        A stream that waits only for the sentinel keeps the drain waiting on a
-        queue nobody will fill. The queue here stays empty on purpose — nothing
-        but the shutdown flag can end this stream.
+        running lifespan shutdown, and the lifespan is what ends the runs. A
+        connection that waits only for its stream to end keeps the drain waiting
+        on a stream nobody will end. The stream here stays empty on purpose —
+        nothing but the shutdown flag can end this connection.
 
         Scope note: this covers the wiring (route → generator → flag) with the
         flag already set. The *interleaving* — events delivered, then the flag
@@ -120,5 +117,5 @@ class TestStreamOperationProgress:
             events = [event async for event in source]
 
         # Checked at the top of the loop, so the stream ends before it ever
-        # parks on the queue — no keepalive, and no waiting out the interval.
+        # parks on the stream — no keepalive, and no waiting out the interval.
         assert events == []

@@ -27,11 +27,9 @@ from src.interface.api.services.background import (
     launch_background as real_launch_background,
 )
 from src.interface.api.services.import_queue import IMPORT_QUEUE_TMPDIR_PREFIX
-from src.interface.api.services.progress import (
-    SSE_SENTINEL,
-    get_operation_registry,
-)
+from src.interface.api.services.progress import get_operation_registry
 from src.interface.api.services.sse_operations import release_operation_slot
+from tests.fixtures.streams import StreamReader, broker_wired_to_streams
 from tests.fixtures.tenants import TEST_USER_ID
 
 
@@ -53,18 +51,11 @@ async def _sse_subscriber_wired():
 
     ``ASGITransport`` never runs the app lifespan, so the wiring that app
     startup does is absent here — without it a stream only ever receives the
-    events pushed to its queue directly, and every broker-routed event (the
+    events published on it directly, and every broker-routed event (the
     whole ``started``/``sub_*`` vocabulary) is silently missing.
     """
-    from src.application.services.progress_broker import get_progress_broker
-    from src.interface.api.services.progress import SSEProgressSubscriber
-
-    broker = get_progress_broker()
-    sub_id = await broker.subscribe(SSEProgressSubscriber(get_operation_registry()))
-    try:
+    async with broker_wired_to_streams():
         yield
-    finally:
-        await broker.unsubscribe(sub_id)
 
 
 @pytest.fixture
@@ -713,18 +704,13 @@ class TestSpotifyHistoryQueueDrain:
 
         # Attach the way a client does: to the id the POST returned, before any
         # file has started, and never again.
-        stream = await get_operation_registry().get_queue(drain_operation_id)
+        stream = await get_operation_registry().get_stream(drain_operation_id)
         assert stream is not None
 
         data = await _poll_queue_until_drained(client)
         await _settle_background_tasks()
 
-        events = []
-        while not stream.empty():
-            event = stream.get_nowait()
-            if event is SSE_SENTINEL:
-                break
-            events.append(event)
+        events = await StreamReader(stream).drain()
 
         kinds = [e["event"] for e in events]
         assert kinds[0] == "started"
@@ -867,27 +853,26 @@ class TestCheckpointEndpoints:
 class TestSSEProgressStreaming:
     """Tests that the SSE progress endpoint delivers properly encoded events.
 
-    These tests pre-load events onto the SSE queue before connecting,
-    so the generator yields them immediately and terminates on the sentinel.
+    These tests publish events and close the stream before connecting, so the
+    generator yields them immediately and ends.
     """
 
     async def test_sse_stream_delivers_progress_event(self, client: httpx2.AsyncClient):
         """A single progress event is delivered in SSE wire format, data as JSON."""
         registry = get_operation_registry()
         operation_id = "test-sse-progress"
-        queue = await registry.register(operation_id)
+        stream = await registry.register(operation_id)
 
-        await queue.put({
-            "id": "evt_1",
-            "event": "progress",
-            "data": {
+        stream.publish(
+            "progress",
+            {
                 "current": 5,
                 "total": 10,
                 "message": "Working...",
                 "items_per_second": None,
             },
-        })
-        await queue.put(SSE_SENTINEL)
+        )
+        stream.close()
 
         try:
             response = await client.get(f"/api/v1/operations/{operation_id}/progress")
@@ -916,25 +901,13 @@ class TestSSEProgressStreaming:
         """Last-Event-ID causes events with lower sequence numbers to be skipped."""
         registry = get_operation_registry()
         operation_id = "test-sse-reconnect"
-        queue = await registry.register(operation_id)
+        stream = await registry.register(operation_id)
 
         # Simulate events where client already saw evt_1 and evt_2
-        await queue.put({
-            "id": "evt_1",
-            "event": "progress",
-            "data": {"current": 1, "total": 5, "message": "Old event 1"},
-        })
-        await queue.put({
-            "id": "evt_2",
-            "event": "progress",
-            "data": {"current": 2, "total": 5, "message": "Old event 2"},
-        })
-        await queue.put({
-            "id": "evt_3",
-            "event": "progress",
-            "data": {"current": 3, "total": 5, "message": "New event"},
-        })
-        await queue.put(SSE_SENTINEL)
+        stream.publish("progress", {"current": 1, "total": 5, "message": "Old event 1"})
+        stream.publish("progress", {"current": 2, "total": 5, "message": "Old event 2"})
+        stream.publish("progress", {"current": 3, "total": 5, "message": "New event"})
+        stream.close()
 
         try:
             response = await client.get(

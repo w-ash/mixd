@@ -108,6 +108,7 @@ export const getListOperationRunsApiV1OperationRunsGetUrl = (params?: ListOperat
  * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * ``operation_id`` finds the one run of a stream that was lost, at any age.
  * @summary List Operation Runs
  */
 export const listOperationRunsApiV1OperationRunsGet = async (params?: ListOperationRunsApiV1OperationRunsGetParams, options?: Parameters<typeof customFetch>[1]): Promise<listOperationRunsApiV1OperationRunsGetResponse> => {
@@ -162,6 +163,7 @@ export type ListOperationRunsApiV1OperationRunsGetQueryError = HTTPValidationErr
  * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * ``operation_id`` finds the one run of a stream that was lost, at any age.
  * @summary List Operation Runs
  */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
@@ -181,6 +183,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * ``operation_id`` finds the one run of a stream that was lost, at any age.
  * @summary List Operation Runs
  */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
@@ -200,6 +203,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * ``operation_id`` finds the one run of a stream that was lost, at any age.
  * @summary List Operation Runs
  */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(
@@ -213,6 +217,7 @@ export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<Return
  * it to one group of operation types; without it every process is listed.
  * ``status=running`` powers operation-awareness: the in-flight rows the
  * frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+ * ``operation_id`` finds the one run of a stream that was lost, at any age.
  * @summary List Operation Runs
  */
 export function useListOperationRunsApiV1OperationRunsGet<TData = Awaited<ReturnType<typeof listOperationRunsApiV1OperationRunsGet>>, TError = HTTPValidationError>(

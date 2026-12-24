@@ -57,7 +57,9 @@ async def _seed_run(
     return await execute_use_case(_do, user_id=user_id)
 
 
-async def _seed_workflow_run(name: str) -> tuple[UUID, UUID]:
+async def _seed_workflow_run(
+    name: str, operation_id: str | None = None
+) -> tuple[UUID, UUID]:
     """Persist a workflow with one run in progress; return both ids."""
     definition = WorkflowDef(
         id="wf", name=name, tasks=[WorkflowTaskDef(id="s", type="source.liked_tracks")]
@@ -73,6 +75,7 @@ async def _seed_workflow_run(name: str) -> tuple[UUID, UUID]:
                     workflow_id=workflow.id,
                     status="running",
                     definition_snapshot=definition,
+                    operation_id=operation_id,
                 )
             )
             await uow.commit()
@@ -165,6 +168,27 @@ class TestListOperationRuns:
                     },
                 )
             ]
+
+    async def test_operation_id_finds_a_run_that_newer_runs_pushed_off_the_page(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        """A run of days is not among the newest, and its card still needs it."""
+        _, workflow_run_id = await _seed_workflow_run("Mix", operation_id="op-mix")
+        enrichment = await _seed_run(
+            started_at=datetime.now(UTC) - timedelta(days=2),
+            status="running",
+            operation_id="op-long",
+        )
+        for _ in range(3):
+            await _seed_run()
+
+        async def found(operation_id: str) -> list[str]:
+            url = f"/api/v1/operation-runs?limit=2&operation_id={operation_id}"
+            return [row["id"] for row in (await client.get(url)).json()["data"]]
+
+        assert await found("op-long") == [str(enrichment.id)]
+        assert await found("op-mix") == [str(workflow_run_id)]
+        assert await found("op-unknown") == []
 
     async def test_pagination_returns_next_cursor(
         self, client: httpx2.AsyncClient

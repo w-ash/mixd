@@ -122,6 +122,7 @@ class WorkflowRunRepositoryProtocol(Protocol):
         after_started_at: datetime | None = None,
         after_id: UUID | None = None,
         status: OperationStatus | None = None,
+        operation_id: str | None = None,
     ) -> Awaitable[tuple[list[ActivityEntry], tuple[object, UUID] | None]]:
         """List the user's runs newest-first as activity, keyset-paginated.
 

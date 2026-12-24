@@ -181,7 +181,7 @@ async def _dispatch_workflow(
     if workflow_id is None:  # defensive — target_type guarantees this is set
         raise ValueError("workflow schedule has no workflow_id")
 
-    # Allocate a bare operation_id handle (no in-memory SSE queue — that lives in
+    # Allocate a bare operation_id handle (no in-memory SSE stream — that lives in
     # the web process and would never be consumed here). Persisting it lets the
     # web UI reconnect to a scheduled run via the snapshot endpoint, which reads
     # run + node state purely from the DB. Live SSE is unavailable for scheduled

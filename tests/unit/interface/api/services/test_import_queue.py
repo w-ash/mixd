@@ -420,7 +420,7 @@ class TestDrainAsOneOperation:
                 user_id="u1", tmpdir=tmp_path, entries=_entries(tmp_path, 2)
             )
             registry = sse_operations.get_operation_registry()
-            assert await registry.get_queue(queue.operation_id) is not None
+            assert await registry.get_stream(queue.operation_id) is not None
 
             await _yield_loop()
             launcher.terminals[0]("complete", None)
@@ -690,7 +690,7 @@ class TestRefusedStartLeavesNothingBehind:
         # The registry has no sweeper: an operation registered before a refused
         # claim would sit there, unreadable and unclosed, for the process's life.
         registry = sse_operations.get_operation_registry()
-        before = set(registry._queues)
+        before = set(registry._streams)
         for taken in range(sse_operations.SSEConstants.MAX_CONCURRENT_OPERATIONS):
             sse_operations._active_operations.add(f"other-{taken}")
 
@@ -699,7 +699,7 @@ class TestRefusedStartLeavesNothingBehind:
                 user_id="u1", tmpdir=tmp_path, entries=_entries(tmp_path, 1)
             )
 
-        assert set(registry._queues) == before
+        assert set(registry._streams) == before
 
     async def test_the_active_check_and_the_claim_are_one_atomic_step(self, tmp_path):
         # Two POSTs land in the same loop turn — the caller has already awaited

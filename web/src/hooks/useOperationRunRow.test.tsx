@@ -29,11 +29,20 @@ function row(
   };
 }
 
+/** The list endpoint over `rows`, newest first, with its page and its filter. */
 function mockRuns(rows: OperationRunSummarySchema[], onRequest?: () => void) {
   server.use(
-    http.get("*/api/v1/operation-runs", () => {
+    http.get("*/api/v1/operation-runs", ({ request }) => {
       onRequest?.();
-      return HttpResponse.json({ data: rows, limit: 20, next_cursor: null });
+      const operationId = new URL(request.url).searchParams.get("operation_id");
+      const matches = operationId
+        ? rows.filter((run) => run.operation_id === operationId)
+        : rows;
+      return HttpResponse.json({
+        data: matches.slice(0, 20),
+        limit: 20,
+        next_cursor: null,
+      });
     }),
   );
 }
@@ -46,8 +55,11 @@ function wrapper() {
 }
 
 describe("useOperationRunRow", () => {
-  it("selects the row matching the operation id", async () => {
-    mockRuns([row({ id: "run-9", operation_id: "op-9" }), row()]);
+  it("finds a run that is not among the newest 20", async () => {
+    const newer = Array.from({ length: 30 }, (_, i) =>
+      row({ id: `newer-${i}`, operation_id: `newer-op-${i}` }),
+    );
+    mockRuns([...newer, row()]);
 
     const { result } = renderHook(
       () => useOperationRunRow("op-1", { enabled: true }),
@@ -70,7 +82,7 @@ describe("useOperationRunRow", () => {
     expect(result.current.data).toBeNull();
   });
 
-  it("shares one request between callers watching different operations", async () => {
+  it("makes one request for each run, however many cards watch it", async () => {
     let requests = 0;
     mockRuns([row(), row({ id: "run-2", operation_id: "op-2" })], () => {
       requests += 1;
@@ -80,6 +92,7 @@ describe("useOperationRunRow", () => {
     const { result } = renderHook(
       () => ({
         first: useOperationRunRow("op-1", { enabled: true }),
+        firstAgain: useOperationRunRow("op-1", { enabled: true }),
         second: useOperationRunRow("op-2", { enabled: true }),
       }),
       { wrapper: Wrapper },
@@ -87,9 +100,10 @@ describe("useOperationRunRow", () => {
 
     await waitFor(() => {
       expect(result.current.first.data?.id).toBe("run-1");
+      expect(result.current.firstAgain.data?.id).toBe("run-1");
       expect(result.current.second.data?.id).toBe("run-2");
     });
-    expect(requests).toBe(1);
+    expect(requests).toBe(2);
   });
 
   it("fetches nothing while disabled", async () => {

@@ -477,17 +477,15 @@ async def _push_drain_terminal(queue: ImportQueue, status: OperationStatus) -> N
     than leaving the export open from the ``finally`` that still owes the drain
     its coordinator completion and SSE teardown.
     """
-    registry = get_operation_registry()
-    sse_queue = await registry.get_queue(queue.operation_id)
-    if sse_queue is None:
+    stream = await get_operation_registry().get_stream(queue.operation_id)
+    if stream is None:
         return
     tally: dict[str, int] = {"files": len(queue.entries)}
     for entry in queue.entries:
         key = f"files_{entry.status}"
         tally[key] = tally.get(key, 0) + 1
-    await push_terminal_best_effort(
-        sse_queue,
-        "evt_final",
+    push_terminal_best_effort(
+        stream,
         WorkflowConstants.SSE_EVENT_ERROR
         if status == "error"
         else WorkflowConstants.SSE_EVENT_COMPLETE,

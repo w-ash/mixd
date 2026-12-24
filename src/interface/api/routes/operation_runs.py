@@ -58,6 +58,7 @@ async def list_operation_runs(
     cursor: str | None = Query(None),
     group: Annotated[OperationGroup | None, Query(alias="type")] = None,
     status: Annotated[OperationStatus | None, Query()] = None,
+    operation_id: Annotated[str | None, Query()] = None,
 ) -> OperationRunListResponse:
     """List the user's long-running processes newest-first, keyset-paginated.
 
@@ -65,6 +66,7 @@ async def list_operation_runs(
     it to one group of operation types; without it every process is listed.
     ``status=running`` powers operation-awareness: the in-flight rows the
     frontend re-attaches to (each carries its ``operation_id`` SSE handle).
+    ``operation_id`` finds the one run of a stream that was lost, at any age.
     """
     command = ListOperationRunsCommand(
         user_id=user_id,
@@ -72,6 +74,7 @@ async def list_operation_runs(
         encoded_cursor=cursor,
         operation_types=OPERATION_GROUPS[group] if group else None,
         status=status,
+        operation_id=operation_id,
     )
     result = await execute_use_case(
         lambda uow: ListOperationRunsUseCase().execute(command, uow),

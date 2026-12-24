@@ -97,7 +97,7 @@ class SSEConstants:
     """Server-Sent Events operational constants."""
 
     GRACE_PERIOD_SECONDS: Final = 30  # cleanup delay after operation completes
-    MAX_CONCURRENT_OPERATIONS: Final = 3  # each holds a task, SSE queue, and DB session
+    MAX_CONCURRENT_OPERATIONS: Final = 3  # each holds a task, a stream, a DB session
 
 
 class WorkflowConstants:
@@ -187,11 +187,6 @@ class WorkflowConstants:
     SSE_EVENT_COMPLETE: Final = "complete"
     SSE_EVENT_ERROR: Final = "error"
     SSE_EVENT_PREVIEW_COMPLETE: Final = "preview_complete"
-
-    # SSE event id for the route-emitted run_accepted signal. Deliberately
-    # not numeric so the Last-Event-ID resume regex (^evt_\d+$) skips it on
-    # reconnect — it's a one-shot event, not part of the durable replay.
-    SSE_EVENT_ID_RUN_ACCEPTED: Final = "evt_accept"
 
 
 class SchedulerConstants:

@@ -1,6 +1,6 @@
 """Import trigger and checkpoint status endpoints.
 
-Each import endpoint pre-generates an operation_id, registers an SSE queue,
+Each import endpoint pre-generates an operation_id, registers an SSE stream,
 launches the import as a background task, and immediately returns the
 operation_id so the client can subscribe to progress via SSE.
 """

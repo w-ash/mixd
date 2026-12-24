@@ -7,7 +7,7 @@ snapshot endpoints for querying operation state.
 import asyncio
 from collections.abc import AsyncGenerator
 import contextlib
-from typing import Annotated, Final, cast
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -24,10 +24,8 @@ from src.domain.exceptions import NotFoundError
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.operations import OperationSnapshotResponse
 from src.interface.api.schemas.workflows import WorkflowRunNodeSchema
-from src.interface.api.services.progress import (
-    SSE_SENTINEL,
-    get_operation_registry,
-)
+from src.interface.api.services.operation_stream import OperationStream
+from src.interface.api.services.progress import get_operation_registry
 
 logger = get_logger(__name__).bind(service="operations_api")
 
@@ -39,42 +37,43 @@ router = APIRouter(prefix="/operations", tags=["operations"])
 _SSE_KEEPALIVE_INTERVAL_SECONDS: Final = 15
 
 
-async def _require_queue(operation_id: str) -> str:
-    """Dependency: validate the operation exists before streaming.
+async def _require_stream(operation_id: str) -> OperationStream:
+    """Dependency: resolve the operation's stream before streaming.
 
     Runs before the generator starts, so a missing operation returns
     a proper 404 JSON error instead of opening an empty SSE stream.
     """
-    registry = get_operation_registry()
-    queue = await registry.get_queue(operation_id)
-    if queue is None:
+    stream = await get_operation_registry().get_stream(operation_id)
+    if stream is None:
         raise NotFoundError(f"Operation {operation_id} not found")
-    return operation_id
+    return stream
+
+
+def _last_seq_received(request: Request) -> int:
+    """The number in ``Last-Event-ID``, or 0 for a viewer that has nothing yet."""
+    last_event_id = request.headers.get("Last-Event-ID", "")
+    with contextlib.suppress(ValueError):
+        return int(last_event_id.removeprefix("evt_"))
+    return 0
 
 
 @router.get("/{operation_id}/progress", response_class=EventSourceResponse)
 async def stream_operation_progress(
-    operation_id: Annotated[str, Depends(_require_queue)],
+    operation_id: str,
+    stream: Annotated[OperationStream, Depends(_require_stream)],
     request: Request,
 ) -> AsyncGenerator[ServerSentEvent]:
     """Stream real-time progress for an operation via Server-Sent Events.
+
+    Each viewer reads the whole stream from its own place: the start, or the
+    frame after ``Last-Event-ID``.
 
     Uses FastAPI's built-in EventSourceResponse encoding which provides:
     - Automatic 15s keep-alive pings (prevents proxy timeouts)
     - Cache-Control: no-cache and X-Accel-Buffering: no headers
     - Proper SSE wire-format encoding including multi-line data handling
     """
-    registry = get_operation_registry()
-    queue = await registry.get_queue(operation_id)
-    if queue is None:
-        return
-
-    # Determine the last event sequence number for reconnection filtering
-    last_seq = 0
-    last_event_id = request.headers.get("Last-Event-ID")
-    if last_event_id and last_event_id.startswith("evt_"):
-        with contextlib.suppress(ValueError):
-            last_seq = int(last_event_id.removeprefix("evt_"))
+    last_seq = _last_seq_received(request)
 
     while True:
         # Process-wide flag, set by the shutdown handler. Sits with the
@@ -82,11 +81,11 @@ async def stream_operation_progress(
         # reached even while events are arriving faster than the keepalive
         # timeout (a paged import easily does that). Leaving breaks a real
         # deadlock: uvicorn drains in-flight requests *before* running lifespan
-        # shutdown, and the only other way out of this loop is a sentinel that
-        # the lifespan pushes — so a dashboard tab holding this stream open would
-        # keep the drain waiting on a queue nobody can fill. FastAPI's native
-        # EventSourceResponse is a bare StreamingResponse marker with no shutdown
-        # handling of its own, so this poll is the whole mechanism.
+        # shutdown, and it is the lifespan that ends the runs and so their streams —
+        # a dashboard tab holding this stream open would keep the drain waiting on
+        # a stream nobody ends. FastAPI's native EventSourceResponse is a bare
+        # StreamingResponse marker with no shutdown handling of its own, so this
+        # poll is the whole mechanism.
         if shutdown_requested():
             logger.info(
                 "Closing SSE stream — shutdown requested",
@@ -99,8 +98,8 @@ async def stream_operation_progress(
             break
 
         try:
-            raw = await asyncio.wait_for(
-                queue.get(), timeout=_SSE_KEEPALIVE_INTERVAL_SECONDS
+            frame = await asyncio.wait_for(
+                stream.next_after(last_seq), timeout=_SSE_KEEPALIVE_INTERVAL_SECONDS
             )
         except TimeoutError:
             # Comment frame: keeps the connection alive without delivering
@@ -108,30 +107,11 @@ async def stream_operation_progress(
             yield ServerSentEvent(comment="keepalive")
             continue
 
-        if raw is SSE_SENTINEL:
+        if frame is None:
             break
 
-        if not isinstance(raw, dict):
-            continue
-
-        event_dict = cast("dict[str, object]", raw)
-
-        # Reconnection support: skip events the client already received
-        event_id = str(event_dict.get("id", ""))
-        if last_seq > 0 and event_id.startswith("evt_"):
-            try:
-                seq = int(event_id.removeprefix("evt_"))
-                if seq <= last_seq:
-                    continue
-            except ValueError:
-                pass
-
-        event_type = event_dict.get("event")
-        yield ServerSentEvent(
-            data=event_dict["data"],
-            event=str(event_type) if event_type is not None else None,
-            id=event_id or None,
-        )
+        last_seq = frame.seq
+        yield ServerSentEvent(data=frame.data, event=frame.event, id=frame.event_id)
 
 
 @router.get("/{operation_id}/snapshot")

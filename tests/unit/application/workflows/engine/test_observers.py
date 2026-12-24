@@ -6,7 +6,7 @@ and CompositeNodeObserver fans out with per-observer isolation.
 """
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -99,16 +99,26 @@ class TestProgressNodeObserver:
         pm.emit_progress.assert_not_called()
 
 
+class _RecordingStream:
+    """An ``EventStream`` that keeps what a run publishes."""
+
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict]] = []
+
+    def publish(self, event: str, data) -> None:
+        self.published.append((event, data))
+
+
 class TestRunHistoryObserver:
     """Tests for RunHistoryObserver DB persistence + SSE push."""
 
     async def test_on_node_starting_updates_db_and_pushes_sse(self, task_def):
         """Starting a node calls the injected updater and pushes node_status SSE event."""
-        queue: asyncio.Queue = asyncio.Queue()
+        stream = _RecordingStream()
         mock_updater = AsyncMock()
 
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(task_def=task_def, execution_order=2, total_nodes=5)
 
@@ -122,12 +132,11 @@ class TestRunHistoryObserver:
         assert call_kwargs["status"] == "running"
 
         # Verify SSE event
-        assert not queue.empty()
-        sse = await queue.get()
-        assert sse["event"] == "node_status"
-        assert sse["data"]["run_id"] == 10
-        assert sse["data"]["node_id"] == "enrich_1"
-        assert sse["data"]["status"] == "running"
+        [(event_name, sse)] = stream.published
+        assert event_name == "node_status"
+        assert sse["run_id"] == 10
+        assert sse["node_id"] == "enrich_1"
+        assert sse["status"] == "running"
 
     async def test_on_node_completed_persists_node_details(
         self, task_def, sample_result
@@ -172,11 +181,11 @@ class TestRunHistoryObserver:
         self, task_def, sample_result
     ):
         """Completed node pushes SSE with duration and track counts."""
-        queue: asyncio.Queue = asyncio.Queue()
+        stream = _RecordingStream()
         mock_updater = AsyncMock()
 
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(
             task_def=task_def,
@@ -189,34 +198,34 @@ class TestRunHistoryObserver:
 
         await observer.on_node_completed(event, sample_result)
 
-        sse = await queue.get()
-        assert sse["data"]["status"] == "completed"
-        assert sse["data"]["duration_ms"] == 1500
-        assert sse["data"]["output_track_count"] == 42
+        [(_, sse)] = stream.published
+        assert sse["status"] == "completed"
+        assert sse["duration_ms"] == 1500
+        assert sse["output_track_count"] == 42
 
     async def test_on_node_failed_includes_error_message(self, task_def):
         """Failed node SSE event includes error_message."""
-        queue: asyncio.Queue = asyncio.Queue()
+        stream = _RecordingStream()
         mock_updater = AsyncMock()
 
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(task_def=task_def, execution_order=1, total_nodes=3)
 
         await observer.on_node_failed(event, RuntimeError("API timeout"))
 
-        sse = await queue.get()
-        assert sse["data"]["status"] == "failed"
-        assert sse["data"]["error_message"] == "API timeout"
+        [(_, sse)] = stream.published
+        assert sse["status"] == "failed"
+        assert sse["error_message"] == "API timeout"
 
     async def test_db_failure_does_not_propagate(self, task_def, sample_result):
         """If DB write fails, the observer logs and continues — never crashes the workflow."""
-        queue: asyncio.Queue = asyncio.Queue()
+        stream = _RecordingStream()
         mock_updater = AsyncMock(side_effect=RuntimeError("DB gone"))
 
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(task_def=task_def, execution_order=1, total_nodes=1)
 
@@ -224,18 +233,17 @@ class TestRunHistoryObserver:
         await observer.on_node_completed(event, sample_result)
 
         # SSE event should still be pushed even if DB failed
-        assert queue.qsize() == 1
-        sse = queue.get_nowait()
-        assert sse["data"]["node_id"] == "enrich_1"
-        assert sse["data"]["status"] == "completed"
+        [(_, sse)] = stream.published
+        assert sse["node_id"] == "enrich_1"
+        assert sse["status"] == "completed"
 
     @pytest.mark.parametrize("hook", ["starting", "completed", "failed"])
     async def test_every_hook_persists_and_emits(self, task_def, sample_result, hook):
         """Each lifecycle hook both writes node status and pushes one SSE event."""
-        queue: asyncio.Queue = asyncio.Queue()
+        stream = _RecordingStream()
         mock_updater = AsyncMock()
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(task_def=task_def, execution_order=1, total_nodes=1)
 
@@ -247,17 +255,16 @@ class TestRunHistoryObserver:
             await observer.on_node_failed(event, ValueError("x"))
 
         mock_updater.assert_awaited_once()
-        assert queue.qsize() == 1
-        sse = await queue.get()
-        assert sse["data"]["status"] == mock_updater.call_args.kwargs["status"]
+        [(_, sse)] = stream.published
+        assert sse["status"] == mock_updater.call_args.kwargs["status"]
 
     async def test_sse_failure_does_not_block_persist(self, task_def, sample_result):
         """A failing SSE push is logged; the DB write still happens."""
-        queue = AsyncMock(spec=asyncio.Queue)
-        queue.put.side_effect = RuntimeError("queue closed")
+        stream = MagicMock(spec=_RecordingStream)
+        stream.publish.side_effect = RuntimeError("stream closed")
         mock_updater = AsyncMock()
         observer = RunHistoryObserver(
-            run_id=10, update_node_status=mock_updater, sse_queue=queue
+            run_id=10, update_node_status=mock_updater, stream=stream
         )
         event = NodeExecutionEvent(task_def=task_def, execution_order=1, total_nodes=1)
 

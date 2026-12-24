@@ -3,13 +3,13 @@
 Eliminates duplication across import, playlist, and workflow route handlers.
 Reusable primitives:
 
-- ``prepare_sse_operation`` — minimal setup (uuid + queue registration).
+- ``prepare_sse_operation`` — minimal setup (uuid + stream registration).
 - ``prepare_sse_operation_with_emitter`` — full kickoff: 429 concurrency
-  check, queue registration, an ``OperationBoundEmitter`` wired to the
+  check, stream registration, an ``OperationBoundEmitter`` wired to the
   global progress manager, and an ``OperationRun`` audit-log row written
   via :mod:`application.services.operation_run_recorder`.
 - ``run_sse_operation`` — background-task wrapper that owns the cleanup
-  (fallback error event on uncaught exception, sentinel, grace period,
+  (fallback error event on uncaught exception, stream close, grace period,
   unregister) and finalizes the ``OperationRun`` row on terminal events.
   Pair with ``launch_background`` in the route handler.
 - ``launch_sse_operation`` — one-shot helper combining all of the above
@@ -61,11 +61,12 @@ from src.interface.api.schemas.cache_tags import (
     touches_for,
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
-from src.interface.api.schemas.sse_events import SSE_EVENT_SCHEMAS, sse_frame
+from src.interface.api.schemas.sse_events import SSE_EVENT_SCHEMAS, sse_data
 from src.interface.api.services.background import (
     finalize_sse_operation,
     launch_background,
 )
+from src.interface.api.services.operation_stream import OperationStream
 from src.interface.api.services.progress import (
     OperationBoundEmitter,
     get_operation_registry,
@@ -137,16 +138,15 @@ def release_operation_slot(token: str) -> None:
     _active_operations.discard(token)
 
 
-async def prepare_sse_operation() -> tuple[str, asyncio.Queue[object]]:
-    """Generate an operation_id, register an SSE queue, and return both.
+async def prepare_sse_operation() -> tuple[str, OperationStream]:
+    """Generate an operation_id, register an SSE stream, and return both.
 
     This is the minimal shared setup. Route-specific guards (e.g. the 429
     concurrency limit in imports) wrap this function rather than replacing it.
     """
     operation_id = str(uuid4())
-    registry = get_operation_registry()
-    sse_queue = await registry.register(operation_id)
-    return operation_id, sse_queue
+    stream = await get_operation_registry().register(operation_id)
+    return operation_id, stream
 
 
 async def prepare_sse_operation_with_emitter(
@@ -157,12 +157,12 @@ async def prepare_sse_operation_with_emitter(
     initiated_by: str = "manual",
     occupies_slot: bool = True,
 ) -> tuple[str, UUID, OperationBoundEmitter]:
-    """Pre-generate operation_id, register SSE queue, build a bound emitter,
+    """Pre-generate operation_id, register SSE stream, build a bound emitter,
     and write the ``OperationRun`` audit row at kickoff.
 
     Raises ``HTTPException(429)`` if the concurrent operation limit is
     reached, checked *before* allocating any resources so the registry
-    never accumulates orphan queues or audit rows on rejection.
+    never accumulates orphan streams or audit rows on rejection.
 
     ``occupies_slot=False`` skips the capacity check entirely: the caller
     already holds a slot of its own (the import queue's drain token) and this
@@ -174,9 +174,9 @@ async def prepare_sse_operation_with_emitter(
     """
     if occupies_slot and _at_slot_capacity():
         raise _slot_capacity_exceeded()
-    # Mint the operation_id first (without registering the queue), write the
-    # audit row WITH it, then register the queue. This preserves the "audit row
-    # before queue" guarantee (a failed audit-write leaves no orphan queue)
+    # Mint the operation_id first (without registering the stream), write the
+    # audit row WITH it, then register the stream. This preserves the "audit row
+    # before stream" guarantee (a failed audit-write leaves no orphan stream)
     # while persisting operation_id so snapshot / active-operations endpoints can
     # resolve the row and a re-attaching client can stream from the same id.
     operation_id = str(uuid4())
@@ -207,11 +207,11 @@ async def run_sse_operation(
 ) -> None:
     """Run a use-case coroutine with full SSE lifecycle cleanup.
 
-    On uncaught exception, pushes a fallback ``error`` event + sentinel so
-    the SSE generator closes cleanly instead of hanging on ``queue.get()``.
+    On uncaught exception, pushes a fallback ``error`` event and closes the
+    stream, so each viewer's connection ends instead of waiting for more.
     Always marks the operation inactive before the grace period so new
     kickoffs aren't blocked by draining tasks, then runs the shared
-    sentinel + grace period + unregister cleanup.
+    close + grace period + unregister cleanup.
 
     When ``run_id`` and ``user_id`` are provided (paired — both or
     neither), finalizes the matching ``OperationRun`` row AND emits the live
@@ -227,7 +227,7 @@ async def run_sse_operation(
     *live* toast its terminal status + counts (the audit row got them from 1a) — the v0.8.5
     "if a run fails, they see it" fix, mirroring the workflow/preview path that
     has always pushed its own ``build_terminal_event``. ``finalize_sse_operation``
-    pushes the single sentinel. Audit-finalize is best-effort.
+    closes the stream. Audit-finalize is best-effort.
 
     A cancellation (server shutdown/restart) is recorded as ``error`` with the
     ``CANCELLED_*`` messages and then re-raised, so the task ends cancelled. The
@@ -439,7 +439,7 @@ async def _push_terminal_event(
     SSE terminal vocabulary is shared with the workflow/preview streams and is not
     the place to introduce a third outcome. ``counts`` rides the event as its own
     object so the toast can render the real per-operation numbers (``track_plays``,
-    ``imported``, ``errors``, …). Best-effort: if the queue is already gone the run
+    ``imported``, ``errors``, …). Best-effort: if the stream is already gone the run
     still finalized via the audit row.
 
     The same terminal also reaches every registered ancestor as
@@ -465,11 +465,10 @@ async def _push_terminal_event(
     )
     final_status = "failed" if status == "error" else "completed"
 
-    queue = await registry.get_queue(operation_id)
-    if queue is not None:
-        await push_terminal_best_effort(
-            queue,
-            "evt_final",
+    stream = await registry.get_stream(operation_id)
+    if stream is not None:
+        push_terminal_best_effort(
+            stream,
             event_type,
             operation_id,
             final_status,
@@ -479,12 +478,8 @@ async def _push_terminal_event(
         )
 
     for target in await registry.ancestor_streams(operation_id):
-        # The ancestor's stream continues past this child, so its ids stay on the
-        # shared sequence rather than borrowing the resume-skipped ``evt_final``.
-        event_id = await registry.next_event_id(target.stream_operation_id)
-        await push_terminal_best_effort(
-            target.queue,
-            event_id,
+        push_terminal_best_effort(
+            target.stream,
             WorkflowConstants.SSE_EVENT_SUB_OPERATION_COMPLETED,
             operation_id,
             final_status,
@@ -584,7 +579,6 @@ async def launch_sse_operation(
 
 
 def build_terminal_event(
-    event_id: str,
     event_type: str,
     operation_id: str,
     status: str,
@@ -593,11 +587,11 @@ def build_terminal_event(
     operation_type: str | None = None,
     **extra: object,
 ) -> dict[str, object]:
-    """Build a terminal SSE event frame with shared structure.
+    """Build the payload of a terminal SSE event with shared structure.
 
     Used by playlist sync (complete/error), the import queue's drain, workflow
-    runs, and workflow previews to construct the final event pushed to the SSE
-    queue. The payload is validated against the event name's schema in
+    runs, and workflow previews to construct the final event of the SSE
+    stream. The payload is validated against the event name's schema in
     ``sse_events`` — ``event_type`` selects it, and ``extra`` carries the fields
     that shape differs by (``counts``, ``output_track_count``, ``error_message``,
     the preview tracklist), so an unknown field or a bad value fails here rather
@@ -620,12 +614,11 @@ def build_terminal_event(
         fields["run_id"] = run_id
     if operation_type is not None:
         fields["touched"] = list(touches_for(operation_type))
-    return sse_frame(event_id, event_type, schema.model_validate(fields))
+    return sse_data(schema.model_validate(fields))
 
 
-async def push_terminal_best_effort(
-    queue: asyncio.Queue[object],
-    event_id: str,
+def push_terminal_best_effort(
+    stream: OperationStream,
     event_type: str,
     operation_id: str,
     status: str,
@@ -636,7 +629,7 @@ async def push_terminal_best_effort(
     log_context: Mapping[str, object] | None = None,
     **extra: object,
 ) -> None:
-    """Build one terminal frame and put it on ``queue``; log instead of raising.
+    """Publish one terminal frame on ``stream``; log instead of raising.
 
     Every terminal push runs from a ``finally`` that still owes its operation
     something — a coordinator completion, a concurrency slot, an ``on_terminal``
@@ -650,16 +643,16 @@ async def push_terminal_best_effort(
     operation id alone does not identify it.
     """
     try:
-        await queue.put(
+        stream.publish(
+            event_type,
             build_terminal_event(
-                event_id,
                 event_type,
                 operation_id,
                 status,
                 run_id=run_id,
                 operation_type=operation_type,
                 **extra,
-            )
+            ),
         )
     except Exception:
         context = {

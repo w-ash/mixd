@@ -85,6 +85,7 @@ class OperationRunRepositoryProtocol(Protocol):
         after_id: UUID | None = None,
         operation_types: Sequence[str] | None = None,
         status: OperationStatus | None = None,
+        operation_id: str | None = None,
     ) -> Awaitable[tuple[list[OperationRun], tuple[object, UUID] | None]]:
         """List runs newest-first, keyset-paginated.
 
@@ -93,7 +94,7 @@ class OperationRunRepositoryProtocol(Protocol):
         ``next_page_key`` is ``None`` on the last page (an exactly-full page
         included) and otherwise the last row's ``(started_at, id)``. ``status``
         filters to a single lifecycle state (e.g. ``"running"`` for
-        operation-awareness).
+        operation-awareness), and ``operation_id`` to the one run it names.
         """
         ...
 

@@ -378,6 +378,7 @@ class WorkflowRunRepository:
         after_started_at: datetime | None = None,
         after_id: UUID | None = None,
         status: OperationStatus | None = None,
+        operation_id: str | None = None,
     ) -> tuple[list[ActivityEntry], tuple[object, UUID] | None]:
         """List the user's runs newest-first as activity, keyset-paginated.
 
@@ -402,6 +403,8 @@ class WorkflowRunRepository:
                     own for own, shown in WORKFLOW_RUN_STATUS.items() if shown == status
                 ])
             )
+        if operation_id is not None:
+            stmt = stmt.where(DBWorkflowRun.operation_id == operation_id)
         if after_started_at is not None and after_id is not None:
             stmt = stmt.where(
                 tuple_(DBWorkflowRun.created_at, DBWorkflowRun.id)

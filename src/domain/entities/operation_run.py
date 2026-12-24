@@ -76,7 +76,7 @@ class OperationRun:
     # item identifiers come from ``issues``; this carries only connector config
     # (strings) — never UUIDs or user_id (the retry route re-derives the owner).
     request_params: JsonDict = field(factory=empty_json_map)
-    # The SSE queue key for this run, when launched via the SSE seam. Lets the
+    # The SSE stream key for this run, when launched via the SSE seam. Lets the
     # snapshot / active-operations endpoints resolve it and re-attach the stream.
     operation_id: str | None = None
     # Provenance: the schedule that fired this run, if any (None for runs the

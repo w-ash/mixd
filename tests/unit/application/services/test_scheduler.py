@@ -263,7 +263,7 @@ class TestProcessOne:
 class TestDispatchWorkflow:
     """A scheduled workflow run must persist an ``operation_id`` so the web UI can
     reconnect to it via the snapshot endpoint (the run row carries the only handle;
-    no live SSE queue exists for a scheduler-started run)."""
+    no live SSE stream exists for a scheduler-started run)."""
 
     async def test_persists_operation_id_for_reconnect(self) -> None:
         schedule = _wf_schedule(next_run_at=datetime.now(UTC))

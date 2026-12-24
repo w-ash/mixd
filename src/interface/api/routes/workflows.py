@@ -342,7 +342,7 @@ async def preview_saved_workflow(
 async def _start_preview(
     workflow_def: WorkflowDef, user_id: str, workflow_id: UUID | None = None
 ) -> PreviewStartedResponse:
-    """Shared kickoff: run guard, concurrency slot, SSE queue, background task.
+    """Shared kickoff: run guard, concurrency slot, SSE stream, background task.
 
     A preview writes canonical tracks, so it gets run-style protections:
     best-effort 409 against an active run (saved workflows only —
@@ -361,12 +361,12 @@ async def _start_preview(
         if any(run.workflow_id == workflow_id for run in active_runs.runs):
             raise WorkflowAlreadyRunningError(str(workflow_id))
 
-    operation_id, sse_queue = await prepare_sse_operation()
+    operation_id, stream = await prepare_sse_operation()
     try:
         # Slot released by execute_preview_background's finally.
         acquire_operation_slot(operation_id)
     except Exception:
-        # 429 — tear down the queue we just registered so it doesn't leak.
+        # 429 — tear down the stream we just registered so it doesn't leak.
         # Grace 0: no client has connected yet, and the default 30s read
         # window would block this request.
         await finalize_sse_operation(operation_id, grace_period_seconds=0.0)
@@ -374,9 +374,7 @@ async def _start_preview(
 
     launch_background(
         f"workflow_preview_{operation_id}",
-        lambda: execute_preview_background(
-            operation_id, workflow_def, sse_queue, user_id
-        ),
+        lambda: execute_preview_background(operation_id, workflow_def, stream, user_id),
     )
 
     return PreviewStartedResponse(operation_id=operation_id)

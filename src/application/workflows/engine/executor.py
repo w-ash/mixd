@@ -77,7 +77,7 @@ async def _safe_emit(
 ) -> None:
     """Run a lifecycle-observer call best-effort.
 
-    Observers (SSE queue, progress bar, run-history writer) are decoupled
+    Observers (SSE stream, progress bar, run-history writer) are decoupled
     telemetry — a failure in one must never fail the node or abort the run, and
     must never be misread as a node-execution failure. Exceptions are logged and
     swallowed; ``CancelledError`` still propagates so SIGTERM drain cancels the
@@ -275,7 +275,7 @@ def shutdown_requested() -> bool:
     Process-wide and one-way: set by ``_request_shutdown`` and never cleared, so
     callers outside the engine can drop out of their own long-lived loops instead
     of holding the server open. The SSE endpoints use it — a stream that only
-    ends on client disconnect or a lifespan-pushed sentinel would otherwise
+    ends on client disconnect or when the lifespan ends its run would otherwise
     deadlock uvicorn's drain, which runs *before* lifespan shutdown.
     """
     return _shutdown_requested
@@ -596,7 +596,7 @@ def build_flow(
 
     A single event loop with level-based concurrency is used deliberately:
     spreading tasks across threads/loops (e.g. a thread-per-task runner) would
-    break the ``asyncio.Queue``-based SSE observers. CPU-bound transform/combiner
+    break the SSE observers. CPU-bound transform/combiner
     nodes are offloaded to worker threads inside ``node_factories`` so node work
     never blocks the loop.
 

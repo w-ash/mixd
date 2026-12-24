@@ -28,7 +28,7 @@ class _OperationRunBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    # SSE queue key — lets the operation-awareness UI re-attach the live stream
+    # SSE stream key — lets the operation-awareness UI re-attach the live stream
     # (GET /operations/{operation_id}/progress) for a still-running row.
     operation_id: str | None
     operation_type: str

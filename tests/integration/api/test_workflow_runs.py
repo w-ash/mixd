@@ -4,7 +4,6 @@ Tests POST /run (202, 409, 404), GET /runs (pagination),
 and GET /runs/{run_id} (200, 404, with nodes).
 """
 
-import asyncio
 from datetime import datetime
 
 import httpx2
@@ -13,6 +12,7 @@ import pytest
 from src.interface.api.services.progress import get_operation_registry
 import src.interface.api.services.workflow_execution as _workflow_execution_mod
 from tests.fixtures.factories import nonexistent_id
+from tests.fixtures.streams import StreamReader
 from tests.integration.api.conftest import (
     create_workflow as _create_workflow,
     valid_workflow_definition as _valid_definition,
@@ -66,13 +66,13 @@ async def _seed_completed_runs(workflow_id: str, count: int) -> None:
 class TestRunWorkflowEndpoint:
     """POST /workflows/{id}/run — starts execution."""
 
-    async def test_run_pushes_run_accepted_to_sse_queue(
+    async def test_run_publishes_run_accepted_before_it_answers(
         self, client: httpx2.AsyncClient
     ) -> None:
-        """run_accepted lands on the SSE queue before launch_background runs.
+        """run_accepted is on the SSE stream before launch_background runs.
 
-        The bg task is stubbed by the autouse fixture, so any event in the
-        queue must have been pushed synchronously by the route handler. This
+        The bg task is stubbed by the autouse fixture, so any event on the
+        stream must have been pushed synchronously by the route handler. This
         guards the cold-start UX promise: SSE consumers see activity within
         ~50 ms of the POST even when Prefect is warming up.
         """
@@ -84,12 +84,11 @@ class TestRunWorkflowEndpoint:
         operation_id = body["operation_id"]
         run_id = body["run_id"]
 
-        queue = await get_operation_registry().get_queue(operation_id)
-        assert queue is not None, "registry should have a queue for the operation"
+        stream = await get_operation_registry().get_stream(operation_id)
+        assert stream is not None, "registry should have a stream for the operation"
 
-        event = await asyncio.wait_for(queue.get(), timeout=1.0)
-        assert isinstance(event, dict)
-        assert event["id"] == "evt_accept"
+        [event] = await StreamReader(stream).drain()
+        assert event["id"] == "evt_1"
         assert event["event"] == "run_accepted"
         data = event["data"]
         assert isinstance(data, dict)

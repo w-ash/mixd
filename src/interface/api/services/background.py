@@ -4,7 +4,7 @@ Shared by import and workflow endpoints:
 - ``launch_background`` wraps asyncio.create_task with strong-reference tracking.
 - ``cancel_all_background_tasks`` drains the registry on server shutdown so each
   task takes its cancellation branch while the loop and DB engine are still up.
-- ``finalize_sse_operation`` handles the sentinel + grace period + unregister
+- ``finalize_sse_operation`` handles the close + grace period + unregister
   pattern that both import and workflow background tasks share.
 """
 
@@ -147,11 +147,11 @@ async def cancel_all_background_tasks(
 async def finalize_sse_operation(
     operation_id: str, *, grace_period_seconds: float | None = None
 ) -> None:
-    """Send SSE sentinel and clean up the operation registry after a grace period.
+    """Close the SSE stream and clean up the operation registry after a grace period.
 
     Shared cleanup pattern for both import and workflow background tasks:
-    1. Push SSE_SENTINEL to tell the SSE generator to close the connection
-    2. Wait a grace period so SSE clients can read final events
+    1. Close the stream, so each viewer's connection ends after the last frame
+    2. Wait a grace period, in which a viewer that connects still gets the end
     3. Unregister the operation from the registry
 
     ``grace_period_seconds`` overrides step 2 (default:
@@ -159,15 +159,15 @@ async def finalize_sse_operation(
     read window exists for a *live* client, and holding a shutdown for 30s per
     task would blow the kill_timeout budget and strand the drain.
 
-    This function is safe to call even if the queue has already been
+    This function is safe to call even if the stream has already been
     unregistered (e.g. on cancellation).
     """
-    from src.interface.api.services.progress import SSE_SENTINEL, get_operation_registry
+    from src.interface.api.services.progress import get_operation_registry
 
     registry = get_operation_registry()
-    queue = await registry.get_queue(operation_id)
-    if queue is not None:
-        await queue.put(SSE_SENTINEL)
+    stream = await registry.get_stream(operation_id)
+    if stream is not None:
+        stream.close()
     if grace_period_seconds is None:
         grace_period_seconds = SSEConstants.GRACE_PERIOD_SECONDS
     await asyncio.sleep(grace_period_seconds)

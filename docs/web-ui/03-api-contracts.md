@@ -651,7 +651,7 @@ POST   /workflows/{id}/preview
 ```
 - **Use case**: `PreviewWorkflowUseCase` (dry-run: destination nodes become no-ops)
 - **Status**: ✅ Implemented (v0.4.3)
-- **Notes**: Enricher nodes still call external APIs for realistic output. Only destination writes are skipped. Streams SSE `node_status` + `preview_complete` events via the operation's SSE queue.
+- **Notes**: Enricher nodes still call external APIs for realistic output. Only destination writes are skipped. Streams SSE `node_status` + `preview_complete` events via the operation's SSE stream.
 
 ```
 POST   /workflows/preview
@@ -1037,8 +1037,9 @@ GET    /operations/{operation_id}/progress
 ```
 - **Use case**: `OperationBoundEmitter` + `OperationRegistry` (implements `ProgressEmitter` protocol)
 - **Status**: ✅ Implemented (v0.3.1)
-- **SSE reconnection**: Supports `Last-Event-ID` header for reconnection
-- **Grace period**: SSE queue stays alive 30 seconds after operation completes to allow clients to receive final events
+- **Viewers**: Each connection gets the whole stream, whoever else is connected. One that connects late first gets the frames that describe the present: the start, the running sub-operation and the finished items
+- **SSE reconnection**: `Last-Event-ID` resumes after that frame; no frame comes twice
+- **Grace period**: The stream stays readable for 30 seconds after the operation ends, so a client that connects then still gets the terminal frame
 
 ```
 GET    /operations
@@ -1062,7 +1063,7 @@ POST   /operations/{operation_id}/cancel
 - **Status**: Needs implementation
 
 ```
-GET    /operation-runs?type=&status=&limit=20&cursor=
+GET    /operation-runs?type=&status=&operation_id=&limit=20&cursor=
        → { data: OperationRunSummary[], limit, next_cursor }
 
 GET    /operation-runs/{run_id}

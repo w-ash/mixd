@@ -900,6 +900,22 @@ class TestActivityForUser:
         ]
 
     @pytest.mark.owner_role(PREDICATE)
+    async def test_filter_by_operation_id_stays_in_the_user(self, db_session) -> None:
+        repo = WorkflowRunRepository(db_session)
+        mine = await self._run(db_session, "running", 0, operation_id="op-1")
+        await self._run(db_session, "running", 1, operation_id="op-2")
+
+        found, _ = await repo.list_activity_for_user(
+            user_id=TEST_USER_ID, limit=9, operation_id="op-1"
+        )
+        foreign, _ = await repo.list_activity_for_user(
+            user_id="someone-else", limit=9, operation_id="op-1"
+        )
+
+        assert [e.run.id for e in found] == [mine]
+        assert foreign == []
+
+    @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session) -> None:
         await self._run(db_session, "completed", 0)
 

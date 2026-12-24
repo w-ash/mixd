@@ -1,7 +1,7 @@
 """Unit tests for SSE progress infrastructure.
 
 Tests OperationBoundEmitter, SSEOperationRegistry, and SSEProgressSubscriber
-using mock progress managers and in-memory queues.
+using mock progress managers and in-memory streams.
 """
 
 from unittest.mock import AsyncMock
@@ -19,6 +19,7 @@ from src.interface.api.services.progress import (
     SSEOperationRegistry,
     SSEProgressSubscriber,
 )
+from tests.fixtures.streams import StreamReader
 
 # ---------------------------------------------------------------------------
 # OperationBoundEmitter
@@ -94,27 +95,27 @@ class TestOperationBoundEmitter:
 
 
 class TestSSEOperationRegistry:
-    """Tests registry CRUD operations for operation queues."""
+    """Tests registry CRUD operations for operation streams."""
 
-    async def test_get_queue_returns_registered_queue(self):
+    async def test_get_stream_returns_registered_stream(self):
         registry = SSEOperationRegistry()
         original = await registry.register("op-1")
-        retrieved = await registry.get_queue("op-1")
+        retrieved = await registry.get_stream("op-1")
 
         assert retrieved is original
 
-    async def test_get_queue_returns_none_for_unknown(self):
+    async def test_get_stream_returns_none_for_unknown(self):
         registry = SSEOperationRegistry()
-        result = await registry.get_queue("nonexistent")
+        result = await registry.get_stream("nonexistent")
 
         assert result is None
 
-    async def test_unregister_removes_queue(self):
+    async def test_unregister_removes_stream(self):
         registry = SSEOperationRegistry()
         await registry.register("op-1")
         await registry.unregister("op-1")
 
-        assert await registry.get_queue("op-1") is None
+        assert await registry.get_stream("op-1") is None
 
     async def test_unregister_unknown_is_noop(self):
         registry = SSEOperationRegistry()
@@ -122,7 +123,7 @@ class TestSSEOperationRegistry:
 
         await registry.unregister("nonexistent")
 
-        assert await registry.get_queue("op-1") is registered
+        assert await registry.get_stream("op-1") is registered
 
 
 # ---------------------------------------------------------------------------
@@ -131,11 +132,11 @@ class TestSSEOperationRegistry:
 
 
 class TestSSEProgressSubscriber:
-    """Tests that the subscriber correctly routes events to SSE queues."""
+    """Tests that the subscriber correctly routes events to SSE streams."""
 
     async def test_on_operation_started_puts_event(self):
         registry = SSEOperationRegistry()
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         operation = ProgressOperation(
@@ -146,7 +147,7 @@ class TestSSEProgressSubscriber:
         )
         await subscriber.on_operation_started(operation)
 
-        event = queue.get_nowait()
+        [event] = await stream.drain()
         assert event["event"] == "started"
         assert event["id"] == "evt_1"
         assert event["data"]["operation_id"] == "op-1"
@@ -155,7 +156,7 @@ class TestSSEProgressSubscriber:
 
     async def test_on_progress_event_puts_event(self):
         registry = SSEOperationRegistry()
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Initialize counter
@@ -163,12 +164,12 @@ class TestSSEProgressSubscriber:
             operation_id="op-1", status=OperationStatus.RUNNING
         )
         await subscriber.on_operation_started(operation)
-        queue.get_nowait()  # Drain the started event
+        await stream.drain()  # Drain the started event
 
         event = create_progress_event("op-1", current=50, total=100, message="Halfway")
         await subscriber.on_progress_event(event)
 
-        sse_event = queue.get_nowait()
+        [sse_event] = await stream.drain()
         assert sse_event["event"] == "progress"
         assert sse_event["id"] == "evt_2"
         assert sse_event["data"]["current"] == 50
@@ -180,19 +181,19 @@ class TestSSEProgressSubscriber:
         "status", [OperationStatus.COMPLETED, OperationStatus.FAILED]
     )
     async def test_completing_top_level_op_emits_nothing(self, status: OperationStatus):
-        # The SSE seam (run_sse_operation) owns the terminal event + sentinel for a
+        # The SSE seam (run_sse_operation) owns the terminal event and the close of a
         # registered top-level op — it carries the OperationResult counts the
         # subscriber never had. The subscriber must NOT emit them too (double event).
         registry = SSEOperationRegistry()
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         await subscriber.on_operation_completed("op-1", status)
-        assert queue.empty()
+        assert await stream.drain() == []
 
     async def test_ignores_unregistered_operations(self):
         registry = SSEOperationRegistry()
-        bystander = await registry.register("op-other")
+        bystander = StreamReader(await registry.register("op-other"))
         subscriber = SSEProgressSubscriber(registry)
 
         # None of these raise, and none leak onto another operation's stream.
@@ -206,11 +207,11 @@ class TestSSEProgressSubscriber:
 
         await subscriber.on_operation_completed("unknown", OperationStatus.COMPLETED)
 
-        assert bystander.empty()
+        assert await bystander.drain() == []
 
     async def test_event_counter_increments(self):
         registry = SSEOperationRegistry()
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         operation = ProgressOperation(
@@ -224,46 +225,8 @@ class TestSSEProgressSubscriber:
             )
             await subscriber.on_progress_event(event)
 
-        # Drain all events and check IDs
-        events = []
-        while not queue.empty():
-            events.append(queue.get_nowait())
-
-        ids = [e["id"] for e in events]
+        ids = [e["id"] for e in await stream.drain()]
         assert ids == ["evt_1", "evt_2", "evt_3", "evt_4"]  # started + 3 progress
-
-    async def test_an_unread_stream_stops_growing_but_keeps_its_ends(self):
-        """A run can last for days with no page open to read its stream."""
-        registry = SSEOperationRegistry()
-        queue = await registry.register("op-1")
-        subscriber = SSEProgressSubscriber(registry)
-        operation = ProgressOperation(operation_id="op-1", description="Enrich")
-
-        await subscriber.on_operation_started(operation)
-        for current in range(1, 1500):
-            await subscriber.on_progress_event(
-                create_progress_event("op-1", current=current, total=1500)
-            )
-        child = ProgressOperation(
-            operation_id="op-2",
-            description="Playlist",
-            metadata={"parent_operation_id": "op-1"},
-        )
-        await subscriber.on_operation_started(child)
-        for outcome in ({}, {"outcome": "succeeded"}):
-            await subscriber.on_progress_event(
-                create_progress_event("op-2", current=1, total=1, **outcome)
-            )
-
-        frames = [queue.get_nowait() for _ in range(queue.qsize())]
-        assert [frame["event"] for frame in frames] == [
-            "started",
-            *["progress"] * 999,
-            "sub_operation_started",
-            "sub_progress",
-        ]
-        # Nothing states an item's outcome again, so that one is never dropped.
-        assert frames[-1]["data"]["outcome"] == "succeeded"
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +239,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_operation_started_routes_to_parent_queue(self):
         registry = SSEOperationRegistry()
-        parent_queue = await registry.register("op-1")
+        parent_stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start the parent operation first to initialize its counter
@@ -286,7 +249,7 @@ class TestSSEProgressSubscriberSubOperations:
             status=OperationStatus.RUNNING,
         )
         await subscriber.on_operation_started(parent_op)
-        parent_queue.get_nowait()  # Drain the parent started event
+        await parent_stream.drain()  # Drain the parent started event
 
         # Start a sub-operation with parent metadata
         sub_op = ProgressOperation(
@@ -302,7 +265,7 @@ class TestSSEProgressSubscriberSubOperations:
         )
         await subscriber.on_operation_started(sub_op)
 
-        event = parent_queue.get_nowait()
+        [event] = await parent_stream.drain()
         assert event["event"] == "sub_operation_started"
         assert event["data"]["operation_id"] == "sub-1"
         assert event["data"]["parent_operation_id"] == "op-1"
@@ -313,7 +276,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_progress_routes_to_parent_queue(self):
         registry = SSEOperationRegistry()
-        parent_queue = await registry.register("op-1")
+        parent_stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start parent
@@ -323,7 +286,7 @@ class TestSSEProgressSubscriberSubOperations:
             status=OperationStatus.RUNNING,
         )
         await subscriber.on_operation_started(parent_op)
-        parent_queue.get_nowait()  # Drain
+        await parent_stream.drain()  # Drain
 
         # Start sub-operation
         sub_op = ProgressOperation(
@@ -338,7 +301,7 @@ class TestSSEProgressSubscriberSubOperations:
             },
         )
         await subscriber.on_operation_started(sub_op)
-        parent_queue.get_nowait()  # Drain sub_operation_started
+        await parent_stream.drain()  # Drain sub_operation_started
 
         # Emit progress for the sub-operation
         progress_event = create_progress_event(
@@ -346,7 +309,7 @@ class TestSSEProgressSubscriberSubOperations:
         )
         await subscriber.on_progress_event(progress_event)
 
-        event = parent_queue.get_nowait()
+        [event] = await parent_stream.drain()
         assert event["event"] == "sub_progress"
         assert event["data"]["operation_id"] == "sub-1"
         assert event["data"]["parent_operation_id"] == "op-1"
@@ -357,7 +320,7 @@ class TestSSEProgressSubscriberSubOperations:
 
     async def test_sub_operation_completed_routes_to_parent(self):
         registry = SSEOperationRegistry()
-        parent_queue = await registry.register("op-1")
+        parent_stream = StreamReader(await registry.register("op-1"))
         subscriber = SSEProgressSubscriber(registry)
 
         # Start parent
@@ -367,7 +330,7 @@ class TestSSEProgressSubscriberSubOperations:
             status=OperationStatus.RUNNING,
         )
         await subscriber.on_operation_started(parent_op)
-        parent_queue.get_nowait()  # Drain
+        await parent_stream.drain()  # Drain
 
         # Start sub-operation
         sub_op = ProgressOperation(
@@ -382,19 +345,16 @@ class TestSSEProgressSubscriberSubOperations:
             },
         )
         await subscriber.on_operation_started(sub_op)
-        parent_queue.get_nowait()  # Drain sub_operation_started
+        await parent_stream.drain()  # Drain sub_operation_started
 
         # Complete the sub-operation
         await subscriber.on_operation_completed("sub-1", OperationStatus.COMPLETED)
 
-        event = parent_queue.get_nowait()
+        [event] = await parent_stream.drain()
         assert event["event"] == "sub_operation_completed"
         assert event["data"]["operation_id"] == "sub-1"
         assert event["data"]["parent_operation_id"] == "op-1"
         assert event["data"]["final_status"] == "completed"
-
-        # No sentinel should be placed (only parent completion sends sentinel)
-        assert parent_queue.empty()
 
 
 # ---------------------------------------------------------------------------
@@ -421,25 +381,18 @@ class TestSSEProgressSubscriberDepth:
             metadata={"parent_operation_id": parent, **metadata},
         )
 
-    @staticmethod
-    def _drain(queue) -> list[dict]:
-        events = []
-        while not queue.empty():
-            events.append(queue.get_nowait())
-        return events
-
     async def test_a_registered_child_appears_on_its_own_stream_and_its_parents(self):
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_queue = await registry.register("drain")
-        file_queue = await registry.register("file-1")
+        drain_stream = StreamReader(await registry.register("drain"))
+        file_stream = StreamReader(await registry.register("file-1"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
 
         # Its own stream sees the ordinary top-level `started`...
-        assert [e["event"] for e in self._drain(file_queue)] == ["started"]
+        assert [e["event"] for e in await file_stream.drain()] == ["started"]
         # ...and the drain sees the same run as one of its items.
-        [announced] = self._drain(drain_queue)
+        [announced] = await drain_stream.drain()
         assert announced["event"] == "sub_operation_started"
         assert announced["data"]["operation_id"] == "file-1"
         assert announced["data"]["item_operation_id"] == "file-1"
@@ -447,21 +400,21 @@ class TestSSEProgressSubscriberDepth:
     async def test_grandchild_progress_reaches_both_streams_named_correctly(self):
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_queue = await registry.register("drain")
-        file_queue = await registry.register("file-1")
+        drain_stream = StreamReader(await registry.register("drain"))
+        file_stream = StreamReader(await registry.register("file-1"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
         await subscriber.on_operation_started(
             self._child("resolve-1", "file-1", phase="match")
         )
-        _ = self._drain(drain_queue), self._drain(file_queue)
+        _ = await drain_stream.drain(), await file_stream.drain()
 
         await subscriber.on_progress_event(
             create_progress_event("resolve-1", current=812, total=1204, message="…")
         )
 
-        [on_file] = self._drain(file_queue)
-        [on_drain] = self._drain(drain_queue)
+        [on_file] = await file_stream.drain()
+        [on_drain] = await drain_stream.drain()
         assert on_file["event"] == on_drain["event"] == "sub_progress"
         assert on_file["data"]["current"] == on_drain["data"]["current"] == 812
 
@@ -476,17 +429,17 @@ class TestSSEProgressSubscriberDepth:
         # only ever see a phase by walking past it.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_queue = await registry.register("drain")
+        drain_stream = StreamReader(await registry.register("drain"))
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
         await subscriber.on_operation_started(self._child("resolve-1", "file-1"))
-        _ = self._drain(drain_queue)
+        _ = await drain_stream.drain()
 
         await subscriber.on_progress_event(
             create_progress_event("resolve-1", current=5, total=10, message="…")
         )
 
-        [event] = self._drain(drain_queue)
+        [event] = await drain_stream.drain()
         assert event["data"]["operation_id"] == "resolve-1"
         assert event["data"]["item_operation_id"] == "file-1"
 
@@ -495,7 +448,7 @@ class TestSSEProgressSubscriberDepth:
         # to one stream must never restart or interleave its ids.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        drain_queue = await registry.register("drain")
+        drain_stream = StreamReader(await registry.register("drain"))
         await registry.register("file-1")
 
         await subscriber.on_operation_started(self._child("file-1", "drain"))
@@ -505,7 +458,7 @@ class TestSSEProgressSubscriberDepth:
         )
         await subscriber.on_operation_completed("resolve-1", OperationStatus.COMPLETED)
 
-        ids = [e["id"] for e in self._drain(drain_queue)]
+        ids = [e["id"] for e in await drain_stream.drain()]
         assert ids == ["evt_1", "evt_2", "evt_3", "evt_4"]
 
     async def test_a_cycle_in_the_chain_does_not_hang_the_walk(self):
@@ -513,7 +466,7 @@ class TestSSEProgressSubscriberDepth:
         # event, not the event loop.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        queue = await registry.register("a")
+        stream = StreamReader(await registry.register("a"))
 
         await subscriber.on_operation_started(self._child("b", "a"))
         await subscriber.on_operation_started(self._child("a", "b"))
@@ -521,7 +474,7 @@ class TestSSEProgressSubscriberDepth:
         await subscriber.on_progress_event(
             create_progress_event("b", current=1, total=2, message="…")
         )
-        assert not queue.empty()
+        assert await stream.drain() != []
 
     async def test_completing_an_unregistered_op_drops_its_edge(self):
         # Nothing unregisters an operation that never had a stream, so without

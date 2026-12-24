@@ -1,7 +1,7 @@
 """Pydantic payload schemas for the SSE events the API streams.
 
-Every frame pushed onto an SSE queue is ``{"id", "event", "data"}``; this module
-types the ``data`` half. Emitters build the model instead of a dict literal, so
+Every frame on an operation stream has an event name and a ``data`` payload; this
+module types the payload. Emitters build the model instead of a dict literal, so
 a payload is validated where it is produced, and ``scripts/export_openapi.py``
 merges these schemas into ``components.schemas`` so the web client generates the
 matching TypeScript union instead of casting field by field.
@@ -223,15 +223,11 @@ SSE_EVENT_SCHEMAS: Final[Mapping[str, type[BaseModel]]] = {
 """Every SSE event name mapped to the model describing its ``data`` payload."""
 
 
-def sse_frame(event_id: str, event_type: str, payload: BaseModel) -> dict[str, object]:
-    """Wrap a validated payload in the queue frame the SSE route consumes.
+def sse_data(payload: BaseModel) -> dict[str, object]:
+    """Dump a validated payload to the ``data`` of one stream frame.
 
     ``exclude_unset`` keeps each producer's key set exactly as it built it: a
     model shared by several producers (the terminal frame, the sub-operation
     terminal) must not sprout null keys for the fields this producer never had.
     """
-    return {
-        "id": event_id,
-        "event": event_type,
-        "data": payload.model_dump(mode="json", exclude_unset=True),
-    }
+    return payload.model_dump(mode="json", exclude_unset=True)

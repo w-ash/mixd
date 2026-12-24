@@ -152,13 +152,14 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
         after_id: UUID | None = None,
         operation_types: Sequence[str] | None = None,
         status: OperationStatus | None = None,
+        operation_id: str | None = None,
     ) -> tuple[list[OperationRun], tuple[object, UUID] | None]:
         """List runs newest-first, keyset-paginated by ``(started_at, id)``.
 
         Returns ``(rows, next_page_key)`` where ``next_page_key`` is None
         on the last page. ``status`` filters to a single lifecycle state —
         e.g. ``"running"`` for the "what's in flight now" operation-awareness
-        query.
+        query. ``operation_id`` filters to the one run it names.
         """
         stmt = select(self.model_class).where(self.model_class.user_id == user_id)
 
@@ -167,6 +168,9 @@ class OperationRunRepository(BaseRepository[DBOperationRun, OperationRun]):
 
         if status is not None:
             stmt = stmt.where(self.model_class.status == status)
+
+        if operation_id is not None:
+            stmt = stmt.where(self.model_class.operation_id == operation_id)
 
         db_rows, next_page_key = await self._fetch_page(
             stmt,

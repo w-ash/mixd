@@ -267,6 +267,27 @@ class TestListForUser:
         assert len(rows) == 1
         assert rows[0].operation_type == "import_spotify_playlists"
 
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_filter_by_operation_id_stays_in_the_user(
+        self, db_session: AsyncSession
+    ) -> None:
+        repo = OperationRunRepository(db_session)
+        mine = await repo.create(
+            make_operation_run(user_id=TEST_USER_ID, operation_id="op-mine")
+        )
+        await repo.create(make_operation_run(user_id=TEST_USER_ID))
+        await repo.create(make_operation_run(user_id="bob", operation_id="op-bob"))
+
+        found, _ = await repo.list_for_user(
+            user_id=TEST_USER_ID, operation_id="op-mine"
+        )
+        foreign, _ = await repo.list_for_user(
+            user_id=TEST_USER_ID, operation_id="op-bob"
+        )
+
+        assert [run.id for run in found] == [mine.id]
+        assert foreign == []
+
     async def test_pagination_returns_next_key_when_more(
         self, db_session: AsyncSession
     ) -> None:

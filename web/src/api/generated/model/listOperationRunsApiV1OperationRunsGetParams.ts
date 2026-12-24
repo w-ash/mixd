@@ -17,4 +17,5 @@ export type ListOperationRunsApiV1OperationRunsGetParams = {
   cursor?: string | null;
   type?: ListOperationRunsApiV1OperationRunsGetType;
   status?: OperationStatus | null;
+  operation_id?: string | null;
 };

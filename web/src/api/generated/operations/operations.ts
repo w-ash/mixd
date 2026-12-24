@@ -80,6 +80,9 @@ export const getStreamOperationProgressApiV1OperationsOperationIdProgressGetUrl 
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
+ * Each viewer reads the whole stream from its own place: the start, or the
+ * frame after ``Last-Event-ID``.
+ *
  * Uses FastAPI's built-in EventSourceResponse encoding which provides:
  * - Automatic 15s keep-alive pings (prevents proxy timeouts)
  * - Cache-Control: no-cache and X-Accel-Buffering: no headers
@@ -134,6 +137,9 @@ export type StreamOperationProgressApiV1OperationsOperationIdProgressGetQueryErr
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
+ * Each viewer reads the whole stream from its own place: the start, or the
+ * frame after ``Last-Event-ID``.
+ *
  * Uses FastAPI's built-in EventSourceResponse encoding which provides:
  * - Automatic 15s keep-alive pings (prevents proxy timeouts)
  * - Cache-Control: no-cache and X-Accel-Buffering: no headers
@@ -152,6 +158,9 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Each viewer reads the whole stream from its own place: the start, or the
+ * frame after ``Last-Event-ID``.
  *
  * Uses FastAPI's built-in EventSourceResponse encoding which provides:
  * - Automatic 15s keep-alive pings (prevents proxy timeouts)
@@ -172,6 +181,9 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
  *
+ * Each viewer reads the whole stream from its own place: the start, or the
+ * frame after ``Last-Event-ID``.
+ *
  * Uses FastAPI's built-in EventSourceResponse encoding which provides:
  * - Automatic 15s keep-alive pings (prevents proxy timeouts)
  * - Cache-Control: no-cache and X-Accel-Buffering: no headers
@@ -184,6 +196,9 @@ export function useStreamOperationProgressApiV1OperationsOperationIdProgressGet<
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof streamOperationProgressApiV1OperationsOperationIdProgressGet>>, TError> }
 /**
  * Stream real-time progress for an operation via Server-Sent Events.
+ *
+ * Each viewer reads the whole stream from its own place: the start, or the
+ * frame after ``Last-Event-ID``.
  *
  * Uses FastAPI's built-in EventSourceResponse encoding which provides:
  * - Automatic 15s keep-alive pings (prevents proxy timeouts)

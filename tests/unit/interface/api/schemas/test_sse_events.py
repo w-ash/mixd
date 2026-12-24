@@ -6,7 +6,6 @@ second is what makes the schemas a contract rather than documentation — an
 emitter that grows a field the model does not declare fails here.
 """
 
-import asyncio
 import inspect
 from typing import get_args
 from uuid import uuid4
@@ -35,8 +34,9 @@ from src.interface.api.schemas.sse_events import (
     SseOperationTerminalEvent,
     SseProgressStatus,
     SseSubOperationOutcome,
-    sse_frame,
+    sse_data,
 )
+from src.interface.api.services.operation_stream import OperationStream
 from src.interface.api.services.progress import (
     _VALID_OUTCOMES,
     SSEOperationRegistry,
@@ -44,16 +44,17 @@ from src.interface.api.services.progress import (
     _as_outcome,
 )
 from src.interface.api.services.sse_operations import build_terminal_event
+from tests.fixtures.streams import StreamReader
 
 _EVENT_NAMES = frozenset({
     getattr(WorkflowConstants, name)
     for name in dir(WorkflowConstants)
-    if name.startswith("SSE_EVENT_") and name != "SSE_EVENT_ID_RUN_ACCEPTED"
+    if name.startswith("SSE_EVENT_")
 })
 
 
 def _validated(frame: dict[str, object]) -> dict[str, object]:
-    """Re-validate a queued frame's payload against its registered model."""
+    """Re-validate a published frame's payload against its registered model."""
     event = frame["event"]
     assert isinstance(event, str)
     schema = SSE_EVENT_SCHEMAS[event]
@@ -76,30 +77,19 @@ class TestSchemaRegistry:
     def test_frame_omits_fields_the_producer_never_set(self) -> None:
         # exclude_unset is what keeps a shared model from adding null keys to a
         # producer that has no counts / no run to name.
-        frame = sse_frame(
-            "evt_1",
-            WorkflowConstants.SSE_EVENT_COMPLETE,
-            SseOperationTerminalEvent(operation_id="op-1", final_status="completed"),
+        data = sse_data(
+            SseOperationTerminalEvent(operation_id="op-1", final_status="completed")
         )
-        assert frame["data"] == {"operation_id": "op-1", "final_status": "completed"}
+        assert data == {"operation_id": "op-1", "final_status": "completed"}
 
 
 class TestSubscriberPayloads:
-    """Every frame ``SSEProgressSubscriber`` queues validates against its model."""
-
-    @staticmethod
-    async def _drain(queue: asyncio.Queue[object]) -> list[dict[str, object]]:
-        frames: list[dict[str, object]] = []
-        while not queue.empty():
-            frame = queue.get_nowait()
-            assert isinstance(frame, dict)
-            frames.append(frame)
-        return frames
+    """Every frame ``SSEProgressSubscriber`` publishes validates against its model."""
 
     async def test_started_and_progress_payloads(self) -> None:
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
 
         await subscriber.on_operation_started(
             ProgressOperation(
@@ -115,18 +105,18 @@ class TestSubscriberPayloads:
             )
         )
 
-        started, progress = await self._drain(queue)
+        started, progress = await stream.drain()
         assert _validated(started)["status"] == "running"
         assert _validated(progress)["items_per_second"] == 2.5
 
     async def test_sub_operation_payloads_carry_routing_ids(self) -> None:
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         await subscriber.on_operation_started(
             ProgressOperation(operation_id="op-1", status=OperationStatus.RUNNING)
         )
-        _ = queue.get_nowait()
+        _ = await stream.drain()
 
         await subscriber.on_operation_started(
             ProgressOperation(
@@ -158,7 +148,7 @@ class TestSubscriberPayloads:
         )
         await subscriber.on_operation_completed("sub-1", OperationStatus.COMPLETED)
 
-        for frame in await self._drain(queue):
+        for frame in await stream.drain():
             data = _validated(frame)
             assert data["parent_operation_id"] == "op-1"
             assert data["item_operation_id"] == "sub-1"
@@ -168,7 +158,7 @@ class TestSubscriberPayloads:
         # one field, never the whole event.
         registry = SSEOperationRegistry()
         subscriber = SSEProgressSubscriber(registry)
-        queue = await registry.register("op-1")
+        stream = StreamReader(await registry.register("op-1"))
         await subscriber.on_operation_started(
             ProgressOperation(operation_id="op-1", status=OperationStatus.RUNNING)
         )
@@ -179,7 +169,7 @@ class TestSubscriberPayloads:
                 metadata={"parent_operation_id": "op-1"},
             )
         )
-        _ = await self._drain(queue)
+        _ = await stream.drain()
 
         await subscriber.on_progress_event(
             create_progress_event(
@@ -193,7 +183,7 @@ class TestSubscriberPayloads:
             )
         )
 
-        (frame,) = await self._drain(queue)
+        (frame,) = await stream.drain()
         data = _validated(frame)
         assert data["phase"] is None
         assert data["outcome"] is None
@@ -203,9 +193,9 @@ class TestSubscriberPayloads:
 class TestBuildTerminalEvent:
     def test_long_operation_complete_payload(self) -> None:
         run_id = uuid4()
-        frame = build_terminal_event(
-            "evt_final",
-            WorkflowConstants.SSE_EVENT_COMPLETE,
+        event = WorkflowConstants.SSE_EVENT_COMPLETE
+        payload = build_terminal_event(
+            event,
             "op-1",
             "completed",
             run_id=run_id,
@@ -213,15 +203,15 @@ class TestBuildTerminalEvent:
             counts={"track_plays": 12},
         )
 
-        data = _validated(frame)
+        data = _validated({"event": event, "data": payload})
         assert data["run_id"] == str(run_id)
         assert data["counts"] == {"track_plays": 12}
         assert data["touched"] == list(touches_for("import_lastfm_history"))
 
     def test_preview_complete_payload(self) -> None:
-        frame = build_terminal_event(
-            "evt_final",
-            WorkflowConstants.SSE_EVENT_PREVIEW_COMPLETE,
+        event = WorkflowConstants.SSE_EVENT_PREVIEW_COMPLETE
+        payload = build_terminal_event(
+            event,
             "op-1",
             "completed",
             operation_type="workflow_preview",
@@ -239,7 +229,7 @@ class TestBuildTerminalEvent:
             duration_ms=42,
         )
 
-        data = _validated(frame)
+        data = _validated({"event": event, "data": payload})
         assert data["node_summaries"] == [
             {
                 "node_id": "n1",
@@ -252,7 +242,6 @@ class TestBuildTerminalEvent:
     def test_unknown_field_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="not_a_field"):
             _ = build_terminal_event(
-                "evt_final",
                 WorkflowConstants.SSE_EVENT_COMPLETE,
                 "op-1",
                 "completed",
@@ -261,7 +250,7 @@ class TestBuildTerminalEvent:
 
     def test_unregistered_event_name_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="No SSE payload schema"):
-            _ = build_terminal_event("evt_final", "not_an_event", "op-1", "completed")
+            _ = build_terminal_event("not_an_event", "op-1", "completed")
 
 
 class TestNodeStatusPayload:
@@ -269,8 +258,8 @@ class TestNodeStatusPayload:
     this module — the observer's payload shape is pinned here instead."""
 
     async def test_observer_payload_validates(self) -> None:
-        queue: asyncio.Queue[object] = asyncio.Queue()
-        observer = PreviewNodeObserver(sse_queue=queue)
+        stream = OperationStream()
+        observer = PreviewNodeObserver(stream=stream)
         await observer.on_node_starting(
             NodeExecutionEvent(
                 task_def=WorkflowTaskDef(id="n1", type="source.playlist"),
@@ -281,12 +270,9 @@ class TestNodeStatusPayload:
             )
         )
 
-        frame = queue.get_nowait()
-        assert isinstance(frame, dict)
+        [frame] = await StreamReader(stream).drain()
         assert frame["event"] == WorkflowConstants.SSE_EVENT_NODE_STATUS
-        data = frame["data"]
-        assert isinstance(data, dict)
-        event = SseNodeStatusEvent.model_validate(data)
+        event = SseNodeStatusEvent.model_validate(frame["data"])
         assert event.status == "running"
 
 

@@ -58,7 +58,7 @@ Both interfaces call `execute_use_case()` from `src/application/runner.py` — t
 ### SSE Progress Provider (v0.3.1)
 
 - `OperationBoundEmitter` implements `ProgressEmitter` protocol (same interface the CLI's `RichProgressSubscriber` uses)
-- `OperationRegistry` manages per-operation SSE queues with `asyncio.Queue` for event fan-out
+- `SSEOperationRegistry` maps each operation to one `OperationStream`, a numbered log that every viewer reads from its own place
 - Background task lifecycle: `_launch_background()` accepts a coroutine *factory* (not a pre-created coroutine) to prevent leaked unawaited coroutine warnings in tests
 - `_active_operations` set tracks logically running imports separately from `_background_tasks` — the 429 concurrency limit checks active operations, not draining tasks
 - Frontend connects via `useOperationProgress` hook, receives typed events (`started`, `progress`, `complete`, `error`)

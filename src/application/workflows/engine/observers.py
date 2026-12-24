@@ -16,7 +16,7 @@ orchestration loop when no observer is provided.
 """
 
 import asyncio
-from collections.abc import Awaitable, Coroutine
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -24,6 +24,7 @@ from attrs import define
 
 from src.application.services.progress_broker import ProgressBroker
 from src.application.workflows.protocols import (
+    EventStream,
     NodeExecutionObserver,
     NodeResult,
     NodeStatusUpdater,
@@ -46,63 +47,44 @@ class NodePreviewSummary:
     sample_titles: list[str]
 
 
-class _SseEmittingObserver:
-    """Shared SSE ``node_status`` emission for observers that feed a live canvas.
+def _publish_node_status(
+    stream: EventStream | None,
+    event: NodeExecutionEvent,
+    status: RunStatus,
+    *,
+    run_id: UUID | None = None,
+    error: Exception | None = None,
+) -> None:
+    """Publish one ``node_status`` event, for the live canvas.
 
-    Holds the queue and the monotonic event counter; subclasses call ``_emit``
-    from their lifecycle hooks. A ``None`` queue makes emission a no-op.
+    Without a stream it does nothing. A failure is logged, never raised.
     """
-
-    _sse_queue: asyncio.Queue[object] | None
-    _event_counter: int
-    _sse_run_id: UUID | None
-
-    def __init__(
-        self, sse_queue: asyncio.Queue[object] | None, run_id: UUID | None = None
-    ) -> None:
-        self._sse_queue = sse_queue
-        self._event_counter = 0
-        self._sse_run_id = run_id
-
-    async def _emit(
-        self,
-        event: NodeExecutionEvent,
-        status: RunStatus,
-        *,
-        error_message: str | None = None,
-    ) -> None:
-        """Push one SSE node_status event; failures are logged, never raised."""
-        if self._sse_queue is None:
-            return
-        self._event_counter += 1
-        data: dict[str, object] = {
-            "node_id": event.task_def.id,
-            "node_type": event.task_def.type,
-            "status": status,
-            "execution_order": event.execution_order,
-            "total_nodes": event.total_nodes,
-            "duration_ms": event.duration_ms,
-            "input_track_count": event.input_track_count,
-            "output_track_count": event.output_track_count,
-        }
-        if self._sse_run_id is not None:
-            data["run_id"] = self._sse_run_id
-        if error_message:
-            data["error_message"] = error_message
-        try:
-            await self._sse_queue.put({
-                "id": f"evt_{self._event_counter}",
-                "event": WorkflowConstants.SSE_EVENT_NODE_STATUS,
-                "data": data,
-            })
-        except Exception:
-            logger.warning(
-                "Failed to push SSE node_status event",
-                run_id=self._sse_run_id,
-                node_id=event.task_def.id,
-                status=status,
-                exc_info=True,
-            )
+    if stream is None:
+        return
+    data: dict[str, object] = {
+        "node_id": event.task_def.id,
+        "node_type": event.task_def.type,
+        "status": status,
+        "execution_order": event.execution_order,
+        "total_nodes": event.total_nodes,
+        "duration_ms": event.duration_ms,
+        "input_track_count": event.input_track_count,
+        "output_track_count": event.output_track_count,
+    }
+    if run_id is not None:
+        data["run_id"] = run_id
+    if error is not None and str(error):
+        data["error_message"] = str(error)
+    try:
+        stream.publish(WorkflowConstants.SSE_EVENT_NODE_STATUS, data)
+    except Exception:
+        logger.warning(
+            "Failed to push SSE node_status event",
+            run_id=run_id,
+            node_id=event.task_def.id,
+            status=status,
+            exc_info=True,
+        )
 
 
 def _format_node_display_name(node_type: str) -> str:
@@ -223,17 +205,18 @@ class ProgressNodeObserver:
         await self._progress_broker.emit_progress(progress_event)
 
 
-class PreviewNodeObserver(_SseEmittingObserver):
+class PreviewNodeObserver:
     """Lightweight observer for dry-run previews — SSE only, no DB persistence.
 
     Tracks per-node output summaries (track count + sample titles) and pushes
     SSE ``node_status`` events for live canvas updates during preview.
     """
 
+    _stream: EventStream | None
     _summaries: list[NodePreviewSummary]
 
-    def __init__(self, sse_queue: asyncio.Queue[object] | None = None) -> None:
-        super().__init__(sse_queue)
+    def __init__(self, stream: EventStream | None = None) -> None:
+        self._stream = stream
         self._summaries = []
 
     def get_summaries(self) -> list[NodePreviewSummary]:
@@ -241,7 +224,7 @@ class PreviewNodeObserver(_SseEmittingObserver):
         return self._summaries
 
     async def on_node_starting(self, event: NodeExecutionEvent) -> None:
-        await self._emit(event, WorkflowConstants.RUN_STATUS_RUNNING)
+        _publish_node_status(self._stream, event, WorkflowConstants.RUN_STATUS_RUNNING)
 
     async def on_node_completed(
         self, event: NodeExecutionEvent, result: NodeResult
@@ -256,15 +239,17 @@ class PreviewNodeObserver(_SseEmittingObserver):
                 sample_titles=[t.title or "Unknown" for t in tracks[:5]],
             )
         )
-        await self._emit(event, WorkflowConstants.RUN_STATUS_COMPLETED)
+        _publish_node_status(
+            self._stream, event, WorkflowConstants.RUN_STATUS_COMPLETED
+        )
 
     async def on_node_failed(self, event: NodeExecutionEvent, error: Exception) -> None:
-        await self._emit(
-            event, WorkflowConstants.RUN_STATUS_FAILED, error_message=str(error)
+        _publish_node_status(
+            self._stream, event, WorkflowConstants.RUN_STATUS_FAILED, error=error
         )
 
 
-class RunHistoryObserver(_SseEmittingObserver):
+class RunHistoryObserver:
     """Persists node execution to DB and emits SSE node_status events.
 
     DB persistence is handled by an injected ``NodeStatusUpdater`` callable
@@ -272,10 +257,11 @@ class RunHistoryObserver(_SseEmittingObserver):
     infrastructure imports. Each call uses a short-lived independent session
     so node status updates survive workflow failures.
 
-    The DB write and the SSE push run concurrently per hook; each swallows
+    Each hook pushes to SSE before it writes to the DB, and each step swallows
     its own errors, so a slow or failing DB never delays the live canvas.
     """
 
+    _stream: EventStream | None
     _run_id: UUID
     _update_node_status_fn: NodeStatusUpdater
     _persist_failure_count: int
@@ -284,9 +270,9 @@ class RunHistoryObserver(_SseEmittingObserver):
         self,
         run_id: UUID,
         update_node_status: NodeStatusUpdater,
-        sse_queue: asyncio.Queue[object] | None = None,
+        stream: EventStream | None = None,
     ) -> None:
-        super().__init__(sse_queue, run_id)
+        self._stream = stream
         self._run_id = run_id
         self._update_node_status_fn = update_node_status
         self._persist_failure_count = 0
@@ -297,60 +283,54 @@ class RunHistoryObserver(_SseEmittingObserver):
         return self._persist_failure_count
 
     async def on_node_starting(self, event: NodeExecutionEvent) -> None:
-        await self._persist_and_emit(
-            self._persist_node_status(
-                event,
-                status=WorkflowConstants.RUN_STATUS_RUNNING,
-                started_at=datetime.now(UTC),
-            ),
-            self._emit(event, WorkflowConstants.RUN_STATUS_RUNNING),
+        _publish_node_status(
+            self._stream,
+            event,
+            WorkflowConstants.RUN_STATUS_RUNNING,
+            run_id=self._run_id,
+        )
+        await self._persist_node_status(
+            event,
+            status=WorkflowConstants.RUN_STATUS_RUNNING,
+            started_at=datetime.now(UTC),
         )
 
     async def on_node_completed(
         self, event: NodeExecutionEvent, result: NodeResult
     ) -> None:
-        await self._persist_and_emit(
-            self._persist_node_status(
-                event,
-                status=WorkflowConstants.RUN_STATUS_COMPLETED,
-                completed_at=datetime.now(UTC),
-                duration_ms=event.duration_ms,
-                input_track_count=event.input_track_count,
-                output_track_count=event.output_track_count,
-                node_details=result.get("node_details"),
-            ),
-            self._emit(event, WorkflowConstants.RUN_STATUS_COMPLETED),
+        _publish_node_status(
+            self._stream,
+            event,
+            WorkflowConstants.RUN_STATUS_COMPLETED,
+            run_id=self._run_id,
+        )
+        await self._persist_node_status(
+            event,
+            status=WorkflowConstants.RUN_STATUS_COMPLETED,
+            completed_at=datetime.now(UTC),
+            duration_ms=event.duration_ms,
+            input_track_count=event.input_track_count,
+            output_track_count=event.output_track_count,
+            node_details=result.get("node_details"),
         )
 
     async def on_node_failed(self, event: NodeExecutionEvent, error: Exception) -> None:
-        await self._persist_and_emit(
-            self._persist_node_status(
-                event,
-                status=WorkflowConstants.RUN_STATUS_FAILED,
-                completed_at=datetime.now(UTC),
-                duration_ms=event.duration_ms,
-                error_message=str(error),
-            ),
-            self._emit(
-                event, WorkflowConstants.RUN_STATUS_FAILED, error_message=str(error)
-            ),
+        _publish_node_status(
+            self._stream,
+            event,
+            WorkflowConstants.RUN_STATUS_FAILED,
+            run_id=self._run_id,
+            error=error,
+        )
+        await self._persist_node_status(
+            event,
+            status=WorkflowConstants.RUN_STATUS_FAILED,
+            completed_at=datetime.now(UTC),
+            duration_ms=event.duration_ms,
+            error_message=str(error),
         )
 
     # -- internal helpers --
-
-    @staticmethod
-    async def _persist_and_emit(
-        persist: Coroutine[object, object, None],
-        emit: Coroutine[object, object, None],
-    ) -> None:
-        """Run the DB write and the SSE push concurrently.
-
-        Both coroutines swallow their own errors, so the TaskGroup only
-        provides structured cancellation — never a sibling-cancelling failure.
-        """
-        async with asyncio.TaskGroup() as tg:
-            tg.create_task(persist)
-            tg.create_task(emit)
 
     async def _persist_node_status(
         self,

@@ -1,27 +1,25 @@
 /**
  * Durable truth for an import/sync operation, polled when SSE can't deliver it.
  *
- * The SSE queue is in-memory and dies with the machine; the `operation_runs`
+ * The SSE stream is in-memory and dies with the machine; the `operation_runs`
  * row survives. When the stream is unresumable (bounded resume spent, or closed
  * with no terminal frame) this is what tells the UI how the run actually ended.
  *
- * Endpoint choice: the LIST endpoint (`GET /api/v1/operation-runs`),
- * selected down to one `operation_id`. The per-run detail endpoint is keyed by
- * `run_id`, which not every caller holds (chat cards and dialogs only ever see
- * the `operation_id` SSE handle), and the workflow `snapshot` endpoint returns
- * workflow_runs — no counts, no issues. The list row carries exactly what the
- * terminal UI needs: `status`, `counts`, and `issue_count`.
+ * Endpoint choice: the LIST endpoint (`GET /api/v1/operation-runs`), filtered
+ * to one `operation_id`, so a run of any age is found. The per-run detail
+ * endpoint is keyed by `run_id`, which not every caller holds (chat cards and
+ * dialogs only ever see the `operation_id` SSE handle), and the workflow
+ * `snapshot` endpoint returns workflow_runs — no counts, no issues. The list
+ * row carries exactly what the terminal UI needs: `status`, `counts`, and
+ * `issue_count`.
  *
- * Every caller shares the generated list key, so a page full of recovering
- * cards makes one request per poll rather than one per card.
+ * Each recovering run costs one request of indexed lookups per poll. Cards on the
+ * same run share its request through the generated key.
  */
 
 import { useCallback } from "react";
 
-import type {
-  ListOperationRunsApiV1OperationRunsGetParams,
-  OperationRunSummarySchema,
-} from "#/api/generated/model";
+import type { OperationRunSummarySchema } from "#/api/generated/model";
 import { OperationRunSummarySchemaStatus } from "#/api/generated/model";
 import {
   type listOperationRunsApiV1OperationRunsGetResponse,
@@ -30,11 +28,6 @@ import {
 
 /** Poll cadence while waiting for a run to reach a terminal status. */
 export const RUN_ROW_POLL_INTERVAL_MS = 3_000;
-
-/** One page is plenty: the run we lost the stream to is among the newest. */
-const RUN_ROW_PARAMS: ListOperationRunsApiV1OperationRunsGetParams = {
-  limit: 20,
-};
 
 const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
   OperationRunSummarySchemaStatus.complete,
@@ -63,8 +56,8 @@ export function useOperationRunRow(
   operationId: string | null,
   options: UseOperationRunRowOptions,
 ) {
-  // Memoised so Tanstack keeps the selected row's identity across renders and
-  // does not re-run the scan on every one.
+  // Checks the id too: another run's row would end this card with its verdict.
+  // Memoised so Tanstack keeps the selected row's identity across renders.
   const select = useCallback(
     (res: listOperationRunsApiV1OperationRunsGetResponse) =>
       res.status === 200
@@ -74,17 +67,20 @@ export function useOperationRunRow(
     [operationId],
   );
 
-  return useListOperationRunsApiV1OperationRunsGet(RUN_ROW_PARAMS, {
-    query: {
-      select,
-      enabled: options.enabled && operationId !== null,
-      refetchInterval: options.enabled
-        ? (options.refetchInterval ?? RUN_ROW_POLL_INTERVAL_MS)
-        : false,
-      // A stale row is worse than a round trip here — we're polling for a
-      // transition, and retrying a hard failure just delays the honest verdict.
-      staleTime: 0,
-      retry: false,
+  return useListOperationRunsApiV1OperationRunsGet(
+    { operation_id: operationId },
+    {
+      query: {
+        select,
+        enabled: options.enabled && operationId !== null,
+        refetchInterval: options.enabled
+          ? (options.refetchInterval ?? RUN_ROW_POLL_INTERVAL_MS)
+          : false,
+        // A stale row is worse than a round trip here — we're polling for a
+        // transition, and retrying a hard failure just delays the honest verdict.
+        staleTime: 0,
+        retry: false,
+      },
     },
-  });
+  );
 }
