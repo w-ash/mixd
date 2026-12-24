@@ -17,10 +17,12 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async (route) => {
     const url = route.request().url();
 
-    // Page navigations and static assets served by Vite — pass through
+    // Page navigations get the app. Vite proxies `/auth/…` to the backend.
     if (route.request().resourceType() === "document") {
-      return route.continue();
+      const app = await route.fetch({ url: new URL("/", url).href });
+      return route.fulfill({ response: app });
     }
+    // Static assets served by Vite — pass through
     if (url.includes("/@") || url.includes("/node_modules/") || url.includes("/src/")) {
       return route.continue();
     }
@@ -31,10 +33,10 @@ test.beforeEach(async ({ page }) => {
       return route.continue();
     }
 
-    // Auth/session endpoints → 401 (no valid session)
+    // The auth service answers a signed-out user with an empty session.
     if (url.includes("/auth/") || url.includes("/session")) {
       return route.fulfill({
-        status: 401,
+        status: 200,
         contentType: "application/json",
         body: JSON.stringify(null),
       });
@@ -59,12 +61,13 @@ test.describe("Auth Smoke", () => {
 
   test("login page renders at /auth/sign-in", async ({ page }) => {
     await page.goto("/auth/sign-in");
-    await expect(page).toHaveURL(/\/auth\/sign-in/);
+    await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
   });
 
   test("sign-up page renders at /auth/sign-up", async ({ page }) => {
     await page.goto("/auth/sign-up");
-    await expect(page).toHaveURL(/\/auth\/sign-up/);
+    await expect(page.getByLabel("Confirm Password")).toBeVisible();
+    await expect(page).toHaveURL(/\/auth\/sign-up$/);
   });
 
   test("login redirect alias works", async ({ page }) => {

@@ -76,11 +76,14 @@ describe("AuthGuard", () => {
     expect(screen.getByText("Try again")).toBeInTheDocument();
   });
 
-  it("redirects to sign-in, which knows the page to come back to", () => {
+  it.each([
+    ["has no session", null],
+    ["gets a 401", { status: 401, message: "Unauthorized" }],
+  ])("sends a user who %s to sign in and come back", (_name, error) => {
     mockUseAuthenticate.mockReturnValue({
       data: null,
       isPending: false,
-      error: null,
+      error,
     });
 
     renderGuardedApp("/?tab=plays");
@@ -91,11 +94,14 @@ describe("AuthGuard", () => {
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
-  it("renders children when authenticated", () => {
+  it.each([
+    ["is signed in", null],
+    ["is signed in and the last session check failed", new Error("Timeout")],
+  ])("renders children when the user %s", (_name, error) => {
     mockUseAuthenticate.mockReturnValue({
       data: { sub: "user-123" },
       isPending: false,
-      error: null,
+      error,
     });
 
     renderWithProviders(

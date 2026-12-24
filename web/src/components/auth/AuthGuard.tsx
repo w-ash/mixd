@@ -15,6 +15,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const { data, isPending, error } = useAuthenticate({ enabled: false });
   const { pathname, search } = useLocation();
 
+  if (data) return children;
+
   if (isPending) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -23,7 +25,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (error) {
+  // A 401 is the answer for a signed-out user, not a fault.
+  if (error && error.status !== 401) {
     return (
       <div
         role="alert"
@@ -43,10 +46,6 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!data) {
-    const from = encodeURIComponent(pathname + search);
-    return <Navigate to={`/auth/sign-in?redirectTo=${from}`} replace />;
-  }
-
-  return children;
+  const from = encodeURIComponent(pathname + search);
+  return <Navigate to={`/auth/sign-in?redirectTo=${from}`} replace />;
 }

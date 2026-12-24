@@ -50,7 +50,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
 /** Reads Neon auth so polling pauses on the login page. Only mounted when
  *  `authEnabled` (so the Neon provider context exists). */
 function AuthGatedWatcher({ children }: { children: ReactNode }) {
-  const { data: session } = useAuthenticate();
+  const { data: session } = useAuthenticate({ enabled: false });
   return (
     <OperationsWatcher isAuthed={Boolean(session)}>
       {children}
