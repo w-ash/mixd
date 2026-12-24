@@ -118,6 +118,18 @@ describe("Albums", () => {
     );
   });
 
+  it("opens sorted by plays, most first", async () => {
+    const seen = overrideAlbums([LOW_WATER]);
+    renderAlbums();
+
+    await cellsOf("Low Water");
+    expect(seen[0]?.sort).toBe("play_count_desc");
+    // The header names what a click would do next.
+    expect(
+      screen.getByRole("button", { name: "Sort by Plays ascending" }),
+    ).toBeInTheDocument();
+  });
+
   it("opens the album from its cover, which only the pointer reaches", async () => {
     overrideAlbums([LOW_WATER]);
     renderAlbums("/albums?q=low");

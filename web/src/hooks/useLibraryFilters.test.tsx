@@ -210,6 +210,25 @@ describe("useLibraryFilters — toQueryParams", () => {
     expect(params.sort).toBe("last_played_desc");
   });
 
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("sends liked=%s as a boolean", (param, liked) => {
+    const { result } = render(`/library?liked=${param}`);
+    expect(result.current.toQueryParams().liked).toBe(liked);
+  });
+
+  it("leads out of the library with the filters as they are now", () => {
+    const { result } = render("/library?min_plays=10&page=3");
+
+    act(() => result.current.setFilter("connector", "spotify"));
+
+    const { query, to } = result.current.outsideLibraryView;
+    expect(query).toMatchObject({ connector: "spotify", library: "out" });
+    expect(query.min_plays).toBeUndefined();
+    expect(new URLSearchParams(to.search).get("connector")).toBe("spotify");
+  });
+
   it("sends a zero minimum play count instead of dropping it", () => {
     const { result } = render("/library?min_plays=0");
     expect(result.current.toQueryParams().min_plays).toBe(0);
