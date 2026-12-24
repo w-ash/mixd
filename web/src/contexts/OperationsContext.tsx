@@ -16,13 +16,12 @@
  * context — it is purely the background announcer.
  *
  * Polling is gated on auth so it never runs on the login page (the provider
- * mounts above the route-level AuthGuard). `useAuthenticate` only works inside
+ * mounts above the route-level AuthGuard). `useAuthSession` only works inside
  * the Neon provider — which `AuthProvider` omits when auth is disabled — so we
  * branch on the build-time `authEnabled` constant (stable per build → no
  * rules-of-hooks violation).
  */
 
-import { useAuthenticate } from "@neondatabase/auth/react/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
@@ -35,6 +34,7 @@ import {
   retryFailedOperationApiV1OperationRunsRunIdRetryFailedPost,
 } from "#/api/generated/operation-runs/operation-runs";
 import { useActiveOperations } from "#/hooks/useActiveOperations";
+import { useAuthSession } from "#/hooks/useAuthSession";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
 import { runPath } from "#/lib/operation-types";
 import { toasts } from "#/lib/toasts";
@@ -50,7 +50,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
 /** Reads Neon auth so polling pauses on the login page. Only mounted when
  *  `authEnabled` (so the Neon provider context exists). */
 function AuthGatedWatcher({ children }: { children: ReactNode }) {
-  const { data: session } = useAuthenticate({ enabled: false });
+  const { data: session } = useAuthSession();
   return (
     <OperationsWatcher isAuthed={Boolean(session)}>
       {children}
@@ -67,7 +67,7 @@ function OperationsWatcher({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: activeOperations = [] } = useActiveOperations(isAuthed);
+  const { data: activeOperations } = useActiveOperations(isAuthed);
 
   // Re-run only the failed items, then surface the result on the next poll.
   // Falls back to the run's log when the server says nothing is retryable (409).
@@ -132,6 +132,7 @@ function OperationsWatcher({
   const resolvedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    if (activeOperations === undefined) return;
     const running = new Map(activeOperations.map((r) => [r.id, r]));
     const prev = prevRunningRef.current;
     prevRunningRef.current = running;
@@ -139,7 +140,12 @@ function OperationsWatcher({
 
     const ended = [...prev.values()].filter((r) => !running.has(r.id));
     if (ended.length > 0 || running.size > prev.size) {
-      void invalidateTags(queryClient, ["operation-runs"]);
+      // Each row says what its run changed. A run that this tab holds no stream
+      // for, such as a scheduled sync, has no other way to say so.
+      void invalidateTags(queryClient, [
+        "operation-runs",
+        ...ended.flatMap((run) => run.touched),
+      ]);
     }
     for (const { id, workflow } of ended) {
       // The workflow surfaces announce their own runs.

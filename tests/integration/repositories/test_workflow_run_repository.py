@@ -869,15 +869,16 @@ class TestActivityForUser:
         new = await self._run(db_session, "pending", 2)
         middle = await self._run(db_session, "completed", 1)
 
-        page, key = await repo.list_activity_for_user(user_id=TEST_USER_ID, limit=2)
+        page = await repo.list_activity_for_user(user_id=TEST_USER_ID, limit=2)
         assert [e.run.id for e in page] == [new, middle]
-        assert key == (self.NOON + timedelta(hours=1), middle)
 
-        rest, end = await repo.list_activity_for_user(
-            user_id=TEST_USER_ID, limit=2, after_started_at=key[0], after_id=key[1]
+        rest = await repo.list_activity_for_user(
+            user_id=TEST_USER_ID,
+            limit=2,
+            after_started_at=self.NOON + timedelta(hours=1),
+            after_id=middle,
         )
         assert [e.run.id for e in rest] == [old]
-        assert end is None
 
     async def test_status_filter_covers_both_words_for_it(self, db_session) -> None:
         repo = WorkflowRunRepository(db_session)
@@ -886,12 +887,12 @@ class TestActivityForUser:
         failed = await self._run(db_session, "failed", 2, error_message="No tracks")
         crashed = await self._run(db_session, "crashed", 3)
 
-        live, _ = await repo.list_activity_for_user(
+        live = await repo.list_activity_for_user(
             user_id=TEST_USER_ID, limit=9, status="running"
         )
         assert [e.run.id for e in live] == [running, pending]
 
-        errors, _ = await repo.list_activity_for_user(
+        errors = await repo.list_activity_for_user(
             user_id=TEST_USER_ID, limit=9, status="error"
         )
         assert [(e.run.id, e.run.issues) for e in errors] == [
@@ -905,10 +906,10 @@ class TestActivityForUser:
         mine = await self._run(db_session, "running", 0, operation_id="op-1")
         await self._run(db_session, "running", 1, operation_id="op-2")
 
-        found, _ = await repo.list_activity_for_user(
+        found = await repo.list_activity_for_user(
             user_id=TEST_USER_ID, limit=9, operation_id="op-1"
         )
-        foreign, _ = await repo.list_activity_for_user(
+        foreign = await repo.list_activity_for_user(
             user_id="someone-else", limit=9, operation_id="op-1"
         )
 
@@ -919,7 +920,7 @@ class TestActivityForUser:
     async def test_scoped_to_user(self, db_session) -> None:
         await self._run(db_session, "completed", 0)
 
-        entries, _ = await WorkflowRunRepository(db_session).list_activity_for_user(
+        entries = await WorkflowRunRepository(db_session).list_activity_for_user(
             user_id="someone-else", limit=9
         )
 

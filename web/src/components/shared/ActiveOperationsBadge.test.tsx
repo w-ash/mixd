@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { OperationRunSummarySchema } from "#/api/generated/model";
+import { makeOperationRunSummary } from "#/test/factories";
 import { server } from "#/test/setup";
 import { renderWithProviders, screen } from "#/test/test-utils";
 
@@ -11,20 +12,12 @@ function running(
   id: string,
   workflow: OperationRunSummarySchema["workflow"] = null,
 ): OperationRunSummarySchema {
-  return {
+  return makeOperationRunSummary({
     id,
-    operation_id: `op-${id}`,
     operation_type: workflow ? "workflow_run" : "album_enrichment",
-    started_at: "2026-06-23T00:00:00Z",
-    ended_at: null,
     status: "running",
-    counts: {},
-    issue_count: 0,
-    retryable: false,
-    initiated_by: "manual",
     workflow,
-    touched: [],
-  };
+  });
 }
 
 describe("ActiveOperationsBadge", () => {

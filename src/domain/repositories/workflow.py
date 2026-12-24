@@ -123,12 +123,11 @@ class WorkflowRunRepositoryProtocol(Protocol):
         after_id: UUID | None = None,
         status: OperationStatus | None = None,
         operation_id: str | None = None,
-    ) -> Awaitable[tuple[list[ActivityEntry], tuple[object, UUID] | None]]:
-        """List the user's runs newest-first as activity, keyset-paginated.
+    ) -> Awaitable[list[ActivityEntry]]:
+        """List the user's newest ``limit`` runs as activity, after a keyset bound.
 
-        The paging contract is that of
-        ``OperationRunRepositoryProtocol.list_for_user``. A run starts when it is
-        created, so a pending run has its place in the order too.
+        The order is that of ``OperationRunRepositoryProtocol.list_for_user``. A
+        run starts when it is created, so a pending run has its place in it too.
         """
         ...
 

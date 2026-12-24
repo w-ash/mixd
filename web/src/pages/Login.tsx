@@ -1,9 +1,10 @@
-import { AuthView, useAuthenticate } from "@neondatabase/auth/react/ui";
+import { AuthView } from "@neondatabase/auth/react/ui";
 import { useEffect } from "react";
 import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import { MixdLogo } from "#/components/shared/MixdLogo";
 import { Button } from "#/components/ui/button";
+import { useAuthSession } from "#/hooks/useAuthSession";
 import { returnPath } from "#/lib/return-path";
 import { toasts } from "#/lib/toasts";
 
@@ -28,7 +29,7 @@ function AuthErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
 export function Login() {
   const { pathname } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: session } = useAuthenticate({ enabled: false });
+  const { data: session } = useAuthSession();
 
   useEffect(() => {
     const error = searchParams.get("error");

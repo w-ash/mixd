@@ -31,6 +31,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.artist.core import (
     COMPUTED_SORT_COLUMNS,
+    TOTALS,
 )
 
 DECLARED: list[tuple[type[DatabaseModel], KeysetSort]] = [
@@ -72,8 +73,9 @@ class TestSortRegistries:
         assert {s.column for s in registry.values() if s.computed} == computed
         assert computed.isdisjoint(model.__table__.c.keys())
 
-    def test_the_artist_repository_attaches_every_sort_the_base_does_not(self) -> None:
-        assert set(COMPUTED_SORT_COLUMNS) == {"favorited_at", "play_count"}
+    def test_the_artist_repository_attaches_every_computed_sort(self) -> None:
+        assert set(TOTALS) == {"track_count", "play_count"}
+        assert set(COMPUTED_SORT_COLUMNS) == {"favorited_at"}
 
 
 class TestDeclaredKeysAreDistinct:

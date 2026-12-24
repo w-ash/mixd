@@ -1,18 +1,17 @@
-import { useAuthenticate } from "@neondatabase/auth/react/ui";
 import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import { useAuthSession } from "#/hooks/useAuthSession";
 
 /**
  * Redirects unauthenticated users to /auth/sign-in, which brings them back here.
- * The library's own redirect is off: it reads the URL after this one changed it.
  * Only mounted when authEnabled is true (VITE_NEON_AUTH_URL is set).
  */
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { data, isPending, error } = useAuthenticate({ enabled: false });
+  const { data, isPending, error } = useAuthSession();
   const { pathname, search } = useLocation();
 
   if (data) return children;

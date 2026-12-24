@@ -9,6 +9,7 @@ import type {
   ConnectorMetadataSchema,
   ConnectorPlaylistBrowseSchema,
   LibraryTrackSchema,
+  OperationRunSummarySchema,
   PlaylistDetailSchema,
   PlaylistEntrySchema,
   PlaylistSummarySchema,
@@ -209,6 +210,25 @@ export function makeLibraryTrack(
     is_liked: false,
     preference: null,
     tags: [],
+    ...overrides,
+  };
+}
+
+export function makeOperationRunSummary(
+  overrides: Partial<OperationRunSummarySchema> = {},
+): OperationRunSummarySchema {
+  return {
+    id: "00000000-0000-0000-0000-000000000001",
+    operation_id: null,
+    operation_type: "import_lastfm_history",
+    started_at: "2026-04-26T10:00:00Z",
+    ended_at: "2026-04-26T10:01:00Z",
+    status: "complete",
+    counts: { tracks: 100 },
+    issue_count: 0,
+    retryable: false,
+    initiated_by: "manual",
+    touched: [],
     ...overrides,
   };
 }

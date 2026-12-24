@@ -1,4 +1,3 @@
-import { useAuthenticate } from "@neondatabase/auth/react/ui";
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -8,6 +7,7 @@ import { DeleteAccountDialog } from "#/components/shared/DeleteAccountDialog";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import { useAuthSession } from "#/hooks/useAuthSession";
 import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
@@ -59,7 +59,7 @@ function UserAvatar({ name, image }: { name: string; image?: string | null }) {
 
 export function Account() {
   const navigate = useNavigate();
-  const { data: session, isPending } = useAuthenticate();
+  const { data: session, isPending } = useAuthSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 

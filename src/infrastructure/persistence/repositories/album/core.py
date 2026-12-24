@@ -216,7 +216,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             mapping_columns=MappingColumns.of(
                 DBAlbumMapping.__table__.c, ALBUM_MAPPING_SHAPE
             ),
-            track_counts=_track_counts_subquery,
+            totals={"track_count": _track_counts_subquery},
         )
 
     # ── reads ────────────────────────────────────────────────────────
@@ -384,7 +384,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         self, album_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
         """Count the tracks of each album in one grouped query."""
-        return await self._count_tracks(album_ids, user_id=user_id)
+        return await self._totals_of("track_count", album_ids, user_id=user_id)
 
     @db_operation("find_editions")
     async def find_editions(
@@ -539,7 +539,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         return AlbumListingPage(
             albums=await self._with_credit_artists(page.entities, user_id=user_id),
             total=page.total,
-            track_counts=page.track_counts,
+            track_counts=page.totals["track_count"],
             connector_names=await self._connector_names(album_ids, user_id=user_id),
             cover_urls=await self.get_cover_urls(
                 album_ids, user_id=user_id, min_width=_THUMBNAIL_PX

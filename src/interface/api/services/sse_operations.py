@@ -32,6 +32,7 @@ import asyncio
 from asyncio import CancelledError
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
+from functools import partial
 from typing import Final
 from uuid import UUID, uuid4
 
@@ -493,6 +494,45 @@ async def _push_terminal_event(
         )
 
 
+async def _launch(
+    *,
+    user_id: str,
+    operation_type: str,
+    coro_factory: Callable[[OperationBoundEmitter], Awaitable[object]],
+    name_prefix: str = "import",
+    request_params: JsonDict | None = None,
+    initiated_by: str = "manual",
+    occupies_slot: bool = True,
+    parent_operation_id: str | None = None,
+    on_terminal: Callable[[OperationStatus, JsonDict | None], None] | None = None,
+) -> OperationStartedResponse:
+    """Record the run, start it in the background, and return its handles."""
+    operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
+        user_id=user_id,
+        operation_type=operation_type,
+        request_params=request_params,
+        initiated_by=initiated_by,
+        occupies_slot=occupies_slot,
+    )
+    # Create the coroutine inside the lambda so a stubbed/no-op
+    # ``launch_background`` (e.g., in tests) doesn't leave an unawaited
+    # coroutine warning when the factory is never invoked.
+    launch_background(
+        f"{name_prefix}_{operation_id}",
+        lambda: run_sse_operation(
+            operation_id,
+            coro_factory(emitter),
+            run_id=run_id,
+            user_id=user_id,
+            operation_type=operation_type,
+            occupies_slot=occupies_slot,
+            parent_operation_id=parent_operation_id,
+            on_terminal=on_terminal,
+        ),
+    )
+    return OperationStartedResponse(operation_id=operation_id, run_id=str(run_id))
+
+
 async def launch_sse_operation(
     *,
     user_id: str,
@@ -533,49 +573,30 @@ async def launch_sse_operation(
     slot, which would keep imports out, and a user has one of each type: another
     start returns the run in progress.
     """
-    interruptible = operation_type in INTERRUPTIBLE_OPERATION_TYPES
-    run_key = (user_id, operation_type)
-    async with _interruptible_start if interruptible else contextlib.nullcontext():
-        if interruptible:
-            if running := _interruptible_runs.get(run_key):
-                return running
-            occupies_slot = False
-        operation_id, run_id, emitter = await prepare_sse_operation_with_emitter(
-            user_id=user_id,
-            operation_type=operation_type,
-            request_params=request_params,
-            initiated_by=initiated_by,
-            occupies_slot=occupies_slot,
-        )
-        started = OperationStartedResponse(
-            operation_id=operation_id, run_id=str(run_id)
-        )
-        if interruptible:
-            _interruptible_runs[run_key] = started
-
-    def _settle(status: OperationStatus, counts: JsonDict | None) -> None:
-        if interruptible:
-            _ = _interruptible_runs.pop(run_key, None)
-        if on_terminal is not None:
-            on_terminal(status, counts)
-
-    # Create the coroutine inside the lambda so a stubbed/no-op
-    # ``launch_background`` (e.g., in tests) doesn't leave an unawaited
-    # coroutine warning when the factory is never invoked.
-    launch_background(
-        f"{name_prefix}_{operation_id}",
-        lambda: run_sse_operation(
-            operation_id,
-            coro_factory(emitter),
-            run_id=run_id,
-            user_id=user_id,
-            operation_type=operation_type,
-            occupies_slot=occupies_slot,
-            parent_operation_id=parent_operation_id,
-            on_terminal=_settle,
-        ),
+    launch = partial(
+        _launch,
+        user_id=user_id,
+        operation_type=operation_type,
+        coro_factory=coro_factory,
+        name_prefix=name_prefix,
+        request_params=request_params,
+        initiated_by=initiated_by,
+        parent_operation_id=parent_operation_id,
     )
-    return started
+    if operation_type not in INTERRUPTIBLE_OPERATION_TYPES:
+        return await launch(occupies_slot=occupies_slot, on_terminal=on_terminal)
+
+    key = (user_id, operation_type)
+
+    def forget(_status: OperationStatus, _counts: JsonDict | None) -> None:
+        _ = _interruptible_runs.pop(key, None)
+
+    async with _interruptible_start:
+        if running := _interruptible_runs.get(key):
+            return running
+        started = await launch(occupies_slot=False, on_terminal=forget)
+        _interruptible_runs[key] = started
+        return started
 
 
 def build_terminal_event(

@@ -46,7 +46,7 @@ from src.infrastructure.persistence.database.models import (
 from src.infrastructure.persistence.repositories._shared.canonical import (
     AttachSortColumn,
     CanonicalRepository,
-    join_totals,
+    Totals,
 )
 from src.infrastructure.persistence.repositories._shared.mapping import MappingColumns
 from src.infrastructure.persistence.repositories._shared.values import insert_rows
@@ -100,7 +100,7 @@ def _play_counts_subquery(user_id: str) -> Subquery:
             func.sum(DBTrack.play_count).label("n"),
         )
         .join(DBTrack, DBTrack.id == credited.c.track_id)
-        .where(DBTrack.user_id == user_id)
+        .where(DBTrack.user_id == user_id, DBTrack.play_count > 0)
         .group_by(credited.c.artist_id)
         .subquery()
     )
@@ -126,13 +126,15 @@ def _due_for_enrichment(older_than: datetime | None) -> ColumnElement[bool]:
     return due if older_than is None else or_(due, DBArtist.updated_at < older_than)
 
 
-# Every sort the domain declares ``computed`` but ``track_count``, which the
-# shared base attaches. The keyset unit suite asserts that none is missing.
+TOTALS: Final[Mapping[str, Totals]] = {
+    "track_count": _track_counts_subquery,
+    "play_count": _play_counts_subquery,
+}
+
+# Every sort the domain declares ``computed`` that is not a total. The keyset
+# unit suite asserts that none is missing.
 COMPUTED_SORT_COLUMNS: Final[Mapping[str, AttachSortColumn[DBArtist]]] = {
     "favorited_at": lambda stmt, user_id: (stmt, _favorited_at_column(user_id)),
-    "play_count": lambda stmt, user_id: join_totals(
-        stmt, _play_counts_subquery(user_id), owner=DBArtist
-    ),
 }
 
 
@@ -150,7 +152,7 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
             mapping_columns=MappingColumns.of(
                 DBArtistMapping.__table__.c, ARTIST_MAPPING_SHAPE
             ),
-            track_counts=_track_counts_subquery,
+            totals=TOTALS,
             computed_sorts=COMPUTED_SORT_COLUMNS,
         )
         self.favorites = ArtistFavoriteRepository(session)
@@ -191,14 +193,14 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
         """Count distinct credited tracks per artist in one grouped query."""
-        return await self._count_tracks(artist_ids, user_id=user_id)
+        return await self._totals_of("track_count", artist_ids, user_id=user_id)
 
     @db_operation("count_plays_by_artist")
     async def count_plays_by_artist(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
         """Sum the plays of each artist's credited tracks in one grouped query."""
-        return await self._totals_of(artist_ids, _play_counts_subquery(user_id))
+        return await self._totals_of("play_count", artist_ids, user_id=user_id)
 
     # ── listing ──────────────────────────────────────────────────────
 
@@ -217,13 +219,12 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         include_total: bool = True,
     ) -> ArtistListingPage:
         """List artists with search, favorites filter, sorting and pagination."""
-        sort = ARTIST_SORTS[sort_by]
         page = await self._fetch_listing(
             self._build_list_filters(
                 user_id=user_id, query=query, favorites_only=favorites_only
             ),
             user_id=user_id,
-            sort=sort,
+            sort=ARTIST_SORTS[sort_by],
             limit=limit,
             offset=offset,
             after_value=after_value,
@@ -234,12 +235,8 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
         return ArtistListingPage(
             artists=page.entities,
             total=page.total,
-            track_counts=page.track_counts,
-            play_counts=(
-                cast("dict[UUID, int]", page.sort_values)
-                if sort.column == "play_count"
-                else await self.count_plays_by_artist(artist_ids, user_id=user_id)
-            ),
+            track_counts=page.totals["track_count"],
+            play_counts=page.totals["play_count"],
             favorited_ids=await self.favorites.get_favorite_status_batch(
                 artist_ids, user_id=user_id
             ),

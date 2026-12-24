@@ -41,7 +41,8 @@ class ListOperationRunsUseCase:
     """Merge the operation runs and the workflow runs into one keyset page.
 
     Both tables page on ``(start, id)`` descending under the same cursor, so the
-    newest ``limit`` of the two pages are the newest ``limit`` overall.
+    newest ``limit`` of the two pages are the newest ``limit`` overall. Each
+    table is asked for one row more, which tells whether anything is left.
     """
 
     async def execute(
@@ -70,12 +71,12 @@ class ListOperationRunsUseCase:
 
         types = command.operation_types
         entries: list[ActivityEntry] = []
-        has_more = False
+        probe = command.limit + 1
         async with uow:
             if types is None or any(t != WORKFLOW_RUN_OPERATION_TYPE for t in types):
-                runs, runs_key = await uow.get_operation_run_repository().list_for_user(
+                runs, _ = await uow.get_operation_run_repository().list_for_user(
                     user_id=command.user_id,
-                    limit=command.limit,
+                    limit=probe,
                     after_started_at=after_started_at,
                     after_id=after_id,
                     operation_types=types,
@@ -83,31 +84,26 @@ class ListOperationRunsUseCase:
                     operation_id=command.operation_id,
                 )
                 entries += [ActivityEntry(run) for run in runs]
-                has_more |= runs_key is not None
             if types is None or WORKFLOW_RUN_OPERATION_TYPE in types:
-                (
-                    workflow_entries,
-                    workflows_key,
-                ) = await uow.get_workflow_run_repository().list_activity_for_user(
-                    user_id=command.user_id,
-                    limit=command.limit,
-                    after_started_at=after_started_at,
-                    after_id=after_id,
-                    status=command.status,
-                    operation_id=command.operation_id,
+                entries += (
+                    await uow.get_workflow_run_repository().list_activity_for_user(
+                        user_id=command.user_id,
+                        limit=probe,
+                        after_started_at=after_started_at,
+                        after_id=after_id,
+                        status=command.status,
+                        operation_id=command.operation_id,
+                    )
                 )
-                entries += workflow_entries
-                has_more |= workflows_key is not None
 
         entries.sort(key=lambda e: (e.run.started_at, e.run.id), reverse=True)
         page = entries[: command.limit]
-        has_more |= len(entries) > len(page)
         return ListOperationRunsResult(
             entries=page,
             next_cursor=next_page_cursor(
                 OPERATION_RUN_SORT,
                 (page[-1].run.started_at, page[-1].run.id)
-                if has_more and page
+                if len(entries) > command.limit
                 else None,
             ),
         )

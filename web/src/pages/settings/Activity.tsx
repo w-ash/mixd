@@ -306,7 +306,6 @@ const ALL_TYPES = "all";
 export function Activity() {
   const { searchParams, setFilter } = useFilterState();
   const expandedRunId = searchParams.get("run");
-  const [toggledRunId, setToggledRunId] = useState<string | null>(null);
   const [linkedRunId, setLinkedRunId] = useState<string | null>(null);
   const typeParam = searchParams.get("type");
   const type = isOperationGroup(typeParam) ? typeParam : undefined;
@@ -331,20 +330,16 @@ export function Activity() {
     page.status === 200 ? page.data.data : [],
   );
   // A link can name a run that is older than the pages loaded so far. That run
-  // stays on the page after its row is closed; a row that was opened by hand
-  // is listed already.
-  if (
-    expandedRunId !== null &&
-    expandedRunId !== toggledRunId &&
-    expandedRunId !== linkedRunId
-  ) {
-    setLinkedRunId(expandedRunId);
-  }
-  const isUnlisted =
-    linkedRunId !== null &&
+  // stays on the page after its row is closed.
+  const isMissing = (runId: string | null) =>
+    runId !== null &&
     type === undefined &&
     feed.isSuccess &&
-    !listed.some((run) => run.id === linkedRunId);
+    !listed.some((run) => run.id === runId);
+  if (expandedRunId !== linkedRunId && isMissing(expandedRunId)) {
+    setLinkedRunId(expandedRunId);
+  }
+  const isUnlisted = isMissing(linkedRunId);
   const { data: linked } = useGetOperationRunApiV1OperationRunsRunIdGet(
     linkedRunId ?? "",
     { query: { enabled: isUnlisted } },
@@ -421,10 +416,9 @@ export function Activity() {
                 <RunRow
                   run={run}
                   expanded={expandedRunId === run.id}
-                  onToggle={() => {
-                    setToggledRunId(run.id);
-                    setFilter("run", expandedRunId === run.id ? null : run.id);
-                  }}
+                  onToggle={() =>
+                    setFilter("run", expandedRunId === run.id ? null : run.id)
+                  }
                 />
               </li>
             ))}

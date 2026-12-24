@@ -6,7 +6,9 @@ import type {
   OperationRunListResponse,
   OperationRunSummarySchema,
 } from "#/api/generated/model";
+import { makeOperationRunSummary } from "#/test/factories";
 import { server } from "#/test/setup";
+import { sseFrame } from "#/test/sse-test-utils";
 import {
   renderWithProviders,
   screen,
@@ -21,25 +23,6 @@ vi.mock("#/api/sse-client", () => ({ connectToSSE: vi.fn() }));
 import { connectToSSE } from "#/api/sse-client";
 
 import { Activity } from "./Activity";
-
-function makeSummary(
-  overrides: Partial<OperationRunSummarySchema> = {},
-): OperationRunSummarySchema {
-  return {
-    id: "00000000-0000-0000-0000-000000000001",
-    operation_id: null,
-    operation_type: "import_lastfm_history",
-    started_at: "2026-04-26T10:00:00Z",
-    ended_at: "2026-04-26T10:01:00Z",
-    status: "complete",
-    counts: { tracks: 100 },
-    issue_count: 0,
-    retryable: false,
-    initiated_by: "manual",
-    touched: [],
-    ...overrides,
-  };
-}
 
 function setupListMock(rows: OperationRunSummarySchema[]) {
   const response: OperationRunListResponse = {
@@ -68,19 +51,19 @@ describe("Activity", () => {
 
   it("lists each run with its operation label, status and issue count", async () => {
     setupListMock([
-      makeSummary({
+      makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000001",
         operation_type: "import_spotify_likes",
         status: "complete",
       }),
-      makeSummary({
+      makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000002",
         operation_type: "import_spotify_history",
         status: "partial",
         counts: { track_plays: 98, errors: 2 },
         issue_count: 3,
       }),
-      makeSummary({
+      makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000003",
         operation_type: "apply_assignments_bulk",
         status: "error",
@@ -111,7 +94,11 @@ describe("Activity", () => {
     // a glance, which a stringified payload per track is not.
     const targetId = "00000000-0000-0000-0000-000000000077";
     setupListMock([
-      makeSummary({ id: targetId, status: "partial", issue_count: 3 }),
+      makeOperationRunSummary({
+        id: targetId,
+        status: "partial",
+        issue_count: 3,
+      }),
     ]);
     setupDetailMock({
       id: targetId,
@@ -162,12 +149,12 @@ describe("Activity", () => {
 
   it("shows the Assistant badge only for an assistant-initiated run", async () => {
     setupListMock([
-      makeSummary({
+      makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000001",
         operation_type: "import_spotify_likes",
         initiated_by: "assistant",
       }),
-      makeSummary({
+      makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000002",
         operation_type: "apply_assignments_bulk",
         initiated_by: "manual",
@@ -182,9 +169,12 @@ describe("Activity", () => {
 
   it("names the album or the artist that an enrichment could not process", async () => {
     const targetId = "00000000-0000-0000-0000-000000000078";
-    setupListMock([makeSummary({ id: targetId, issue_count: 2 })]);
+    setupListMock([makeOperationRunSummary({ id: targetId, issue_count: 2 })]);
     setupDetailMock({
-      ...makeSummary({ id: targetId, operation_type: "album_enrichment" }),
+      ...makeOperationRunSummary({
+        id: targetId,
+        operation_type: "album_enrichment",
+      }),
       issues: [
         {
           album: "500 albums",
@@ -206,9 +196,11 @@ describe("Activity", () => {
 
   it("puts a linked run on top when it is older than the first page", async () => {
     const linked = "00000000-0000-0000-0000-000000000079";
-    setupListMock([makeSummary({ operation_type: "import_spotify_likes" })]);
+    setupListMock([
+      makeOperationRunSummary({ operation_type: "import_spotify_likes" }),
+    ]);
     setupDetailMock({
-      ...makeSummary({
+      ...makeOperationRunSummary({
         id: linked,
         operation_type: "album_enrichment",
         status: "running",
@@ -244,7 +236,7 @@ describe("Activity", () => {
 
   it("auto-expands ?run=<id>, and falls back to JSON for an unknown issue shape", async () => {
     const targetId = "00000000-0000-0000-0000-000000000042";
-    setupListMock([makeSummary({ id: targetId, issue_count: 1 })]);
+    setupListMock([makeOperationRunSummary({ id: targetId, issue_count: 1 })]);
     setupDetailMock({
       id: targetId,
       operation_id: null,
@@ -273,7 +265,7 @@ describe("Activity", () => {
   });
 
   it("shows the live progress of a running operation, and settles its row", async () => {
-    const running = makeSummary({
+    const running = makeOperationRunSummary({
       operation_id: "op-1",
       operation_type: "album_enrichment",
       status: "running",
@@ -284,21 +276,17 @@ describe("Activity", () => {
     vi.mocked(connectToSSE).mockImplementation(async (url) => {
       expect(url).toContain("/operations/op-1/progress");
       return (async function* () {
-        yield {
-          event: "progress",
-          id: "evt_1",
-          data: JSON.stringify({
-            current: 120,
-            total: 500,
-            message: "Resolving releases",
-          }),
-        };
+        yield sseFrame(
+          "progress",
+          { current: 120, total: 500, message: "Resolving releases" },
+          "evt_1",
+        );
         await finish.promise;
-        yield {
-          event: "complete",
-          id: "evt_2",
-          data: JSON.stringify({ counts: {}, touched: ["operation-runs"] }),
-        };
+        yield sseFrame(
+          "complete",
+          { counts: {}, touched: ["operation-runs"] },
+          "evt_2",
+        );
       })();
     });
 
@@ -322,11 +310,11 @@ describe("Activity", () => {
         return HttpResponse.json({
           data: [
             older
-              ? makeSummary({
+              ? makeOperationRunSummary({
                   id: "00000000-0000-0000-0000-000000000002",
                   operation_type: "import_spotify_likes",
                 })
-              : makeSummary(),
+              : makeOperationRunSummary(),
           ],
           limit: 20,
           next_cursor: older ? null : "c1",
@@ -353,9 +341,13 @@ describe("Activity", () => {
         return HttpResponse.json({
           data:
             type === "likes"
-              ? [makeSummary({ operation_type: "import_spotify_likes" })]
+              ? [
+                  makeOperationRunSummary({
+                    operation_type: "import_spotify_likes",
+                  }),
+                ]
               : type === null
-                ? [makeSummary()]
+                ? [makeOperationRunSummary()]
                 : [],
           limit: 20,
           next_cursor: null,
@@ -389,7 +381,7 @@ describe("Activity", () => {
 
   it("leads from a workflow run to the run's own page", async () => {
     setupListMock([
-      makeSummary({
+      makeOperationRunSummary({
         id: "run-9",
         operation_type: "workflow_run",
         workflow: {

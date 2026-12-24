@@ -1,6 +1,6 @@
 """Unit tests for ListOperationRunsUseCase.
 
-Covers the cursor handshake with the repository: a page key becomes an
+Covers the cursor handshake with the repository: the page's last row becomes an
 encoded cursor under ``OPERATION_RUN_SORT``, a cursor round-trips into the
 ``(after_started_at, after_id)`` keyset, and a cursor minted under another
 sort key is refused (first page) instead of seeking from the wrong end. Covers
@@ -26,12 +26,12 @@ from tests.fixtures import (
 )
 
 
-def _uow_with_runs(runs, next_key, workflow_entries=()):
+def _uow_with_runs(runs, workflow_entries=()):
     repo = AsyncMock()
-    repo.list_for_user.return_value = (runs, next_key)
+    repo.list_for_user.return_value = (runs, None)
     uow = make_mock_uow(
         workflow_run_repo=make_mock_workflow_run_repo(
-            list_activity_for_user=(list(workflow_entries), None)
+            list_activity_for_user=list(workflow_entries)
         )
     )
     uow.get_operation_run_repository = lambda: repo
@@ -50,27 +50,27 @@ class TestListOperationRunsUseCase:
     async def test_next_key_encodes_cursor_under_the_run_sort(self):
         now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
         runs = [
-            make_operation_run(user_id="u1", started_at=now),
-            make_operation_run(user_id="u1", started_at=now - timedelta(hours=1)),
+            make_operation_run(user_id="u1", started_at=now - timedelta(hours=h))
+            for h in range(3)
         ]
-        uow, _ = _uow_with_runs(runs, (runs[-1].started_at, runs[-1].id))
+        uow, _ = _uow_with_runs(runs)
 
         result = await ListOperationRunsUseCase().execute(
             ListOperationRunsCommand(user_id="u1", limit=2), uow
         )
 
-        assert [entry.run for entry in result.entries] == runs
+        assert [entry.run for entry in result.entries] == runs[:2]
         assert result.next_cursor is not None
         decoded = decode_cursor(result.next_cursor)
         assert decoded.sort_key == "started_at_desc"
-        assert decoded.last_id == runs[-1].id
+        assert decoded.last_id == runs[1].id
 
     @pytest.mark.asyncio
     async def test_cursor_round_trips_into_the_keyset(self):
-        run = make_operation_run(
-            user_id="u1", started_at=datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
-        )
-        uow, repo = _uow_with_runs([run], (run.started_at, run.id))
+        noon = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+        run = make_operation_run(user_id="u1", started_at=noon)
+        older = make_operation_run(user_id="u1", started_at=noon - timedelta(hours=1))
+        uow, repo = _uow_with_runs([run, older])
 
         first = await ListOperationRunsUseCase().execute(
             ListOperationRunsCommand(user_id="u1", limit=1), uow
@@ -89,7 +89,7 @@ class TestListOperationRunsUseCase:
     @pytest.mark.asyncio
     async def test_cursor_from_another_sort_key_starts_at_first_page(self):
         """A cursor minted under a different sort cannot bound this page."""
-        uow, repo = _uow_with_runs([], None)
+        uow, repo = _uow_with_runs([])
         foreign = encode_cursor(
             PageCursor(
                 sort_key="title_asc",
@@ -119,7 +119,7 @@ class TestWorkflowRunsInTheList:
         second, fourth = (
             _workflow_entry(self.NOON - timedelta(hours=h)) for h in (2, 4)
         )
-        uow, _ = _uow_with_runs([first, third], None, [second, fourth])
+        uow, _ = _uow_with_runs([first, third], [second, fourth])
 
         result = await ListOperationRunsUseCase().execute(
             ListOperationRunsCommand(user_id="u1", limit=3), uow
@@ -130,14 +130,13 @@ class TestWorkflowRunsInTheList:
             second.run.id,
             third.id,
         ]
-        # Neither table has a further page of its own; the fourth run is left.
+        # The fourth run is left.
         assert result.next_cursor is not None
         assert decode_cursor(result.next_cursor).last_id == third.id
 
     async def test_no_cursor_when_both_tables_are_spent(self):
         uow, _ = _uow_with_runs(
             [make_operation_run(started_at=self.NOON)],
-            None,
             [_workflow_entry(self.NOON)],
         )
 
@@ -153,7 +152,7 @@ class TestWorkflowRunsInTheList:
         workflow = _workflow_entry(self.NOON)
 
         async def listed(*types: str):
-            uow, _ = _uow_with_runs([operation], None, [workflow])
+            uow, _ = _uow_with_runs([operation], [workflow])
             result = await ListOperationRunsUseCase().execute(
                 ListOperationRunsCommand(user_id="u1", operation_types=types), uow
             )

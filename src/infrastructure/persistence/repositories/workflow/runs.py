@@ -379,8 +379,8 @@ class WorkflowRunRepository:
         after_id: UUID | None = None,
         status: OperationStatus | None = None,
         operation_id: str | None = None,
-    ) -> tuple[list[ActivityEntry], tuple[object, UUID] | None]:
-        """List the user's runs newest-first as activity, keyset-paginated.
+    ) -> list[ActivityEntry]:
+        """List the user's newest ``limit`` runs as activity, after a keyset bound.
 
         The definition and the output tracks stay unread: they are large, and
         activity shows neither. The JOIN to ``workflows`` scopes the runs to the
@@ -395,7 +395,7 @@ class WorkflowRunRepository:
                 defer(DBWorkflowRun.output_tracks),
             )
             .order_by(DBWorkflowRun.created_at.desc(), DBWorkflowRun.id.desc())
-            .limit(limit + 1)
+            .limit(limit)
         )
         if status is not None:
             stmt = stmt.where(
@@ -411,11 +411,7 @@ class WorkflowRunRepository:
                 < tuple_(literal(after_started_at), literal(after_id))
             )
         rows = (await self.session.execute(stmt)).all()
-        entries = [_to_activity(run, name, user_id) for run, name in rows[:limit]]
-        if len(rows) <= limit or not entries:
-            return entries, None
-        last = entries[-1].run
-        return entries, (last.started_at, last.id)
+        return [_to_activity(run, name, user_id) for run, name in rows]
 
     @db_operation("get_run_by_id")
     async def get_run_by_id(self, run_id: UUID) -> WorkflowRun:

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,6 +92,38 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("OperationsProvider refresh", () => {
+  it("refetches what a run that ended says it changed", async () => {
+    stubDetail("run-9", "complete");
+    let artistReads = 0;
+    function ArtistCount() {
+      useQuery({
+        queryKey: ["/api/v1/artists"],
+        queryFn: () => ++artistReads,
+        staleTime: Number.POSITIVE_INFINITY,
+      });
+      return null;
+    }
+    const tree = (
+      <OperationsProvider>
+        <ArtistCount />
+      </OperationsProvider>
+    );
+    mockActiveOps = [{ ...runningRow("run-9", "op-9"), touched: ["plays"] }];
+    const { rerender } = renderWithProviders(tree);
+    await waitFor(() => expect(artistReads).toBe(1));
+
+    mockActiveOps = [];
+    rerender(
+      <OperationsProvider>
+        <ArtistCount />
+      </OperationsProvider>,
+    );
+
+    await waitFor(() => expect(artistReads).toBe(2));
+  });
 });
 
 describe("OperationsProvider terminal surfacing", () => {

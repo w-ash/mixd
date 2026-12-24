@@ -283,13 +283,7 @@ class RunHistoryObserver:
         return self._persist_failure_count
 
     async def on_node_starting(self, event: NodeExecutionEvent) -> None:
-        _publish_node_status(
-            self._stream,
-            event,
-            WorkflowConstants.RUN_STATUS_RUNNING,
-            run_id=self._run_id,
-        )
-        await self._persist_node_status(
+        await self._record_node_status(
             event,
             status=WorkflowConstants.RUN_STATUS_RUNNING,
             started_at=datetime.now(UTC),
@@ -298,13 +292,7 @@ class RunHistoryObserver:
     async def on_node_completed(
         self, event: NodeExecutionEvent, result: NodeResult
     ) -> None:
-        _publish_node_status(
-            self._stream,
-            event,
-            WorkflowConstants.RUN_STATUS_COMPLETED,
-            run_id=self._run_id,
-        )
-        await self._persist_node_status(
+        await self._record_node_status(
             event,
             status=WorkflowConstants.RUN_STATUS_COMPLETED,
             completed_at=datetime.now(UTC),
@@ -315,24 +303,17 @@ class RunHistoryObserver:
         )
 
     async def on_node_failed(self, event: NodeExecutionEvent, error: Exception) -> None:
-        _publish_node_status(
-            self._stream,
-            event,
-            WorkflowConstants.RUN_STATUS_FAILED,
-            run_id=self._run_id,
-            error=error,
-        )
-        await self._persist_node_status(
+        await self._record_node_status(
             event,
             status=WorkflowConstants.RUN_STATUS_FAILED,
             completed_at=datetime.now(UTC),
             duration_ms=event.duration_ms,
-            error_message=str(error),
+            error=error,
         )
 
     # -- internal helpers --
 
-    async def _persist_node_status(
+    async def _record_node_status(
         self,
         event: NodeExecutionEvent,
         *,
@@ -342,10 +323,13 @@ class RunHistoryObserver:
         duration_ms: int | None = None,
         input_track_count: int | None = None,
         output_track_count: int | None = None,
-        error_message: str | None = None,
+        error: Exception | None = None,
         node_details: dict[str, object] | None = None,
     ) -> None:
-        """Delegate node status write to the injected updater."""
+        """Publish the status, then write it through the injected updater."""
+        _publish_node_status(
+            self._stream, event, status, run_id=self._run_id, error=error
+        )
         try:
             await self._update_node_status_fn(
                 run_id=self._run_id,
@@ -356,7 +340,7 @@ class RunHistoryObserver:
                 duration_ms=duration_ms,
                 input_track_count=input_track_count,
                 output_track_count=output_track_count,
-                error_message=error_message,
+                error_message=str(error) if error is not None else None,
                 node_details=node_details,
             )
         except Exception:

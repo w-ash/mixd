@@ -56,14 +56,8 @@ type AttachSortColumn[DBM: DatabaseModel] = Callable[
 ]
 
 
-def join_totals[DBM: BaseEntity](
-    stmt: Select[DBM], totals: Subquery, *, owner: type[DBM]
-) -> tuple[Select[DBM], ColumnElement[object]]:
-    """Attach ``(owner_id, n)`` rows as a sort column; an owner with no row has 0."""
-    return (
-        stmt.outerjoin(totals, totals.c.owner_id == owner.id),
-        func.coalesce(totals.c.n, 0),
-    )
+# A user's total per entity, as ``(owner_id, n)`` rows. An entity with no row has 0.
+type Totals = Callable[[str], Subquery]
 
 
 @define(frozen=True, slots=True)
@@ -72,9 +66,8 @@ class EntityPage[M]:
 
     entities: list[M]
     total: int | None
-    track_counts: dict[UUID, int]
-    # What the page is ordered by, per entity.
-    sort_values: dict[UUID, object]
+    # Each total that the repository declares, by its sort column.
+    totals: dict[str, dict[UUID, int]]
     next_page_key: tuple[object, UUID] | None
 
 
@@ -83,7 +76,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
 
     user_id_col: ColumnElement[str]
     mapping_columns: MappingColumns
-    track_counts: Callable[[str], Subquery]
+    totals: Mapping[str, Totals]
     computed_sorts: Mapping[str, AttachSortColumn[DBM]]
 
     def __init__(
@@ -93,21 +86,20 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         model_class: type[DBM],
         mapper: ModelMapper[DBM, M],
         mapping_columns: MappingColumns,
-        track_counts: Callable[[str], Subquery],
+        totals: Mapping[str, Totals],
         computed_sorts: Mapping[str, AttachSortColumn[DBM]] | None = None,
     ) -> None:
-        """Initialize with the entity's model, mapping table and track count.
+        """Initialize with the entity's model, mapping table and totals.
 
-        ``track_counts`` gives a user's tracks per entity, as ``(owner_id, n)``
-        rows; an entity with no tracks has no row. ``computed_sorts`` has an
-        entry for each computed sort but ``track_count``, which is attached here.
+        ``totals`` are the sums that a page shows and can be sorted by, by sort
+        column. ``computed_sorts`` has an entry for each other computed sort.
         """
         super().__init__(session=session, model_class=model_class, mapper=mapper)
         self.user_id_col = cast(
             "ColumnElement[str]", model_class.__table__.c["user_id"]
         )
         self.mapping_columns = mapping_columns
-        self.track_counts = track_counts
+        self.totals = totals
         self.computed_sorts = computed_sorts or {}
 
     def _new_rows(self, entities: Sequence[M]) -> list[dict[str, object]]:
@@ -158,18 +150,13 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return counted.scalar_one()
 
-    async def _count_tracks(
-        self, entity_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, int]:
-        """The user's tracks per entity, in one grouped query."""
-        return await self._totals_of(entity_ids, self.track_counts(user_id))
-
     async def _totals_of(
-        self, entity_ids: Sequence[UUID], totals: Subquery
+        self, total: str, entity_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
-        """The ``n`` of each entity in ``(owner_id, n)`` rows."""
+        """One of the user's totals per entity, in one grouped query."""
         if not entity_ids:
             return {}
+        totals = self.totals[total](user_id)
         owner_id: ColumnElement[UUID] = totals.c.owner_id
         n: ColumnElement[int] = totals.c.n
         result = await self.session.execute(
@@ -203,9 +190,13 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         """The statement and the column that ``sort`` orders by."""
         if not sort.computed:
             return stmt, self.sort_column(sort)
-        if sort.column != "track_count":
+        if sort.column not in self.totals:
             return self.computed_sorts[sort.column](stmt, user_id)
-        return join_totals(stmt, self.track_counts(user_id), owner=self.model_class)
+        totals = self.totals[sort.column](user_id)
+        return (
+            stmt.outerjoin(totals, totals.c.owner_id == self.model_class.id),
+            func.coalesce(totals.c.n, 0),
+        )
 
     async def _fetch_listing(
         self,
@@ -219,7 +210,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         after_id: UUID | None,
         include_total: bool,
     ) -> EntityPage[M]:
-        """One page of the user's entities that match, with their track counts."""
+        """One page of the user's entities that match, with their totals."""
         scoped = [self.user_id_col == user_id, *conditions]
         total: int | None = None
         if include_total:
@@ -229,7 +220,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
                 )
             ).scalar_one()
             if total == 0:
-                return EntityPage([], 0, {}, {}, None)
+                return EntityPage([], 0, {name: {} for name in self.totals}, None)
 
         stmt, sort_col = self._attach_sort(
             self.with_default_relationships(self.select()).where(*scoped),
@@ -246,16 +237,18 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             after_id=after_id,
             column=sort_col,
         )
-        sort_values: dict[UUID, object] = {row.id: value for row, value in rows}
+        sort_values = {row.id: value for row, value in rows}
         return EntityPage(
             entities=[await self.mapper.to_domain(row) for row, _ in rows],
             total=total,
-            track_counts=(
-                cast("dict[UUID, int]", sort_values)
-                if sort.column == "track_count"
-                else await self._count_tracks(list(sort_values), user_id=user_id)
-            ),
-            sort_values=sort_values,
+            totals={
+                name: (
+                    cast("dict[UUID, int]", sort_values)
+                    if name == sort.column
+                    else await self._totals_of(name, list(sort_values), user_id=user_id)
+                )
+                for name in self.totals
+            },
             next_page_key=(rows[-1][1], rows[-1][0].id) if has_more else None,
         )
 
