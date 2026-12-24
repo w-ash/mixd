@@ -3,13 +3,13 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.2.3
+ * OpenAPI spec version: 0.12.2.4
  */
 
 /**
  * A name a connector payload links to this artist.
  *
- * ``relation`` is ``alias``, ``same_as`` or ``member`` — see
+ * ``relation`` is ``alias`` or ``member`` — see
  * ``GetArtistDetailUseCase`` for where each comes from.
  */
 export interface RelatedProjectSchema {

@@ -7,10 +7,10 @@ the connector payloads state.
 
 Related projects are read out of ``raw_metadata`` rather than a relations table
 — this cycle has none.
-Three shapes are understood, all optional and all tolerated when absent or
-malformed: MusicBrainz ``aliases`` (alternative names), MusicBrainz ``url_rels``
-(the same project's id on another service), and Discogs ``aliases`` / ``members``
-(side projects and band membership). Anything else in the payload is ignored.
+Two shapes are understood, both optional and tolerated when absent or
+malformed: MusicBrainz ``aliases`` (alternative names), and Discogs ``aliases`` /
+``members`` (side projects and band membership). Anything else in the payload is
+ignored.
 """
 
 from collections.abc import Sequence
@@ -46,9 +46,8 @@ class ArtistConnectorMappingInfo:
 class RelatedProject:
     """A name a connector payload links to this artist.
 
-    ``relation`` is one of ``alias`` (another name for the same act),
-    ``same_as`` (this act's id on another service) or ``member`` (a person in
-    the group, or a group the person is in).
+    ``relation`` is ``alias`` (another name for the same act) or ``member`` (a
+    person in the group, or a group the person is in).
     """
 
     name: str
@@ -112,22 +111,6 @@ def _named_relation(
     )
 
 
-def _url_rel_relation(entry: JsonValue) -> RelatedProject | None:
-    """Turn one MusicBrainz ``url_rels`` entry into a ``same_as`` relation."""
-    if not isinstance(entry, dict):
-        return None
-    service = _as_str(entry.get("service"))
-    identifier = _as_str(entry.get("identifier"))
-    if service is None or identifier is None:
-        return None
-    return RelatedProject(
-        name=service,
-        relation="same_as",
-        connector_name=service,
-        identifier=identifier,
-    )
-
-
 def _related_from_record(record: ConnectorArtist) -> list[RelatedProject]:
     """Related projects one connector record's payload states."""
     raw = record.raw_metadata
@@ -142,24 +125,15 @@ def _related_from_record(record: ConnectorArtist) -> list[RelatedProject]:
         for entry in _entries(raw, "members")
         if (relation := _named_relation(entry, "member", connector)) is not None
     ]
-    related += [
-        relation
-        for entry in _entries(raw, "url_rels")
-        if (relation := _url_rel_relation(entry)) is not None
-    ]
     return related
 
 
 def _dedupe_key(relation: RelatedProject) -> tuple[str, str, str]:
     """Identify a relation for dedup purposes.
 
-    An entry with an identifier (MusicBrainz ``url_rels``, and any alias or
-    member entry that happens to carry an ``id``) is keyed on
-    ``(connector_name, identifier, relation)`` — the identifier distinguishes
-    same-service entries that share a display name, e.g. two Spotify
-    ``url_rels`` for an artist's alias projects. An entry with no identifier
-    (MusicBrainz ``is person`` / ``member of band``, Discogs aliases) falls
-    back to the original ``(name, relation)`` key.
+    An entry that carries an ``id`` is keyed on ``(connector_name, identifier,
+    relation)``: it tells two entries of one service with one name apart. An
+    entry with no identifier falls back to ``(name, relation)``.
     """
     if relation.identifier is not None:
         return (relation.connector_name, relation.identifier, relation.relation)

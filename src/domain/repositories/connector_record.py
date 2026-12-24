@@ -54,7 +54,7 @@ class ConnectorRecordRepositoryProtocol[Record, Owner](Protocol):
         An existing row keeps every column it has set: ``last_updated`` moves,
         and a NULL column is filled only when the entity declares it
         augmentable. For a caller that inferred an identifier without the
-        service's own payload — a MusicBrainz url-rel states an id and a URL,
+        service's own payload — a track credit states an artist's id and name,
         nothing more.
         """
         ...

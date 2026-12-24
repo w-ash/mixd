@@ -3,7 +3,7 @@
   "info": {
     "title": "Mixd",
     "description": "Personal music metadata hub",
-    "version": "0.12.2.3"
+    "version": "0.12.2.4"
   },
   "paths": {
     "/api/v1/connectors/{service}/auth-url": {
@@ -10658,7 +10658,7 @@
           "connector_name"
         ],
         "title": "RelatedProjectSchema",
-        "description": "A name a connector payload links to this artist.\n\n``relation`` is ``alias``, ``same_as`` or ``member`` \u2014 see\n``GetArtistDetailUseCase`` for where each comes from."
+        "description": "A name a connector payload links to this artist.\n\n``relation`` is ``alias`` or ``member`` \u2014 see\n``GetArtistDetailUseCase`` for where each comes from."
       },
       "RelinkMappingRequest": {
         "properties": {

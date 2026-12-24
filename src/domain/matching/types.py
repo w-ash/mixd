@@ -127,8 +127,8 @@ class ConfidenceEvidence:
 type ArtistEvidenceLevel = Literal["connector_id", "mbid", "alias_name", "name"]
 """What an artist match was decided on, strongest first.
 
-``connector_id`` — the service's own artist id, carried in track metadata or a
-MusicBrainz ``url-rel``. ``mbid`` — a MusicBrainz artist id. ``alias_name`` — a
+``connector_id`` — the service's own artist id, carried in track metadata or
+linked by MusicBrainz. ``mbid`` — a MusicBrainz artist id. ``alias_name`` — a
 curated alias links the two spellings. ``name`` — nothing but the name string.
 """
 

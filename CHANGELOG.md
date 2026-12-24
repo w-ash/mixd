@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.4] — 2026-12-24
+
+**Albums and artists fill themselves in when you open them.** There is nothing to run any more: a page looks up what it lacks, and shows it without a reload.
+
+- **Details on demand.** Opening an album, an artist, or a list of them looks up what is missing for what is on screen, in one batch. The page never waits. Covers and track order come first, from Spotify, then an album's type and date, or an artist's kind and other names, from MusicBrainz. What nobody knows is left out, and asked about again after 90 days.
+- **In batches.** Albums are found on MusicBrainz by barcode and then by title and artist; artists by their Spotify page and then by name. A page of 50 costs a few requests in place of about a hundred. MusicBrainz is often busy, so a request now gets eight tries, not three.
+- **Safer joins.** Two albums become one only when their titles agree, also when MusicBrainz has them as one.
+- **Gone:** the Enrich cards on the Sync page, the assistant's two tools for them, `POST /albums/enrich` and `POST /artists/enrich`. `mixd albums enrich` and `mixd artists enrich` still do the whole library, and take only `--limit`. A new artist match has no links to Discogs, Apple Music and Tidal.
+- **Fixed:** a MusicBrainz search for a song with a double quote in its title.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.3] — 2026-12-24
 
 **Your library is the music you chose, and every song in it is on its album.** An import of a full Spotify history brought in every song it ever skipped, and left thousands of played songs off their albums.

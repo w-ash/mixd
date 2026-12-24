@@ -463,11 +463,14 @@ class TestTheStatedCredit:
         batch = _Batch(
             album,
             editions={album.id: [_edition(credit=credit, is_primary=is_primary)]},
+            search_release_groups=_by_name(_group()),
         )
 
         _ = await batch.enrich()
 
         batch.albums.set_credits.assert_not_awaited()
+        # Found under the credit that it had.
+        assert batch.identities == [(album.id, "rg-swim")]
 
 
 async def test_what_the_barcodes_found_is_saved_before_the_names_are_asked():

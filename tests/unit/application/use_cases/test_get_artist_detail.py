@@ -86,13 +86,6 @@ class TestGetArtistDetailUseCase:
                     name="Caribou",
                     raw_metadata={
                         "aliases": [{"name": "Manitoba"}],
-                        "url_rels": [
-                            {
-                                "service": "discogs",
-                                "identifier": "55",
-                                "url": "http://x",
-                            }
-                        ],
                     },
                 ),
                 _mapping(
@@ -116,39 +109,19 @@ class TestGetArtistDetailUseCase:
         assert ("Manitoba", "alias") in by_relation
         assert ("Daphni", "alias") in by_relation
         assert ("Dan Snaith", "member") in by_relation
-        assert ("discogs", "same_as") in by_relation
 
-    async def test_same_as_url_rels_keep_distinct_identifiers(self, mock_uow) -> None:
-        """Two url_rels for one service (alias projects) must not collapse.
-
-        Caribou's MusicBrainz entry states two Spotify artist ids — one for
-        the Caribou alias, one for Daphni — via two ``url_rels`` entries that
-        both name the "spotify" service. Naming both entries the same
-        (``name=service``) must not dedupe them down to one.
-        """
+    async def test_an_id_tells_two_members_with_one_name_apart(self, mock_uow) -> None:
+        """And a member that two records state is listed once."""
         artist = make_artist("Caribou")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
+        first, second = (
+            {"members": [{"name": "John Smith", "id": member_id}]}
+            for member_id in ("1", "2")
+        )
         mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
             artist.id: [
-                _mapping(
-                    "musicbrainz",
-                    "mbid-1",
-                    name="Caribou",
-                    raw_metadata={
-                        "url_rels": [
-                            {
-                                "service": "spotify",
-                                "identifier": "caribou-id",
-                                "url": "http://x",
-                            },
-                            {
-                                "service": "spotify",
-                                "identifier": "daphni-id",
-                                "url": "http://y",
-                            },
-                        ],
-                    },
-                ),
+                _mapping("discogs", identifier, name="Caribou", raw_metadata=raw)
+                for identifier, raw in (("55", first), ("56", second), ("57", first))
             ]
         }
 
@@ -156,53 +129,7 @@ class TestGetArtistDetailUseCase:
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
         )
 
-        identifiers = {r.identifier for r in result.related if r.relation == "same_as"}
-        assert identifiers == {"caribou-id", "daphni-id"}
-
-    async def test_identical_url_rels_still_dedupe(self, mock_uow) -> None:
-        """Two mappings stating the same service url_rel collapse to one."""
-        artist = make_artist("Caribou")
-        mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
-            artist.id: [
-                _mapping(
-                    "musicbrainz",
-                    "mbid-1",
-                    name="Caribou",
-                    raw_metadata={
-                        "url_rels": [
-                            {
-                                "service": "spotify",
-                                "identifier": "caribou-id",
-                                "url": "http://x",
-                            }
-                        ],
-                    },
-                ),
-                _mapping(
-                    "discogs",
-                    "55",
-                    name="Caribou",
-                    is_primary=False,
-                    raw_metadata={
-                        "url_rels": [
-                            {
-                                "service": "spotify",
-                                "identifier": "caribou-id",
-                                "url": "http://x",
-                            }
-                        ],
-                    },
-                ),
-            ]
-        }
-
-        result = await GetArtistDetailUseCase().execute(
-            GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
-        )
-
-        same_as = [r for r in result.related if r.relation == "same_as"]
-        assert len(same_as) == 1
+        assert [r.identifier for r in result.related] == ["1", "2"]
 
     async def test_malformed_payload_is_ignored(self, mock_uow) -> None:
         artist = make_artist("Broken")

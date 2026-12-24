@@ -928,7 +928,7 @@ GET    /artists/{id}
 ```
 - **Use case**: `GetArtistDetailUseCase` — 404 when the artist is absent or another tenant's
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias`, `same_as` or `member`, read out of the connector payload — this cycle has no relations table. `details_pending` is as on the list.
+- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias` or `member`, read out of the connector payload — this cycle has no relations table. `details_pending` is as on the list.
 
 ```
 POST   /artists/{id}/favorite

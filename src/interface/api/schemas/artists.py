@@ -58,7 +58,7 @@ class ArtistConnectorMappingSchema(BaseModel):
 class RelatedProjectSchema(BaseModel):
     """A name a connector payload links to this artist.
 
-    ``relation`` is ``alias``, ``same_as`` or ``member`` — see
+    ``relation`` is ``alias`` or ``member`` — see
     ``GetArtistDetailUseCase`` for where each comes from.
     """
 

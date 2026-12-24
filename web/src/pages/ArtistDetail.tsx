@@ -33,11 +33,6 @@ const KIND_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-/** Relations read off connector payloads — `same_as` reads as "same as". */
-function relationLabel(relation: string): string {
-  return relation.replace(/_/g, " ");
-}
-
 /** The artist's albums and tracks — their own queries, so they load independently. */
 function MusicSections({
   artistId,
@@ -156,7 +151,7 @@ export function ArtistDetail() {
                 >
                   <span className="text-sm text-text">{r.name}</span>
                   <Badge variant="outline" className={SMALL_BADGE}>
-                    {relationLabel(r.relation)}
+                    {r.relation}
                   </Badge>
                   <span className="text-xs text-text-faint">
                     {r.connector_name}
