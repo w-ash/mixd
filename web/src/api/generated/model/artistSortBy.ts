@@ -10,6 +10,8 @@ export type ArtistSortBy = typeof ArtistSortBy[keyof typeof ArtistSortBy];
 
 
 export const ArtistSortBy = {
+  play_count_desc: 'play_count_desc',
+  play_count_asc: 'play_count_asc',
   name_asc: 'name_asc',
   name_desc: 'name_desc',
   track_count_desc: 'track_count_desc',

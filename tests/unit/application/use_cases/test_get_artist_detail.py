@@ -54,6 +54,9 @@ class TestGetArtistDetailUseCase:
         mock_uow.get_artist_repository().count_tracks_by_artist.return_value = {
             artist.id: 31
         }
+        mock_uow.get_artist_repository().count_plays_by_artist.return_value = {
+            artist.id: 512
+        }
         mock_uow.get_artist_favorite_repository().get_favorite_status_batch.return_value = {
             artist.id
         }
@@ -67,6 +70,7 @@ class TestGetArtistDetailUseCase:
 
         assert result.artist.name == "Daft Punk"
         assert result.track_count == 31
+        assert result.play_count == 512
         assert result.is_favorited is True
         assert len(result.connector_mappings) == 1
         assert result.connector_mappings[0].external_url == (

@@ -11,6 +11,7 @@ from uuid import uuid7
 from typer.testing import CliRunner
 
 from src.application.use_cases.favorite_artist import FavoriteArtistResult
+from src.application.use_cases.get_artist_detail import GetArtistDetailResult
 from src.application.use_cases.list_artists import ListArtistsResult
 from src.application.use_cases.mint_artists import MintArtistsResult
 from src.domain.entities.operations import OperationResult
@@ -30,6 +31,7 @@ class TestListArtists:
             limit=50,
             offset=0,
             track_counts={artist.id: 7},
+            play_counts={artist.id: 1234},
             favorited_ids={artist.id},
             connector_names={artist.id: ["spotify"]},
         )
@@ -37,11 +39,15 @@ class TestListArtists:
             "src.application.use_cases.list_artists.run_list_artists",
             return_value=result_obj,
         ) as run:
-            result = runner.invoke(app, ["artists", "list", "--search", "radio"])
+            result = runner.invoke(
+                app, ["artists", "list", "--search", "radio"], env={"COLUMNS": "200"}
+            )
 
         assert result.exit_code == 0
         assert "Radiohead" in result.output
+        assert "1234" in result.output
         assert "spotify" in result.output
+        assert run.call_args.kwargs["sort_by"] == "play_count_desc"
         assert run.call_args.kwargs["search"] == "radio"
         assert run.call_args.kwargs["favorites_only"] is False
 
@@ -62,6 +68,24 @@ class TestListArtists:
 
         assert result.exit_code == 2
         assert "Traceback" not in result.output
+
+
+class TestShowArtist:
+    def test_show_prints_the_track_and_play_totals(self) -> None:
+        detail = GetArtistDetailResult(
+            artist=make_artist("Radiohead"),
+            track_count=7,
+            play_count=1234,
+            is_favorited=False,
+        )
+        with patch(
+            "src.application.use_cases.get_artist_detail.run_get_artist_detail",
+            return_value=detail,
+        ):
+            result = runner.invoke(app, ["artists", "show", str(uuid7())])
+
+        assert result.exit_code == 0
+        assert "7 track(s) · 1234 play(s)" in result.output
 
 
 class TestFavoriteArtist:

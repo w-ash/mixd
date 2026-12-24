@@ -9,12 +9,16 @@ import { type ApiMocks, json, paged } from "./route-mock";
 
 export const ARTISTS: ArtistSummarySchema[] = (
   [
-    ["Mira Solene", { kind: "person", is_favorited: true, track_count: 41 }],
+    [
+      "Mira Solene",
+      { kind: "person", is_favorited: true, track_count: 41, play_count: 1874 },
+    ],
     [
       "The Northern Correspondence Ensemble & Ada Quillfeather",
       {
         kind: "group",
         track_count: 212,
+        play_count: 1203,
         connectors: ["spotify", "lastfm", "musicbrainz"],
       },
     ],
@@ -24,6 +28,7 @@ export const ARTISTS: ArtistSummarySchema[] = (
         kind: "group",
         is_favorited: true,
         track_count: 28,
+        play_count: 640,
         connectors: ["lastfm"],
       },
     ],
@@ -33,22 +38,36 @@ export const ARTISTS: ArtistSummarySchema[] = (
         kind: "group",
         is_favorited: true,
         track_count: 33,
+        play_count: 412,
         connectors: ["spotify", "lastfm"],
       },
     ],
-    ["Odessa Vane", { kind: "person", track_count: 9 }],
-    ["Cal Merrow", { kind: "person", track_count: 6 }],
+    ["Odessa Vane", { kind: "person", track_count: 9, play_count: 96 }],
+    ["Cal Merrow", { kind: "person", track_count: 6, play_count: 71 }],
     [
       "Velour Arcade",
-      { kind: "group", track_count: 17, connectors: ["spotify", "lastfm"] },
+      {
+        kind: "group",
+        track_count: 17,
+        play_count: 58,
+        connectors: ["spotify", "lastfm"],
+      },
     ],
-    ["Static Orchard", { track_count: 4, connectors: ["apple_music"] }],
-    ["Dial Tone Romance", { track_count: 5 }],
+    [
+      "Static Orchard",
+      { track_count: 4, play_count: 33, connectors: ["apple_music"] },
+    ],
+    ["Dial Tone Romance", { track_count: 5, play_count: 20 }],
     [
       "Juno Castellane",
-      { kind: "person", track_count: 12, connectors: ["spotify", "tidal"] },
+      {
+        kind: "person",
+        track_count: 12,
+        play_count: 14,
+        connectors: ["spotify", "tidal"],
+      },
     ],
-    ["The Tin Swallows", { kind: "other", track_count: 2 }],
+    ["The Tin Swallows", { kind: "other", track_count: 2, play_count: 3 }],
     ["Wren Okafor", { track_count: 1, connectors: [] }],
   ] satisfies [string, Partial<ArtistSummarySchema>][]
 ).map(([name, overrides], i) =>

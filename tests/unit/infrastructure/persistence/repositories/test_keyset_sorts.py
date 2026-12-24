@@ -59,7 +59,7 @@ class TestSortRegistries:
     @pytest.mark.parametrize(
         ("model", "registry", "computed"),
         [
-            (DBArtist, ARTIST_SORTS, {"track_count", "favorited_at"}),
+            (DBArtist, ARTIST_SORTS, {"track_count", "play_count", "favorited_at"}),
             (DBAlbum, ALBUM_SORTS, {"track_count"}),
         ],
     )
@@ -73,7 +73,7 @@ class TestSortRegistries:
         assert computed.isdisjoint(model.__table__.c.keys())
 
     def test_the_artist_repository_attaches_every_sort_the_base_does_not(self) -> None:
-        assert set(COMPUTED_SORT_COLUMNS) == {"favorited_at"}
+        assert set(COMPUTED_SORT_COLUMNS) == {"favorited_at", "play_count"}
 
 
 class TestDeclaredKeysAreDistinct:

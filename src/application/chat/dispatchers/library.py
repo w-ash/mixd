@@ -106,7 +106,7 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
                 "What to read (default 'tracks'). 'artists' lists the user's "
                 "canonical artists and accepts 'query', 'favorites_only', "
                 "'sort', 'limit', 'cursor' — or 'artist_id' for one artist's "
-                "detail (connector links, track count, related projects). "
+                "detail (connector links, track and play counts, related projects). "
                 "'albums' lists the user's canonical albums and accepts 'query', "
                 "'artist_id' (only albums credited to that artist), 'sort', "
                 "'limit', 'cursor' — or 'album_id' for one album's detail "
@@ -444,6 +444,7 @@ async def _list_artists(
             "mbid": artist.mbid,
             "kind": artist.kind,
             "track_count": result.track_counts.get(artist.id, 0),
+            "play_count": result.play_counts.get(artist.id, 0),
             "is_favorited": artist.id in result.favorited_ids,
             "connectors": result.connector_names.get(artist.id, []),
         }
@@ -475,6 +476,7 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
         "mbid": result.artist.mbid,
         "kind": result.artist.kind,
         "track_count": result.track_count,
+        "play_count": result.play_count,
         "is_favorited": result.is_favorited,
         "connectors": [
             {
@@ -602,8 +604,8 @@ SPECS: list[dict[str, object]] = [
             "detail (scope 'all' with track_id), or pull the liked, preferred, "
             "or recently played slices (scope 'liked'/'preferred'/'played'). "
             "entity 'artists': list or search artists, or inspect one artist "
-            "(artist_id) for its connector links, track count and related "
-            "projects. entity 'albums': list or search albums, or inspect one "
+            "(artist_id) for its connector links, track and play counts and "
+            "related projects. entity 'albums': list or search albums, or inspect one "
             "album (album_id) for its ordered tracks and service editions. Use "
             "it whenever you need real track, artist or album ids, names, or "
             "counts instead of guessing."

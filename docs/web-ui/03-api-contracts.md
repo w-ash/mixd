@@ -912,13 +912,13 @@ every artist route addresses an id, never a name.
 GET    /artists
        ?search=<substring>            match on artist name
        ?favorites_only=<true|false>   only favorited artists
-       ?sort=<field_dir>              name_asc, name_desc, track_count_desc, track_count_asc, favorited_at_desc (default: name_asc)
+       ?sort=<field_dir>              play_count_desc, play_count_asc, name_asc, name_desc, track_count_desc, track_count_asc, favorited_at_desc (default: play_count_desc)
        ?limit=&offset=&cursor=
        → { data: ArtistSummarySchema[], total, limit, offset, next_cursor }
 ```
 - **Use case**: `ListArtistsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, is_favorited, connectors[] }`. The three per-row values are batched over the page, one query each. A cursor page skips the count, so `total` is null on it.
+- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. `play_count` sums the plays of the distinct tracks that credit the artist. The four per-row values are batched over the page, one query each. A cursor page skips the count, so `total` is null on it.
 
 ```
 GET    /artists/{id}

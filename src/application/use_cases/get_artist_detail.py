@@ -2,8 +2,8 @@
 
 Assembles what ``/artists/{id}`` renders in one transaction: the canonical
 artist, its live connector mappings (each with the service's own page URL), the
-library track count, the favorite flag, and the related projects the connector
-payloads state.
+library track count, the play count, the favorite flag, and the related projects
+the connector payloads state.
 
 Related projects are read out of ``raw_metadata`` rather than a relations table
 — this cycle has none.
@@ -71,6 +71,7 @@ class GetArtistDetailResult:
 
     artist: Artist
     track_count: int
+    play_count: int
     is_favorited: bool
     connector_mappings: list[ArtistConnectorMappingInfo] = field(factory=list)
     related: list[RelatedProject] = field(factory=list)
@@ -228,6 +229,9 @@ class GetArtistDetailUseCase:
             counts = await artist_repo.count_tracks_by_artist(
                 [command.artist_id], user_id=command.user_id
             )
+            plays = await artist_repo.count_plays_by_artist(
+                [command.artist_id], user_id=command.user_id
+            )
             favorited = (
                 await uow.get_artist_favorite_repository().get_favorite_status_batch(
                     [command.artist_id], user_id=command.user_id
@@ -241,6 +245,7 @@ class GetArtistDetailUseCase:
             return GetArtistDetailResult(
                 artist=artist,
                 track_count=counts.get(command.artist_id, 0),
+                play_count=plays.get(command.artist_id, 0),
                 is_favorited=command.artist_id in favorited,
                 connector_mappings=[
                     _to_mapping_info(m, self.catalog) for m in mappings

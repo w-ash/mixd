@@ -87,6 +87,7 @@ export function ArtistDetail() {
   const mappings = artist.connector_mappings ?? [];
   const related = artist.related ?? [];
   const trackCount = artist.track_count ?? 0;
+  const playCount = artist.play_count ?? 0;
 
   return (
     <div>
@@ -113,6 +114,11 @@ export function ArtistDetail() {
         <DetailField label="Tracks">
           <span className="tabular-nums">
             {formatCount(trackCount)} track{pluralSuffix(trackCount)}
+          </span>
+        </DetailField>
+        <DetailField label="Plays">
+          <span className="tabular-nums">
+            {formatCount(playCount)} play{pluralSuffix(playCount)}
           </span>
         </DetailField>
       </DetailFields>

@@ -22,6 +22,7 @@ def _page(
     artists=(),
     total=0,
     track_counts=None,
+    play_counts=None,
     favorited_ids=frozenset(),
     connector_names=None,
     next_page_key=None,
@@ -30,6 +31,7 @@ def _page(
         artists=list(artists),
         total=total,
         track_counts=dict(track_counts or {}),
+        play_counts=dict(play_counts or {}),
         favorited_ids=set(favorited_ids),
         connector_names=dict(connector_names or {}),
         next_page_key=next_page_key,
@@ -50,6 +52,7 @@ class TestListArtistsUseCase:
             artists=[artist],
             total=1,
             track_counts={artist.id: 12},
+            play_counts={artist.id: 340},
             favorited_ids={artist.id},
             connector_names={artist.id: ["spotify", "lastfm"]},
         )
@@ -61,6 +64,7 @@ class TestListArtistsUseCase:
         assert [a.name for a in result.artists] == ["Caribou"]
         assert result.total == 1
         assert result.track_counts[artist.id] == 12
+        assert result.play_counts[artist.id] == 340
         assert artist.id in result.favorited_ids
         assert result.connector_names[artist.id] == ["spotify", "lastfm"]
         assert result.next_cursor is None
@@ -98,7 +102,7 @@ class TestListArtistsUseCase:
         artist = make_artist("Daphni")
         repo = mock_uow.get_artist_repository()
         repo.list_artists.return_value = _page(
-            artists=[artist], next_page_key=("Daphni", artist.id)
+            artists=[artist], next_page_key=(12, artist.id)
         )
 
         first = await ListArtistsUseCase().execute(
@@ -111,7 +115,7 @@ class TestListArtistsUseCase:
         )
 
         kwargs = repo.list_artists.call_args.kwargs
-        assert kwargs["after_value"] == "Daphni"
+        assert kwargs["after_value"] == 12
         assert kwargs["after_id"] == artist.id
         assert kwargs["include_total"] is False
 
@@ -128,7 +132,8 @@ class TestListArtistsUseCase:
         )
 
         await ListArtistsUseCase().execute(
-            ListArtistsCommand(user_id="test-user", cursor=cursor), mock_uow
+            ListArtistsCommand(user_id="test-user", cursor=cursor, sort_by="name_asc"),
+            mock_uow,
         )
 
         kwargs = repo.list_artists.call_args.kwargs
@@ -169,4 +174,4 @@ class TestListArtistsUseCase:
     def test_unknown_sort_takes_the_default(self) -> None:
         command = ListArtistsCommand(user_id="test-user", sort_by="nonsense")
 
-        assert command.sort_by == "name_asc"
+        assert command.sort_by == "play_count_desc"

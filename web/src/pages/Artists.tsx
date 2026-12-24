@@ -79,6 +79,12 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
           {formatCount(artist.track_count ?? 0)} track
           {pluralSuffix(artist.track_count ?? 0)}
         </span>
+        {artist.play_count ? (
+          <span className="shrink-0 tabular-nums">
+            {formatCount(artist.play_count)} play
+            {pluralSuffix(artist.play_count)}
+          </span>
+        ) : null}
         {artist.kind && <span className="capitalize">{artist.kind}</span>}
       </div>
       {artist.connectors && artist.connectors.length > 0 && (
@@ -98,6 +104,8 @@ const SCOPES = [
 ] as const;
 
 const SORT_OPTIONS: readonly SortOption<ArtistSortField>[] = [
+  { field: "play_count", dir: "desc", label: "Most plays" },
+  { field: "play_count", dir: "asc", label: "Fewest plays" },
   { field: "name", dir: "asc", label: "Name A–Z" },
   { field: "name", dir: "desc", label: "Name Z–A" },
   { field: "track_count", dir: "desc", label: "Most tracks" },
@@ -190,7 +198,7 @@ export function Artists() {
         skeleton={
           <ListRowsSkeleton
             rows={8}
-            bars={["h-5 w-56", "h-5 w-16", "h-5 w-16"]}
+            bars={["h-5 w-56", "h-5 w-16", "h-5 w-16", "h-5 w-16"]}
           />
         }
         isEmpty={artists.length === 0}
@@ -260,6 +268,13 @@ export function Artists() {
                     >
                       Tracks
                     </SortableHead>
+                    <SortableHead
+                      field="play_count"
+                      sort={tableSort}
+                      className="w-24 text-right"
+                    >
+                      Plays
+                    </SortableHead>
                     <TableHead className="w-24 text-center">Sources</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -297,6 +312,12 @@ export function Artists() {
                       {/* Tracks */}
                       <TableCell className="text-right tabular-nums text-text-muted text-sm">
                         {formatCount(artist.track_count ?? 0)}
+                      </TableCell>
+                      {/* Plays */}
+                      <TableCell className="text-right tabular-nums text-text-muted text-sm">
+                        {artist.play_count
+                          ? formatCount(artist.play_count)
+                          : "—"}
                       </TableCell>
                       {/* Sources */}
                       <TableCell className="w-24">

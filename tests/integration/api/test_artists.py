@@ -6,12 +6,14 @@ launch contract only — the background task itself is stubbed out by the client
 fixture.
 """
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 import httpx2
 
 from src.application.runner import execute_use_case
 from src.domain.entities.artist import Artist
+from src.domain.entities.operations import TrackPlay
 from src.domain.entities.track import ArtistCredit, Track
 from tests.fixtures import TEST_USER_ID
 
@@ -52,6 +54,28 @@ async def _create_track_credited_to(title: str, artist_id: UUID | None) -> UUID:
     return await execute_use_case(_save, user_id=TEST_USER_ID)
 
 
+async def _play(track_id: UUID, times: int) -> None:
+    """Record ``times`` plays of a track."""
+    first = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+
+    async def _save(uow) -> None:
+        async with uow:
+            repo = uow.get_plays_repository()
+            await repo.bulk_insert_plays([
+                TrackPlay(
+                    track_id=track_id,
+                    user_id=TEST_USER_ID,
+                    played_at=first + timedelta(hours=n),
+                    service="spotify",
+                )
+                for n in range(times)
+            ])
+            await repo.recompute_track_play_aggregates([track_id], user_id=TEST_USER_ID)
+            await uow.commit()
+
+    await execute_use_case(_save, user_id=TEST_USER_ID)
+
+
 class TestListArtistsEndpoint:
     """GET /api/v1/artists."""
 
@@ -69,13 +93,29 @@ class TestListArtistsEndpoint:
         await _create_artist("Radiohead")
         await _create_artist("Coldplay")
 
-        body = (await client.get("/api/v1/artists")).json()
+        body = (await client.get("/api/v1/artists", params={"sort": "name_asc"})).json()
 
         assert body["total"] == 2
         assert [a["name"] for a in body["data"]] == ["Coldplay", "Radiohead"]
         assert body["data"][0]["is_favorited"] is False
         assert body["data"][0]["track_count"] == 0
+        assert body["data"][0]["play_count"] == 0
         assert body["data"][0]["connectors"] == []
+
+    async def test_no_sort_parameter_means_most_plays_first(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        few = await _create_artist("Coldplay")
+        most = await _create_artist("Radiohead")
+        await _play(await _create_track_credited_to("Yellow", few), 1)
+        await _play(await _create_track_credited_to("Creep", most), 3)
+
+        body = (await client.get("/api/v1/artists")).json()
+
+        assert [(a["name"], a["play_count"]) for a in body["data"]] == [
+            ("Radiohead", 3),
+            ("Coldplay", 1),
+        ]
 
     async def test_search_filters_by_name(self, client: httpx2.AsyncClient) -> None:
         await _create_artist("Radiohead")
@@ -129,7 +169,7 @@ class TestArtistDetailEndpoint:
 
     async def test_returns_detail(self, client: httpx2.AsyncClient) -> None:
         artist_id = await _create_artist("Radiohead")
-        await _create_track_credited_to("Creep", artist_id)
+        await _play(await _create_track_credited_to("Creep", artist_id), 2)
 
         response = await client.get(f"/api/v1/artists/{artist_id}")
 
@@ -138,6 +178,7 @@ class TestArtistDetailEndpoint:
         assert body["id"] == str(artist_id)
         assert body["name"] == "Radiohead"
         assert body["track_count"] == 1
+        assert body["play_count"] == 2
         assert body["is_favorited"] is False
         assert body["connector_mappings"] == []
         assert body["related"] == []

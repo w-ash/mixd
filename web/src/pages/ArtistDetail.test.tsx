@@ -21,6 +21,7 @@ const mockArtist = {
   mbid: "a74b1b7f-71a5-4011-9441-d0b5e4122711",
   kind: "group",
   track_count: 42,
+  play_count: 1234,
   is_favorited: false,
   connectors: ["spotify", "lastfm"],
   connector_mappings: [
@@ -106,6 +107,7 @@ describe("ArtistDetail", () => {
 
     expect(screen.getByText("Group")).toBeInTheDocument();
     expect(screen.getByText("42 tracks")).toBeInTheDocument();
+    expect(screen.getByText("1,234 plays")).toBeInTheDocument();
 
     const mbidLink = screen.getByRole("link", {
       name: "a74b1b7f-71a5-4011-9441-d0b5e4122711",

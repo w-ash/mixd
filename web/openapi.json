@@ -2778,7 +2778,7 @@
             "schema": {
               "$ref": "#/components/schemas/ArtistSortBy",
               "description": "Sort field and direction",
-              "default": "name_asc"
+              "default": "play_count_desc"
             },
             "description": "Sort field and direction"
           },
@@ -2938,7 +2938,7 @@
           "artists"
         ],
         "summary": "Get Artist Detail",
-        "description": "Get one artist with connector mappings, track count and favorite state.",
+        "description": "Get one artist with connector mappings, track and play counts and favorite state.",
         "operationId": "get_artist_detail_api_v1_artists__artist_id__get",
         "parameters": [
           {
@@ -6605,6 +6605,11 @@
             "title": "Track Count",
             "default": 0
           },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count",
+            "default": 0
+          },
           "is_favorited": {
             "type": "boolean",
             "title": "Is Favorited",
@@ -6651,6 +6656,8 @@
       "ArtistSortBy": {
         "type": "string",
         "enum": [
+          "play_count_desc",
+          "play_count_asc",
           "name_asc",
           "name_desc",
           "track_count_desc",
@@ -6693,6 +6700,11 @@
           "track_count": {
             "type": "integer",
             "title": "Track Count",
+            "default": 0
+          },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count",
             "default": 0
           },
           "is_favorited": {

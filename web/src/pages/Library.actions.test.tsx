@@ -17,6 +17,7 @@ import { server } from "#/test/setup";
 import {
   renderWithProviders,
   screen,
+  stubNarrowContainer,
   userEvent,
   waitFor,
   within,
@@ -655,20 +656,10 @@ describe("Library — keeping your place", () => {
 });
 
 describe("Library — on a phone", () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-  });
+  beforeEach(stubNarrowContainer);
   afterEach(() => vi.unstubAllGlobals());
 
   it("gives each card the preference control and the row menu", async () => {
-    // jsdom measures every box as 0 wide, so the list shows as cards.
     const writes = installLibrary(KELP);
     await openLibrary();
     expect(screen.queryByRole("table")).toBeNull();

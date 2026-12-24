@@ -1367,8 +1367,8 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Steps**:
 
-1. `/artists` list page renders: name, track count, favorite status (heart), connectors.
-2. User can search by artist name, sort by name or track count, and toggle an "all / favorites only" filter.
+1. `/artists` list page renders: name, track count, play count, favorite status (heart), connectors. The most-played artist is first by default.
+2. User can search by artist name, sort by plays, name, track count or latest favorite, and toggle an "all / favorites only" filter.
 3. Clicking a row navigates to the artist detail page (8.2).
 
 **Backend calls**:
@@ -1386,7 +1386,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 **Steps**:
 
-1. `/artists/:id` shows artist info, connector links (Spotify/Last.fm profile URLs), and all library tracks by the artist (existing track table, pre-filtered).
+1. `/artists/:id` shows artist info, track and play counts, connector links (Spotify/Last.fm profile URLs), and all library tracks by the artist (existing track table, pre-filtered).
 2. Heart toggle in the header favorites/unfavorites the artist; state reflects immediately.
 3. The Albums section shows the six newest albums credited to the artist, each linked to flow 8.4. With more than six, "View all N albums" opens flow 8.3 filtered to the artist.
 

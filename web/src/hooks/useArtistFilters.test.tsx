@@ -45,8 +45,8 @@ describe("useArtistFilters — parsing", () => {
       expect(
         render(`/artists?sort=${raw}`).result.current.filters.sort,
       ).toEqual({
-        field: "name",
-        dir: "asc",
+        field: "play_count",
+        dir: "desc",
       });
     }
   });
@@ -86,14 +86,15 @@ describe("useArtistFilters — writes", () => {
     });
   });
 
-  it("omits favorites_only when the filter is off", () => {
+  it("asks a bare URL for every artist, most plays first", () => {
     const { result } = render("/artists");
 
     expect(result.current.toQueryParams()).toEqual({
       search: undefined,
       favorites_only: undefined,
-      sort: "name_asc",
+      sort: "play_count_desc",
     });
+    expect(result.current.searchParams.toString()).toBe("");
   });
 
   it("drops the param rather than writing a falsy value", () => {

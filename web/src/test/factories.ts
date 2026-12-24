@@ -222,6 +222,7 @@ export function makeArtistSummary(
     mbid: null,
     kind: null,
     track_count: 0,
+    play_count: 0,
     is_favorited: false,
     connectors: ["spotify"],
     ...overrides,

@@ -26,6 +26,7 @@ class ArtistSummarySchema(BaseModel):
     mbid: str | None = None
     kind: ArtistKind | None = None
     track_count: int = 0
+    play_count: int = 0
     is_favorited: bool = False
     connectors: list[str] = Field(default_factory=list)
 
@@ -103,6 +104,7 @@ def to_artist_summary(artist: Artist, result: ListArtistsResult) -> ArtistSummar
         mbid=artist.mbid,
         kind=artist.kind,
         track_count=result.track_counts.get(artist.id, 0),
+        play_count=result.play_counts.get(artist.id, 0),
         is_favorited=artist.id in result.favorited_ids,
         connectors=result.connector_names.get(artist.id, []),
     )
@@ -120,6 +122,7 @@ def to_artist_detail(result: GetArtistDetailResult) -> ArtistDetailSchema:
         mbid=result.artist.mbid,
         kind=result.artist.kind,
         track_count=result.track_count,
+        play_count=result.play_count,
         is_favorited=result.is_favorited,
         # Distinct services, in mapping order — the badge row on the detail
         # header shows the same vocabulary the list page's column does.

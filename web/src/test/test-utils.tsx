@@ -2,6 +2,7 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type RenderOptions, render } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { MemoryRouter, type MemoryRouterProps } from "react-router";
+import { vi } from "vitest";
 
 import { TooltipProvider } from "#/components/ui/tooltip";
 import { ThemeProvider } from "#/contexts/ThemeContext";
@@ -97,6 +98,22 @@ export function mockMatchMedia(width: number) {
       dispatchEvent: () => false,
     }),
   });
+}
+
+/**
+ * Show lists as cards: jsdom measures every box as 0 wide, and this observer
+ * never reports the desktop width that `setup.ts` does. The caller unstubs with
+ * `vi.unstubAllGlobals()`.
+ */
+export function stubNarrowContainer() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 }
 
 export { screen, waitFor, within } from "@testing-library/react";

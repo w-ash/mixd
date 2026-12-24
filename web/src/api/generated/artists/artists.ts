@@ -455,7 +455,7 @@ export const getGetArtistDetailApiV1ArtistsArtistIdGetUrl = (artistId: string,) 
 }
 
 /**
- * Get one artist with connector mappings, track count and favorite state.
+ * Get one artist with connector mappings, track and play counts and favorite state.
  * @summary Get Artist Detail
  */
 export const getArtistDetailApiV1ArtistsArtistIdGet = async (artistId: string, options?: Parameters<typeof customFetch>[1]): Promise<getArtistDetailApiV1ArtistsArtistIdGetResponse> => {
@@ -504,7 +504,7 @@ export type GetArtistDetailApiV1ArtistsArtistIdGetQueryError = HTTPValidationErr
 
 
 /**
- * Get one artist with connector mappings, track count and favorite state.
+ * Get one artist with connector mappings, track and play counts and favorite state.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -518,7 +518,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
- * Get one artist with connector mappings, track count and favorite state.
+ * Get one artist with connector mappings, track and play counts and favorite state.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -532,7 +532,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
- * Get one artist with connector mappings, track count and favorite state.
+ * Get one artist with connector mappings, track and play counts and favorite state.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -540,7 +540,7 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
- * Get one artist with connector mappings, track count and favorite state.
+ * Get one artist with connector mappings, track and play counts and favorite state.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(

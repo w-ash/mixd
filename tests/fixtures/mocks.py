@@ -317,6 +317,7 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
             "artists": [],
             "total": 0,
             "track_counts": {},
+            "play_counts": {},
             "favorited_ids": set(),
             "connector_names": {},
             "next_page_key": None,
@@ -328,6 +329,7 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     repo.count_tracks_by_artist.return_value = overrides.pop(
         "count_tracks_by_artist", {}
     )
+    repo.count_plays_by_artist.return_value = overrides.pop("count_plays_by_artist", {})
     _every_row_is_there(repo)
     for k, v in overrides.items():
         setattr(repo, k, v)

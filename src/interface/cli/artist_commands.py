@@ -75,6 +75,7 @@ def list_artists(
     table.add_column("ID", style="dim", no_wrap=True)
     table.add_column("Name", style="cyan")
     table.add_column("Tracks", justify="right")
+    table.add_column("Plays", justify="right")
     table.add_column("Fav", justify="center")
     table.add_column("Connectors", style="dim")
     for artist in result.artists:
@@ -82,6 +83,7 @@ def list_artists(
             str(artist.id),
             artist.name,
             str(result.track_counts.get(artist.id, 0)),
+            str(result.play_counts.get(artist.id, 0)),
             "♥" if artist.id in result.favorited_ids else "",
             ", ".join(result.connector_names.get(artist.id, [])),
         )
@@ -108,7 +110,7 @@ def show_artist(
     heart = " [magenta]♥[/magenta]" if result.is_favorited else ""
     console.print(f"[bold cyan]{result.artist.name}[/bold cyan]{heart}")
     console.print(
-        f"[dim]{result.track_count} track(s)"
+        f"[dim]{result.track_count} track(s) · {result.play_count} play(s)"
         + (f" · MBID {result.artist.mbid}" if result.artist.mbid else "")
         + (f" · {result.artist.kind}" if result.artist.kind else "")
         + "[/dim]"

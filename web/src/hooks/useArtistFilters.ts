@@ -25,9 +25,11 @@ import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
  * Sortable dimensions. `favorited_at` is descending-only on the backend and
  * has no column header; only the sort menu offers it.
  */
-export type ArtistSortField = "name" | "track_count" | "favorited_at";
+export type ArtistSortField =
+  "play_count" | "name" | "track_count" | "favorited_at";
 
 const ARTIST_SORT_LABELS: Record<ArtistSortField, string> = {
+  play_count: "Plays",
   name: "Name",
   track_count: "Tracks",
   favorited_at: "Recently Favorited",
@@ -35,7 +37,7 @@ const ARTIST_SORT_LABELS: Record<ArtistSortField, string> = {
 
 export type ArtistSort = SortState<ArtistSortField>;
 
-const DEFAULT_SORT: ArtistSort = { field: "name", dir: "asc" };
+const DEFAULT_SORT: ArtistSort = { field: "play_count", dir: "desc" };
 
 /** The complete Artists filter set, parsed and coerced from the URL. */
 export interface ArtistFilters {

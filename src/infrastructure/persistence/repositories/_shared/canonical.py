@@ -6,10 +6,9 @@ listing. :class:`CanonicalRepository` is what the two share; each subclass adds
 its own filters, side maps and writes.
 
 The listing selects its sort column, stored or computed, beside each row: one
-expression orders the page, seeks it and gives the cursor value. The
-track-count sort also reads the page's counts from that column. Every other
-sort counts only the page's entities, so the default listing does not aggregate
-the whole library.
+expression orders the page, seeks it and gives the cursor value. A sort by a
+total aggregates the whole library, and the page reads that total from the sort
+column. Every other total is aggregated for the page's entities only.
 
 Every query names ``user_id`` in its WHERE clause: repository scoping is the
 tenant isolation, and RLS is only its backstop.
@@ -46,6 +45,16 @@ type AttachSortColumn[DBM: DatabaseModel] = Callable[
 ]
 
 
+def join_totals[DBM: BaseEntity](
+    stmt: Select[DBM], totals: Subquery, *, owner: type[DBM]
+) -> tuple[Select[DBM], ColumnElement[object]]:
+    """Attach ``(owner_id, n)`` rows as a sort column; an owner with no row has 0."""
+    return (
+        stmt.outerjoin(totals, totals.c.owner_id == owner.id),
+        func.coalesce(totals.c.n, 0),
+    )
+
+
 @define(frozen=True, slots=True)
 class EntityPage[M]:
     """One listing page before the entity's own side maps."""
@@ -53,6 +62,8 @@ class EntityPage[M]:
     entities: list[M]
     total: int | None
     track_counts: dict[UUID, int]
+    # What the page is ordered by, per entity.
+    sort_values: dict[UUID, object]
     next_page_key: tuple[object, UUID] | None
 
 
@@ -129,17 +140,22 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, int]:
         """The user's tracks per entity, in one grouped query."""
+        return await self._totals_of(entity_ids, self.track_counts(user_id))
+
+    async def _totals_of(
+        self, entity_ids: Sequence[UUID], totals: Subquery
+    ) -> dict[UUID, int]:
+        """The ``n`` of each entity in ``(owner_id, n)`` rows."""
         if not entity_ids:
             return {}
-        counts = self.track_counts(user_id)
-        owner_id: ColumnElement[UUID] = counts.c.owner_id
-        n: ColumnElement[int] = counts.c.n
+        owner_id: ColumnElement[UUID] = totals.c.owner_id
+        n: ColumnElement[int] = totals.c.n
         result = await self.session.execute(
             select(owner_id, n).where(owner_id.in_(entity_ids))
         )
         found = dict(result.all())
-        # An entity with no tracks is a zero, not an absence: callers render
-        # the number straight from this map.
+        # An entity with no row is a zero, not an absence: callers render the
+        # number straight from this map.
         return {entity_id: found.get(entity_id, 0) for entity_id in entity_ids}
 
     async def _connector_names(
@@ -167,11 +183,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             return stmt, self.sort_column(sort)
         if sort.column != "track_count":
             return self.computed_sorts[sort.column](stmt, user_id)
-        counts = self.track_counts(user_id)
-        return (
-            stmt.outerjoin(counts, counts.c.owner_id == self.model_class.id),
-            func.coalesce(counts.c.n, 0),
-        )
+        return join_totals(stmt, self.track_counts(user_id), owner=self.model_class)
 
     async def _fetch_listing(
         self,
@@ -195,7 +207,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
                 )
             ).scalar_one()
             if total == 0:
-                return EntityPage([], 0, {}, None)
+                return EntityPage([], 0, {}, {}, None)
 
         stmt, sort_col = self._attach_sort(
             self.with_default_relationships(self.select()).where(*scoped),
@@ -212,17 +224,16 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             after_id=after_id,
             column=sort_col,
         )
+        sort_values: dict[UUID, object] = {row.id: value for row, value in rows}
         return EntityPage(
             entities=[await self.mapper.to_domain(row) for row, _ in rows],
             total=total,
             track_counts=(
-                # The selected column is the count aggregate on this sort.
-                {row.id: cast("int", value) for row, value in rows}
+                cast("dict[UUID, int]", sort_values)
                 if sort.column == "track_count"
-                else await self._count_tracks(
-                    [row.id for row, _ in rows], user_id=user_id
-                )
+                else await self._count_tracks(list(sort_values), user_id=user_id)
             ),
+            sort_values=sort_values,
             next_page_key=(rows[-1][1], rows[-1][0].id) if has_more else None,
         )
 

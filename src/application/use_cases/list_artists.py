@@ -4,9 +4,9 @@ Merged search+list, like ``list_tracks.py``: ``search`` present is a search,
 absent is a plain listing, so one use case backs ``GET /artists?search=…`` and
 the artists list page's unfiltered first load.
 
-The side maps (track counts, favorited ids, connector names) come back batched
-from the repository rather than being re-read per row — the list page renders
-all three on every row.
+The side maps (track counts, play counts, favorited ids, connector names) come
+back batched from the repository rather than being re-read per row — the list
+page renders all of them on every row.
 """
 
 from collections.abc import Callable
@@ -55,6 +55,7 @@ class ListArtistsResult:
     offset: int
     next_cursor: str | None = None
     track_counts: dict[UUID, int] = field(factory=dict)
+    play_counts: dict[UUID, int] = field(factory=dict)
     favorited_ids: set[UUID] = field(factory=set)
     connector_names: dict[UUID, list[str]] = field(factory=dict)
 
@@ -90,6 +91,7 @@ class ListArtistsUseCase:
                 offset=command.offset,
                 next_cursor=next_page_cursor(sort, page["next_page_key"]),
                 track_counts=page["track_counts"],
+                play_counts=page["play_counts"],
                 favorited_ids=page["favorited_ids"],
                 connector_names=page["connector_names"],
             )

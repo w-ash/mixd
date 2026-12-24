@@ -26,7 +26,7 @@ from src.application.use_cases.list_artists import (
     ListArtistsCommand,
     ListArtistsUseCase,
 )
-from src.domain.repositories.artist import ArtistSortBy
+from src.domain.repositories.artist import DEFAULT_ARTIST_SORT, ArtistSortBy
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.artists import (
     ArtistDetailSchema,
@@ -53,7 +53,7 @@ async def list_artists(
     ),
     sort: Annotated[
         ArtistSortBy, Query(description="Sort field and direction")
-    ] = "name_asc",
+    ] = DEFAULT_ARTIST_SORT,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     cursor: str | None = Query(
@@ -111,7 +111,7 @@ async def get_artist_detail(
     artist_id: UUID,
     user_id: str = Depends(get_current_user_id),
 ) -> ArtistDetailSchema:
-    """Get one artist with connector mappings, track count and favorite state."""
+    """Get one artist with connector mappings, track and play counts and favorite state."""
     command = GetArtistDetailCommand(user_id=user_id, artist_id=artist_id)
     result = await execute_use_case(
         lambda uow: GetArtistDetailUseCase().execute(command, uow), user_id=user_id

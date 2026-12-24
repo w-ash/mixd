@@ -5,11 +5,12 @@ split by what they persist — the canonical row, the connector-side record and
 its mappings, the favorite presence rows, and the alias cache — because each
 has its own table and its own writer.
 
-Two of the declared sorts order by something ``artists`` does not store:
-``track_count`` is a count over ``track_artists`` and ``favorited_at`` lives on
+Three of the declared sorts order by something ``artists`` does not store:
+``track_count`` is a count over ``track_artists``, ``play_count`` is a sum over
+the tracks that those credits name, and ``favorited_at`` lives on
 ``artist_favorites``. They are declared ``computed``, and the repository
-attaches the expression each one orders by: the track count is a grouped
-aggregate, outer-joined on that sort, and the favorite timestamp is a
+attaches the expression each one orders by: the two totals are grouped
+aggregates, outer-joined on their own sort, and the favorite timestamp is a
 correlated subquery. The listing selects the sort column beside each row, and
 the cursor value is that column on the last row. The keyset declaration is
 otherwise identical, so paging, cursors and the NULL tail all behave as they do
@@ -39,6 +40,8 @@ from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.minting import MinterProtocol
 
 type ArtistSortBy = Literal[
+    "play_count_desc",
+    "play_count_asc",
     "name_asc",
     "name_desc",
     "track_count_desc",
@@ -46,11 +49,14 @@ type ArtistSortBy = Literal[
     "favorited_at_desc",
 ]
 
-DEFAULT_ARTIST_SORT: Final[ArtistSortBy] = "name_asc"
+DEFAULT_ARTIST_SORT: Final[ArtistSortBy] = "play_count_desc"
 
 # The one artist sort registry: the repository orders and seeks by it, the
 # cursor codec encodes by it. ``sorts`` stamps each entry's wire key.
 ARTIST_SORTS: Final[Mapping[ArtistSortBy, KeysetSort]] = sorts({
+    # A total is never NULL, and an artist with no plays has zero.
+    "play_count_desc": KeysetSort("play_count", "desc", computed=True),
+    "play_count_asc": KeysetSort("play_count", "asc", computed=True),
     "name_asc": KeysetSort("name", "asc"),
     "name_desc": KeysetSort("name", "desc"),
     # A count is never NULL, and an artist with no credits counts zero.
@@ -67,13 +73,14 @@ class ArtistListingPage(TypedDict):
     """Result shape for paginated artist listing queries.
 
     The side maps are batched over the page's ids — never one query per row —
-    because the list page renders a track count, a favorite star and the
-    service badges on every row.
+    because the list page renders a track count, a play count, a favorite star
+    and the service badges on every row.
     """
 
     artists: list[Artist]
     total: int | None  # None when the count was skipped (cursor pages)
     track_counts: dict[UUID, int]
+    play_counts: dict[UUID, int]
     favorited_ids: set[UUID]
     connector_names: dict[UUID, list[str]]
     # The last row's (sort value, id); None on the last page.
@@ -173,6 +180,16 @@ class ArtistRepositoryProtocol(Protocol):
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, int]]:
         """Count distinct credited tracks per artist in one grouped query."""
+        ...
+
+    def count_plays_by_artist(
+        self, artist_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, int]]:
+        """Sum the plays of each artist's credited tracks in one grouped query.
+
+        A track that credits the artist twice counts once. An artist with no
+        plays is 0.
+        """
         ...
 
 

@@ -1,7 +1,7 @@
 import { act, fireEvent } from "@testing-library/react";
 import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { BackLink } from "#/components/shared/BackLink";
 import { Toaster } from "#/components/ui/sonner";
@@ -11,8 +11,10 @@ import {
   createTestQueryClient,
   renderWithProviders,
   screen,
+  stubNarrowContainer,
   userEvent,
   waitFor,
+  within,
 } from "#/test/test-utils";
 
 import { Artists } from "./Artists";
@@ -47,6 +49,7 @@ const ARTISTS = [
     id: "artist-1",
     name: "Brian Eno",
     track_count: 42,
+    play_count: 1234,
     connectors: ["spotify", "lastfm"],
   }),
   makeArtistSummary({
@@ -78,6 +81,63 @@ describe("Artists", () => {
     expect(
       screen.getByRole("button", { name: "Unfavorite David Bowie" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("lists most plays first, in a Plays column with a dash for none", async () => {
+    const requests = captureRequests();
+    overrideArtists(ARTISTS);
+
+    renderWithProviders(<Artists />);
+
+    const table = within(await screen.findByRole("table"));
+    expect(requests.at(-1)?.searchParams.get("sort")).toBe("play_count_desc");
+    expect(table.getByRole("columnheader", { name: /Plays/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+    const cell = (artist: RegExp) =>
+      within(table.getByRole("row", { name: artist }));
+    expect(cell(/Brian Eno/).getByText("1,234")).toBeVisible();
+    expect(cell(/David Bowie/).getByText("—")).toBeVisible();
+  });
+
+  it("shows plays on the card of an artist that has some", async () => {
+    stubNarrowContainer();
+    onTestFinished(() => void vi.unstubAllGlobals());
+    overrideArtists(ARTISTS);
+
+    renderWithProviders(<Artists />);
+
+    expect(await screen.findByText("1,234 plays")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("0 plays")).toBeNull();
+  });
+
+  it("offers most and fewest plays at the top of the sort menu", async () => {
+    overrideArtists(ARTISTS);
+    const requests = captureRequests();
+    renderWithProviders(<Artists />);
+    await screen.findByText("Brian Eno");
+
+    const menu = screen.getByRole("combobox", { name: "Sort artists" });
+    expect(menu).toHaveTextContent("Most plays");
+    await userEvent.click(menu);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual([
+      "Most plays",
+      "Fewest plays",
+      "Name A–Z",
+      "Name Z–A",
+      "Most tracks",
+      "Fewest tracks",
+      "Latest favorite",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "Fewest plays" }));
+
+    await waitFor(() =>
+      expect(requests.at(-1)?.searchParams.get("sort")).toBe("play_count_asc"),
+    );
   });
 
   it("sends the typed search as ?search=", async () => {
@@ -129,7 +189,7 @@ describe("Artists", () => {
       expect(Object.fromEntries(requests.at(-1)?.searchParams ?? [])).toEqual({
         search: "eno",
         favorites_only: "true",
-        sort: "name_asc",
+        sort: "play_count_desc",
         limit: "50",
         offset: "0",
       }),

@@ -374,6 +374,7 @@ class TestEntityArtists:
                 limit=50,
                 offset=0,
                 track_counts={artist.id: 4},
+                play_counts={artist.id: 87},
                 favorited_ids={artist.id},
                 connector_names={artist.id: ["spotify"]},
             ),
@@ -387,13 +388,14 @@ class TestEntityArtists:
         assert isinstance(command, ListArtistsCommand)
         assert command.search == "cari"
         assert command.favorites_only is True
-        assert command.sort_by == "name_asc"  # schema default
+        assert command.sort_by == "play_count_desc"  # schema default
         assert command.user_id == "default"
         assert isinstance(out, dict)
         assert out["total"] == 1
         assert out["artists"][0]["artist_id"] == str(artist.id)
         assert out["artists"][0]["name"] == wrap("Caribou")
         assert out["artists"][0]["track_count"] == 4
+        assert out["artists"][0]["play_count"] == 87
         assert out["artists"][0]["is_favorited"] is True
         assert out["artists"][0]["connectors"] == ["spotify"]
 
@@ -404,6 +406,7 @@ class TestEntityArtists:
         result = GetArtistDetailResult(
             artist=artist,
             track_count=4,
+            play_count=87,
             is_favorited=False,
             connector_mappings=[
                 ArtistConnectorMappingInfo(
@@ -428,6 +431,7 @@ class TestEntityArtists:
 
         assert isinstance(out, dict)
         assert out["track_count"] == 4
+        assert out["play_count"] == 87
         assert out["connectors"][0]["url"] == "https://open.spotify.com/artist/abc"
         assert out["related"][0]["relation"] == "alias"
 

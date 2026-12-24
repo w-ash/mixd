@@ -16,6 +16,7 @@ export interface ArtistSummarySchema {
   mbid?: string | null;
   kind?: ArtistKind | null;
   track_count?: number;
+  play_count?: number;
   is_favorited?: boolean;
   connectors?: string[];
 }
