@@ -103,6 +103,8 @@ class CheckpointStatusSchema(BaseModel):
     has_previous_sync: bool = False
     local_count: int | None = None
     remote_total: int | None = None
+    # How many likes an export would send now. Null for every other sync.
+    unsent_count: int | None = None
     # Adaptive-polling fields, populated only for the polled channel and null
     # elsewhere. `last_sync_timestamp` is when the user last *listened*;
     # `last_polled_at` is when we last *checked* — an idle account's former ages

@@ -6,7 +6,7 @@ has to go by one name.
 """
 
 from collections.abc import Iterator, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import inspect
 from pathlib import Path
 import time
@@ -58,6 +58,7 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures.service_likes import SERVICE_LIKES, FakeLikesService, RemoteLikes
 from tests.fixtures.service_plays import SERVICE_PLAYS
 from tests.fixtures.service_songs import SERVICE_SONGS, Song
 from tests.fixtures.tenants import TEST_USER_ID, acting_as
@@ -130,19 +131,8 @@ class TestRegistry:
             registry.get_connector("nonexistent")
 
 
-class _FakeService:
+class _FakeService(FakeLikesService):
     """Answers every port that a sync uses, and remembers what it was asked."""
-
-    def __init__(self) -> None:
-        self.asked: list[str] = []
-
-    async def get_liked_tracks(self, limit: int = 50, cursor: str | None = None):
-        self.asked.append("likes")
-        return [], None, 0
-
-    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]:
-        self.asked.append("likes_export")
-        return [True] * len(items)
 
     async def import_plays(self, uow, params, **_):
         self.asked.append("plays")
@@ -254,6 +244,105 @@ class TestOneLedgerRowPerPlay:
             assert await ledger() == [(name, sample.identifier)]
 
 
+_LIKES: frozenset[Capability] = frozenset({
+    "likes_import",
+    "likes_export",
+    "likes_check",
+})
+_LONG_AGO = datetime(2019, 5, 1, 12, tzinfo=UTC)
+
+
+def _declaring(capability: Capability) -> list[str]:
+    return [
+        name
+        for name in _CONNECTORS
+        if capability in discover_connectors()[name]["capabilities"]
+    ]
+
+
+def _songs(service: str, *titles: str) -> list[Track]:
+    """Library songs that the service has under their title."""
+    return [
+        make_track(title=title, connector_track_identifiers={service: title})
+        for title in titles
+    ]
+
+
+class TestLikes:
+    """A like is the same thing on every service that lists, takes or checks it."""
+
+    def test_a_service_with_likes_says_what_they_are_and_has_a_sample(self):
+        with_likes = {
+            name
+            for name, config in discover_connectors().items()
+            if config["capabilities"] & _LIKES
+        }
+
+        assert with_likes == {
+            name for name, config in discover_connectors().items() if "likes" in config
+        }
+        assert with_likes == set(SERVICE_LIKES)
+
+    @pytest.mark.parametrize("name", _declaring("likes_import"))
+    async def test_a_read_gives_each_like_once_with_its_date(self, name: str):
+        likes = {f"Song {n}": _LONG_AGO - timedelta(days=n) for n in range(120)}
+        connector = SERVICE_LIKES[name](RemoteLikes(likes))
+
+        page = await connector.get_likes()
+        read = [*page.songs]
+        while page.cursor is not None:
+            page = await connector.get_likes(page.cursor)
+            read += page.songs
+
+        assert [(like.song.title, like.liked_at) for like in read] == [*likes.items()]
+        assert {like.song.connector_name for like in read} == {name}
+
+    @pytest.mark.parametrize("name", _declaring("likes_import"))
+    async def test_an_account_without_likes_has_one_empty_page(self, name: str):
+        page = await SERVICE_LIKES[name](RemoteLikes()).get_likes()
+
+        assert (page.songs, page.cursor, page.total) == ((), None, 0)
+
+    @pytest.mark.parametrize("name", _declaring("likes_import"))
+    async def test_a_page_that_cant_be_read_is_not_an_empty_one(self, name: str):
+        connector = SERVICE_LIKES[name](RemoteLikes(down=True))
+
+        with pytest.raises(Exception, match=r"."):
+            await connector.get_likes()
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_write_answers_for_each_song_in_order(self, name: str):
+        remote = RemoteLikes(refuses=frozenset({"Creep"}))
+        songs = _songs(name, "Airbag", "Creep", "Lucky")
+
+        results = await SERVICE_LIKES[name](remote).add_likes(songs)
+
+        assert [result.outcome for result in results] == ["liked", "failed", "liked"]
+        assert results[1].error
+        assert set(remote.liked) == {"Airbag", "Lucky"}
+
+    @pytest.mark.parametrize("name", _declaring("likes_check"))
+    async def test_a_check_answers_for_the_songs_that_the_service_has(self, name: str):
+        liked, not_liked, elsewhere = _songs(name, "Airbag", "Creep", "Lucky")
+        elsewhere = evolve(elsewhere, connector_track_identifiers={})
+        remote = RemoteLikes({"Airbag": _LONG_AGO, "Lucky": _LONG_AGO})
+
+        answers = await SERVICE_LIKES[name](remote).check_likes([
+            liked,
+            not_liked,
+            elsewhere,
+        ])
+
+        assert answers == {liked.id: True, not_liked.id: False}
+
+    @pytest.mark.parametrize("name", _declaring("likes_check"))
+    async def test_a_check_that_fails_is_no_answer(self, name: str):
+        """A "no" would delete the stored like."""
+        connector = SERVICE_LIKES[name](RemoteLikes(down=True))
+
+        assert await connector.check_likes(_songs(name, "Airbag")) == {}
+
+
 class _RecordingStorage:
     """Holds no token; remembers which services were asked for."""
 
@@ -298,6 +387,15 @@ class TestOneNamePerConnector:
                 importer = await plays.create_play_importer(name, kind, make_mock_uow())
                 resolver = await plays.create_play_resolver(name)
                 assert {_package(type(importer)), _package(type(resolver))} == {name}
+
+    def test_a_connector_that_enriches_songs_can_find_them(self):
+        """Enrichment asks for a song by the id that the matching provider found."""
+        for name, config in discover_connectors().items():
+            if "matching_provider_factory" in config:
+                provider = config["matching_provider_factory"](config["factory"]())
+                assert provider.service_name == name
+            else:
+                assert "track_enrichment" not in config["capabilities"], name
 
     def test_matching_and_resolving_adapters_name_their_package(self):
         providers = {

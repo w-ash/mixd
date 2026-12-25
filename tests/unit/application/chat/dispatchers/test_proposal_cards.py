@@ -489,6 +489,22 @@ async def test_a_sync_keeps_the_direction_that_its_card_shows(
     assert proposal["details"]["direction_override"] == "pull"
 
 
+async def test_an_export_of_likes_says_how_many_it_sends(
+    store: InMemoryPendingActionStore,
+) -> None:
+    """Likes on a thousand songs are hard to take back."""
+    proposal = await execute_tool(
+        "run_sync",
+        {"target": "lastfm:likes_export", "limit": 100},
+        ToolContext(user_id="user-7"),
+    )
+
+    assert proposal["details"]["changes"] == [
+        "1,250 likes to send",
+        "It stops after 100",
+    ]
+
+
 async def test_all_rules_means_the_rules_of_one_service(
     store: InMemoryPendingActionStore,
 ) -> None:

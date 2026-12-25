@@ -70,7 +70,7 @@ Dependencies only flow inward, creating a stable core surrounded by adaptable in
     - `play_import_orchestrator.py` - Play history import orchestration
     - `playlist_backup_service.py` - Playlist backup and restoration
     - `progress_manager.py` - Progress tracking and UI coordination
-  - `utilities/` - Application utilities (batch_results, timing)
+  - `utilities/` - Application utilities (timing)
   - `workflows/` - Prefect workflow definitions and node implementations (14 modules + workflow definitions/)
   - `runner.py` - Generic `execute_use_case[TResult]()` — session/UoW lifecycle for both CLI and FastAPI
 - **Key Principle**: Uses repositories like contract-based tools, owns transaction control logic
@@ -223,13 +223,17 @@ Typed narrow interfaces for specific connector operations, gated by declared cap
 
 ```python
 # application/connector_protocols.py — @runtime_checkable capability protocols
-class LikedTrackConnector(Protocol):
-    """Connector that can read liked/saved tracks."""
-    async def get_liked_tracks(self, limit: int = 50, cursor: str | None = None) -> ...: ...
+class LikesReader(Protocol):
+    """Connector that can list the songs that the user likes on its service."""
+    async def get_likes(self, cursor: str | None = None) -> LikesPage: ...
 
-class LoveTrackConnector(Protocol):
-    """Connector that can love/like tracks, batch-first."""
-    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]: ...
+class LikesWriter(Protocol):
+    """Connector that can like songs on its service, with one result for each."""
+    async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]: ...
+
+class LikesChecker(Protocol):
+    """Connector that can say whether the user likes a song on its service."""
+    async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]: ...
 
 class PlaylistConnector(Protocol):
     """Connector that supports playlist CRUD."""
@@ -240,9 +244,9 @@ class PlaylistConnector(Protocol):
 
 # application/use_cases/_shared/connector_resolver.py — capability-gated resolvers
 def resolve_capability[T](service, uow, port: type[T]) -> T: ...
-def resolve_liked_track_connector(service, uow) -> LikedTrackConnector: ...   # "likes_import"
-def resolve_love_track_connector(service, uow) -> LoveTrackConnector: ...     # "likes_export"
-def resolve_playlist_connector(service, uow) -> PlaylistConnector: ...        # "playlist_sync"
+def resolve_likes_reader(service, uow) -> LikesReader: ...              # "likes_import"
+def resolve_likes_writer(service, uow) -> LikesWriter: ...              # "likes_export"
+def resolve_playlist_connector(service, uow) -> PlaylistConnector: ...  # "playlist_sync"
 ```
 
 A service that does not declare the capability raises `ValueError` (caller error); one that declares it but does not implement the protocol raises `TypeError` (adapter bug).

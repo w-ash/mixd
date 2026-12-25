@@ -17,7 +17,8 @@ from attrs import define, field
 
 from src.config import BusinessLimits, get_logger, settings
 from src.domain.entities import ConnectorTrack, Track
-from src.domain.entities.connector import StoredSignIn
+from src.domain.entities.connector import LikeTraits, StoredSignIn
+from src.domain.entities.likes import LikeResult
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors.base import BaseAPIConnector
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
@@ -112,12 +113,9 @@ class LastFMConnector(BaseAPIConnector):
             result[track_id] = {k: v for k, v in raw.items() if v is not None}
         return result
 
-    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]:
-        """Love a batch of ``(artist, title)`` pairs, one result per input.
-
-        Results keep input order; a per-item failure is ``False``.
-        """
-        return await self._operations.love_tracks(items)
+    async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
+        """Love every song. A like of mixd is a love on Last.fm."""
+        return await self._operations.love_tracks(songs)
 
     @override
     def convert_track_to_connector(
@@ -199,9 +197,13 @@ def get_connector_config() -> ConnectorConfig:
     """Last.fm connector configuration."""
     from src.infrastructure.connectors.lastfm import factory as play_factory
     from src.infrastructure.connectors.lastfm.auth import build_auth_url
+    from src.infrastructure.connectors.lastfm.matching_provider import LastFMProvider
 
     return {
         "factory": LastFMConnector,
+        "matching_provider_factory": lambda connector: LastFMProvider(
+            cast("LastFMConnector", connector)
+        ),
         "metrics": _METRIC_SPECS,
         "metric_freshness_hours": settings.freshness.lastfm_hours,
         "display_name": "Last.fm",
@@ -212,6 +214,8 @@ def get_connector_config() -> ConnectorConfig:
             "likes_export",
             "track_enrichment",
         }),
+        # A user loves far fewer songs than they like elsewhere.
+        "likes": LikeTraits(worth="star"),
         "sign_in": SignInRules(from_settings=_sign_in_from_settings),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {

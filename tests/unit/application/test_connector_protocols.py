@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.application.connector_protocols import (
-    LikedTrackConnector,
-    LoveTrackConnector,
+    LikesReader,
+    LikesWriter,
     resolve_connector_capability,
 )
 from src.domain.entities.connector import Capability, ConnectorDescriptor
@@ -32,10 +32,10 @@ def _provider(connector: object, *, capabilities: set[Capability]) -> MagicMock:
 
 class TestResolveConnectorCapability:
     def test_declared_and_implemented_returns_connector(self) -> None:
-        connector = AsyncMock(spec=LikedTrackConnector)
+        connector = AsyncMock(spec=LikesReader)
         provider = _provider(connector, capabilities={"likes_import"})
 
-        result = resolve_connector_capability(provider, "spotify", LikedTrackConnector)
+        result = resolve_connector_capability(provider, "spotify", LikesReader)
 
         assert result is connector
         provider.describe.assert_called_once_with("spotify")
@@ -45,30 +45,28 @@ class TestResolveConnectorCapability:
         self,
     ) -> None:
         provider = _provider(
-            AsyncMock(spec=LikedTrackConnector), capabilities={"playlist_sync"}
+            AsyncMock(spec=LikesReader), capabilities={"playlist_sync"}
         )
 
         with pytest.raises(
             ValueError, match="Connector 'spotify' does not declare 'likes_import'"
         ):
-            resolve_connector_capability(provider, "spotify", LikedTrackConnector)
+            resolve_connector_capability(provider, "spotify", LikesReader)
         provider.get_connector.assert_not_called()
 
     def test_declared_but_unimplemented_raises_type_error(self) -> None:
-        provider = _provider(
-            AsyncMock(spec=LikedTrackConnector), capabilities={"likes_export"}
-        )
+        provider = _provider(AsyncMock(spec=LikesReader), capabilities={"likes_export"})
 
         with pytest.raises(
             TypeError,
-            match="declares 'likes_export' but does not implement LoveTrackConnector",
+            match="declares 'likes_export' but does not implement LikesWriter",
         ):
-            resolve_connector_capability(provider, "spotify", LoveTrackConnector)
+            resolve_connector_capability(provider, "spotify", LikesWriter)
 
     def test_unknown_connector_propagates_provider_error(self) -> None:
         provider = MagicMock()
         provider.describe.side_effect = ValueError("Unknown connector: nope")
 
         with pytest.raises(ValueError, match="Unknown connector: nope"):
-            resolve_connector_capability(provider, "nope", LikedTrackConnector)
+            resolve_connector_capability(provider, "nope", LikesReader)
         provider.get_connector.assert_not_called()

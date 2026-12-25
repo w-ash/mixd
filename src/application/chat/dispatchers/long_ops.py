@@ -41,6 +41,7 @@ from src.application.chat.dispatchers._targets import (
     assignment_text,
     connector_label,
     connector_playlist_names,
+    count_likes_to_send,
     direction_text,
     load_assignments,
     load_link,
@@ -314,7 +315,11 @@ async def handle_run_sync(
         spec.check(SyncOptions(limit=limit or None, force=force))
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
-    changes = ["It starts from the beginning" if force else "It adds what is new"]
+    if spec.kind == "likes_export":
+        waiting = await count_likes_to_send(ctx, spec.service)
+        changes = [f"{waiting:,} like{plural(waiting)} to send"]
+    else:
+        changes = ["It starts from the beginning" if force else "It adds what is new"]
     if limit:
         changes.append(f"It stops after {limit:,}")
     if spec.note:
@@ -492,7 +497,7 @@ SPECS: list[dict[str, object]] = [
         "use_cases": (
             "ImportTracksUseCase",
             "ImportLikesUseCase",
-            "ExportLovesUseCase",
+            "ExportLikesUseCase",
         ),
         "kind": "write",
         "launches_operation": True,

@@ -6,6 +6,7 @@ and batch-write semantics.
 """
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid7
 
 from src.application.use_cases.sync_preferences_from_likes import (
@@ -34,7 +35,10 @@ def _uow_with_likes(
 ):
     """Build a mock UoW with prewired likes + existing preferences."""
     uow = make_mock_uow()
-    uow.get_like_repository().get_all_liked_tracks.side_effect = [spotify, lastfm]
+    likes = {"spotify": spotify, "lastfm": lastfm}
+    uow.get_like_repository().get_all_liked_tracks = AsyncMock(
+        side_effect=lambda service, *, user_id: likes[service]
+    )
     uow.get_preference_repository().get_preferences.return_value = existing or {}
     return uow
 

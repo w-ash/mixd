@@ -1,6 +1,6 @@
 """Tests for SpotifyAPIClient.check_library_contains.
 
-Validates batching logic, error suppression (None fallback), and empty input handling
+Validates batching, a batch that fails, and empty input handling
 for the /me/library/contains endpoint wrapper. The pooled HTTP transport is the
 stubbed boundary: each GET answers with a real ``httpx2.Response`` carrying the
 endpoint's JSON array of booleans.
@@ -80,10 +80,9 @@ class TestCheckLibraryContainsHappyPath:
 
 
 class TestCheckLibraryContainsErrorHandling:
-    """API failures default to False (conservative pass-through)."""
+    """A failed request is no answer: a "no" would delete the stored like."""
 
-    async def test_partial_batch_failure(self, spotify_client):
-        """First batch succeeds, second fails and is suppressed — its URIs read False."""
+    async def test_a_batch_that_fails_is_left_out(self, spotify_client):
         uris = [f"spotify:track:{i:03d}" for i in range(45)]
         _stub_transport(
             spotify_client,
@@ -93,7 +92,4 @@ class TestCheckLibraryContainsErrorHandling:
 
         result = await spotify_client.check_library_contains(uris)
 
-        assert result == {
-            **dict.fromkeys(uris[:40], True),
-            **dict.fromkeys(uris[40:], False),
-        }
+        assert result == dict.fromkeys(uris[:40], True)

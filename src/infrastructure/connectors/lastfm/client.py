@@ -581,28 +581,24 @@ class LastFMAPIClient(BaseAPIClient):
     # TRACK LOVE (WRITE)
     # -------------------------------------------------------------------------
 
-    async def love_track(self, artist: str, title: str) -> bool:
-        """Love a track for the authenticated user.
+    async def love_track(self, artist: str, title: str) -> None:
+        """Love a track for the user who is signed in.
 
-        Single API call — no intermediate track lookup required.
+        Raises:
+            ConnectorAuthRequiredError: If the user has to sign in first.
+            LastFMAPIError: If Last.fm refuses the track.
         """
-        if not self.is_configured or not self.lastfm_username:
-            logger.warning("Cannot love track - no username configured")
-            return False
-
-        result = await self._api_call(
-            "lastfm_love_track", self._love_track_impl, artist, title
+        _ = await self._api_call(
+            "lastfm_love_track", self._love_track_impl, artist, title, suppress=()
         )
-        return result if result is not None else False
 
-    async def _love_track_impl(self, artist: str, title: str) -> bool:
+    async def _love_track_impl(self, artist: str, title: str) -> None:
         """Pure implementation without retry logic."""
         _ = await self._api_request(
             "track.love",
             params={"artist": artist, "track": title},
             authenticated=True,
         )
-        return True
 
     # -------------------------------------------------------------------------
     # RECENT TRACKS

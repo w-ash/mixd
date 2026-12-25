@@ -18,6 +18,7 @@ from src.infrastructure.connectors.lastfm.operations import LastFMOperations
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
+from tests.fixtures import make_track
 from tests.fixtures.connector_transport import FakeTokenStorage, recording
 
 _REVOKED = {"error": 9, "message": "Invalid session key - Please re-authenticate"}
@@ -69,7 +70,7 @@ async def test_a_revoked_session_ends_the_export_and_every_later_look_says_so(
     client, _ = _client(_REVOKED, user_id=user_id, status=status)
 
     with pytest.raises(ConnectorAuthRequiredError) as raised:
-        await LastFMOperations(client).love_tracks([("Radiohead", "Creep")])
+        await LastFMOperations(client).love_tracks([make_track(title="Creep")])
 
     assert (raised.value.service, raised.value.reason) == ("lastfm", "reconnect")
     verdict = await load_connection("lastfm", user_id)

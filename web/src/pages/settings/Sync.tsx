@@ -354,6 +354,13 @@ function SyncTargetCard({
       {target.kind === "likes" && checkpoint && (
         <LikesProgress checkpoint={checkpoint} />
       )}
+      {checkpoint?.unsent_count != null && (
+        <p className="mt-2 font-mono text-xs text-text-muted">
+          {checkpoint.unsent_count === 0
+            ? "Every like is there already"
+            : `${formatCount(checkpoint.unsent_count)} like${pluralSuffix(checkpoint.unsent_count)} to send`}
+        </p>
+      )}
       {target.kind === "likes" && checkpoint && (
         <label
           htmlFor={`start-again-${target.id}`}

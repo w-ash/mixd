@@ -29,7 +29,7 @@ class TestWorkflowContext:
         # Descriptors are cached per name and carry the capability set
         descriptor = context.connectors.describe("spotify")
         assert descriptor is context.connectors.describe("spotify")
-        assert "library_contains" in descriptor.capabilities
+        assert "likes_check" in descriptor.capabilities
 
     async def test_describe_caches_per_name(self):
         """describe() asks the catalog once per connector name."""

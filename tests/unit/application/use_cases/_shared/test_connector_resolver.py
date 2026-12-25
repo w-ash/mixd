@@ -12,10 +12,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.application.connector_protocols import LikedTrackConnector
+from src.application.connector_protocols import LikesReader
 from src.application.use_cases._shared.connector_resolver import (
-    resolve_liked_track_connector,
-    resolve_love_track_connector,
+    resolve_likes_reader,
+    resolve_likes_writer,
     resolve_playlist_connector,
 )
 from src.domain.entities.connector import Capability, ConnectorDescriptor
@@ -46,17 +46,17 @@ class TestCapabilityGate:
             resolve_playlist_connector("discogs", uow)
 
     def test_declared_capability_returns_the_narrowed_connector(self) -> None:
-        connector = AsyncMock(spec=LikedTrackConnector)
+        connector = AsyncMock(spec=LikesReader)
         uow = _uow(connector, capabilities={"likes_import"})
 
-        assert resolve_liked_track_connector("spotify", uow) is connector
+        assert resolve_likes_reader("spotify", uow) is connector
 
     def test_undeclared_capability_raises_value_error(self) -> None:
-        connector = AsyncMock(spec=LikedTrackConnector)
+        connector = AsyncMock(spec=LikesReader)
         uow = _uow(connector, capabilities={"playlist_sync"})
 
         with pytest.raises(ValueError, match="does not declare 'likes_import'"):
-            resolve_liked_track_connector("spotify", uow)
+            resolve_likes_reader("spotify", uow)
 
     def test_unknown_service_propagates_the_provider_error(self) -> None:
         uow = _uow(AsyncMock(), capabilities={"likes_import"})
@@ -65,12 +65,12 @@ class TestCapabilityGate:
         )
 
         with pytest.raises(ValueError, match="Unknown connector"):
-            resolve_liked_track_connector("nope", uow)
+            resolve_likes_reader("nope", uow)
 
     def test_declared_but_unimplemented_raises_type_error(self) -> None:
         """The registry and the adapter disagree — a wiring bug, not a 501."""
-        connector = AsyncMock(spec=LikedTrackConnector)
+        connector = AsyncMock(spec=LikesReader)
         uow = _uow(connector, capabilities={"likes_export"}, name="lastfm")
 
-        with pytest.raises(TypeError, match="LoveTrackConnector"):
-            resolve_love_track_connector("lastfm", uow)
+        with pytest.raises(TypeError, match="LikesWriter"):
+            resolve_likes_writer("lastfm", uow)

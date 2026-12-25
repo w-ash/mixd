@@ -28,7 +28,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     IsrcThenArtistTitle,
     MatchStrategy,
 )
-from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.connector import SpotifyConnector
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
 )
@@ -41,11 +41,11 @@ logger = get_logger(__name__)
 class SpotifyProvider(BaseMatchingProvider):
     """Spotify track matching provider."""
 
-    connector_instance: SpotifyAPIClient
+    connector_instance: SpotifyConnector
 
     _matching_config: MatchingConfig
 
-    def __init__(self, connector_instance: SpotifyAPIClient) -> None:
+    def __init__(self, connector_instance: SpotifyConnector) -> None:
         """Initialize with Spotify connector.
 
         Args:

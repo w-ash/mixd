@@ -811,7 +811,8 @@ class SpotifyAPIClient(BaseAPIClient):
 
         Calls Spotify's /me/library/contains endpoint in batches of 40.
         Accepts Spotify URIs (e.g., "spotify:track:{id}").
-        Returns a dict mapping each URI to True/False.
+        Returns a dict mapping each URI to True/False. The URIs of a batch whose
+        request failed are left out.
         """
         if not uris:
             return {}
@@ -826,8 +827,6 @@ class SpotifyAPIClient(BaseAPIClient):
             )
             if data is not None:
                 results.update(zip(batch, data, strict=True))
-            else:
-                results.update(dict.fromkeys(batch, False))
         return results
 
     async def _check_library_contains_impl(self, uris: list[str]) -> list[bool]:

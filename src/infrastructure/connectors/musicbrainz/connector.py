@@ -7,7 +7,7 @@ MusicBrainzAPIClient and conversion utilities.
 """
 
 from collections.abc import Mapping
-from typing import override
+from typing import cast, override
 
 from attrs import define, field
 
@@ -110,8 +110,15 @@ def _album_url(album: ConnectorAlbum) -> str:
 
 def get_connector_config() -> ConnectorConfig:
     """MusicBrainz connector configuration."""
+    from src.infrastructure.connectors.musicbrainz.matching_provider import (
+        MusicBrainzProvider,
+    )
+
     return {
         "factory": MusicBrainzConnector,
+        "matching_provider_factory": lambda connector: MusicBrainzProvider(
+            cast("MusicBrainzConnector", connector)
+        ),
         "metrics": {},  # No specific metrics
         "display_name": "MusicBrainz",
         "category": "enrichment",

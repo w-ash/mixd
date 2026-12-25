@@ -117,7 +117,7 @@ const SYNC_KINDS: Record<
   },
   likes_export: {
     label: (service) => `Likes to ${service}`,
-    countKeys: ["exported", "already_loved", "candidates"],
+    countKeys: ["exported", "already_liked", "candidates"],
     title: (n) =>
       n > 0 ? `Exported ${pluralize(n, "like")}` : "Already up to date",
   },

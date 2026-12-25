@@ -223,7 +223,7 @@ class TestRunSyncTarget:
             pytest.param(
                 "lastfm:likes_export",
                 {"limit": 5},
-                "run_loves_export",
+                "run_likes_export",
                 (),
                 {"connector": "lastfm", "max_exports": 5},
                 id="likes-export",

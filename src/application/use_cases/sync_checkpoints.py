@@ -36,7 +36,7 @@ class GetSyncCheckpointStatusUseCase:
     async def execute(
         self, command: GetSyncCheckpointStatusCommand, uow: UnitOfWorkProtocol
     ) -> list[SyncCheckpointStatus]:
-        """Get the statuses in two queries, whatever the number of targets.
+        """Get the statuses in three queries, whatever the number of targets.
 
         Raises:
             ValueError: If no connector has the target.
@@ -54,12 +54,14 @@ class GetSyncCheckpointStatusUseCase:
             liked_on = sorted({
                 spec.service for spec in targets.values() if spec.kind != "plays"
             })
-            counts = (
-                await uow.get_like_repository().count_liked_tracks_by_service(
-                    liked_on, user_id=command.user_id
-                )
-                if liked_on
-                else {}
+            like_repo = uow.get_like_repository()
+            counts = await like_repo.count_liked_tracks_by_service(
+                liked_on, user_id=command.user_id
+            )
+            unsent = await like_repo.count_unsynced_likes(
+                "mixd",
+                [s.service for s in targets.values() if s.kind == "likes_export"],
+                user_id=command.user_id,
             )
             return [
                 _build_status(
@@ -68,6 +70,9 @@ class GetSyncCheckpointStatusUseCase:
                     checkpoint := by_key.get((spec.service, spec.kind)),
                     local_count=counts.get(spec.service, 0)
                     if spec.kind != "plays" and checkpoint is not None
+                    else None,
+                    unsent_count=unsent[spec.service]
+                    if spec.kind == "likes_export"
                     else None,
                     lastfm_plays=by_key.get(("lastfm", "plays")),
                 )
@@ -91,6 +96,7 @@ def _build_status(
     checkpoint: SyncCheckpoint | None,
     *,
     local_count: int | None,
+    unsent_count: int | None,
     lastfm_plays: SyncCheckpoint | None,
 ) -> SyncCheckpointStatus:
     """Assemble one checkpoint's read model from already-loaded rows."""
@@ -103,6 +109,7 @@ def _build_status(
         and checkpoint.last_timestamp is not None,
         local_count=local_count,
         remote_total=checkpoint.remote_total if checkpoint else None,
+        unsent_count=unsent_count,
         last_polled_at=poll.last_polled_at,
         effective_interval_seconds=poll.effective_interval_seconds,
         poll_health=poll.health,

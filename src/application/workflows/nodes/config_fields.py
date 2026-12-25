@@ -100,7 +100,12 @@ _CONNECTOR_OPTION_DESCRIPTIONS: dict[str, str] = {
 }
 
 
-def _descriptors_with(capability: Capability) -> list[ConnectorDescriptor]:
+def liked_status_node_id(service: ConnectorDescriptor) -> str:
+    """The node that asks this service which songs the user likes there."""
+    return f"enricher.{service.name}_liked_status"
+
+
+def descriptors_with(capability: Capability) -> list[ConnectorDescriptor]:
     """Registered connectors declaring a capability, ordered by name."""
     return sorted(
         (
@@ -122,7 +127,7 @@ def _connector_options() -> tuple[ConfigFieldOption, ...]:
                 descriptor.name, descriptor.display_name
             ),
         )
-        for descriptor in _descriptors_with("playlist_sync")
+        for descriptor in descriptors_with("playlist_sync")
     )
 
 
@@ -130,7 +135,7 @@ def _service_options() -> tuple[ConfigFieldOption, ...]:
     """Services whose liked tracks mixd imports — the likes/service filters."""
     return tuple(
         ConfigFieldOption(descriptor.name, descriptor.display_name)
-        for descriptor in _descriptors_with("likes_import")
+        for descriptor in descriptors_with("likes_import")
     )
 
 
@@ -525,7 +530,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
         ),
         "enricher.preferences": (),
         "enricher.tags": (),
-        "enricher.spotify_liked_status": (),
+        **{liked_status_node_id(s): () for s in descriptors_with("likes_check")},
         "enricher.artist_favorites": (),
         # === FILTERS ===
         "filter.deduplicate": (),

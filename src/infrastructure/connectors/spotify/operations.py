@@ -16,20 +16,19 @@ providing reusable business logic while maintaining clean separation of concerns
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import Final, TypedDict
 from uuid import UUID
 
-import attrs
 from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities import (
     ConnectorPlaylist,
     ConnectorPlaylistItem,
-    ConnectorTrack,
     Playlist,
     Track,
 )
+from src.domain.entities.likes import LikedSong, LikesPage
 from src.domain.entities.shared import JsonValue
 from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors.spotify.client import (
@@ -49,6 +48,9 @@ from src.infrastructure.connectors.spotify.models import SpotifyPlaylist
 
 # Get contextual logger for operations
 logger = get_logger(__name__).bind(service="spotify_operations")
+
+# The most that Spotify gives in one answer.
+_SAVED_TRACKS_PAGE: Final = 50
 
 
 class SpotifyPlaylistDetails(TypedDict):
@@ -372,22 +374,16 @@ class SpotifyOperations:
 
     # User Library Operations
 
-    async def get_liked_tracks_paginated(
-        self, limit: int = 50, cursor: str | None = None
-    ) -> tuple[list[ConnectorTrack], str | None, int | None]:
-        """Fetch user's saved/liked tracks with pagination support."""
-        logger.info(f"Fetching liked tracks, limit={limit}, cursor={cursor}")
+    async def read_saved_tracks(self, cursor: str | None) -> LikesPage:
+        """Read one page of the user's saved tracks. The cursor is an offset.
 
-        # Convert cursor to offset
-        offset = 0
-        if cursor:
-            try:
-                offset = int(cursor)
-            except ValueError:
-                logger.warning(f"Invalid cursor format: {cursor}, using offset=0")
-
+        Raises:
+            SpotifyPaginationError: If Spotify gave no answer.
+        """
+        offset = int(cursor or 0)
+        logger.info(f"Fetching liked tracks from offset {offset}")
         saved_tracks = await self.client.get_saved_tracks(
-            limit=min(limit, 50), offset=offset
+            limit=_SAVED_TRACKS_PAGE, offset=offset
         )
 
         if saved_tracks is None:
@@ -399,9 +395,9 @@ class SpotifyOperations:
 
         items_raw = saved_tracks.get("items")
         if not isinstance(items_raw, list) or not items_raw:
-            return [], None, remote_total
+            return LikesPage(total=remote_total)
 
-        connector_tracks: list[ConnectorTrack] = []
+        songs: list[LikedSong] = []
         for item_raw in items_raw:
             if not isinstance(item_raw, dict) or "track" not in item_raw:
                 continue
@@ -410,30 +406,22 @@ class SpotifyOperations:
             if not isinstance(spotify_track, dict):
                 continue
 
-            connector_track = convert_spotify_track_to_connector(spotify_track)
-
-            # Add liked timestamp to metadata
             added_at = item_raw.get("added_at")
-            if isinstance(added_at, str):
-                parsed_time = parse_spotify_timestamp(added_at)
-                if parsed_time:
-                    connector_track = attrs.evolve(
-                        connector_track,
-                        raw_metadata={
-                            **connector_track.raw_metadata,
-                            "liked_at": parsed_time.isoformat(),
-                            "is_liked": True,
-                        },
-                    )
-
-            connector_tracks.append(connector_track)
+            songs.append(
+                LikedSong(
+                    convert_spotify_track_to_connector(spotify_track),
+                    parse_spotify_timestamp(added_at)
+                    if isinstance(added_at, str)
+                    else None,
+                )
+            )
 
         # Determine next cursor
         next_cursor = None
         if saved_tracks.get("next") and items_raw:
             next_cursor = str(offset + len(items_raw))
 
-        return connector_tracks, next_cursor, remote_total
+        return LikesPage(songs, cursor=next_cursor, total=remote_total)
 
     # Playlist Metadata Operations
 

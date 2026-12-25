@@ -5,7 +5,7 @@ Pure track representations and related value objects with zero external dependen
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Literal, Protocol, Self, TypedDict, cast, overload
+from typing import Final, Literal, Protocol, Self, TypedDict, cast, overload
 from uuid import UUID, uuid7
 
 import attrs
@@ -297,6 +297,10 @@ class ConnectorTrack:
         return credits_display(self.artists)
 
 
+UNKNOWN_ARTIST: Final = "Unknown"
+"""The credit of a song whose service credits nobody. It is no artist's name."""
+
+
 def canonical_from_connector_track(
     ct: ConnectorTrack,
     *,
@@ -307,7 +311,7 @@ def canonical_from_connector_track(
 
     ``isrc`` is the strong id the row claims — the caller decides, since a
     contested or deliberately withheld ISRC stays on the connector track.
-    "Unknown" stands in when the payload credits nobody. The caller attaches
+    ``UNKNOWN_ARTIST`` stands in when the payload credits nobody. The caller attaches
     the connector id where the row should carry it. Each credit keeps the join
     phrase and role the service stated; the canonical artist id is the
     minter's to fill.
@@ -320,7 +324,7 @@ def canonical_from_connector_track(
     ]
     return Track(
         title=ct.title,
-        artists=artists or [ArtistCredit(credited_name="Unknown")],
+        artists=artists or [ArtistCredit(credited_name=UNKNOWN_ARTIST)],
         album=ct.album,
         duration_ms=ct.duration_ms,
         release_date=ct.release_date,

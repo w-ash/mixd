@@ -17,13 +17,13 @@ from src.application.services.connector_playlist_processing_service import (
 )
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.album_placement import place_library_tracks
+from src.application.use_cases.import_likes import (
+    ImportLikesCommand,
+    ImportLikesUseCase,
+)
 from src.application.use_cases.import_play_history import (
     ImportTracksCommand,
     ImportTracksUseCase,
-)
-from src.application.use_cases.sync_likes import (
-    ImportLikesCommand,
-    ImportLikesUseCase,
 )
 from src.domain.entities import (
     ConnectorAlbumPlacement,
@@ -31,6 +31,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
+from src.domain.entities.likes import LikedSong, LikesPage
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.play import PlayImportRequest
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -252,14 +253,13 @@ class TestAnImportPlacesTheTracks:
         lucky = await _track(real_unit_of_work, "Lucky", album=None)
         payload = _payload(await _record(real_unit_of_work, lucky, None), "Lucky")
         spotify = AsyncMock()
-        spotify.get_liked_tracks.return_value = (
-            [make_connector_track(known), payload],
-            None,
-            2,
-        )
+        spotify.get_likes.return_value = LikesPage([
+            LikedSong(make_connector_track(known)),
+            LikedSong(payload),
+        ])
 
         with patch(
-            "src.application.use_cases.sync_likes.resolve_liked_track_connector",
+            "src.application.use_cases.import_likes.resolve_likes_reader",
             return_value=spotify,
         ):
             _ = await ImportLikesUseCase().execute(

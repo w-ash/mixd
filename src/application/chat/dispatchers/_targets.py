@@ -203,6 +203,17 @@ async def load_link(ctx: ToolContext, link_id: UUID) -> tuple[PlaylistLink, str]
     return link, f"{quoted(name)} and {other}"
 
 
+async def count_likes_to_send(ctx: ToolContext, service: str) -> int:
+    """How many likes an export to this service would send now."""
+    counts = await _read(
+        ctx,
+        lambda uow: uow.get_like_repository().count_unsynced_likes(
+            "mixd", [service], user_id=ctx.user_id
+        ),
+    )
+    return counts[service]
+
+
 async def load_mapping(
     ctx: ToolContext, mapping_id: UUID, track_id: UUID
 ) -> ConnectorTrack:

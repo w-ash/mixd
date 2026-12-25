@@ -82,6 +82,12 @@ const checkpoints: CheckpointStatusSchema[] = [
     has_previous_sync: true,
     last_sync_timestamp: "2025-12-02T10:00:00Z",
   },
+  {
+    target: "lastfm:likes_export",
+    has_previous_sync: false,
+    last_sync_timestamp: null,
+    unsent_count: 1250,
+  },
 ];
 
 const LASTFM_PLAYS = makeSyncTarget({
@@ -181,9 +187,17 @@ describe("sync cards", () => {
     expect(
       within(likes).getByText("40 of 100 tracks imported"),
     ).toBeInTheDocument();
-    // No checkpoint: "Never" on work that never ran would read as a failure.
     const loves = await findCard("Likes to Last.fm");
-    expect(within(loves).queryByText("Last sync:")).not.toBeInTheDocument();
+    expect(within(loves).queryByText(/imported/)).not.toBeInTheDocument();
+  });
+
+  it("says how many likes an export will send before it is turned on", async () => {
+    renderSync(LIKES_EXPORT);
+
+    const card = await findCard("Likes to Last.fm");
+    expect(
+      await within(card).findByText("1,250 likes to send"),
+    ).toBeInTheDocument();
   });
 
   it("starts with the first mode and imports in the one the user picks", async () => {

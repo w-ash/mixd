@@ -14,6 +14,8 @@ from typing import Final, Literal
 
 from attrs import define, field
 
+from .preference import PreferenceState
+
 type ConnectorCategory = Literal["streaming", "enrichment", "history", "physical"]
 """Taxonomy of music-service kinds, used to group connectors on the UI.
 
@@ -57,7 +59,7 @@ type Capability = Literal[
     "history_import_file",
     "history_import_api",
     "track_enrichment",
-    "library_contains",
+    "likes_check",
 ]
 """Stable capability names. Narrowed to a Literal union so a typo like
 ``"playlist_impot"`` is a compile error in connector configs, route handlers,
@@ -71,6 +73,16 @@ that the user uploads."""
 
 type ImportOption = Literal["since", "until", "limit", "force"]
 """What a play import can be told besides its mode."""
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class LikeTraits:
+    """What a like on one service is, for a connector with a likes capability."""
+
+    # What the user says about a song when they like it there.
+    worth: PreferenceState
+    # Its list begins with the like that was set last, and dates each one.
+    newest_first: bool = False
 
 
 type ConnectionState = Literal["usable", "not_connected", "reconnect", "scope_missing"]
@@ -179,6 +191,8 @@ class ConnectorDescriptor:
     # What a play import of this service can do, the default first.
     import_modes: tuple[ImportMode, ...] = ()
     import_options: frozenset[ImportOption] = frozenset()
+    # None: the service has no likes that mixd can use.
+    likes: LikeTraits | None = None
     # The server decides when to look for new plays, not a schedule of the user.
     supports_play_polling: bool = False
     # What a user should know before they use a capability, in one or two sentences.

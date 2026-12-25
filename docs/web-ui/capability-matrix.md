@@ -39,7 +39,7 @@ table is generated from
 | DeleteTagUseCase | manage_tags | covered | — |
 | DeleteWorkflowUseCase | manage_workflow | covered | — |
 | DuplicateWorkflowUseCase | manage_workflow | covered | — |
-| ExportLovesUseCase | run_sync | covered | — |
+| ExportLikesUseCase | run_sync | covered | — |
 | FavoriteArtistUseCase | favorite_artist | covered | — |
 | GetAlbumDetailUseCase | query_library | covered | — |
 | GetArtistDetailUseCase | query_library | covered | — |

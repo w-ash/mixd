@@ -23,6 +23,8 @@ from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
+from src.domain.entities.likes import LikeResult
+from src.domain.entities.track import UNKNOWN_ARTIST
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
@@ -317,35 +319,36 @@ class LastFMOperations:
 
     # User Library Operations
 
-    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]:
-        """Love every ``(artist, title)`` pair with bounded concurrency.
+    async def love_tracks(self, songs: Sequence[Track]) -> list[LikeResult]:
+        """Love every song by the name of its first artist and its title.
 
-        Results keep input order. A per-item failure becomes ``False`` so one
-        bad track never abandons the batch. A dead sign-in does: no track can be
-        loved before the user signs in again.
+        One result for each song, in the order given. A song that fails doesn't
+        stop the rest. A dead sign-in does: no song can be loved before the user
+        signs in again.
         """
-        if not items:
-            return []
 
-        async def _love(item: tuple[str, str]) -> bool:
-            artist, title = item
+        async def _love(song: Track) -> LikeResult:
+            artist = song.artists[0].credited_name if song.artists else UNKNOWN_ARTIST
+            if artist == UNKNOWN_ARTIST:
+                return LikeResult("unsendable")
             try:
-                return await self.client.love_track(artist, title)
+                await self.client.love_track(artist, song.title)
             except ConnectorActionRequiredError:
                 raise
             except Exception as exc:
                 logger.warning(
                     "Failed to love track on Last.fm",
                     artist=artist,
-                    title=title,
+                    title=song.title,
                     error=str(exc),
                 )
-                return False
+                return LikeResult("failed", str(exc))
+            return LikeResult("liked")
 
         # track.love is a write endpoint: keep bursts modest regardless of the
         # read-path concurrency setting; the client rate limiter paces the rest.
         return await bounded_fan_out(
-            items,
+            songs,
             _love,
             concurrency=min(settings.api.lastfm.concurrency, _LOVE_WRITE_CONCURRENCY),
             unwrap=(ConnectorActionRequiredError,),

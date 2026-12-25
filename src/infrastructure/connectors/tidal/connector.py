@@ -19,6 +19,8 @@ and import are v0.13.x's job), the same posture as ``DiscogsConnector``.
 canonical-data capabilities, and the snapshot writes none.
 """
 
+from typing import cast
+
 from attrs import define, field
 
 from src.domain.entities.shared import JsonDict, JsonValue
@@ -106,9 +108,15 @@ class TidalConnector:
 def get_connector_config() -> ConnectorConfig:
     """Tidal connector configuration."""
     from src.infrastructure.connectors.tidal.auth import build_auth_url
+    from src.infrastructure.connectors.tidal.matching_provider import (
+        TidalMatchingProvider,
+    )
 
     return {
         "factory": TidalConnector,
+        "matching_provider_factory": lambda connector: TidalMatchingProvider(
+            cast("TidalConnector", connector).client
+        ),
         # No metrics — enrichment is out of scope this cycle.
         "metrics": {},
         "display_name": "TIDAL",

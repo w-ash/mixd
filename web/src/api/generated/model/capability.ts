@@ -17,5 +17,5 @@ export const Capability = {
   history_import_file: 'history_import_file',
   history_import_api: 'history_import_api',
   track_enrichment: 'track_enrichment',
-  library_contains: 'library_contains',
+  likes_check: 'likes_check',
 } as const;

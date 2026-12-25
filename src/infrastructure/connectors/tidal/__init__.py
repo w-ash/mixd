@@ -12,8 +12,7 @@ Exports ``get_connector_config`` so connector discovery
 Tidal: ``TidalConnector`` is a minimal facade holding the JSON:API client
 (T5). Conservative track resolution (T9, both ISRC-only):
 
-- ``TidalMatchingProvider``: enrichment matching, registered with
-  ``TrackIdentityServiceImpl``'s provider factories
+- ``TidalMatchingProvider``: enrichment matching, declared in the config
 - ``TidalInwardResolver``: track id → canonical minting with the
   ``replacement`` successor consult (the first ``SuccessorHook``
   implementor). No play channel exists for Tidal — the resolver's consumers

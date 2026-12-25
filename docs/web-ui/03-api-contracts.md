@@ -830,7 +830,7 @@ POST   /sync/targets/{target}/run
        → { operation_id: str, run_id: str }
 ```
 - **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
-- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLovesUseCase`
+- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`
 - **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it. Nothing starts.
 - **Background**: returns at once; progress comes over SSE. The run is listed as `sync:<target>`, like a scheduled one.
 - **Status**: ✅ Implemented (v0.13.0)
@@ -1184,7 +1184,7 @@ Fields:
 | *(no use case)* | `GET /connectors` | `routes/connectors.py` | v0.3.0 |
 | *(no use case)* | `GET /health` | `routes/health.py` | v0.3.0 |
 | `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
-| `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLovesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
+| `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |
 | SSE progress streaming | `GET /operations/{id}/progress` | `routes/operations.py` | v0.3.1 |
 | `ListTracksUseCase` | `GET /tracks` | `routes/tracks.py` | v0.3.2 |

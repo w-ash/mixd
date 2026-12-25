@@ -6883,7 +6883,7 @@
           "history_import_file",
           "history_import_api",
           "track_enrichment",
-          "library_contains"
+          "likes_check"
         ]
       },
       "ChatFeedbackRequest": {
@@ -7093,6 +7093,17 @@
               }
             ],
             "title": "Remote Total"
+          },
+          "unsent_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsent Count"
           },
           "last_polled_at": {
             "anyOf": [

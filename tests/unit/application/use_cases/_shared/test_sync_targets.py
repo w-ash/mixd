@@ -85,7 +85,7 @@ class TestDerivation:
         with (
             patch.object(sync_targets_module, "run_import", AsyncMock()) as plays,
             patch.object(sync_targets_module, "run_likes_import", AsyncMock()) as likes,
-            patch.object(sync_targets_module, "run_loves_export", AsyncMock()) as loves,
+            patch.object(sync_targets_module, "run_likes_export", AsyncMock()) as sent,
         ):
             await targets["newfm:plays"].run("u1")
             await targets["newfm:likes"].run("u1", SyncOptions(limit=5, force=True))
@@ -98,8 +98,8 @@ class TestDerivation:
             "force": True,
             "progress_emitter": None,
         }
-        assert loves.await_args.kwargs["connector"] == "newfm"
-        assert loves.await_args.kwargs["max_exports"] == 7
+        assert sent.await_args.kwargs["connector"] == "newfm"
+        assert sent.await_args.kwargs["max_exports"] == 7
 
 
 class TestOptions:

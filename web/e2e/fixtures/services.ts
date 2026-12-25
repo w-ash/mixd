@@ -91,6 +91,12 @@ const CHECKPOINTS: CheckpointStatusSchema[] = [
     local_count: 4_190,
     remote_total: 4_212,
   },
+  {
+    target: "lastfm:likes_export",
+    last_sync_timestamp: null,
+    has_previous_sync: false,
+    unsent_count: 312,
+  },
 ];
 
 // ─── Spotify export queue ────────────────────────────────────────────────────

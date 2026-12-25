@@ -13,11 +13,11 @@ mixd sync run spotify:likes          # Spotify's liked songs into your library
 mixd sync run lastfm:likes_export    # love on Last.fm what you like in mixd
 ```
 
-Run both again at any time. The import reads what is new since its last run, and the export sends only what it has not sent yet.
+Run both again at any time. The import reads back to the last run that read everything, and the export sends only what is not there yet.
 
 | Option | On | What it does |
 |---|---|---|
-| `--limit 100` | both | Stops after 100 songs, for example for a first try |
+| `--limit 100` | both | Moves 100 songs at most, for example for a first try |
 | `--force` | the import | Reads the whole list again |
 
 Every sync also has a card in the web app under Settings → Sync, where you can put it on a schedule. From the shell: `mixd sync schedule spotify:likes --daily --at 03:30`.
@@ -27,7 +27,8 @@ Every sync also has a card in the web app under Settings → Sync, where you can
 ## Good to know
 
 - Likes are only added. Taking one back doesn't travel.
-- Last.fm finds a song by artist and title. A song that Last.fm refuses is in the run's issues, under Settings → Activity, and the next export tries it again.
+- The card of an export says how many likes it will send, before you start it.
+- Last.fm finds a song by artist and title. The run says how many songs Last.fm refused, and the next export tries them again. A song without an artist's name is not sent.
 
 ## Related Documentation
 

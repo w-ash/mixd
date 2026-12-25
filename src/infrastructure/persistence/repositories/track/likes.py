@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import ColumnElement, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -30,6 +30,16 @@ TrackLikeMapper = SimpleMapperFactory.create(
     DBTrackLike,
     TrackLike,
 )
+
+
+def _not_liked_on(service: str) -> ColumnElement[bool]:
+    """No like of the same user and track exists on ``service``."""
+    there = DBTrackLike.__table__.alias("there")
+    return ~exists().where(
+        there.c.user_id == DBTrackLike.user_id,
+        there.c.track_id == DBTrackLike.track_id,
+        there.c.service == service,
+    )
 
 
 class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
@@ -175,28 +185,29 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         target_service: str,
         *,
         user_id: str,
-        since_timestamp: datetime | None = None,
     ) -> list[TrackLike]:
-        """Get tracks liked in source_service with no like in target_service.
-
-        One anti-join: a source row qualifies when no row for the same user
-        and track exists on the target service.
-        """
-        target = DBTrackLike.__table__.alias("target")
-        on_target = exists().where(
-            target.c.user_id == DBTrackLike.user_id,
-            target.c.track_id == DBTrackLike.track_id,
-            target.c.service == target_service,
-        )
-        conditions = [
+        """Get tracks liked in source_service with no like in target_service."""
+        return await self.find_by([
             DBTrackLike.service == source_service,
             DBTrackLike.user_id == user_id,
-            ~on_target,
-        ]
-        if since_timestamp:
-            conditions.append(DBTrackLike.updated_at >= since_timestamp)
+            _not_liked_on(target_service),
+        ])
 
-        return await self.find_by(conditions)
+    @db_operation("count_unsynced_likes")
+    async def count_unsynced_likes(
+        self, source_service: str, target_services: Sequence[str], *, user_id: str
+    ) -> dict[str, int]:
+        """Count what ``get_unsynced_likes`` gives, for each target, in one query."""
+        if not target_services:
+            return {}
+        row = await self.session.execute(
+            select(*[
+                func.count().filter(_not_liked_on(target)) for target in target_services
+            ]).where(
+                DBTrackLike.service == source_service, DBTrackLike.user_id == user_id
+            )
+        )
+        return dict(zip(target_services, row.one(), strict=True))
 
     @db_operation("save_track_likes_batch")
     async def save_track_likes_batch(

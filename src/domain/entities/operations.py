@@ -42,17 +42,14 @@ type SyncKind = Literal["plays", "likes", "likes_export"]
 
 @define(frozen=True, slots=True)
 class SyncCheckpoint:
-    """Tracks sync progress for resuming interrupted music service synchronization.
-
-    Records the last processed timestamp and pagination cursor so sync operations
-    can resume where they left off if interrupted.
-    """
+    """How far one sync of a user has come, so that the next one goes on from there."""
 
     user_id: str
     service: str
     entity_type: str  # a ``SyncKind``
     last_timestamp: datetime | None = None
-    cursor: str | None = None  # For pagination/continuation
+    # Where the next sync goes on from. Only the sync that wrote it can read it.
+    cursor: str | None = None
     remote_total: int | None = None  # Total items reported by remote service
     # Adaptive-polling state (v0.10.1). ``last_timestamp`` says when the user
     # last listened; ``last_polled_at`` says when we last checked. Gating
@@ -77,7 +74,7 @@ class SyncCheckpoint:
 
         Args:
             timestamp: Latest sync timestamp to record
-            cursor: Pagination cursor — omit to preserve, pass None to clear
+            cursor: Where the next sync goes on — omit to preserve, None to clear
             remote_total: Total items in remote library — omit to preserve
 
         Returns:
@@ -118,6 +115,8 @@ class SyncCheckpointStatus:
     has_previous_sync: bool = False
     local_count: int | None = None
     remote_total: int | None = None
+    # How many likes an export would send now. None for every other sync.
+    unsent_count: int | None = None
     # Adaptive-polling surface (v0.10.1), populated only for polled checkpoints
     # and left None elsewhere. ``poll_health`` cannot be derived client-side from
     # ``last_polled_at`` alone: under adaptive backoff a 20-hour-old check can be
@@ -157,7 +156,6 @@ class TrackContextFields:
     REASON_START: Final[str] = "reason_start"
     REASON_END: Final[str] = "reason_end"
     SHUFFLE: Final[str] = "shuffle"
-    SKIPPED: Final[str] = "skipped"
     OFFLINE: Final[str] = "offline"
     INCOGNITO_MODE: Final[str] = "incognito_mode"
 
@@ -305,13 +303,12 @@ class PlaySource:
 # Summary-metric names that count items an operation *finished* — the evidence
 # that a run with errors still did real work (``is_partial_failure``). Only
 # completed-item counters belong here; denominators (``raw_plays``,
-# ``candidates``, ``total``) and no-op tallies (``already_liked``,
-# ``already_loved``, ``filtered``) do not, because they are positive on a run
-# where nothing landed. Current producers:
+# ``candidates``, ``total``) and no-op tallies (``already_liked``) do not,
+# because they are positive on a run where nothing landed. Current producers:
 #   ``track_plays``  — play import, canonical plays created (orchestrator)
 #   ``resolved``     — play resolution phase, connector plays resolved
-#   ``imported``     — Spotify likes import; Last.fm import (``domain/results``)
-#   ``exported``     — Last.fm likes export
+#   ``imported``     — likes import; play import (``domain/results``)
+#   ``exported``     — likes export
 #   ``assignments_processed`` — bulk apply of playlist assignments
 _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
     "track_plays",

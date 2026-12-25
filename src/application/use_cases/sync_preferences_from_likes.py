@@ -1,7 +1,7 @@
 """Sync preferences from existing likes.
 
-After likes are imported from Spotify/Last.fm, this use case creates
-preferences automatically. Spotify like → yah, Last.fm love → star.
+After likes are imported from a service, this use case creates preferences
+automatically. What a like is worth, each connector declares (``LikeTraits``).
 Respects source priority via the shared ``plan_preference_changes()`` so
 manual or playlist_mapping preferences are never overwritten.
 
@@ -12,8 +12,12 @@ regardless of how many tracks changed.
 from datetime import UTC, datetime
 from uuid import UUID
 
-from attrs import define
+from attrs import Factory, define
 
+from src.application.use_cases._shared.connector_catalog import (
+    ConnectorCatalog,
+    default_connector_catalog,
+)
 from src.config import get_logger
 from src.domain.entities.preference import (
     PREFERENCE_ORDER,
@@ -23,12 +27,6 @@ from src.domain.entities.preference import (
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-# Last.fm "love" is a deliberate gesture → star. Spotify "like" is default → yah.
-SERVICE_PREFERENCE: dict[str, PreferenceState] = {
-    "spotify": "yah",
-    "lastfm": "star",
-}
 
 
 @define(frozen=True, slots=True)
@@ -45,6 +43,8 @@ class SyncPreferencesFromLikesResult:
 
 @define(slots=True)
 class SyncPreferencesFromLikesUseCase:
+    catalog: ConnectorCatalog = Factory(default_connector_catalog)
+
     async def execute(
         self,
         command: SyncPreferencesFromLikesCommand,
@@ -57,9 +57,12 @@ class SyncPreferencesFromLikesUseCase:
             # Build track_id → (state, preferred_at) from likes across services.
             # Higher-preference service wins when the same track appears on both.
             desired: dict[UUID, tuple[PreferenceState, datetime]] = {}
-            for service, state in SERVICE_PREFERENCE.items():
+            for connector in self.catalog.list_descriptors():
+                if connector.likes is None:
+                    continue
+                state = connector.likes.worth
                 likes = await like_repo.get_all_liked_tracks(
-                    service, user_id=command.user_id
+                    connector.name, user_id=command.user_id
                 )
                 for like in likes:
                     liked_at = like.liked_at or datetime.now(UTC)

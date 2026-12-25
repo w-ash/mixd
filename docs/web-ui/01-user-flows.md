@@ -733,28 +733,27 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 
 ### 4.4 Export Likes to Last.fm
 
-**Trigger**: User clicks "Export Likes to Last.fm" card.
+**Trigger**: User looks at the "Likes to Last.fm" card. Nothing is sent until they start the export or give it a schedule.
 
 **Steps**:
 
-1. Confirmation panel:
-   - "This will love tracks on Last.fm that are liked in Mixd but not yet loved on Last.fm."
-   - Shows count: "142 tracks to export" (pre-calculated via `GET /imports/lastfm/export-likes/preview`).
-   - **Start Export** button.
+1. The card says what it will do:
+   - "Like on Last.fm what you like in mixd."
+   - The count: "142 likes to send".
 
-2. User clicks **Start Export**.
+2. User clicks **Export**.
    - Calls `POST /sync/targets/lastfm:likes_export/run`.
    - Returns `{ operation_id }`. Progress view shows.
 
-3. Progress: "Loving track 45 of 142 on Last.fm..."
+3. Progress: "Sending like 101 of 142..."
 
-4. Completion: "142 tracks loved on Last.fm. 3 failed (track not found on Last.fm)."
+4. Completion: "Exported 139 likes". The run in Activity says that 3 failed, and why. The next export sends those again.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 1 | `GET /imports/lastfm/export-likes/preview` | Preview count | Needs implementation |
-| 2 | `POST /sync/targets/lastfm:likes_export/run` | `ExportLovesUseCase` | ✅ Implemented (v0.13.0) |
+| 1 | `GET /imports/checkpoints` (`unsent_count`) | `GetSyncCheckpointStatusUseCase` | ✅ Implemented (v0.13.0) |
+| 2 | `POST /sync/targets/lastfm:likes_export/run` | `ExportLikesUseCase` | ✅ Implemented (v0.13.0) |
 
 **Edge cases**:
 - Last.fm rate limiting: Backend retries with exponential backoff. Progress shows "Rate limited, retrying..."

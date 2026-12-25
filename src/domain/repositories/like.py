@@ -126,7 +126,12 @@ class LikeRepositoryProtocol(Protocol):
         target_service: str,
         *,
         user_id: str,
-        since_timestamp: datetime | None = None,
     ) -> Awaitable[list[TrackLike]]:
         """Get tracks liked in source_service but not in target_service."""
+        ...
+
+    def count_unsynced_likes(
+        self, source_service: str, target_services: Sequence[str], *, user_id: str
+    ) -> Awaitable[dict[str, int]]:
+        """Count what ``get_unsynced_likes`` gives, for each target, in one query."""
         ...

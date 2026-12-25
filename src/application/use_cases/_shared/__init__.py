@@ -5,8 +5,6 @@ from src.application.use_cases._shared.connector_playlist_factories import (
 )
 from src.application.use_cases._shared.connector_resolver import (
     resolve_capability,
-    resolve_liked_track_connector,
-    resolve_love_track_connector,
     resolve_playlist_connector,
     resolve_user_playlists_connector,
 )
@@ -27,8 +25,6 @@ __all__ = [
     "create_connector_playlist_items_from_tracks",
     "require_playlist_link",
     "resolve_capability",
-    "resolve_liked_track_connector",
-    "resolve_love_track_connector",
     "resolve_playlist",
     "resolve_playlist_connector",
     "resolve_user_playlists_connector",

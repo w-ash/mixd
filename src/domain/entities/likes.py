@@ -1,0 +1,45 @@
+"""Likes as they travel between mixd and a service, in either direction."""
+
+from datetime import datetime
+from typing import Literal
+
+from attrs import define, field
+
+from .track import ConnectorTrack
+
+
+@define(frozen=True, slots=True)
+class LikedSong:
+    """One song that the user likes on a service."""
+
+    song: ConnectorTrack
+    # None: the service doesn't say.
+    liked_at: datetime | None = None
+
+
+@define(frozen=True, slots=True)
+class LikesPage:
+    """A part of the songs that the user likes on a service."""
+
+    songs: tuple[LikedSong, ...] = field(default=(), converter=tuple)
+    # What asks for the next page. None: this page is the last one.
+    cursor: str | None = None
+    # How many songs the user likes there in all, if the service says so.
+    total: int | None = None
+
+
+type LikeOutcome = Literal["liked", "failed", "unsendable"]
+"""What became of one like that mixd sent to a service.
+
+``failed`` — it can work the next time.
+``unsendable`` — mixd knows too little of the song to name it to that service.
+"""
+
+
+@define(frozen=True, slots=True)
+class LikeResult:
+    """The outcome for one song."""
+
+    outcome: LikeOutcome
+    # What went wrong, for a like that failed.
+    error: str = ""

@@ -5,13 +5,11 @@ while delegating to the new unambiguous identity pipeline components.
 """
 
 from collections import defaultdict
-from collections.abc import Callable
-from typing import cast, override
+from typing import override
 from uuid import UUID
 
 from src.config import get_logger
 from src.domain.entities import Track
-from src.domain.matching.protocols import MatchProvider
 from src.domain.matching.types import (
     MatchResult,
     MatchResultsById,
@@ -31,16 +29,7 @@ from src.domain.repositories.track import (
     TrackIdentityServiceProtocol,
     TrackRepositoryProtocol,
 )
-from src.infrastructure.connectors.lastfm import LastFMProvider
-from src.infrastructure.connectors.lastfm.connector import LastFMConnector
-from src.infrastructure.connectors.musicbrainz import MusicBrainzProvider
-from src.infrastructure.connectors.musicbrainz.connector import MusicBrainzConnector
-from src.infrastructure.connectors.spotify import SpotifyProvider
-from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
-from src.infrastructure.connectors.tidal.connector import TidalConnector
-from src.infrastructure.connectors.tidal.matching_provider import (
-    TidalMatchingProvider,
-)
+from src.infrastructure.connectors.discovery import discover_connectors
 
 logger = get_logger(__name__)
 
@@ -56,7 +45,6 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
     track_repo: TrackRepositoryProtocol
     connector_repo: ConnectorRepositoryProtocol
     _recorder: ResolutionRecorderProtocol
-    _provider_factories: dict[str, Callable[[object], MatchProvider]]
 
     def __init__(
         self,
@@ -69,19 +57,6 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
         self.connector_repo = connector_repo
         self._recorder = recorder
 
-        # Lambda factories cast the generic connector_instance to each provider's
-        # concrete client type, bridging heterogeneous __init__ signatures type-safely.
-        self._provider_factories = {
-            "spotify": lambda ci: SpotifyProvider(cast(SpotifyAPIClient, ci)),
-            "lastfm": lambda ci: LastFMProvider(cast(LastFMConnector, ci)),
-            "musicbrainz": lambda ci: MusicBrainzProvider(
-                cast(MusicBrainzConnector, ci)
-            ),
-            # The enricher node hands the registry-built TidalConnector
-            # facade; the provider wants the JSON:API client it holds.
-            "tidal": lambda ci: TidalMatchingProvider(cast(TidalConnector, ci).client),
-        }
-
     @override
     async def get_raw_external_matches(
         self,
@@ -93,19 +68,16 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
     ) -> dict[UUID, RawProviderMatch]:
         """Get raw matches from external providers.
 
-        This method delegates to the appropriate provider while maintaining
-        compatibility with the existing interface.
+        Uses the matching provider that the connector declares.
         """
         if not tracks:
             return {}
 
-        # Get the appropriate provider factory
-        provider_factory = self._provider_factories.get(connector)
-        if not provider_factory:
+        config = discover_connectors().get(connector)
+        if config is None or "matching_provider_factory" not in config:
             logger.warning(f"No provider available for connector: {connector}")
             return {}
-
-        provider = provider_factory(connector_instance)
+        provider = config["matching_provider_factory"](connector_instance)
 
         # Fetch raw matches with structured failure handling
         result: ProviderMatchResult = await provider.fetch_raw_matches_for_tracks(

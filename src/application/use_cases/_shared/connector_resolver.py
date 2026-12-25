@@ -10,8 +10,8 @@ the operation.
 from src.application.connector_protocols import (
     AlbumPayloadConnector,
     DiscogsCollectionConnector,
-    LikedTrackConnector,
-    LoveTrackConnector,
+    LikesReader,
+    LikesWriter,
     PlaylistConnector,
     TidalFavoritesConnector,
     TrackConversionConnector,
@@ -54,18 +54,14 @@ def resolve_user_playlists_connector(
     return resolve_capability(service, uow, UserPlaylistsConnector)
 
 
-def resolve_liked_track_connector(
-    service: str, uow: UnitOfWorkProtocol
-) -> LikedTrackConnector:
-    """Resolve a connector typed for liked-track reads."""
-    return resolve_capability(service, uow, LikedTrackConnector)
+def resolve_likes_reader(service: str, uow: UnitOfWorkProtocol) -> LikesReader:
+    """Resolve a connector typed for reading the user's likes."""
+    return resolve_capability(service, uow, LikesReader)
 
 
-def resolve_love_track_connector(
-    service: str, uow: UnitOfWorkProtocol
-) -> LoveTrackConnector:
-    """Resolve a connector typed for love-track writes."""
-    return resolve_capability(service, uow, LoveTrackConnector)
+def resolve_likes_writer(service: str, uow: UnitOfWorkProtocol) -> LikesWriter:
+    """Resolve a connector typed for adding likes."""
+    return resolve_capability(service, uow, LikesWriter)
 
 
 def resolve_discogs_collection_connector(

@@ -80,7 +80,6 @@ class BusinessLimits:
     # footprint. Starting points per the v0.10.2.6 spec; revisit with usage.
     MAX_QUEUED_UPLOAD_BYTES: Final = 500 * 1024 * 1024  # 500 MB
     MAX_QUEUE_ENTRIES: Final = 25
-    DUPLICATE_RATE_EARLY_STOP: Final = 0.8
     # Statement budget for bulk import/rebuild statements; OLTP keeps the 30s
     # connection default set in ``db_connection._set_connection_timeouts``.
     BULK_IMPORT_STATEMENT_TIMEOUT: Final = "300s"

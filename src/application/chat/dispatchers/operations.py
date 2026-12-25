@@ -174,6 +174,7 @@ async def _view_sync_checkpoint(
         "has_previous_sync": status.has_previous_sync,
         "local_count": status.local_count,
         "remote_total": status.remote_total,
+        "unsent_count": status.unsent_count,
     }
 
 

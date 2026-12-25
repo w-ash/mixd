@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.application.connector_protocols import (
-    LibraryContainsConnector,
+    LikesChecker,
     TrackMetadataConnector,
 )
 from src.application.workflows.nodes.execution_context import NodeContext
@@ -150,13 +150,13 @@ class TestGetConnector:
 
     def test_returns_connector(self):
         """Declared capability + implemented protocol returns the instance."""
-        mock_connector = MagicMock(spec=LibraryContainsConnector)
+        mock_connector = MagicMock(spec=LikesChecker)
         mock_registry = MagicMock()
         mock_registry.list_connectors.return_value = ["spotify", "lastfm"]
         mock_registry.get_connector.return_value = mock_connector
 
-        ctx = _make_ctx(mock_registry, capabilities=frozenset({"library_contains"}))
-        result = ctx.get_connector("spotify", LibraryContainsConnector)
+        ctx = _make_ctx(mock_registry, capabilities=frozenset({"likes_check"}))
+        result = ctx.get_connector("spotify", LikesChecker)
 
         assert result is mock_connector
         mock_registry.describe.assert_called_once_with("spotify")
@@ -167,7 +167,7 @@ class TestGetConnector:
         with pytest.raises(ValueError, match="Workflow context not found"):
             ctx.get_connector(
                 "spotify",
-                LibraryContainsConnector,
+                LikesChecker,
             )
 
     def test_unsupported_connector_raises(self):
@@ -192,11 +192,11 @@ class TestGetConnector:
         ctx = _make_ctx(mock_registry, capabilities=frozenset({"track_enrichment"}))
 
         with pytest.raises(
-            ValueError, match="Connector 'lastfm' does not declare 'library_contains'"
+            ValueError, match="Connector 'lastfm' does not declare 'likes_check'"
         ):
             ctx.get_connector(
                 "lastfm",
-                LibraryContainsConnector,
+                LikesChecker,
             )
         mock_registry.get_connector.assert_not_called()
 
@@ -208,7 +208,7 @@ class TestGetConnector:
         with pytest.raises(ValueError) as exc_info:
             ctx.get_connector(
                 "spotify",
-                LibraryContainsConnector,
+                LikesChecker,
             )
         assert "Unsupported connector" not in str(exc_info.value)
 
@@ -216,14 +216,13 @@ class TestGetConnector:
         """A declared capability whose class lacks the protocol is an adapter bug."""
         mock_registry = MagicMock()
         mock_registry.get_connector.return_value = object()
-        ctx = _make_ctx(mock_registry, capabilities=frozenset({"library_contains"}))
+        ctx = _make_ctx(mock_registry, capabilities=frozenset({"likes_check"}))
 
         with pytest.raises(
             TypeError,
-            match="declares 'library_contains' but does not implement "
-            "LibraryContainsConnector",
+            match="declares 'likes_check' but does not implement LikesChecker",
         ):
             ctx.get_connector(
                 "spotify",
-                LibraryContainsConnector,
+                LikesChecker,
             )

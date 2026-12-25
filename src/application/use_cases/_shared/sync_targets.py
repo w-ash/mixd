@@ -29,11 +29,9 @@ from attrs import define
 from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
 )
+from src.application.use_cases.export_likes import run_likes_export
+from src.application.use_cases.import_likes import run_likes_import
 from src.application.use_cases.import_play_history import run_import
-from src.application.use_cases.sync_likes import (
-    run_likes_import,
-    run_loves_export,
-)
 from src.domain.entities.connector import (
     Capability,
     ConnectorDescriptor,
@@ -148,7 +146,7 @@ async def _run_likes(
 async def _run_likes_export(
     user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
 ) -> OperationResult:
-    return await run_loves_export(
+    return await run_likes_export(
         user_id,
         connector=service,
         max_exports=options.limit,

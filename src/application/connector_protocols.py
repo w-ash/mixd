@@ -1,7 +1,7 @@
 """Connector capability protocols and the capability-gated resolver.
 
 These protocols define what music service connectors can do (read liked tracks,
-love tracks, playlist CRUD, fetch metadata). They live at the application layer
+add likes, playlist CRUD, fetch metadata). They live at the application layer
 so use cases and connector resolvers can reference them without importing from
 infrastructure. ``resolve_connector_capability`` is the one gate both the use
 case resolvers and workflow nodes narrow through.
@@ -21,6 +21,7 @@ from src.domain.entities.connector import (
     ConnectorDescriptor,
     ImportMode,
 )
+from src.domain.entities.likes import LikeResult, LikesPage
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
 from src.domain.matching.album_enrichment import AlbumPayload
@@ -72,24 +73,42 @@ class TrackMetadataConnector(Protocol):
 
 
 @runtime_checkable
-class LibraryContainsConnector(Protocol):
-    """Connector that can check if items exist in a user's saved library."""
+class LikesReader(Protocol):
+    """Connector that can list the songs that the user likes on its service."""
 
-    async def check_library_contains(self, uris: list[str]) -> dict[str, bool]:
-        """Check which URIs are saved in the user's library.
+    async def get_likes(self, cursor: str | None = None) -> LikesPage:
+        """Read one page. No cursor asks for the first one.
 
-        Returns a mapping of URI → True/False.
+        Raises when the page can't be read: an empty page says that the user
+        likes nothing there.
         """
         ...
 
 
 @runtime_checkable
-class LikedTrackConnector(Protocol):
-    """Connector that can read a user's liked/saved tracks."""
+class LikesWriter(Protocol):
+    """Connector that can like songs on its service for the user."""
 
-    async def get_liked_tracks(
-        self, limit: int = 50, cursor: str | None = None
-    ) -> tuple[list[ConnectorTrack], str | None, int | None]: ...
+    async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
+        """Like every song, with one result for each, in the order given.
+
+        The adapter takes what its service needs from the song: its names, or
+        its id there. A song that fails says so in its result and doesn't stop
+        the rest. A sign-in that is refused does, so that error is raised.
+        """
+        ...
+
+
+@runtime_checkable
+class LikesChecker(Protocol):
+    """Connector that can say whether the user likes a song on its service."""
+
+    async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
+        """Whether each song is liked there, by the song's own id.
+
+        A song that the service gave no answer for is left out.
+        """
+        ...
 
 
 @runtime_checkable
@@ -197,19 +216,6 @@ class TrackPayloadConnector(Protocol):
 
 
 @runtime_checkable
-class LoveTrackConnector(Protocol):
-    """Connector that can love/like tracks on behalf of a user."""
-
-    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]:
-        """Love every ``(artist, title)`` pair, one result per input.
-
-        Results keep input order. A per-item failure is ``False``, not an
-        exception — a batch is never abandoned because one track failed.
-        """
-        ...
-
-
-@runtime_checkable
 class UserPlaylistsConnector(Protocol):
     """Connector that can enumerate the authenticated user's own playlists.
 
@@ -294,9 +300,9 @@ type CapabilityBacking = type[object] | ImportMode
 CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
     "history_import_api": "incremental",
     "history_import_file": "file",
-    "library_contains": LibraryContainsConnector,
-    "likes_export": LoveTrackConnector,
-    "likes_import": LikedTrackConnector,
+    "likes_check": LikesChecker,
+    "likes_export": LikesWriter,
+    "likes_import": LikesReader,
     "playlist_import": UserPlaylistsConnector,
     "playlist_sync": PlaylistConnector,
     "track_enrichment": TrackMetadataConnector,

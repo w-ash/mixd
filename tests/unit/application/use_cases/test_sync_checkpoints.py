@@ -31,10 +31,26 @@ def mock_uow():
     uow.get_like_repository().count_liked_tracks_by_service = AsyncMock(
         return_value={"spotify": 42, "lastfm": 7}
     )
+    uow.get_like_repository().count_unsynced_likes = AsyncMock(
+        side_effect=lambda source, targets, *, user_id: dict.fromkeys(targets, 312)
+    )
     return uow
 
 
-async def test_two_queries_cover_every_target(mock_uow) -> None:
+async def test_an_export_says_how_many_likes_it_will_send(mock_uow) -> None:
+    """The user reads it before they turn the export on, so also before a first run."""
+    mock_uow.get_checkpoint_repository().list_for_user.return_value = []
+
+    statuses = await GetSyncCheckpointStatusUseCase().execute(
+        GetSyncCheckpointStatusCommand("u"), mock_uow
+    )
+
+    assert {s.target: s.unsent_count for s in statuses if s.unsent_count} == {
+        "lastfm:likes_export": 312
+    }
+
+
+async def test_three_queries_cover_every_target(mock_uow) -> None:
     statuses = await GetSyncCheckpointStatusUseCase().execute(
         GetSyncCheckpointStatusCommand("u"), mock_uow
     )
@@ -44,6 +60,7 @@ async def test_two_queries_cover_every_target(mock_uow) -> None:
     checkpoints.get_sync_checkpoint.assert_not_awaited()
     likes = mock_uow.get_like_repository()
     likes.count_liked_tracks_by_service.assert_awaited_once()
+    likes.count_unsynced_likes.assert_awaited_once()
     assert [s.target for s in statuses] == list(sync_targets())
 
 

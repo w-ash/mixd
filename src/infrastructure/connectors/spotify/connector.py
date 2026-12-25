@@ -21,6 +21,8 @@ from src.domain.entities import (
     Playlist,
     Track,
 )
+from src.domain.entities.connector import LikeTraits
+from src.domain.entities.likes import LikesPage
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
@@ -258,17 +260,24 @@ class SpotifyConnector(BaseAPIConnector):
 
     # User Library Operations - Delegate to client/operations
 
-    async def check_library_contains(self, uris: list[str]) -> dict[str, bool]:
-        """Check which items are in the user's saved library."""
-        return await self._client.check_library_contains(uris)
+    async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
+        """Whether each song is saved in the user's library, by the song's own id.
 
-    async def get_liked_tracks(
-        self,
-        limit: int = 50,
-        cursor: str | None = None,
-    ) -> tuple[list[ConnectorTrack], str | None, int | None]:
-        """Fetch user's saved/liked tracks from Spotify with pagination."""
-        return await self._operations.get_liked_tracks_paginated(limit, cursor)
+        A song without a Spotify id is left out, and so is one whose request failed.
+        """
+        uris = {
+            song.id: f"spotify:track:{spotify_id}"
+            for song in songs
+            if (spotify_id := song.connector_track_identifiers.get("spotify"))
+        }
+        saved = await self._client.check_library_contains(
+            list(dict.fromkeys(uris.values()))
+        )
+        return {song: saved[uri] for song, uri in uris.items() if uri in saved}
+
+    async def get_likes(self, cursor: str | None = None) -> LikesPage:
+        """Read one page of the user's saved tracks, the latest first."""
+        return await self._operations.read_saved_tracks(cursor)
 
     # Additional Playlist Operations - Delegate to operations
 
@@ -364,10 +373,14 @@ def get_connector_config() -> ConnectorConfig:
     """Spotify connector configuration."""
     from src.infrastructure.connectors.spotify import factory as play_factory
     from src.infrastructure.connectors.spotify.auth import build_auth_url
+    from src.infrastructure.connectors.spotify.matching_provider import SpotifyProvider
     from src.infrastructure.connectors.spotify.status import refresh_sign_in
 
     return {
         "factory": SpotifyConnector,
+        "matching_provider_factory": lambda connector: SpotifyProvider(
+            cast("SpotifyConnector", connector)
+        ),
         "metrics": _METRIC_SPECS,
         "metric_freshness_hours": settings.freshness.spotify_hours,
         "display_name": "Spotify",
@@ -380,7 +393,7 @@ def get_connector_config() -> ConnectorConfig:
             "history_import_file",
             "history_import_api",
             "track_enrichment",
-            "library_contains",
+            "likes_check",
         }),
         "capability_notes": {
             "history_import_api": (
@@ -389,6 +402,7 @@ def get_connector_config() -> ConnectorConfig:
                 " play is never counted twice."
             ),
         },
+        "likes": LikeTraits(worth="yah", newest_first=True),
         "sign_in": SignInRules(
             scopes=CAPABILITY_SCOPES,
             lifetime=SIGN_IN_LIFETIME,

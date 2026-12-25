@@ -17,9 +17,10 @@ from src.domain.entities.connector import (
     ConnectorCategory,
     ImportMode,
     ImportOption,
+    LikeTraits,
     StoredSignIn,
 )
-from src.domain.matching.protocols import CrossDiscoveryProvider
+from src.domain.matching.protocols import CrossDiscoveryProvider, MatchProvider
 from src.domain.repositories.play import (
     PlayImporterProtocol,
     PlayResolverProtocol,
@@ -48,6 +49,8 @@ BuildAuthUrlFn = Callable[[str, "Request", CreateStateFn], Awaitable[str]]
 type PlayImporterFactory = Callable[[], PlayImporterProtocol]
 type PlayResolverFactory = Callable[[], PlayResolverProtocol]
 type CrossDiscoveryFactory = Callable[[], CrossDiscoveryProvider]
+# Takes what the connector's own ``factory`` builds, so both share its HTTP pool.
+type MatchingProviderFactory = Callable[[object], MatchProvider]
 
 # Canonical public web page for one of the connector's entities, built from the
 # identifier mixd stores for it. Returns None when that particular id does not
@@ -114,6 +117,9 @@ class ConnectorConfig(TypedDict):
     interface keys its enable/teardown calls off this flag — configs cannot
     reference application code.
 
+    ``matching_provider_factory`` builds what finds a library song on the service.
+    ``likes`` says what a like there is, for a connector with a likes capability.
+
     ``capability_notes`` says what is particular about the service when a user
     uses a capability, for the card and the assistant.
 
@@ -135,6 +141,8 @@ class ConnectorConfig(TypedDict):
     auth_method: ConnectorAuthMethod
     capabilities: frozenset[Capability]
     capability_notes: NotRequired[Mapping[Capability, str]]
+    likes: NotRequired[LikeTraits]
+    matching_provider_factory: NotRequired[MatchingProviderFactory]
     build_auth_url: BuildAuthUrlFn | None
     play_importer_factories: NotRequired[Mapping[ImportMode, PlayImporterFactory]]
     import_options: NotRequired[frozenset[ImportOption]]

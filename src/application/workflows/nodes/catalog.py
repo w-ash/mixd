@@ -11,8 +11,9 @@ their registries — adding a new filter/sorter/selector/combiner only requires
 touching transform_definitions.py.
 """
 
+from .config_fields import descriptors_with, liked_status_node_id
 from .destination import create_playlist, update_playlist
-from .enricher import enrich_spotify_liked_status
+from .enricher import make_liked_status_enricher
 from .factories import (
     build_external_enrichment_config,
     build_play_history_enrichment_config,
@@ -121,13 +122,14 @@ _ = node(
     )
 )
 
-_ = node(
-    "enricher.spotify_liked_status",
-    description="Checks which tracks are saved in the user's Spotify library and persists status",
-    input_type="tracklist",
-    output_type="tracklist",
-    required_connectors=["spotify"],
-)(enrich_spotify_liked_status)
+for _service in descriptors_with("likes_check"):
+    _ = node(
+        liked_status_node_id(_service),
+        description=f"Checks which tracks the user likes on {_service.display_name}",
+        input_type="tracklist",
+        output_type="tracklist",
+        required_connectors=[_service.name],
+    )(make_liked_status_enricher(_service))
 
 # === TRANSFORM NODES (auto-registered from TRANSFORM_REGISTRY) ===
 for _category, _entries in TRANSFORM_REGISTRY.items():

@@ -17,7 +17,6 @@ severity  # Pydantic field on WorkflowValidationErrorSchema
 required_config  # Pydantic field on NodeTypeInfoSchema
 optional_config  # Pydantic field on NodeTypeInfoSchema
 connector_links  # @computed_field on PlaylistDetailSchema
-connector_names  # @computed_field on TrackDetailSchema
 last_synced_at  # Pydantic ConnectorMetadataSchema field
 sign_in_ends_at  # Pydantic ConnectorMetadataSchema field
 explicit  # Pydantic field on SpotifyTrack — stored through model_dump and read from there as a metric
@@ -28,7 +27,6 @@ iat  # JWTClaims TypedDict
 release_name  # ListenBrainz SpotifyIdLookupQuery/Result wire field — rows pair with queries positionally, so it is sent and echoed, never read
 iss  # JWTClaims TypedDict
 aud  # JWTClaims TypedDict
-capabilities  # ConnectorConfig TypedDict + ConnectorMetadataSchema
 
 # --- Rich renderable protocol ---
 render  # Rich __rich_console__ / render protocol
@@ -46,14 +44,11 @@ last_modified  # attrs field
 include_track_metadata  # attrs field
 source_count  # attrs field on Track
 source_playlist_name  # attrs field on Track
-incognito_excluded  # attrs field on ImportResult
 unique_tracks_processed  # attrs field on ImportResult
 spotify_enhanced_count  # attrs field on ImportResult
 accepted_plays  # attrs field on ImportResult
-duration_excluded  # attrs field on ImportResult
 first_played_dates  # attrs field
 period_plays  # attrs field
-dependencies  # attrs field on connector protocol
 last_event_time  # attrs field on ProgressCoordinator
 lastfm_album_mbid  # attrs field in connector conversion
 lastfm_artist_mbid  # attrs field in connector conversion
@@ -80,7 +75,6 @@ NOT_YET_COVERED  # empty as of v0.9.1; the parity tripwire test asserts it stays
 
 # --- v0.9.0 chat: voice-protocol attrs fields (rendered dynamically into the prompt) ---
 voice_examples  # Voice attrs field rendered into the system prompt via the voice registry
-rules  # Voice attrs field rendered into the system prompt
 
 # --- v0.9.5 remote MCP OAuth AS: SDK-protocol methods dispatched structurally, not by name ---
 # The mcp SDK's OAuthAuthorizationServerProvider Protocol + TokenVerifier Protocol are
@@ -136,7 +130,6 @@ settled_at  # QueueEntry + ImportQueueEntrySchema — per-file duration, batch-r
 fallback_resolved  # ResolutionMetrics — read via _RESOLUTION_METRIC_TABLE
 redirect_resolved  # ResolutionMetrics — read via _RESOLUTION_METRIC_TABLE
 dead_ids_unresolved  # ResolutionMetrics — read via _RESOLUTION_METRIC_TABLE
-isrc_suspect_deferred  # ResolutionMetrics — read via _RESOLUTION_METRIC_TABLE
 
 # --- v0.10.3.4: the sse-starlette shutdown bridge ---
 # `AppStatus.should_exit` is sse-starlette's own module-global flag, and setting it is
@@ -165,10 +158,8 @@ reset_discogs_queue  # test-only isolation hook — pacer queue reset between ev
 # 2026-08-22 probe so validation matches the wire. Several are read only via
 # model_dump() (the snapshot's JSON seam) or by tests — no attribute access
 # in src/ for vulture to see. They are the validated contract, not dead code.
-urls  # DiscogsPagination — next-page marker
 anv  # DiscogsArtist — credited name variation (read via model_dump)
 catno  # DiscogsLabel — catalog number
-labels  # DiscogsBasicInformation / DiscogsRelease — label credits
 instance_id  # DiscogsCollectionRelease — identifies THIS copy in the collection
 basic_information  # DiscogsCollectionRelease — display block (read via model_dump)
 genres  # DiscogsRelease — genre tags
@@ -210,13 +201,11 @@ self_managed  # SyncTargetSchema field — serialized to /sync/targets, read by 
 # asserted by tests/integration/characterization/test_healing_and_promotion.py.
 metric_freshness_hours  # ConnectorConfig key — read by string in discovery.py
 cross_discovery_factory  # ConnectorConfig key — read by string in lastfm/factory.py
+matching_provider_factory  # ConnectorConfig key — read by string in track_identity_service_impl.py
 play_importer_factories  # ConnectorConfig key — read by string in play_import_registry.py
 play_resolver_factory  # ConnectorConfig key — read by string in play_import_registry.py
-supports_play_polling  # ConnectorConfig key — read by string in routes/connectors.py
 redirect_resolved_ids  # SpotifyInwardResolver property — test-asserted seam
 fallback_resolved_ids  # SpotifyInwardResolver property — test-asserted seam
 track_url  # ConnectorConfig TypedDict — read by key in _shared/external_urls
-playlist_url  # ConnectorConfig TypedDict — read by key in _shared/external_urls
 validate_token  # ConnectorConfig TypedDict — read by key in routes/connectors
-external_url  # Pydantic ConnectorMappingSchema field — the web's "open on <service>" link
 accepted_at  # Pydantic field on SseRunAcceptedEvent — SSE wire field, never read in Python

@@ -1,203 +1,108 @@
 """Tests for enricher workflow nodes.
 
-Validates enrich_spotify_liked_status: in-memory metadata update,
-DB persistence (saved tracks upserted via save_track_likes_batch, unsaved
-tracks removed via delete_track_likes_batch), and edge cases (no Spotify IDs,
-empty tracklist, all liked, API failure).
-
-Also covers enricher.preferences, enricher.tags, and enricher.artist_favorites
-registration + config builders — the execution path itself is covered at the
-use-case layer (test_enrich_tracks_use_case.py).
+Covers the liked status, and the registration and config builders of
+enricher.preferences, enricher.tags and enricher.artist_favorites. Their execution
+is covered at the use-case layer (test_enrich_tracks_use_case.py).
 """
 
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
 
 import pytest
 
-from src.application.connector_protocols import LibraryContainsConnector
+from src.application.connector_protocols import LikesChecker
 from src.application.use_cases.enrich_tracks import EnrichmentConfig
 
 # Importing the node catalog runs @node(...) decorators that register every
 # workflow node type — required for get_node() to resolve the new entries.
 from src.application.workflows.nodes import catalog
-from src.application.workflows.nodes.enricher import enrich_spotify_liked_status
 from src.application.workflows.nodes.factories import (
     static_enrichment_config,
 )
 from src.application.workflows.nodes.registry import get_node
-from src.domain.entities.track import TrackList
-from tests.fixtures import make_track
+from src.domain.entities.track import Track, TrackList
+from src.infrastructure.connectors.discovery import describe_connector
+from tests.fixtures import TEST_USER_ID, make_mock_uow, make_track, make_tracks
 
 
-def _make_context(
-    tracks: list,
-    connector: object,
-    *,
-    execute_service_side_effect=None,
-) -> dict:
-    """Build a minimal workflow context dict for enricher node tests."""
-    wf_ctx = AsyncMock()
-    wf_ctx.connectors = MagicMock()
-    wf_ctx.connectors.list_connectors.return_value = ["spotify"]
-    wf_ctx.connectors.describe.return_value = MagicMock(
-        capabilities=frozenset({"library_contains"})
+async def _check_likes(
+    *tracks: Track, answers: dict[UUID, bool], stored: tuple[UUID, ...] = ()
+) -> tuple[TrackList, MagicMock]:
+    """Run the node of Spotify, which gives these answers. Gives the UoW too."""
+    uow = make_mock_uow()
+    uow.get_like_repository().get_liked_status_batch = AsyncMock(
+        side_effect=lambda ids, services, *, user_id: {
+            song: {"spotify"} for song in stored if song in ids
+        }
     )
-    wf_ctx.connectors.get_connector.return_value = connector
-    if execute_service_side_effect:
-        wf_ctx.execute_service.side_effect = execute_service_side_effect
-    else:
-        wf_ctx.execute_service.return_value = None
+    checker = AsyncMock(spec=LikesChecker)
+    checker.check_likes.return_value = answers
 
-    return {
-        "tracklist": TrackList(tracks=tracks),
-        "workflow_context": wf_ctx,
-    }
+    async def on_the_uow(work):
+        await work(uow)
 
+    workflow = MagicMock(user_id=TEST_USER_ID, execute_service=on_the_uow)
+    workflow.connectors.describe.return_value = describe_connector("spotify")
+    workflow.connectors.get_connector.return_value = checker
 
-def _make_mock_connector(saved_status: dict[str, bool]) -> AsyncMock:
-    """Build a mock SpotifyConnector with check_library_contains pre-wired.
-
-    ``spec`` limits the mock to the protocol's attributes so it passes the
-    ``isinstance`` narrowing in ``NodeContext.get_connector``.
-    """
-    connector = AsyncMock(spec=LibraryContainsConnector)
-    connector.check_library_contains = AsyncMock(return_value=saved_status)
-    return connector
+    enrich, _ = get_node("enricher.spotify_liked_status")
+    result = await enrich(
+        {
+            "tracklist": TrackList(tracks=list(tracks), metadata={"operation": "test"}),
+            "workflow_context": workflow,
+        },
+        {},
+    )
+    return result["tracklist"], uow
 
 
-class TestEnrichSpotifyLikedStatusHappyPath:
-    """Core enrichment flow: API check → metadata update → DB persist."""
+class TestLikedStatus:
+    """A service says which songs the user likes there."""
 
-    async def test_sets_is_liked_metadata_on_tracks(self):
-        """Tracks get connector_metadata["spotify"]["is_liked"] set from API response."""
-        tracks = [
-            make_track(
-                id=1, title="Liked Song", connector_track_identifiers={"spotify": "aaa"}
-            ),
-            make_track(
-                id=2, title="Not Liked", connector_track_identifiers={"spotify": "bbb"}
-            ),
-        ]
-        saved = {"spotify:track:aaa": True, "spotify:track:bbb": False}
-        connector = _make_mock_connector(saved)
-        context = _make_context(tracks, connector)
+    async def test_the_answers_mark_the_songs_for_the_next_node(self):
+        liked, not_liked, unanswered = make_tracks(3)
 
-        result = await enrich_spotify_liked_status(context, {})
-
-        tl = result["tracklist"]
-        assert tl.tracks[0].is_liked_on("spotify") is True
-        assert tl.tracks[1].is_liked_on("spotify") is False
-
-    async def test_persists_liked_status_to_database(self):
-        """Saved tracks are upserted as like rows; unsaved tracks lose theirs."""
-        t1 = make_track(connector_track_identifiers={"spotify": "aaa"})
-        t2 = make_track(connector_track_identifiers={"spotify": "bbb"})
-        tracks = [t1, t2]
-        saved = {"spotify:track:aaa": True, "spotify:track:bbb": False}
-        connector = _make_mock_connector(saved)
-
-        captured_fn = None
-
-        async def capture_service(fn):
-            nonlocal captured_fn
-            captured_fn = fn
-
-        context = _make_context(
-            tracks, connector, execute_service_side_effect=capture_service
-        )
-        await enrich_spotify_liked_status(context, {})
-
-        # Verify execute_service was called
-        assert captured_fn is not None
-
-        # Execute the captured function with a mock UoW
-        mock_uow = AsyncMock()
-        mock_like_repo = AsyncMock()
-        # get_like_repository is a sync method returning a repo
-        mock_uow.get_like_repository = MagicMock(return_value=mock_like_repo)
-        await captured_fn(mock_uow)
-
-        # Saved track → upsert (track_id, service, liked_at); unsaved → delete
-        mock_like_repo.save_track_likes_batch.assert_awaited_once()
-        saved_arg = mock_like_repo.save_track_likes_batch.call_args[0][0]
-        assert [(t[0], t[1]) for t in saved_arg] == [(t1.id, "spotify")]
-
-        mock_like_repo.delete_track_likes_batch.assert_awaited_once()
-        deleted_arg = mock_like_repo.delete_track_likes_batch.call_args[0][0]
-        assert deleted_arg == [(t2.id, "spotify")]
-
-    async def test_preserves_tracklist_metadata(self):
-        """Original tracklist metadata is preserved in the output."""
-        tracks = [
-            make_track(connector_track_identifiers={"spotify": "aaa"}),
-        ]
-        connector = _make_mock_connector({"spotify:track:aaa": True})
-        context = _make_context(tracks, connector)
-        context["tracklist"] = TrackList(
-            tracks=tracks, metadata={"source": "test", "track_sources": {}}
+        checked, _ = await _check_likes(
+            liked, not_liked, unanswered, answers={liked.id: True, not_liked.id: False}
         )
 
-        result = await enrich_spotify_liked_status(context, {})
-
-        assert result["tracklist"].metadata["source"] == "test"
-
-    async def test_calls_connector_with_correct_uris(self):
-        """check_library_contains receives properly formatted Spotify URIs."""
-        tracks = [
-            make_track(connector_track_identifiers={"spotify": "abc123"}),
-            make_track(connector_track_identifiers={"spotify": "def456"}),
+        assert [t.is_liked_on("spotify") for t in checked.tracks] == [
+            True,
+            False,
+            False,
         ]
-        connector = _make_mock_connector({
-            "spotify:track:abc123": False,
-            "spotify:track:def456": False,
-        })
-        context = _make_context(tracks, connector)
+        assert checked.tracks[2] is unanswered
+        assert checked.metadata == {"operation": "test"}
 
-        await enrich_spotify_liked_status(context, {})
+    async def test_the_stored_likes_follow_the_answers(self):
+        """A song without an answer keeps its like, and an old like keeps its date."""
+        new, old, taken_back, unanswered = make_tracks(4)
 
-        connector.check_library_contains.assert_awaited_once()
-        uris = connector.check_library_contains.call_args[0][0]
-        assert set(uris) == {"spotify:track:abc123", "spotify:track:def456"}
+        _, uow = await _check_likes(
+            new,
+            old,
+            taken_back,
+            unanswered,
+            answers={new.id: True, old.id: True, taken_back.id: False},
+            stored=(old.id, taken_back.id, unanswered.id),
+        )
 
+        likes = uow.get_like_repository()
+        likes.save_track_likes_batch.assert_awaited_once_with(
+            [(new.id, "spotify", None)], user_id=TEST_USER_ID
+        )
+        likes.delete_track_likes_batch.assert_awaited_once_with(
+            [(taken_back.id, "spotify")], user_id=TEST_USER_ID
+        )
 
-class TestEnrichSpotifyLikedStatusEdgeCases:
-    """Edge cases: empty playlists, missing IDs, tracks without DB IDs."""
+    async def test_without_an_answer_nothing_is_stored(self):
+        """Spotify is down, or no song has an id there."""
+        song = make_track()
 
-    async def test_no_spotify_ids_skips_api_call(self):
-        """Tracks without Spotify identifiers skip the API call entirely."""
-        tracks = [
-            make_track(connector_track_identifiers={}),
-            make_track(connector_track_identifiers={"lastfm": "xyz"}),
-        ]
-        connector = _make_mock_connector({})
-        context = _make_context(tracks, connector)
+        checked, uow = await _check_likes(song, answers={}, stored=(song.id,))
 
-        result = await enrich_spotify_liked_status(context, {})
-
-        connector.check_library_contains.assert_not_awaited()
-        assert result["tracklist"].tracks == tracks
-
-    async def test_mixed_tracks_some_with_spotify_ids(self):
-        """Only tracks with Spotify IDs are checked; others pass through unchanged.
-
-        Both Spotify tracks are liked, so a status written to the wrong index
-        would mark the ID-less middle track instead of the last one.
-        """
-        tracks = [
-            make_track(connector_track_identifiers={"spotify": "aaa"}),
-            make_track(connector_track_identifiers={}),  # no Spotify ID
-            make_track(connector_track_identifiers={"spotify": "ccc"}),
-        ]
-        saved = {"spotify:track:aaa": True, "spotify:track:ccc": True}
-        connector = _make_mock_connector(saved)
-        context = _make_context(tracks, connector)
-
-        result = await enrich_spotify_liked_status(context, {})
-
-        tl = result["tracklist"]
-        assert [t.is_liked_on("spotify") for t in tl.tracks] == [True, False, True]
-        # Track without Spotify ID should be unchanged
-        assert tl.tracks[1] is tracks[1]
+        assert checked.tracks == [song]
+        uow.commit.assert_not_awaited()
 
 
 class TestPreferenceAndTagEnricherRegistration:

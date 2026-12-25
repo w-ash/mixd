@@ -63,7 +63,7 @@ SIGN_IN_LIFETIME: Final = timedelta(days=180)
 _READ_LIBRARY: Final = frozenset({"user-library-read"})
 CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
     "history_import_api": frozenset({"user-read-recently-played"}),
-    "library_contains": _READ_LIBRARY,
+    "likes_check": _READ_LIBRARY,
     "likes_import": _READ_LIBRARY,
     "playlist_import": frozenset({
         "playlist-read-private",

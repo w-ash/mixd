@@ -6,7 +6,7 @@ unliking deletes it. Covers the like/unlike round-trip, the grouped counts
 the per-track service sets, and the source-minus-target anti-join.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid7
 
 import pytest
@@ -157,24 +157,27 @@ class TestGetUnsyncedLikes:
 
         assert [like.track_id for like in unsynced] == [pending.id]
 
-    async def test_since_timestamp_excludes_older_source_rows(self, db_session):
+    async def test_the_count_says_what_each_target_lacks(self, db_session):
         uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
-
-        user_id = TEST_USER_ID
-        track = await track_repo.save_track(_new_track(user_id))
+        on_lastfm, on_none = await uow.get_track_repository().save_tracks([
+            _new_track(TEST_USER_ID),
+            _new_track(TEST_USER_ID),
+        ])
         await like_repo.save_track_likes_batch(
-            [(track.id, "mixd", None)], user_id=user_id
+            [
+                (on_lastfm.id, "mixd", None),
+                (on_lastfm.id, "lastfm", None),
+                (on_none.id, "mixd", None),
+            ],
+            user_id=TEST_USER_ID,
         )
 
-        future = datetime.now(UTC) + timedelta(days=1)
-        assert (
-            await like_repo.get_unsynced_likes(
-                "mixd", "lastfm", user_id=user_id, since_timestamp=future
-            )
-            == []
+        counts = await like_repo.count_unsynced_likes(
+            "mixd", ["lastfm", "apple"], user_id=TEST_USER_ID
         )
+
+        assert counts == {"lastfm": 1, "apple": 2}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_other_users_target_rows_do_not_count(self, db_session):
