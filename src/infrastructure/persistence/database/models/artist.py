@@ -86,8 +86,8 @@ class DBArtist(BaseEntity):
         PgUuidCol(as_uuid=True), ForeignKey("artists.id", ondelete="SET NULL")
     )
     # Two artists with one key have the same name. Set on insert: no code renames
-    # an artist. NULL when the release before migration 071 stored the artist, and
-    # then it is nobody's namesake.
+    # an artist. NULL when the release before migration 071 stored the artist
+    # after migration 072 ran, and then it is nobody's namesake.
     name_key: Mapped[str | None] = mapped_column(String(), default=_name_key)
 
     mappings: Mapped[list[DBArtistMapping]] = relationship(
