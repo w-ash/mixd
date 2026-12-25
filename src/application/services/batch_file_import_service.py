@@ -55,7 +55,6 @@ class BatchImportResult:
         successful: Number of successfully imported files
         failed: Number of failed imports
         failed_files: Why a file failed, by file name. These files stay
-        incomplete_files: What a file lost for good, by file name. These are archived
         archived_files: List of successfully archived file paths
     """
 
@@ -63,7 +62,6 @@ class BatchImportResult:
     successful: int
     failed: int
     failed_files: Mapping[str, str] = field(factory=dict[str, str])
-    incomplete_files: Mapping[str, str] = field(factory=dict[str, str])
     archived_files: list[Path] = field(factory=list)
 
 
@@ -138,20 +136,17 @@ class BatchFileImportService:
 
         # Process each file
         failed_files: dict[str, str] = {}
-        incomplete_files: dict[str, str] = {}
         archived_files: list[Path] = []
 
         for file_path in pending_files:
             try:
-                destination, lost = self._import_and_archive_file(
+                destination = self._import_and_archive_file(
                     service=service,
                     file_path=file_path,
                     imported_dir=imported_dir,
                     progress_emitter=progress_emitter,
                 )
                 archived_files.append(destination)
-                if lost is not None:
-                    incomplete_files[file_path.name] = lost
 
             except Exception as e:
                 logger.error(f"Failed to import {file_path.name}: {e}")
@@ -163,7 +158,6 @@ class BatchFileImportService:
             successful=len(archived_files),
             failed=len(failed_files),
             failed_files=failed_files,
-            incomplete_files=incomplete_files,
             archived_files=archived_files,
         )
 
@@ -174,38 +168,30 @@ class BatchFileImportService:
         file_path: Path,
         imported_dir: Path,
         progress_emitter: ProgressEmitter,
-    ) -> tuple[Path, str | None]:
-        """Import a single file, then archive it. Gives the new path, and what was lost.
+    ) -> Path:
+        """Import a single file, then archive it. Gives the new path.
 
-        A file is archived when another import of it could bring nothing more. So one
-        that could not be read stays, and one whose songs the service gave no answer
-        about. A song that can't be written, or that nobody knows, doesn't hold its
-        file: it would fail at every import. The plays of such a song are stored, as
-        unresolved.
+        A file is archived when its plays are in the ledger. The ones without a song
+        are there too, as unresolved, so finding their song later needs no file.
 
         Raises:
-            RuntimeError: If the file has to stay. It says why.
+            RuntimeError: If the import failed before that. It says why.
         """
         logger.info(f"Importing file: {file_path.name}")
-        request = PlayImportRequest(mode="file", file=file_path)
 
         result = self._import_executor(
-            service, request, progress_emitter=progress_emitter
+            service,
+            PlayImportRequest(mode="file", file=file_path),
+            progress_emitter=progress_emitter,
         )
-        if result.summary_metrics.get("write_failed") > 0:
-            # Another import can have written the same song first. The second try finds
-            # it, and what the first one stored costs no request.
-            result = self._import_executor(
-                service, request, progress_emitter=progress_emitter
-            )
-        reason = result.failure_message or "the import failed"
-        was_read = not result.is_failure or result.summary_metrics.get("raw_plays") > 0
-        if not was_read or result.summary_metrics.get("unanswered") > 0:
-            raise RuntimeError(reason)
+        # The plays are committed before an import counts them.
+        is_stored = result.summary_metrics.get("raw_plays") > 0
+        if result.is_failure and not is_stored:
+            raise RuntimeError(result.failure_message or "the import failed")
 
         # Archive file after successful import
         destination = imported_dir / file_path.name
         _ = file_path.rename(destination)
 
         logger.info(f"Successfully imported and archived: {file_path.name}")
-        return destination, reason if result.is_failure else None
+        return destination

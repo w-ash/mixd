@@ -130,15 +130,9 @@ def _import_all_spotify_files() -> None:
     console.print(f"  [green]✓ Successful:[/green] {result.successful}")
     if result.failed > 0:
         console.print(f"  [red]✗ Failed:[/red] {result.failed}")
-    for heading, files in (
-        ("Failed, and still in the folder", result.failed_files),
-        ("Imported, but not every play", result.incomplete_files),
-    ):
-        if files:
-            console.print(f"\n[bold]{heading}:[/bold]")
-        for name, reason in files.items():
+        console.print("\n[bold]Failed, and still in the folder:[/bold]")
+        for name, reason in result.failed_files.items():
             console.print(f"  [red]• {escape(name)}[/red]: {escape(reason)}")
-    if result.failed_files or result.incomplete_files:
         raise typer.Exit(1)
     console.print("[bold green]✓ Batch import completed![/bold green]")
 

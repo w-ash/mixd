@@ -109,8 +109,6 @@ class ResolutionMetrics(TypedDict, total=False):
     suppressed: int
     degraded_persists: int
     write_failed: int
-    # Ids that the service gave no answer about.
-    unanswered: int
 
 
 @define(frozen=True, slots=True)

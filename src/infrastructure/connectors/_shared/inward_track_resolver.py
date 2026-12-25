@@ -243,8 +243,6 @@ class TrackResolutionMetrics:
     suppressed: int = 0
     degraded_persists: int = 0
     write_failed: int = 0
-    # Breaks ``failed`` down too: the ids that the provider gave no answer about.
-    unanswered: int = 0
 
     @property
     def total(self) -> int:

@@ -513,7 +513,6 @@ class SpotifyConnectorPlayResolver:
             "suppressed": resolution_metrics.suppressed,
             "degraded_persists": resolution_metrics.degraded_persists,
             "write_failed": resolution_metrics.write_failed,
-            "unanswered": resolution_metrics.unanswered,
             "isrc_suspect_deferred": isrc_suspect_deferred,
         }
 

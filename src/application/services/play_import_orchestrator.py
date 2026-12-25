@@ -35,7 +35,6 @@ from src.domain.entities.progress import (
     tracked_operation,
 )
 from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import ServiceUnavailableError
 from src.domain.repositories.play import (
     PlayImporterProtocol,
     PlayImportRequest,
@@ -59,10 +58,6 @@ logger = get_logger(__name__)
 # Chunk size is a transaction-boundary policy, so it is owned here, never by
 # a resolver.
 _RESOLUTION_COMMIT_CHUNK_SIZE: Final = 50
-
-
-# So many chunks in a row without an answer to some of their ids are an outage.
-_SILENT_CHUNKS: Final = 3
 
 
 # Bounds the JSONB ``issues`` array on the audit row: every recorded failure
@@ -89,7 +84,6 @@ _CHUNK_METRIC_KEYS: Final = (
     "fallback_resolved",
     "isrc_suspect_deferred",
     "write_failed",
-    "unanswered",
 )
 
 # The resolver counts a run's metadata carries, summed over its chunks. Every
@@ -108,7 +102,6 @@ _RUN_METRIC_KEYS: Final = (
     "suppressed",
     "degraded_persists",
     "write_failed",
-    "unanswered",
 )
 
 # The subset of the above the run record labels, one row per counter:
@@ -133,12 +126,11 @@ _RESOLUTION_METRIC_TABLE: Final[tuple[tuple[str, str, int, int | None], ...]] = 
     ("fallback_resolved", "Resolved via Search Fallback", 5, 7),
     ("redirect_resolved", "Resolved via Service Redirect", 6, 8),
     ("dead_ids_unresolved", "Dead IDs Unresolved", 7, 9),
-    ("write_failed", "Writes Rolled Back — Retry Next Import", 8, 10),
-    ("unanswered", "No Answer From the Service — Retry Next Import", 9, 11),
-    ("isrc_suspect_deferred", "ISRC Suspect — Deferred to Review", 10, 12),
-    ("suppressed", "Skipped — Inside Backoff Window", 11, None),
-    ("reused_tracks", "Reused Existing Canonicals", 12, None),
-    ("degraded_persists", "Chunks Written One Row at a Time", 13, None),
+    ("write_failed", "Writes Rolled Back — Retry Next Import", 8, None),
+    ("isrc_suspect_deferred", "ISRC Suspect — Deferred to Review", 9, 10),
+    ("suppressed", "Skipped — Inside Backoff Window", 10, None),
+    ("reused_tracks", "Reused Existing Canonicals", 11, None),
+    ("degraded_persists", "Chunks Written One Row at a Time", 12, None),
 )
 
 
@@ -295,11 +287,7 @@ class PlayImportOrchestrator:
         # Phase 2: Deferred resolution (track_plays)
         logger.info(f"Phase 2: Resolving {len(connector_plays)} connector plays")
         resolution_result = await self.execute_resolution_phase(
-            connector_plays,
-            uow,
-            user_id=user_id,
-            progress_emitter=progress_emitter,
-            ends_at_an_outage=request.file is not None,
+            connector_plays, uow, user_id=user_id, progress_emitter=progress_emitter
         )
 
         # Combine results for unified reporting
@@ -330,19 +318,10 @@ class PlayImportOrchestrator:
         *,
         user_id: str,
         progress_emitter: ProgressEmitter,
-        ends_at_an_outage: bool = False,
     ) -> OperationResult:
         """Execute Phase 2: Resolve connector_plays to canonical track_plays.
 
         Uses existing clean resolvers directly - no redundant application service.
-
-        ``ends_at_an_outage`` is for plays that can be imported again, from their
-        file. The plays of an API are behind its checkpoint by now, so their import
-        asks about every one of them.
-
-        Raises:
-            ServiceUnavailableError: If the import ended at an outage. What was
-                found before it is kept.
         """
         if not connector_plays:
             return self._create_empty_resolution_result()
@@ -364,8 +343,6 @@ class PlayImportOrchestrator:
         # export's worth of entities alive for nothing.
         resolved_played_at: list[datetime] = []
         failure_log = _ResolutionFailureLog()
-        silent_chunks = 0
-        is_out = False
         combined_metrics = {
             "total_plays": len(connector_plays),
             "resolved_plays": 0,
@@ -457,12 +434,6 @@ class PlayImportOrchestrator:
                                 message=f"Resolved {resolved_count}/{len(connector_plays)} plays ({service})",
                             )
                         )
-                        silent_chunks = (
-                            silent_chunks + 1 if metrics.get("unanswered") else 0
-                        )
-                        is_out = ends_at_an_outage and silent_chunks >= _SILENT_CHUNKS
-                        if is_out:
-                            break
                 finally:
                     # Factory-built resolvers own httpx2 pools (the Apple
                     # resolver constructs its own client); without an explicit
@@ -515,13 +486,6 @@ class PlayImportOrchestrator:
                     "Projected batch window onto canonical plays",
                     **projection_stats,
                 )
-
-        if is_out:
-            await commit_batch(uow)
-            raise ServiceUnavailableError(
-                "The service stopped answering, so not every play has its song. "
-                "Import the file again later"
-            )
 
         # Convert to OperationResult with summary metrics
         result = OperationResult(
