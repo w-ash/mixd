@@ -16,12 +16,8 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async (route) => {
     const url = route.request().url();
 
-    // Page navigations get the app. Vite proxies `/auth/…` to the backend.
-    if (route.request().resourceType() === "document") {
-      const app = await route.fetch({ url: new URL("/", url).href });
-      return route.fulfill({ response: app });
-    }
-    // Static assets served by Vite — pass through
+    // Pages and static assets come from Vite: pass through
+    if (route.request().resourceType() === "document") return route.continue();
     if (url.includes("/@") || url.includes("/node_modules/") || url.includes("/src/")) {
       return route.continue();
     }
