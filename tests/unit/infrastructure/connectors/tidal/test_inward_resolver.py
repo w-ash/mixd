@@ -1,19 +1,16 @@
 """Tests for TidalInwardResolver — conservative ISRC-only track minting.
 
-Validates the resolver's outcomes for an answered track (ISRC reuse, suspect
-collision deferral, plain creation, no-ISRC refusal), the ``replacement``
-successor path (primary on the successor id, stale secondary on the requested
-id, ``substituted`` event through the shared seam — Tidal is the first
-``SuccessorHook`` implementor), and backoff bookkeeping for unresolvable ids.
-Backoff suppression is base-class behavior, guarded once in the Apple Music
-resolver tests.
+Validates what is Tidal's own: the ``replacement`` successor path (primary on
+the successor id, stale secondary on the requested id, ``substituted`` event
+through the shared seam — Tidal is the first ``SuccessorHook`` implementor) and
+a dead sign-in. The cases that every service shares are in
+``tests/integration/test_connector_contracts.py``.
 """
 
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.domain.entities import ConnectorAlbumPlacement
 from src.domain.exceptions import TidalAuthRequiredError
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
@@ -85,187 +82,6 @@ class TestConnectorContract:
     def test_normalize_id_strips(self):
         resolver, _ = _make_resolver()
         assert resolver._normalize_id("  12345 ") == "12345"
-
-
-class TestIsrcReuse:
-    async def test_isrc_hit_existing_track_maps_isrc_match(self):
-        """An existing canonical holding the ISRC is reused at 95."""
-        existing = make_track(7, title="Held Song")
-        doc = make_tidal_track_document(track_id="101", isrc="USUM72309818")
-        resolver, _ = _make_resolver({"101": doc})
-        uow, track_repo, connector_repo, _ = _make_uow()
-        track_repo.find_tracks_by_isrcs.return_value = {"USUM72309818": existing}
-
-        result, _ = await resolver.resolve_to_canonical_tracks(
-            ["101"], uow, user_id="test-user"
-        )
-
-        assert result["101"].id == existing.id
-        track_repo.save_track.assert_not_awaited()
-        specs = _mapping_specs(connector_repo)
-        assert len(specs) == 1
-        spec = specs[0]
-        assert spec.connector == "tidal"
-        assert spec.connector_id == "101"
-        assert spec.match_method == "isrc_match"
-        # The planner's price, not a constant: the mapping's confidence is
-        # the model's own score and carries its evidence.
-        assert spec.confidence_evidence is not None
-        assert spec.confidence == spec.confidence_evidence["final_score"]
-        assert spec.primary is True
-
-    async def test_suspect_duration_queues_review_and_withholds_isrc(self):
-        """>10s duration disagreement → review queued, ISRC withheld."""
-        # PT4M20S = 260s; the owner's 200s differs by 60s — suspect.
-        doc = make_tidal_track_document(
-            track_id="101", isrc="USUM72309818", duration="PT4M20S"
-        )
-        resolver, _ = _make_resolver({"101": doc})
-        uow, track_repo, connector_repo, _ = _make_uow()
-        owner = make_track(7, duration_ms=200_000)
-        track_repo.find_tracks_by_isrcs.return_value = {"USUM72309818": owner}
-
-        result, _ = await resolver.resolve_to_canonical_tracks(
-            ["101"], uow, user_id="test-user"
-        )
-
-        assert "101" in result
-        # A new canonical was minted, without the contested ISRC.
-        track_repo.save_track.assert_awaited_once()
-        saved = track_repo.save_track.await_args.args[0]
-        assert saved.isrc is None
-        review_repo = uow.get_match_review_repository()
-        review_repo.create_reviews_batch.assert_awaited_once()
-        (review,) = review_repo.create_reviews_batch.await_args.args[0]
-        assert review.connector_name == "tidal"
-        assert review.track_id == owner.id
-        assert review.match_method == "isrc_suspect"
-        assert review.user_id == "test-user"
-        specs = _mapping_specs(connector_repo)
-        assert specs[0].match_method == "direct_import"
-
-    async def test_isrc_without_holder_creates_direct_import(self):
-        """Nobody holds the ISRC → new canonical from Tidal metadata."""
-        doc = make_tidal_track_document(track_id="101", isrc="USUM72309818")
-        resolver, _ = _make_resolver({"101": doc})
-        uow, track_repo, connector_repo, _ = _make_uow()
-
-        result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["101"], uow, user_id="test-user"
-        )
-
-        assert "101" in result
-        assert metrics.created == 1
-        saved = track_repo.save_track.await_args.args[0]
-        assert saved.isrc == "USUM72309818"
-        assert saved.title == "Test Song"
-        assert [a.credited_name for a in saved.artists] == ["Test Artist"]
-        assert saved.duration_ms == 200_000
-        assert saved.user_id == "test-user"
-        assert saved.connector_track_identifiers["tidal"] == "101"
-        spec = _mapping_specs(connector_repo)[0]
-        assert spec.match_method == "direct_import"
-        assert spec.confidence == 100
-        assert spec.primary is True
-
-    async def test_mapping_credits_carry_the_side_loaded_ids(self):
-        doc = make_tidal_track_document(
-            track_id="101", isrc="USUM72309818", artists=("Main", "Featured")
-        )
-        resolver, _ = _make_resolver({"101": doc})
-        uow, track_repo, connector_repo, _ = _make_uow()
-
-        await resolver.resolve_to_canonical_tracks(["101"], uow, user_id="test-user")
-
-        saved = track_repo.save_track.await_args.args[0]
-        (spec,) = _mapping_specs(connector_repo)
-        assert spec.metadata is not None
-        assert [a.credited_name for a in saved.artists] == ["Main", "Featured"]
-        assert spec.metadata["artist_names"] == ["Main", "Featured"]
-        assert "artist_ids" not in spec.metadata
-        assert spec.credits is not None
-        assert [
-            (c.credited_name, c.connector_artist_identifier) for c in spec.credits
-        ] == [("Main", "artist-0"), ("Featured", "artist-1")]
-
-    async def test_mapping_states_the_album_and_no_position(self):
-        doc = make_tidal_track_document(
-            track_id="101",
-            isrc="USUM72309818",
-            album_ids=("alb1",),
-            album_titles=("Blue Lines",),
-        )
-        resolver, _ = _make_resolver({"101": doc})
-        uow, _, connector_repo, _ = _make_uow()
-
-        await resolver.resolve_to_canonical_tracks(["101"], uow, user_id="test-user")
-
-        (spec,) = _mapping_specs(connector_repo)
-        assert spec.album == ConnectorAlbumPlacement(
-            album_identifier="alb1",
-            title="Blue Lines",
-            artists=(),
-            raw_metadata={},
-            disc_number=None,
-            track_number=None,
-        )
-
-    def test_credits_without_ids_keep_their_names(self):
-        """A detail built without ids still credits every name, id-less."""
-        from src.infrastructure.connectors.tidal.models import (
-            TidalTrack,
-            TidalTrackDetail,
-        )
-
-        detail = TidalTrackDetail(
-            track=TidalTrack(id="1", title="T", isrc=None, duration_seconds=None),
-            artist_names=("Main", "Featured"),
-            replacement_id=None,
-        )
-        resolver, _ = _make_resolver()
-
-        credits = resolver._connector_credits(MagicMock(payload=detail))
-
-        assert [(c.credited_name, c.connector_artist_identifier) for c in credits] == [
-            ("Main", None),
-            ("Featured", None),
-        ]
-
-
-class TestUnresolvable:
-    async def test_track_without_isrc_mints_nothing_and_backs_off(self):
-        """Present but ISRC-less → no canonical, no-match backoff."""
-        doc = make_tidal_track_document(track_id="101", isrc=None)
-        resolver, _ = _make_resolver({"101": doc})
-        uow, track_repo, _, recorder = _make_uow()
-
-        result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["101"], uow, user_id="test-user"
-        )
-
-        assert result == {}
-        assert metrics.failed == 1
-        track_repo.save_track.assert_not_awaited()
-        recorder.remember_no_match.assert_awaited_once()
-        sides = recorder.remember_no_match.await_args.args[0]
-        assert [s.identifier for s in sides] == ["101"]
-        assert sides[0].title == "Test Song"
-        assert recorder.remember_no_match.await_args.kwargs["connector_name"] == "tidal"
-
-    async def test_dead_id_without_replacement_backs_off(self):
-        """404 with no successor pointer → same backoff clock, unresolved."""
-        resolver, _ = _make_resolver({})
-        uow, _, _, recorder = _make_uow()
-
-        result, metrics = await resolver.resolve_to_canonical_tracks(
-            ["gone404"], uow, user_id="test-user"
-        )
-
-        assert result == {}
-        assert metrics.failed == 1
-        recorder.remember_no_match.assert_awaited_once()
-        sides = recorder.remember_no_match.await_args.args[0]
-        assert [s.identifier for s in sides] == ["gone404"]
 
 
 class TestAuthFailure:

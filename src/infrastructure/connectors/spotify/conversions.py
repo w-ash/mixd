@@ -18,7 +18,6 @@ from datetime import UTC, datetime
 
 from src.config import get_logger
 from src.domain.entities import (
-    ConnectorAlbumPlacement,
     ConnectorArtistCredit,
     ConnectorPlaylist,
     ConnectorTrack,
@@ -57,13 +56,14 @@ def spotify_artist_credits(
     """The connector credits a Spotify ``artists`` list states, ids on board.
 
     Every Spotify conversion builds its credits here so the artist id lands
-    on the credit itself, never beside it.
+    on the credit itself, never beside it. An artist without a name is no credit.
     """
     return tuple(
         ConnectorArtistCredit(
             credited_name=a.name, connector_artist_identifier=a.id or None
         )
         for a in artists
+        if a.name
     )
 
 
@@ -112,19 +112,6 @@ def spotify_playlist_track_dump(track: SpotifyTrack) -> JsonDict:
     return dump
 
 
-def spotify_album_placement(track: SpotifyTrack) -> ConnectorAlbumPlacement:
-    """The album edition and position a Spotify track states."""
-    album = track.album
-    return ConnectorAlbumPlacement(
-        album_identifier=album.id or None if album else None,
-        title=album.name if album else None,
-        artists=spotify_artist_credits(album.artists) if album else (),
-        raw_metadata=spotify_album_dump(album) if album else {},
-        disc_number=track.disc_number,
-        track_number=track.track_number,
-    )
-
-
 def validate_non_empty[T](items: Sequence[object], empty_result: T) -> T | None:
     """Return empty_result if items is empty, None otherwise."""
     return empty_result if not items else None
@@ -140,41 +127,32 @@ def convert_spotify_track_to_connector(
         else SpotifyTrack.model_validate(spotify_track)
     )
 
-    artists = spotify_artist_credits(track.artists)
-    placement = spotify_album_placement(track)
-
+    album = track.album
     release_date = None
-    if track.album and track.album.release_date:
-        date_str = track.album.release_date
-        precision = track.album.release_date_precision
+    if album and album.release_date:
+        date_str = album.release_date
+        precision = album.release_date_precision
         try:
             release_date = parse_release_date(date_str, precision)
         except ValueError as e:
             logger.warning(f"Failed to parse release date '{date_str}': {e}")
 
-    isrc = normalize_isrc(track.external_ids.isrc) if track.external_ids.isrc else None
-
-    raw_metadata: JsonDict = {
-        **track.model_dump(),
-        "album_id": track.album.id if track.album else None,
-        "explicit": track.explicit,
-    }
-
+    raw_isrc = track.external_ids.isrc
     return ConnectorTrack(
         connector_name="spotify",
         connector_track_identifier=track.id,
         title=track.name,
-        artists=artists,
-        album=placement.title,
-        album_identifier=placement.album_identifier,
-        disc_number=placement.disc_number,
-        track_number=placement.track_number,
-        album_artists=placement.artists,
-        album_metadata=placement.raw_metadata,
-        duration_ms=track.duration_ms,
+        artists=spotify_artist_credits(track.artists),
+        album=album.name if album else None,
+        album_identifier=album.id or None if album else None,
+        disc_number=track.disc_number,
+        track_number=track.track_number,
+        album_artists=spotify_artist_credits(album.artists) if album else (),
+        album_metadata=spotify_album_dump(album) if album else {},
+        duration_ms=track.duration_ms or None,
         release_date=release_date,
-        isrc=isrc,
-        raw_metadata=raw_metadata,
+        isrc=normalize_isrc(raw_isrc) if raw_isrc else None,
+        raw_metadata=track.model_dump(),
         last_updated=datetime.now(UTC),
     )
 

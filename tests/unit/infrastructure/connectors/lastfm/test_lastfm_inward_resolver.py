@@ -16,8 +16,13 @@ import httpx2
 import pytest
 
 from src.config import settings
-from src.domain.entities import ConnectorAlbumPlacement, Track
-from src.domain.matching.protocols import NewMapping, Nothing, ReuseExisting
+from src.domain.entities import ConnectorAlbumPlacement, ConnectorTrack, Track
+from src.domain.matching.protocols import (
+    FoundRecord,
+    NewMapping,
+    Nothing,
+    ReuseExisting,
+)
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.lastfm.identifiers import make_lastfm_identifier
 from src.infrastructure.connectors.lastfm.inward_resolver import (
@@ -74,6 +79,24 @@ def _lastfm_specs(uow) -> list[ConnectorMappingSpec]:
     return [spec for spec in _mapping_specs(uow) if spec.connector == "lastfm"]
 
 
+def _found(spotify_id: str) -> FoundRecord:
+    """What discovery found on Spotify for "Creep"."""
+    return FoundRecord(
+        record=ConnectorTrack(
+            connector_name="spotify",
+            connector_track_identifier=spotify_id,
+            title="Creep",
+            artists=(),
+            album="Pablo Honey",
+            album_identifier="alb1",
+            disc_number=1,
+            track_number=2,
+        ),
+        confidence=90,
+        match_method="lastfm_discovery",
+    )
+
+
 def _track_info(**overrides) -> MagicMock:
     defaults = {
         "lastfm_url": "https://www.last.fm/music/Radiohead/_/Creep",
@@ -127,13 +150,7 @@ class TestCrossDiscovery:
         lastfm_client.get_track_info_comprehensive.return_value = _track_info()
 
         cross_discovery = AsyncMock()
-        cross_discovery.discover_batch.return_value = [
-            NewMapping(
-                spotify_id="spotify123",
-                confidence=90,
-                match_method="lastfm_discovery",
-            )
-        ]
+        cross_discovery.discover_batch.return_value = [NewMapping(_found("spotify123"))]
 
         saved_track = make_track(id=42)
         resolver = LastfmInwardResolver(
@@ -167,26 +184,14 @@ class TestCrossDiscovery:
     async def test_spotify_mapping_keeps_the_album_the_provider_found(
         self, reuses_a_canonical: bool
     ):
-        placement = ConnectorAlbumPlacement(
-            album_identifier="alb1",
-            title="Pablo Honey",
-            artists=(),
-            raw_metadata={},
-            disc_number=1,
-            track_number=2,
-        )
+        found = _found("sp1")
         lastfm_client = AsyncMock()
         lastfm_client.get_track_info_comprehensive.return_value = _track_info()
         cross_discovery = AsyncMock()
         cross_discovery.discover_batch.return_value = [
-            ReuseExisting(track=make_track(id=9), spotify_id="sp1", album=placement)
+            ReuseExisting(track=make_track(id=9), found=found)
             if reuses_a_canonical
-            else NewMapping(
-                spotify_id="sp1",
-                confidence=90,
-                match_method="lastfm_discovery",
-                album=placement,
-            )
+            else NewMapping(found)
         ]
         resolver = LastfmInwardResolver(
             lastfm_client=lastfm_client, cross_discovery=cross_discovery
@@ -198,7 +203,17 @@ class TestCrossDiscovery:
         )
 
         albums = {spec.connector: spec.album for spec in _mapping_specs(uow)}
-        assert albums == {"lastfm": None, "spotify": placement}
+        assert albums == {
+            "lastfm": None,
+            "spotify": ConnectorAlbumPlacement(
+                album_identifier="alb1",
+                title="Pablo Honey",
+                artists=(),
+                raw_metadata={},
+                disc_number=1,
+                track_number=2,
+            ),
+        }
 
     async def test_chunk_makes_one_batched_discovery_call(self):
         """A multi-identifier chunk issues ONE ``discover_batch`` call carrying
@@ -216,11 +231,7 @@ class TestCrossDiscovery:
         cross_discovery = AsyncMock()
         cross_discovery.discover_batch.return_value = [
             Nothing(),
-            NewMapping(
-                spotify_id="sp2",
-                confidence=90,
-                match_method="lastfm_discovery",
-            ),
+            NewMapping(_found("sp2")),
             Nothing(),
         ]
 

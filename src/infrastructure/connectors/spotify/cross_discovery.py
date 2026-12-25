@@ -26,7 +26,7 @@ from collections.abc import Mapping, Sequence
 from attrs import define, evolve
 
 from src.config import create_evaluation_service, get_logger, settings
-from src.domain.entities import Track
+from src.domain.entities import ConnectorTrack, Track
 from src.domain.matching.canonical_resolution import (
     DeferToReview,
     Described,
@@ -37,22 +37,20 @@ from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.protocols import (
     DiscoveryOutcome,
     DiscoveryRequest,
+    FoundRecord,
     NewMapping,
     Nothing,
     ReuseExisting,
 )
-from src.domain.matching.recording_identity import describe_recording
+from src.domain.matching.recording_identity import describe_connector_track
 from src.domain.matching.types import MatchResult
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
-from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.listenbrainz.lookup import ListenBrainzLookup
 from src.infrastructure.connectors.spotify import SpotifyConnector
 from src.infrastructure.connectors.spotify.conversions import (
-    spotify_album_placement,
-    spotify_artist_credits,
+    convert_spotify_track_to_connector,
 )
-from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.utilities import search_and_evaluate_attempt
 
 logger = get_logger(__name__)
@@ -81,16 +79,13 @@ class _ProbedRequest:
     ``failed`` marks a request whose probe raised — its decision degrades to
     ``Nothing``, exactly as a sequential per-request failure did. ``lb_track``
     set means ListenBrainz resolved the request to an existing canonical and
-    no Spotify search ran. ``best``/``spotify_id``/``match_result`` carry an
-    accepted search candidate; all ``None`` when the search found nothing
-    usable.
+    no Spotify search ran. ``record``/``match_result`` carry an accepted search
+    candidate; both ``None`` when the search found nothing usable.
     """
 
     request: DiscoveryRequest
     lb_track: Track | None = None
-    best: SpotifyTrack | None = None
-    spotify_id: str | None = None
-    spotify_isrc: str | None = None
+    record: ConnectorTrack | None = None
     match_result: MatchResult | None = None
     failed: bool = False
 
@@ -288,9 +283,7 @@ class SpotifyCrossDiscoveryProvider:
         if search_match is None:
             return _ProbedRequest(request=request)
 
-        best = search_match.candidate
-        spotify_id = best.id
-        if not spotify_id:
+        if not search_match.candidate.id:
             return _ProbedRequest(request=request)
 
         match_result = search_match.match_result
@@ -301,16 +294,9 @@ class SpotifyCrossDiscoveryProvider:
             )
             return _ProbedRequest(request=request)
 
-        spotify_isrc = (
-            normalize_isrc(best.external_ids.isrc)
-            if best.external_ids and best.external_ids.isrc
-            else None
-        )
         return _ProbedRequest(
             request=request,
-            best=best,
-            spotify_id=spotify_id,
-            spotify_isrc=spotify_isrc,
+            record=convert_spotify_track_to_connector(search_match.candidate),
             match_result=match_result,
         )
 
@@ -330,7 +316,9 @@ class SpotifyCrossDiscoveryProvider:
         issued the same failing read sequentially), while ISRC-less requests
         proceed untouched.
         """
-        isrcs = sorted({probe.spotify_isrc for probe in probed if probe.spotify_isrc})
+        isrcs = sorted({
+            probe.record.isrc for probe in probed if probe.record and probe.record.isrc
+        })
         if not isrcs:
             return {}
         try:
@@ -385,56 +373,38 @@ class SpotifyCrossDiscoveryProvider:
             return Nothing()
         if probe.lb_track is not None:
             return ReuseExisting(track=probe.lb_track)
-        if probe.best is None or probe.spotify_id is None or probe.match_result is None:
+        record, match_result = probe.record, probe.match_result
+        if record is None or match_result is None:
             return Nothing()
 
-        # The dump is the mapping's metadata; the record's credits (artist
-        # ids on board) travel beside it for the connector-track row the
-        # Last.fm resolver writes when it persists this outcome.
-        best_dict: dict[str, object] = probe.best.model_dump()
-        if probe.spotify_isrc:
+        found = FoundRecord(
+            record=record,
+            confidence=match_result.confidence,
+            match_method="lastfm_discovery",
+            confidence_evidence=match_result.evidence_dict,
+        )
+        if record.isrc:
             if isrc_owners is None:
                 # The batched ISRC read failed — the same failure a
                 # sequential per-request read would have degraded on.
                 return Nothing()
-            owner = isrc_owners.get(probe.spotify_isrc)
+            owner = isrc_owners.get(record.isrc)
             if owner is not None and owner.id != request.probe_track.id:
                 return await self._resolve_isrc_collision(
-                    owner,
-                    probe.best,
-                    probe.spotify_id,
-                    probe.spotify_isrc,
-                    best_dict,
-                    probe.match_result,
-                    uow,
-                    user_id=user_id,
+                    owner, found, uow, user_id=user_id
                 )
 
         logger.debug(
             f"Spotify discovery success: {request.artist_name} - "
-            f"{request.track_name} -> {probe.spotify_id} "
-            f"(confidence: {probe.match_result.confidence})"
+            f"{request.track_name} -> {record.connector_track_identifier} "
+            f"(confidence: {match_result.confidence})"
         )
-        return NewMapping(
-            spotify_id=probe.spotify_id,
-            confidence=probe.match_result.confidence,
-            match_method="lastfm_discovery",
-            metadata=best_dict,
-            confidence_evidence=probe.match_result.evidence_dict,
-            credits=spotify_artist_credits(probe.best.artists),
-            album=spotify_album_placement(probe.best),
-            duration_ms=probe.best.duration_ms,
-            isrc=probe.spotify_isrc,
-        )
+        return NewMapping(found)
 
     async def _resolve_isrc_collision(
         self,
         isrc_track: Track,
-        best: SpotifyTrack,
-        spotify_id: str,
-        spotify_isrc: str,
-        best_dict: dict[str, object],
-        match_result: MatchResult,
+        found: FoundRecord,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -450,17 +420,17 @@ class SpotifyCrossDiscoveryProvider:
           and return :class:`NewMapping` with the contested ISRC stripped,
           so the caller's new canonical never claims it.
         """
+        record = found.record
+        spotify_id = record.connector_track_identifier
         (outcome,) = plan_canonical_resolution(
             [
                 Described(
                     key=spotify_id,
-                    description=describe_recording(
-                        best.name, [a.name for a in best.artists], best.duration_ms
-                    ),
-                    strong_id=spotify_isrc,
+                    description=describe_connector_track(record),
+                    strong_id=record.isrc,
                 )
             ],
-            isrc_owners={spotify_isrc: isrc_track},
+            isrc_owners={record.isrc: isrc_track} if record.isrc else {},
             name_owners={},
             config=self._match_evaluation_service.config,
         ).values()
@@ -469,41 +439,27 @@ class SpotifyCrossDiscoveryProvider:
             logger.info(
                 f"ISRC collision: reusing canonical {isrc_track.id} for "
                 f"spotify:{spotify_id} instead of a new canonical "
-                f"(ISRC={spotify_isrc})"
+                f"(ISRC={record.isrc})"
             )
             return ReuseExisting(
                 track=outcome.canonical,
-                spotify_id=spotify_id,
-                confidence=outcome.evidence.confidence,
-                match_method=outcome.evidence.method,
-                metadata=best_dict,
-                confidence_evidence=outcome.evidence.evidence,
-                credits=spotify_artist_credits(best.artists),
-                album=spotify_album_placement(best),
+                found=FoundRecord(
+                    record=record,
+                    confidence=outcome.evidence.confidence,
+                    match_method=outcome.evidence.method,
+                    confidence_evidence=outcome.evidence.evidence,
+                ),
             )
 
         if outcome.kind == "defer_to_review":
-            await self._queue_collision_review(
-                outcome, best, spotify_id, spotify_isrc, uow, user_id=user_id
-            )
-        return NewMapping(
-            spotify_id=spotify_id,
-            confidence=match_result.confidence,
-            match_method="lastfm_discovery",
-            metadata=best_dict,
-            confidence_evidence=match_result.evidence_dict,
-            credits=spotify_artist_credits(best.artists),
-            album=spotify_album_placement(best),
-            duration_ms=best.duration_ms,
-            isrc=None,  # contested ISRC stripped — the new canonical won't claim it
-        )
+            await self._queue_collision_review(outcome, record, uow, user_id=user_id)
+        # The contested ISRC is stripped: the new canonical won't claim it.
+        return NewMapping(evolve(found, record=evolve(record, isrc=None)))
 
     async def _queue_collision_review(
         self,
         deferral: DeferToReview[str, Track],
-        best: SpotifyTrack,
-        spotify_id: str,
-        spotify_isrc: str,
+        record: ConnectorTrack,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -516,7 +472,8 @@ class SpotifyCrossDiscoveryProvider:
         first — the Spotify mapping that would write it lands later, on the
         caller's new canonical.
         """
-        connector = self._spotify_connector.connector_name
+        connector = record.connector_name
+        spotify_id = record.connector_track_identifier
         async with uow.savepoint():
             connector_tracks = (
                 await uow.get_connector_repository().ensure_connector_tracks(
@@ -524,10 +481,10 @@ class SpotifyCrossDiscoveryProvider:
                     [
                         {
                             "connector_id": spotify_id,
-                            "title": best.name,
-                            "artists": [a.name for a in best.artists],
-                            "duration_ms": best.duration_ms,
-                            "isrc": spotify_isrc,
+                            "title": record.title,
+                            "artists": [a.credited_name for a in record.artists],
+                            "duration_ms": record.duration_ms,
+                            "isrc": record.isrc,
                         }
                     ],
                 )

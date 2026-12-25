@@ -1,8 +1,7 @@
 """Tests for Spotify track conversion — ``convert_spotify_track_to_connector``.
 
 Pins the credits: each carries the Spotify artist id on itself (``None``
-where Spotify sent none), and the ``raw_metadata`` shape stays the full model
-dump plus ``album_id`` and ``explicit``. Pins the album id, the album's own
+where Spotify sent none), and the ``raw_metadata`` is the full model dump. Pins the album id, the album's own
 credits and the position that the track carries as typed fields, from the raw
 payload and from the stored dump.
 """
@@ -21,6 +20,7 @@ from src.infrastructure.connectors.spotify.conversions import (
 from src.infrastructure.connectors.spotify.models import (
     SpotifyAlbum,
     SpotifyArtist,
+    SpotifyExternalIds,
     SpotifyFullAlbum,
     SpotifyTrack,
 )
@@ -57,7 +57,7 @@ class TestArtistCredits:
 
         assert _credits(ct) == [("NoId", None), ("Beta", "a2")]
 
-    def test_every_artist_keeps_its_credit_and_id(self):
+    def test_an_artist_without_a_name_is_no_credit(self):
         track = make_spotify_track(
             "sp1",
             "Song",
@@ -66,32 +66,44 @@ class TestArtistCredits:
 
         ct = convert_spotify_track_to_connector(track)
 
-        assert _credits(ct) == [("", "ghost"), ("Beta", "a2")]
+        assert _credits(ct) == [("Beta", "a2")]
 
     def test_no_artist_ids_ride_in_the_raw_metadata(self):
         ct = convert_spotify_track_to_connector(make_spotify_track("sp1", "Song"))
         assert "artist_ids" not in ct.raw_metadata
 
 
-class TestRawMetadataShape:
-    def test_carries_full_dump_with_album_id_and_explicit(self):
+class TestSongFacts:
+    @pytest.mark.parametrize(
+        ("raw", "stored"),
+        [("us-rc1-23-45678", "USRC12345678"), ("NOT AN ISRC", None), (None, None)],
+    )
+    def test_the_isrc_is_normalized_or_unknown(
+        self, raw: str | None, stored: str | None
+    ):
+        """A raw ISRC would miss the key that songs are found by."""
+        track = make_spotify_track(
+            "sp1", "Song", external_ids=SpotifyExternalIds(isrc=raw)
+        )
+
+        assert convert_spotify_track_to_connector(track).isrc == stored
+
+    def test_a_length_of_zero_is_unknown(self):
+        track = make_spotify_track("sp1", "Song", duration_ms=0)
+
+        assert convert_spotify_track_to_connector(track).duration_ms is None
+
+    def test_the_stored_dump_is_the_whole_track(self):
         track = make_spotify_track(
             "sp1", "Song", album=SpotifyAlbum(id="alb1", name="Album"), explicit=True
         )
 
-        ct = convert_spotify_track_to_connector(track)
+        dump = convert_spotify_track_to_connector(track).raw_metadata
 
-        assert ct.raw_metadata["album_id"] == "alb1"
-        assert ct.raw_metadata["explicit"] is True
-        assert ct.raw_metadata["id"] == "sp1"
-        assert ct.raw_metadata["name"] == "Song"
-
-    def test_album_id_is_none_without_album(self):
-        track = make_spotify_track("sp1", "Song", album=None)
-
-        ct = convert_spotify_track_to_connector(track)
-
-        assert ct.raw_metadata["album_id"] is None
+        assert dump["id"] == "sp1"
+        assert dump["name"] == "Song"
+        assert dump["explicit"] is True
+        assert dump["album"]["id"] == "alb1"
 
 
 class TestAlbumPlacement:

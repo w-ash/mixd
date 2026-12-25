@@ -14,7 +14,7 @@ from uuid import UUID
 from attrs import Factory, define, evolve
 
 from src.config import create_matching_config, get_logger
-from src.domain.entities import ArtistCredit, ConnectorTrack, Track
+from src.domain.entities import ConnectorTrack, Track, canonical_from_connector_track
 from src.domain.entities.album import album_placement
 from src.domain.entities.match_review import MatchReview
 from src.domain.matching.album_resolution import AlbumSource
@@ -32,56 +32,13 @@ from src.domain.matching.canonical_resolution import (
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.recording_identity import (
     RecordingDescription,
-    describe_recording,
+    describe_connector_track,
 )
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.errors import is_transient_contention, postgres_sqlstate
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-
-def describe_connector_track(track: ConnectorTrack) -> RecordingDescription:
-    """A connector payload as the same-recording question sees it."""
-    return describe_recording(
-        track.title, [a.credited_name for a in track.artists], track.duration_ms
-    )
-
-
-def canonical_from_connector_track(
-    ct: ConnectorTrack,
-    *,
-    user_id: str,
-    isrc: str | None = None,
-    unknown_artist: str | None = None,
-) -> Track:
-    """The canonical row a connector payload becomes.
-
-    ``isrc`` is the strong id the row claims — the caller decides, since a
-    contested or deliberately withheld ISRC stays on the connector track.
-    ``unknown_artist`` stands in when the payload credits nobody; ``None``
-    leaves the credit list as the payload gave it. The caller attaches the
-    connector id where the row should carry it. Each credit keeps the join
-    phrase and role the service stated; the canonical artist id is the
-    minter's to fill.
-    """
-    artists = [
-        ArtistCredit(
-            credited_name=a.credited_name, join_phrase=a.join_phrase, role=a.role
-        )
-        for a in ct.artists
-    ]
-    if not artists and unknown_artist is not None:
-        artists = [ArtistCredit(credited_name=unknown_artist)]
-    return Track(
-        title=ct.title,
-        artists=artists,
-        album=ct.album,
-        duration_ms=ct.duration_ms,
-        release_date=ct.release_date,
-        isrc=isrc,
-        user_id=user_id,
-    )
 
 
 @define(frozen=True, slots=True)

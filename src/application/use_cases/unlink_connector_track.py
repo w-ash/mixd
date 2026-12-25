@@ -9,9 +9,9 @@ from uuid import UUID
 
 from attrs import define
 
-from src.application.services.track_resolution import canonical_from_connector_track
 from src.application.use_cases._shared.album_placement import replace_tracks
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
+from src.domain.entities import canonical_from_connector_track
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.connector import ConnectorRepositoryProtocol
 from src.domain.repositories.track import TrackRepositoryProtocol

@@ -6,12 +6,13 @@ resolution strategy (parenthetical stripping, cross-discovery ISRC collision)
 correctly resolves tracks in realistic scenarios.
 """
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 from src.domain.entities import ArtistCredit, Track
 from src.infrastructure.connectors.lastfm.inward_resolver import LastfmInwardResolver
+from src.infrastructure.connectors.spotify.models import SpotifyExternalIds
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, discover_one
+from tests.fixtures import TEST_USER_ID, discover_one, make_spotify_track
 
 
 class TestLastfmCanonicalParentheticalReuse:
@@ -135,18 +136,13 @@ class TestCrossDiscoveryISRCCollision:
         )
 
         # Mock Spotify search returning a match with Track A's ISRC
-        artist_mock = MagicMock()
-        artist_mock.name = "Radiohead"
-        artist_mock.id = "sp-radiohead"
-        spotify_match = MagicMock()
-        spotify_match.id = "sp_different_release"
-        spotify_match.name = "Creep"
-        spotify_match.artists = [artist_mock]
-        spotify_match.duration_ms = 238000
-        spotify_match.album = MagicMock()
-        spotify_match.album.name = "Pablo Honey"
-        spotify_match.external_ids = MagicMock(isrc="GBAYE9300106")
-        spotify_match.model_dump.return_value = {"id": "sp_different_release"}
+        spotify_match = make_spotify_track(
+            "sp_different_release",
+            "Creep",
+            "Radiohead",
+            duration_ms=238000,
+            external_ids=SpotifyExternalIds(isrc="GBAYE9300106"),
+        )
 
         connector = AsyncMock()
         connector.search_track.return_value = [spotify_match]
@@ -160,5 +156,6 @@ class TestCrossDiscoveryISRCCollision:
         # Reuse the ISRC owner (Track A), with the found Spotify id to map onto it.
         assert isinstance(outcome, ReuseExisting)
         assert outcome.track.id == track_a.id
-        assert outcome.spotify_id == "sp_different_release"
-        assert outcome.match_method == "isrc_match"
+        assert outcome.found is not None
+        assert outcome.found.record.connector_track_identifier == "sp_different_release"
+        assert outcome.found.match_method == "isrc_match"

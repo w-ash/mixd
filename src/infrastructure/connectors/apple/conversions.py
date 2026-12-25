@@ -1,70 +1,43 @@
-"""Apple Music data conversion utilities.
+"""Apple Music payloads as the shared connector records."""
 
-Transforms validated Apple Music song resources into domain models, mirroring
-``spotify/conversions.py`` / ``spotify/utilities.create_track_from_spotify_data``.
-Stateless; usable across the Apple Music connector architecture.
-"""
-
-from src.domain.entities import ArtistCredit, ConnectorAlbumPlacement, Track
+from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.apple.models import AppleMusicSong
 
 
-def normalized_apple_isrc(song: AppleMusicSong) -> str | None:
-    """The song's ISRC in normalized form, or None when absent/invalid."""
-    isrc = song.attributes.isrc
-    return normalize_isrc(isrc) if isrc else None
+def _current_id(song: AppleMusicSong) -> str:
+    """The id Apple considers current for this song.
 
-
-def apple_album_placement(song: AppleMusicSong) -> ConnectorAlbumPlacement:
-    """The album edition and position an Apple Music song states.
-
-    A song names its own artist only, never the album's.
+    ``playParams.catalogId`` outranks the resource id when present and
+    different — on library-flavored resources it carries the catalog
+    identity, and on relinked catalog songs it names the successor.
     """
-    relationships = song.relationships
-    albums = relationships.albums if relationships else None
-    return ConnectorAlbumPlacement(
-        album_identifier=albums.data[0].id if albums and albums.data else None,
-        title=song.attributes.album_name or None,
-        artists=(),
-        raw_metadata={},
-        disc_number=song.attributes.disc_number,
-        track_number=song.attributes.track_number,
-    )
+    play_params = song.attributes.play_params
+    return (play_params.catalog_id if play_params else None) or song.id
 
 
-def create_track_from_apple_song(
-    apple_id: str, song: AppleMusicSong, *, user_id: str
-) -> Track:
-    """Create a Track domain object from an Apple Music song resource.
+def apple_connector_track(song: AppleMusicSong) -> ConnectorTrack:
+    """An Apple Music song as a connector track, under its current id.
 
-    Args:
-        apple_id: The apple connector id the canonical will carry — the
-            *current* id (``playParams.catalogId`` when it diverges from the
-            resource id), decided by the caller.
-        song: Validated Apple Music song model.
-        user_id: Tenant that owns the created canonical. Keyword-only with no
-            default on purpose — ``Track.user_id`` silently defaults to
-            ``"default"``, and a forgotten tenant is how canonicals land under
-            the wrong user.
-
-    Returns:
-        Track domain object with the apple connector ID attached.
-
-    Raises:
-        ValueError: If required fields (title, artist) are missing.
+    A catalog song carries one ``artistName`` without an artist id (artist
+    resources arrive only via ``include=artists``, which the lookup does not
+    request), and never the album's own artist.
     """
     attributes = song.attributes
-    if not attributes.name:
-        raise ValueError(f"Missing track title for Apple Music ID {apple_id}")
-    if not attributes.artist_name:
-        raise ValueError(f"Missing artist for Apple Music ID {apple_id}")
-
-    return Track(
+    relationships = song.relationships
+    albums = relationships.albums if relationships else None
+    return ConnectorTrack(
+        connector_name="apple",
+        connector_track_identifier=_current_id(song),
         title=attributes.name,
-        artists=[ArtistCredit(credited_name=attributes.artist_name)],
+        artists=(ConnectorArtistCredit(credited_name=attributes.artist_name),)
+        if attributes.artist_name
+        else (),
         album=attributes.album_name or None,
+        album_identifier=albums.data[0].id if albums and albums.data else None,
+        disc_number=attributes.disc_number,
+        track_number=attributes.track_number,
         duration_ms=attributes.duration_in_millis or None,
-        isrc=normalized_apple_isrc(song),
-        user_id=user_id,
-    ).with_connector_track_id("apple", apple_id)
+        isrc=normalize_isrc(attributes.isrc) if attributes.isrc else None,
+        raw_metadata=song.model_dump(),
+    )

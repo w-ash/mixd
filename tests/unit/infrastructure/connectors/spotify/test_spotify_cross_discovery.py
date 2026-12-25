@@ -27,7 +27,12 @@ from src.domain.matching.protocols import (
 from src.infrastructure.connectors.spotify.cross_discovery import (
     SpotifyCrossDiscoveryProvider,
 )
-from tests.fixtures import discover_one, make_track
+from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
+    SpotifyExternalIds,
+    SpotifyTrack,
+)
+from tests.fixtures import discover_one, make_spotify_track, make_track
 from tests.fixtures.mocks import make_mock_uow
 
 
@@ -45,36 +50,32 @@ def _make_uow() -> MagicMock:
     return uow
 
 
-def _spotify_track_mock(
+def _spotify_track(
     spotify_id: str,
     name: str,
     artist: str,
     *,
     isrc: str | None = None,
     duration_ms: int = 200000,
-) -> MagicMock:
-    """A validated-SpotifyTrack stand-in shaped like the search results."""
-    artist_mock = MagicMock()
-    artist_mock.name = artist
-    artist_mock.id = "sp-artist"
-    match = MagicMock()
-    match.id = spotify_id
-    match.name = name
-    match.artists = [artist_mock]
-    match.duration_ms = duration_ms
-    match.album = MagicMock()
-    match.album.name = "Album"
-    match.external_ids = MagicMock(isrc=isrc)
-    match.model_dump.return_value = {"id": spotify_id, "name": name}
-    return match
+    album_id: str = "alb1",
+) -> SpotifyTrack:
+    """One search result."""
+    return make_spotify_track(
+        spotify_id,
+        name,
+        artist,
+        duration_ms=duration_ms,
+        album=SpotifyAlbum(id=album_id, name="Album"),
+        external_ids=SpotifyExternalIds(isrc=isrc),
+    )
 
 
 def _search_router(
-    matches_by_artist: dict[str, list[MagicMock]],
-) -> Callable[[str, int], Coroutine[None, None, list[MagicMock]]]:
+    matches_by_artist: dict[str, list[SpotifyTrack]],
+) -> Callable[[str, int], Coroutine[None, None, list[SpotifyTrack]]]:
     """Route each search query to its artist's canned candidates."""
 
-    async def _search(query: str, limit: int) -> list[MagicMock]:
+    async def _search(query: str, limit: int) -> list[SpotifyTrack]:
         for artist, matches in matches_by_artist.items():
             if f'artist:"{artist}"' in query:
                 return matches
@@ -87,21 +88,13 @@ class TestSuccessfulDiscovery:
     """High-confidence matches should return a NewMapping decision."""
 
     async def test_returns_new_mapping_for_matching_track(self):
-        artist_mock = MagicMock()
-        artist_mock.name = "Radiohead"
-        artist_mock.id = "sp-artist"
-
-        album_mock = MagicMock()
-        album_mock.name = "Pablo Honey"
-
-        spotify_match = MagicMock()
-        spotify_match.id = "spotify123"
-        spotify_match.name = "Creep"
-        spotify_match.artists = [artist_mock]
-        spotify_match.duration_ms = 238000
-        spotify_match.album = album_mock
-        spotify_match.external_ids = MagicMock(isrc="GBAYE9300106")
-        spotify_match.model_dump.return_value = {"id": "spotify123", "name": "Creep"}
+        spotify_match = _spotify_track(
+            "spotify123",
+            "Creep",
+            "Radiohead",
+            isrc="GBAYE9300106",
+            duration_ms=238000,
+        )
 
         connector = AsyncMock()
         connector.search_track.return_value = [spotify_match]
@@ -116,10 +109,11 @@ class TestSuccessfulDiscovery:
         )
 
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "spotify123"
-        assert outcome.match_method == "lastfm_discovery"
+        assert outcome.found.record.connector_name == "spotify"
+        assert outcome.found.record.connector_track_identifier == "spotify123"
+        assert outcome.found.match_method == "lastfm_discovery"
         # ISRC carried for backfill (normalized).
-        assert outcome.isrc == "GBAYE9300106"
+        assert outcome.found.record.isrc == "GBAYE9300106"
         connector.search_track.assert_called_once_with(
             'artist:"Radiohead" track:"Creep"', SpotifyConstants.SEARCH_DEFAULT_LIMIT
         )
@@ -152,7 +146,7 @@ class TestLowConfidence:
     async def test_rejects_dissimilar_track(self):
         connector = AsyncMock()
         connector.search_track.return_value = [
-            _spotify_track_mock(
+            _spotify_track(
                 "spotify456",
                 "Completely Different Song",
                 "Someone Else",
@@ -181,20 +175,9 @@ class TestISRCCollision:
         the owner, carrying the Spotify mapping to create on it."""
         existing_track = make_track(id=99, title="Same Song", artist="Same Artist")
 
-        artist_mock = MagicMock()
-        artist_mock.name = "Same Artist"
-        artist_mock.id = "sp-artist"
-
-        spotify_match = MagicMock()
-        spotify_match.id = "spotify123"
-        spotify_match.name = "Same Song"
-        spotify_match.artists = [artist_mock]
-        spotify_match.duration_ms = 200000
-        spotify_match.album = MagicMock()
-        spotify_match.album.name = "Album"
-        spotify_match.album.id = "alb1"
-        spotify_match.external_ids = MagicMock(isrc="USRC17000001")
-        spotify_match.model_dump.return_value = {"id": "spotify123"}
+        spotify_match = _spotify_track(
+            "spotify123", "Same Song", "Same Artist", isrc="USRC17000001"
+        )
 
         connector = AsyncMock()
         connector.search_track.return_value = [spotify_match]
@@ -215,10 +198,10 @@ class TestISRCCollision:
         # Reuse the ISRC owner (99), with the found Spotify id to map onto it.
         assert isinstance(outcome, ReuseExisting)
         assert outcome.track.id == 99
-        assert outcome.spotify_id == "spotify123"
-        assert outcome.match_method == "isrc_match"
-        assert outcome.album is not None
-        assert outcome.album.album_identifier == "alb1"
+        assert outcome.found is not None
+        assert outcome.found.record.connector_track_identifier == "spotify123"
+        assert outcome.found.match_method == "isrc_match"
+        assert outcome.found.record.album_identifier == "alb1"
         # No review queued for a non-suspect (clean) collision.
         uow.get_match_review_repository().create_reviews_batch.assert_not_called()
 
@@ -230,20 +213,14 @@ class TestISRCCollision:
             id=99, title="Gold Rush", artist="Neon Priest", duration_ms=200000
         )
 
-        artist_mock = MagicMock()
-        artist_mock.name = "Neon Priest"
-        artist_mock.id = "sp-artist"
-
-        spotify_match = MagicMock()
-        spotify_match.id = "sp_remaster"
-        spotify_match.name = "Gold Rush"
-        spotify_match.artists = [artist_mock]
-        spotify_match.duration_ms = 220000  # 20s off — above the 10s suspect threshold
-        spotify_match.album = MagicMock()
-        spotify_match.album.name = "Remaster"
-        spotify_match.album.id = "alb_remaster"
-        spotify_match.external_ids = MagicMock(isrc="USNP12400001")
-        spotify_match.model_dump.return_value = {"id": "sp_remaster"}
+        spotify_match = _spotify_track(
+            "sp_remaster",
+            "Gold Rush",
+            "Neon Priest",
+            isrc="USNP12400001",
+            duration_ms=220000,  # 20s off — above the 10s suspect threshold
+            album_id="alb_remaster",
+        )
 
         connector = AsyncMock()
         connector.search_track.return_value = [spotify_match]
@@ -262,10 +239,9 @@ class TestISRCCollision:
 
         # New canonical (not a merge), but the contested ISRC is stripped...
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "sp_remaster"
-        assert outcome.isrc is None
-        assert outcome.album is not None
-        assert outcome.album.album_identifier == "alb_remaster"
+        assert outcome.found.record.connector_track_identifier == "sp_remaster"
+        assert outcome.found.record.isrc is None
+        assert outcome.found.record.album_identifier == "alb_remaster"
         # ...and a review was queued against the ISRC owner.
         review_repo = uow.get_match_review_repository()
         review_repo.create_reviews_batch.assert_called_once()
@@ -280,7 +256,7 @@ class TestListenBrainzIntegration:
 
     async def test_listenbrainz_match_reuses_existing_canonical(self):
         """When ListenBrainz returns a Spotify ID already in DB, reuse it. The
-        existing canonical already carries the Spotify mapping, so spotify_id is
+        existing canonical already carries the Spotify mapping, so found is
         None and no Spotify search happens."""
         existing_track = make_track(id=99, title="Song", artist="Artist")
 
@@ -315,7 +291,7 @@ class TestListenBrainzIntegration:
         assert isinstance(outcome, ReuseExisting)
         assert outcome.track.id == 99
         # The reused canonical already carries the Spotify mapping.
-        assert outcome.spotify_id is None
+        assert outcome.found is None
         # Should NOT have searched Spotify
         connector.search_track.assert_not_called()
 
@@ -326,7 +302,7 @@ class TestListenBrainzIntegration:
 
         connector = AsyncMock()
         connector.search_track.return_value = [
-            _spotify_track_mock("spotify123", "Song", "Artist")
+            _spotify_track("spotify123", "Song", "Artist")
         ]
         connector.connector_name = "spotify"
 
@@ -342,7 +318,7 @@ class TestListenBrainzIntegration:
         )
 
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "spotify123"
+        assert outcome.found.record.connector_track_identifier == "spotify123"
         connector.search_track.assert_called_once_with(
             'artist:"Artist" track:"Song"', 5
         )
@@ -355,7 +331,7 @@ class TestListenBrainzIntegration:
 
         connector = AsyncMock()
         connector.search_track.return_value = [
-            _spotify_track_mock("spotify123", "Song", "Artist")
+            _spotify_track("spotify123", "Song", "Artist")
         ]
         connector.connector_name = "spotify"
 
@@ -372,7 +348,7 @@ class TestListenBrainzIntegration:
 
         lb_lookup.spotify_ids_from_metadata.assert_not_awaited()
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "spotify123"
+        assert outcome.found.record.connector_track_identifier == "spotify123"
         connector.search_track.assert_called_once_with(
             'artist:"Artist" track:"Song"', 5
         )
@@ -385,7 +361,7 @@ class TestListenBrainzIntegration:
 
         connector = AsyncMock()
         connector.search_track.return_value = [
-            _spotify_track_mock("spotify123", "Song", "Artist")
+            _spotify_track("spotify123", "Song", "Artist")
         ]
         connector.connector_name = "spotify"
 
@@ -401,7 +377,7 @@ class TestListenBrainzIntegration:
         )
 
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "spotify123"
+        assert outcome.found.record.connector_track_identifier == "spotify123"
         connector.search_track.assert_called_once_with(
             'artist:"Artist" track:"Song"', 5
         )
@@ -416,7 +392,7 @@ class TestListenBrainzIntegration:
 
         connector = AsyncMock()
         connector.search_track.return_value = [
-            _spotify_track_mock("spotify123", "Song", "Artist")
+            _spotify_track("spotify123", "Song", "Artist")
         ]
         connector.connector_name = "spotify"
 
@@ -434,7 +410,7 @@ class TestListenBrainzIntegration:
         )
 
         assert isinstance(outcome, NewMapping)
-        assert outcome.spotify_id == "spotify123"
+        assert outcome.found.record.connector_track_identifier == "spotify123"
         connector.search_track.assert_called_once_with(
             'artist:"Artist" track:"Song"', 5
         )
@@ -450,10 +426,10 @@ class TestDiscoverBatch:
         connector.connector_name = "spotify"
         connector.search_track.side_effect = _search_router({
             "Radiohead": [
-                _spotify_track_mock("sp1", "Creep", "Radiohead", isrc="GBAYE9300106")
+                _spotify_track("sp1", "Creep", "Radiohead", isrc="GBAYE9300106")
             ],
-            "Muse": [_spotify_track_mock("sp2", "Bliss", "Muse", isrc="GBAHT0100060")],
-            "Elbow": [_spotify_track_mock("sp3", "Newborn", "Elbow")],
+            "Muse": [_spotify_track("sp2", "Bliss", "Muse", isrc="GBAHT0100060")],
+            "Elbow": [_spotify_track("sp3", "Newborn", "Elbow")],
         })
 
         provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
@@ -490,9 +466,9 @@ class TestDiscoverBatch:
         connector = AsyncMock()
         connector.connector_name = "spotify"
         connector.search_track.side_effect = _search_router({
-            "Radiohead": [_spotify_track_mock("sp1", "Creep", "Radiohead")],
+            "Radiohead": [_spotify_track("sp1", "Creep", "Radiohead")],
             "Muse": [
-                _spotify_track_mock(
+                _spotify_track(
                     "sp2", "Bliss", "Muse", isrc="GBAHT0100060", duration_ms=200000
                 )
             ],
@@ -522,20 +498,20 @@ class TestDiscoverBatch:
         outcomes = await provider.discover_batch(requests, uow, user_id="test-user")
 
         assert isinstance(outcomes[0], NewMapping)
-        assert outcomes[0].spotify_id == "sp1"
+        assert outcomes[0].found.record.connector_track_identifier == "sp1"
         assert isinstance(outcomes[1], ReuseExisting)
         assert outcomes[1].track.id == 99
-        assert outcomes[1].spotify_id == "sp2"
+        assert outcomes[1].found.record.connector_track_identifier == "sp2"
         assert isinstance(outcomes[2], Nothing)
 
     async def test_one_failed_search_degrades_only_its_request(self):
         """A search exception fails its own request into Nothing without
         cancelling the batch's sibling probes."""
 
-        async def _search(query: str, limit: int) -> list[MagicMock]:
+        async def _search(query: str, limit: int) -> list[SpotifyTrack]:
             if 'artist:"Bad"' in query:
                 raise RuntimeError("API down")
-            return [_spotify_track_mock("sp_good", "Good Song", "Good")]
+            return [_spotify_track("sp_good", "Good Song", "Good")]
 
         connector = AsyncMock()
         connector.connector_name = "spotify"
@@ -556,7 +532,7 @@ class TestDiscoverBatch:
 
         assert isinstance(outcomes[0], Nothing)
         assert isinstance(outcomes[1], NewMapping)
-        assert outcomes[1].spotify_id == "sp_good"
+        assert outcomes[1].found.record.connector_track_identifier == "sp_good"
 
     async def test_listenbrainz_lookup_is_one_batched_call(self):
         """The chunk's album-carrying requests resolve through ONE
@@ -573,8 +549,8 @@ class TestDiscoverBatch:
         connector = AsyncMock()
         connector.connector_name = "spotify"
         connector.search_track.side_effect = _search_router({
-            "Other": [_spotify_track_mock("sp_other", "Tune", "Other")],
-            "Bare": [_spotify_track_mock("sp_bare", "Solo", "Bare")],
+            "Other": [_spotify_track("sp_other", "Tune", "Other")],
+            "Bare": [_spotify_track("sp_bare", "Solo", "Bare")],
         })
 
         provider = SpotifyCrossDiscoveryProvider(
@@ -652,7 +628,7 @@ class TestDiscoverBatch:
         inflight = 0
         max_inflight = 0
 
-        async def _slow_search(query: str, limit: int) -> list[MagicMock]:
+        async def _slow_search(query: str, limit: int) -> list[SpotifyTrack]:
             nonlocal inflight, max_inflight
             inflight += 1
             max_inflight = max(max_inflight, inflight)
@@ -692,9 +668,9 @@ class TestSavepointPlacement:
         connector.connector_name = "spotify"
         connector.search_track.side_effect = _search_router({
             "Radiohead": [
-                _spotify_track_mock("sp1", "Creep", "Radiohead", isrc="GBAYE9300106")
+                _spotify_track("sp1", "Creep", "Radiohead", isrc="GBAYE9300106")
             ],
-            "Muse": [_spotify_track_mock("sp2", "Bliss", "Muse", isrc="GBAHT0100060")],
+            "Muse": [_spotify_track("sp2", "Bliss", "Muse", isrc="GBAHT0100060")],
         })
 
         provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
@@ -724,7 +700,7 @@ class TestSavepointPlacement:
         connector = AsyncMock()
         connector.connector_name = "spotify"
         connector.search_track.return_value = [
-            _spotify_track_mock(
+            _spotify_track(
                 "sp_remaster",
                 "Gold Rush",
                 "Neon Priest",
@@ -770,7 +746,7 @@ class TestSavepointPlacement:
         )
 
         assert isinstance(outcome, NewMapping)
-        assert outcome.isrc is None
+        assert outcome.found.record.isrc is None
         # The review write ran inside an open savepoint.
         assert queue_depths == [1]
 
@@ -780,7 +756,7 @@ class TestSearchThatFindsOnlyAnotherSong:
         connector = AsyncMock()
         connector.connector_name = "spotify"
         connector.search_track.return_value = [
-            _spotify_track_mock("sp_karma", "Karma Police", "Radiohead")
+            _spotify_track("sp_karma", "Karma Police", "Radiohead")
         ]
         provider = SpotifyCrossDiscoveryProvider(spotify_connector=connector)
         requests = [

@@ -1,89 +1,73 @@
-"""Tests for Tidal → domain conversions.
+"""Tests for ``tidal_connector_track``: one fetched Tidal track as a connector track.
 
-Validates ``create_track_from_tidal_detail``: field mapping (duration in
-seconds → ms), ISRC normalization, missing-optionals handling, and
-required-field refusal (title, artists). Artists arrive on the detail, not
-the track value — Tidal serves them as side-loaded relationship resources.
+Artists arrive on the detail, not the track value — Tidal serves them as
+side-loaded relationship resources.
 """
 
-import pytest
-
-from src.infrastructure.connectors.tidal.conversions import (
-    create_track_from_tidal_detail,
-)
+from src.domain.entities import ConnectorArtistCredit
+from src.infrastructure.connectors.tidal.conversions import tidal_connector_track
 from src.infrastructure.connectors.tidal.models import TidalTrack, TidalTrackDetail
 
 
 def _detail(
-    track_id: str = "12345",
-    title: str = "Test Song",
-    isrc: str | None = "USUM72309818",
+    isrc: str | None = "us-um7-23-09818",
     duration_seconds: int | None = 200,
-    artist_names: tuple[str, ...] = ("Test Artist",),
-    replacement_id: str | None = None,
-    album_title: str | None = None,
+    artist_names: tuple[str, ...] = ("Main Artist", "Featured Artist"),
+    artist_ids: tuple[str, ...] = ("a1", "a2"),
+    **album: str,
 ) -> TidalTrackDetail:
     return TidalTrackDetail(
         track=TidalTrack(
-            id=track_id, title=title, isrc=isrc, duration_seconds=duration_seconds
+            id="12345", title="Test Song", isrc=isrc, duration_seconds=duration_seconds
         ),
         artist_names=artist_names,
-        replacement_id=replacement_id,
-        album_title=album_title,
+        artist_ids=artist_ids,
+        replacement_id=None,
+        **album,
     )
 
 
-class TestCreateTrackFromTidalDetail:
+class TestTidalConnectorTrack:
     def test_full_detail_maps_all_fields(self):
-        detail = _detail(album_title="Blue Lines")
+        record = tidal_connector_track(
+            _detail(
+                album_id="al1",
+                album_title="Blue Lines",
+                album_type="ALBUM",
+                album_release_date="1991-04-08",
+            )
+        )
 
-        track = create_track_from_tidal_detail("12345", detail, user_id="u1")
+        assert record.connector_name == "tidal"
+        assert record.connector_track_identifier == "12345"
+        assert record.title == "Test Song"
+        assert record.artists == (
+            ConnectorArtistCredit("Main Artist", connector_artist_identifier="a1"),
+            ConnectorArtistCredit("Featured Artist", connector_artist_identifier="a2"),
+        )
+        assert record.duration_ms == 200_000
+        assert record.isrc == "USUM72309818"
+        assert (record.album_identifier, record.album) == ("al1", "Blue Lines")
+        # The key and the case that every service's album record has.
+        assert record.album_metadata == {
+            "album_type": "album",
+            "release_date": "1991-04-08",
+        }
 
-        assert track.title == "Test Song"
-        assert track.album == "Blue Lines"
-        assert [a.credited_name for a in track.artists] == ["Test Artist"]
-        assert track.duration_ms == 200_000
-        assert track.isrc == "USUM72309818"
-        assert track.user_id == "u1"
-        assert track.connector_track_identifiers["tidal"] == "12345"
+    def test_ids_that_do_not_line_up_name_no_artist(self):
+        record = tidal_connector_track(_detail(artist_ids=("a1",)))
 
-    def test_multiple_artists_preserve_order(self):
-        detail = _detail(artist_names=("Main Artist", "Featured Artist"))
-        track = create_track_from_tidal_detail("12345", detail, user_id="u1")
-        assert [a.credited_name for a in track.artists] == [
-            "Main Artist",
-            "Featured Artist",
-        ]
+        assert record.artists == (
+            ConnectorArtistCredit("Main Artist"),
+            ConnectorArtistCredit("Featured Artist"),
+        )
 
-    def test_isrc_is_normalized(self):
-        detail = _detail(isrc="us-um7-23-09818")
-        track = create_track_from_tidal_detail("12345", detail, user_id="u1")
-        assert track.isrc == "USUM72309818"
+    def test_what_tidal_does_not_state_is_unknown(self):
+        record = tidal_connector_track(
+            _detail(isrc="not-an-isrc", duration_seconds=None)
+        )
 
-    def test_invalid_isrc_becomes_none(self):
-        detail = _detail(isrc="not-an-isrc")
-        track = create_track_from_tidal_detail("12345", detail, user_id="u1")
-        assert track.isrc is None
-
-    def test_missing_optionals_handled(self):
-        detail = _detail(isrc=None, duration_seconds=None)
-        track = create_track_from_tidal_detail("12345", detail, user_id="u1")
-        assert track.isrc is None
-        assert track.duration_ms is None
-        assert track.album is None
-
-    def test_missing_title_raises(self):
-        detail = _detail(title="")
-        with pytest.raises(ValueError, match="title"):
-            create_track_from_tidal_detail("12345", detail, user_id="u1")
-
-    def test_missing_artists_raises(self):
-        detail = _detail(artist_names=())
-        with pytest.raises(ValueError, match="artist"):
-            create_track_from_tidal_detail("12345", detail, user_id="u1")
-
-    def test_track_keyed_on_given_id_not_resource_id(self):
-        """The caller passes the *current* id (the successor on substitution)."""
-        detail = _detail(track_id="old101")
-        track = create_track_from_tidal_detail("new202", detail, user_id="u1")
-        assert track.connector_track_identifiers["tidal"] == "new202"
+        assert record.isrc is None
+        assert record.duration_ms is None
+        assert record.album is None
+        assert record.album_metadata == {}

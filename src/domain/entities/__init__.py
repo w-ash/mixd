@@ -7,6 +7,7 @@ from .album import (
     AlbumType,
     ConnectorAlbum,
     ConnectorAlbumPlacement,
+    album_placement,
     is_album_type,
 )
 from .artist import (
@@ -105,6 +106,7 @@ from .track import (
     TrackList,
     TrackListMetadata,
     TrackMetric,
+    canonical_from_connector_track,
     credits_display,
 )
 
@@ -187,6 +189,8 @@ __all__ = [
     "TrackTag",
     "WorkflowDef",
     "WorkflowTaskDef",
+    "album_placement",
+    "canonical_from_connector_track",
     "create_lastfm_play_record",
     "credits_display",
     "derive_status_state",

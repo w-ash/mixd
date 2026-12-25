@@ -19,6 +19,7 @@ optional_config  # Pydantic field on NodeTypeInfoSchema
 connector_links  # @computed_field on PlaylistDetailSchema
 connector_names  # @computed_field on TrackDetailSchema
 last_synced_at  # Pydantic ConnectorMetadataSchema field
+explicit  # Pydantic field on SpotifyTrack — stored through model_dump and read from there as a metric
 issue_count  # Pydantic field on OperationRunSummarySchema (audit-log list)
 retryable  # Pydantic field on OperationRun schemas — read by the frontend retry UI
 theme_mode  # UserSettingsResponse / UserSettingsPatch Pydantic fields

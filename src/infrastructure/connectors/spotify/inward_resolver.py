@@ -35,8 +35,7 @@ and ``substituted`` event.
 Persistence runs through the shared planned-write pipeline
 (``WritePlanningResolver``); the held-id arm — a canonical already mapped to
 the id the provider calls current — lives in the planner, and this module
-owns the fallback arm, payload extraction, and the ``id_mismatch`` detection
-label.
+owns the fallback arm and the ``id_mismatch`` detection label.
 """
 
 from collections import Counter
@@ -50,19 +49,10 @@ from attrs import define, evolve
 from src.config import get_logger, settings
 from src.config.constants import SpotifyConstants
 from src.config.telemetry import phase
-from src.domain.entities import (
-    ArtistCredit,
-    ConnectorAlbumPlacement,
-    ConnectorArtistCredit,
-    Track,
-)
+from src.domain.entities import ArtistCredit, ConnectorTrack, Track
 from src.domain.matching.canonical_resolution import ResolutionEvidence
 from src.domain.matching.content_digest import DigestSide
 from src.domain.matching.evaluation_service import MatchEvaluationService
-from src.domain.matching.recording_identity import (
-    RecordingDescription,
-    describe_recording,
-)
 from src.domain.repositories.resolution import ResolutionDecision
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
@@ -78,16 +68,11 @@ from src.infrastructure.connectors._shared.successor_resolution import (
 )
 from src.infrastructure.connectors.spotify import SpotifyConnector
 from src.infrastructure.connectors.spotify.conversions import (
-    spotify_album_placement,
-    spotify_artist_credits,
+    convert_spotify_track_to_connector,
 )
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 
-from .utilities import (
-    create_track_from_spotify_data,
-    normalized_spotify_isrc,
-    search_and_evaluate_attempt,
-)
+from .utilities import search_and_evaluate_attempt
 
 logger = get_logger(__name__)
 
@@ -135,7 +120,7 @@ class Provenance(StrEnum):
     WRITE_FAILED = "write_failed"
 
 
-def _is_redirect(write: PlannedWrite[SpotifyTrack]) -> bool:
+def _is_redirect(write: PlannedWrite) -> bool:
     """A relink Spotify itself asserted — never a search stand-in.
 
     The fallback path also returns a track whose id differs from the one
@@ -169,26 +154,28 @@ def _shortest_plausible_ms(completed_play_ms_estimate: int | None) -> int | None
     return max(completed_play_ms_estimate - VERSION_MISMATCH_TOLERANCE_MS, 0)
 
 
-def _describe_payload(spotify_track: SpotifyTrack) -> RecordingDescription:
-    """A Spotify payload as the same-recording question sees it."""
-    return describe_recording(
-        spotify_track.name,
-        [a.name for a in spotify_track.artists],
-        spotify_track.duration_ms,
-    )
+def _record_for(requested_id: str, track: SpotifyTrack) -> ConnectorTrack:
+    """The record that answers for ``requested_id``, under the id Spotify gives it.
+
+    A payload without an id stands under the requested one.
+    """
+    record = convert_spotify_track_to_connector(track)
+    if record.connector_track_identifier:
+        return record
+    return evolve(record, connector_track_identifier=requested_id)
 
 
 @define(frozen=True, slots=True)
 class _FallbackSearchResult:
     """Intermediate result from API search before DB persistence."""
 
-    candidate: SpotifyTrack
+    candidate: ConnectorTrack
     evidence: ResolutionEvidence
     similarity: float
     hint: FallbackHint
 
 
-class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
+class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
     """Resolves Spotify track IDs → canonical tracks.
 
     Uses Spotify's batch API (get_tracks_by_ids, up to 50 at once)
@@ -296,40 +283,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
         )
 
     @override
-    def _canonical_payload(
-        self, write: PlannedWrite[SpotifyTrack], *, user_id: str
-    ) -> Track:
-        """The canonical this write creates, built from the Spotify payload.
-
-        Keyed on the *current* id: that is the identifier the payload
-        describes, even when the id asked about was a stale one. ``user_id``
-        is threaded through to the Track itself: every row this payload
-        becomes is user-scoped, and a payload built without the tenant lands
-        under ``"default"``.
-        """
-        return create_track_from_spotify_data(
-            write.current_id, write.payload, user_id=user_id
-        )
-
-    @override
-    def _mapping_metadata(self, write: PlannedWrite[SpotifyTrack]) -> dict[str, object]:
-        return write.payload.model_dump()
-
-    @override
-    def _connector_credits(
-        self, write: PlannedWrite[SpotifyTrack]
-    ) -> tuple[ConnectorArtistCredit, ...]:
-        # The same named artists ``create_track_from_spotify_data`` credits.
-        return spotify_artist_credits(a for a in write.payload.artists if a.name)
-
-    @override
-    def _album_placement(
-        self, write: PlannedWrite[SpotifyTrack]
-    ) -> ConnectorAlbumPlacement:
-        return spotify_album_placement(write.payload)
-
-    @override
-    def _primary_mapping_id(self, write: PlannedWrite[SpotifyTrack]) -> str:
+    def _primary_mapping_id(self, write: PlannedWrite) -> str:
         """The found id leads a rescue, whether it created or reused.
 
         A search stand-in answers under the id the search returned, never
@@ -340,7 +294,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
         return super()._primary_mapping_id(write)
 
     @override
-    def _owes_stale_mapping(self, write: PlannedWrite[SpotifyTrack]) -> bool:
+    def _owes_stale_mapping(self, write: PlannedWrite) -> bool:
         """A rescue always caches the dead id, reuse included.
 
         The cache mapping is what stops the next import re-searching for an
@@ -352,7 +306,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
 
     @override
     def _successor_assertion(
-        self, write: PlannedWrite[SpotifyTrack], track: Track
+        self, write: PlannedWrite, track: Track
     ) -> SuccessorAssertion | None:
         """A relink's ``substituted`` event — never a supersession.
 
@@ -382,9 +336,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
         )
 
     @override
-    def _on_writes_persisted(
-        self, writes: Sequence[PlannedWrite[SpotifyTrack]]
-    ) -> None:
+    def _on_writes_persisted(self, writes: Sequence[PlannedWrite]) -> None:
         """Record which ids were relinked or ISRC-deferred, after the write landed.
 
         Called once per savepoint that released: over the whole chunk on the
@@ -445,23 +397,20 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
                 requested=len(missing_ids),
             )
 
-        answers: list[ProviderAnswer[SpotifyTrack]] = []
+        answers: list[ProviderAnswer] = []
         for spotify_id in answered_ids:
             spotify_track = spotify_metadata.get(spotify_id)
             if spotify_track is None:
                 continue
-            current_id = spotify_track.id or spotify_id
+            record = _record_for(spotify_id, spotify_track)
             answers.append(
                 ProviderAnswer(
                     requested_id=spotify_id,
-                    current_id=current_id,
-                    payload=spotify_track,
-                    description=_describe_payload(spotify_track),
-                    isrc=normalized_spotify_isrc(spotify_track),
+                    record=record,
                     # A relink keeps the redirect shape — its dual mapping and
                     # ``substituted`` event are the provider's own assertion
                     # of identity, and a name reuse would record neither.
-                    names_decide=current_id == spotify_id,
+                    names_decide=record.connector_track_identifier == spotify_id,
                 )
             )
         writes = await self._plan_writes(answers, uow, user_id=user_id)
@@ -694,13 +643,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
         # primacy over a mapping the provider itself vouched for, so only a
         # rescue that mints the canonical leads it.
         answers = [
-            ProviderAnswer(
-                requested_id=dead_id,
-                current_id=search_result.candidate.id or dead_id,
-                payload=search_result.candidate,
-                description=_describe_payload(search_result.candidate),
-                isrc=normalized_spotify_isrc(search_result.candidate),
-            )
+            ProviderAnswer(requested_id=dead_id, record=search_result.candidate)
             for dead_id, search_result in search_results.items()
         ]
         writes = [
@@ -724,7 +667,8 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
             search_result = search_results[dead_id]
             logger.info(
                 f"Fallback resolved: {search_result.hint.artist_name} - {search_result.hint.track_name} "
-                f"→ {search_result.candidate.name} (id: {search_result.candidate.id or dead_id}, "
+                f"→ {search_result.candidate.title} "
+                f"(id: {search_result.candidate.connector_track_identifier}, "
                 f"similarity: {search_result.similarity:.2f}, "
                 f"confidence: {search_result.evidence.confidence})"
             )
@@ -802,7 +746,7 @@ class SpotifyInwardResolver(WritePlanningResolver[SpotifyTrack, FallbackHint]):
 
             match_result = attempt.match.match_result
             return _FallbackSearchResult(
-                candidate=attempt.match.candidate,
+                candidate=_record_for(dead_id, attempt.match.candidate),
                 # The search evaluation's own price, carried as the mapping's
                 # evidence — the planner never saw this id, so nothing else
                 # priced it.

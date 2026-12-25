@@ -23,20 +23,6 @@ from src.infrastructure.connectors.spotify.models import (
 from tests.fixtures.factories import make_spotify_track, make_track
 
 
-def _make_spotify_track_model(
-    track_id: str = "sp_123",
-    name: str = "Test Song",
-    artist_name: str = "Test Artist",
-    duration_ms: int = 240_000,
-    isrc: str | None = None,
-) -> MagicMock:
-    """Create a mock SpotifyTrack Pydantic model."""
-    mock = MagicMock()
-    mock.id = track_id
-    mock.name = name
-    return mock
-
-
 def _make_provider() -> tuple[SpotifyProvider, AsyncMock]:
     """Create a SpotifyProvider with a mocked connector."""
     connector = AsyncMock()
@@ -51,9 +37,7 @@ class TestSpotifyProviderMatchByISRC:
         """Successful ISRC search should produce a match."""
         provider, connector = _make_provider()
         track = make_track(isrc="USRC11111111")
-        spotify_result = _make_spotify_track_model(
-            track_id="sp_abc", isrc="USRC11111111"
-        )
+        spotify_result = make_spotify_track(spotify_id="sp_abc")
         connector.search_by_isrc.return_value = spotify_result
 
         matches, failures = await provider._match_by_isrc([track])
@@ -99,7 +83,7 @@ class TestSpotifyProviderMatchByISRC:
         provider, connector = _make_provider()
         track = make_track(title="Song", artist="Artist", isrc=None)
         connector.search_track.return_value = [
-            _make_spotify_track_model(track_id="sp_at", name="Song")
+            make_spotify_track(spotify_id="sp_at", name="Song")
         ]
 
         result = await provider.fetch_raw_matches_for_tracks([track])
@@ -118,11 +102,11 @@ class TestSpotifyProviderMatchByArtistTitle:
         track = make_track(title="Karma Police", artist="Radiohead")
 
         # Return two candidates — exact match and a partial match
-        exact = _make_spotify_track_model(
-            track_id="sp_exact", name="Karma Police", artist_name="Radiohead"
+        exact = make_spotify_track(
+            spotify_id="sp_exact", name="Karma Police", artist_name="Radiohead"
         )
-        partial = _make_spotify_track_model(
-            track_id="sp_partial", name="Karma Police - Live", artist_name="Radiohead"
+        partial = make_spotify_track(
+            spotify_id="sp_partial", name="Karma Police - Live", artist_name="Radiohead"
         )
         connector.search_track.return_value = [partial, exact]
 
@@ -158,8 +142,8 @@ class TestSpotifyProviderSearchWidening:
     async def test_zero_filtered_candidates_trigger_one_free_text_retry(self):
         provider, connector = _make_provider()
         track = make_track(title=self.TITLE, artist="Radiohead")
-        widened_hit = _make_spotify_track_model(
-            track_id="sp_acoustic", name="Creep - Acoustic"
+        widened_hit = make_spotify_track(
+            spotify_id="sp_acoustic", name="Creep - Acoustic"
         )
         connector.search_track.side_effect = [[], [widened_hit]]
 
@@ -183,7 +167,7 @@ class TestSpotifyProviderSearchWidening:
         provider, connector = _make_provider()
         track = make_track(title="Creep", artist="Radiohead")
         connector.search_track.return_value = [
-            _make_spotify_track_model(track_id="sp_exact", name="Creep")
+            make_spotify_track(spotify_id="sp_exact", name="Creep")
         ]
 
         _ = await provider._match_by_artist_title([track])
@@ -261,12 +245,8 @@ class TestSpotifyProviderCreateRawMatch:
     def test_returns_none_on_exception(self):
         """Should return None if data extraction fails."""
         provider, _ = _make_provider()
-        # Pass a MagicMock that will raise on attribute access
+        # A model without its fields raises where one is read.
         bad_model = MagicMock(spec=[])
-        bad_model.id = "sp_123"
-        bad_model.name = "Test"
-        # artists attribute raises when iterated
-        bad_model.artists = MagicMock(side_effect=RuntimeError("broken"))
 
         result = provider._create_raw_match(bad_model, "isrc")
 
@@ -283,7 +263,7 @@ class TestSpotifyProviderISRCFallback:
         track = make_track(title="Song", artist="Artist", isrc="USRC11111111")
 
         # ISRC search succeeds
-        spotify_result = _make_spotify_track_model(track_id="sp_isrc")
+        spotify_result = make_spotify_track(spotify_id="sp_isrc")
         connector.search_by_isrc.return_value = spotify_result
 
         result = await provider.fetch_raw_matches_for_tracks([track])
@@ -303,7 +283,7 @@ class TestSpotifyProviderISRCFallback:
         # ISRC: track 1 succeeds, track 2 fails
         async def isrc_side_effect(isrc: str):
             if isrc == "ISRC_OK":
-                return _make_spotify_track_model(track_id="sp_1")
+                return make_spotify_track(spotify_id="sp_1")
             return None
 
         connector.search_by_isrc.side_effect = isrc_side_effect
@@ -311,7 +291,7 @@ class TestSpotifyProviderISRCFallback:
         # Artist/title: tracks 2 and 3 succeed
         async def search_side_effect(query: str, limit: int):
             title = query.split('track:"')[1].rstrip('"')
-            return [_make_spotify_track_model(track_id=f"sp_{title}", name=title)]
+            return [make_spotify_track(spotify_id=f"sp_{title}", name=title)]
 
         connector.search_track.side_effect = search_side_effect
 

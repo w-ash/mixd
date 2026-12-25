@@ -18,7 +18,7 @@ from collections.abc import Sequence
 
 from attrs import define
 
-from src.domain.entities.track import Track
+from src.domain.entities.track import ConnectorTrack, Track
 from src.domain.matching.isrc_validation import (
     assess_isrc_match_reliability,
     compute_duration_diff_ms,
@@ -52,6 +52,13 @@ def describe_recording(
         title=title,
         artist=artist_names[0] if artist_names else "",
         duration_ms=duration_ms,
+    )
+
+
+def describe_connector_track(track: ConnectorTrack) -> RecordingDescription:
+    """A service's own record, as the same-recording question sees it."""
+    return describe_recording(
+        track.title, [a.credited_name for a in track.artists], track.duration_ms
     )
 
 

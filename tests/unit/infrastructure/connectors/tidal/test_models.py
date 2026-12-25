@@ -21,7 +21,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from src.infrastructure.connectors.tidal.conversions import tidal_album_placement
 from src.infrastructure.connectors.tidal.models import (
     TidalCollectionItem,
     TidalTrack,
@@ -209,8 +208,7 @@ class TestTrackDetailExtraction:
 
         assert detail is not None
         assert detail.album_title == "4:44"
-        # The key and the case that every service's album record has.
-        assert tidal_album_placement(detail).raw_metadata == {"album_type": "album"}
+        assert detail.album_type == "ALBUM"
 
     def test_empty_document_reads_as_none(self):
         assert (

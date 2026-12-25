@@ -13,7 +13,7 @@ from typing import override
 from uuid import UUID
 
 from src.config import get_logger
-from src.domain.entities import Track
+from src.domain.entities import Track, album_placement
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.types import (
     MatchFailure,
@@ -30,7 +30,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple.conversions import apple_album_placement
+from src.infrastructure.connectors.apple.conversions import apple_connector_track
 from src.infrastructure.connectors.apple.models import AppleMusicSong
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
@@ -138,5 +138,5 @@ class AppleMusicMatchingProvider(BaseMatchingProvider):
             connector_id=song.id,
             match_method="isrc",
             service_data=service_data,
-            album=apple_album_placement(song),
+            album=album_placement(apple_connector_track(song)),
         )

@@ -53,9 +53,8 @@ from pydantic import ValidationError
 from src.config import get_logger, settings
 from src.domain.entities import (
     ArtistCredit,
-    ConnectorAlbumPlacement,
-    ConnectorArtistCredit,
     Track,
+    album_placement,
 )
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.album_resolution import AlbumSource
@@ -65,6 +64,7 @@ from src.domain.matching.protocols import (
     CrossDiscoveryProvider,
     DiscoveryOutcome,
     DiscoveryRequest,
+    FoundRecord,
     NewMapping,
     Nothing,
     ReuseExisting,
@@ -129,25 +129,6 @@ class _PlannedLastfmMapping:
 
 
 @define(frozen=True, slots=True)
-class _PlannedSpotifyMapping:
-    """The cross-discovered Spotify mapping an identifier owes, if any.
-
-    One shape for both discovery outcomes: ``NewMapping`` (a match for the
-    brand-new canonical) and ``ReuseExisting`` with a ``spotify_id`` (the
-    ISRC-collision path found a Spotify id that belongs on the owner).
-    """
-
-    spotify_id: str
-    match_method: MatchMethod
-    confidence: int
-    metadata: dict[str, object]
-    confidence_evidence: dict[str, object] | None
-    # The Spotify record's credits, artist ids on board.
-    credits: tuple[ConnectorArtistCredit, ...]
-    album: ConnectorAlbumPlacement | None
-
-
-@define(frozen=True, slots=True)
 class _LastfmResolvedWrite:
     """One identifier's persist, decided before anything is written.
 
@@ -161,7 +142,8 @@ class _LastfmResolvedWrite:
     probe: Track
     reuse_track: Track | None
     lastfm_mappings: tuple[_PlannedLastfmMapping, ...]
-    spotify_mapping: _PlannedSpotifyMapping | None
+    # The other service's record that this identifier's mapping also owes.
+    found: FoundRecord | None
 
     @property
     def creates_canonical(self) -> bool:
@@ -404,39 +386,22 @@ class LastfmInwardResolver(InwardTrackResolver):
         """
         probe = enriched.probe
         reuse_track: Track | None = None
-        spotify_mapping: _PlannedSpotifyMapping | None = None
+        found: FoundRecord | None = None
 
         if isinstance(outcome, ReuseExisting):
             reuse_track = outcome.track
-            if outcome.spotify_id:
-                spotify_mapping = _PlannedSpotifyMapping(
-                    spotify_id=outcome.spotify_id,
-                    match_method=outcome.match_method,
-                    confidence=outcome.confidence,
-                    metadata=outcome.metadata,
-                    confidence_evidence=outcome.confidence_evidence,
-                    credits=outcome.credits,
-                    album=outcome.album,
-                )
+            found = outcome.found
             logger.info(
                 f"Cross-discovery reused canonical {outcome.track.id} for "
                 f"lastfm:{enriched.raw_artist} - {enriched.raw_title}"
             )
         elif isinstance(outcome, NewMapping):
+            found = outcome.found
             probe = evolve(
                 probe,
-                album=probe.album or (outcome.album.title if outcome.album else None),
-                duration_ms=probe.duration_ms or outcome.duration_ms,
-                isrc=probe.isrc or outcome.isrc,
-            )
-            spotify_mapping = _PlannedSpotifyMapping(
-                spotify_id=outcome.spotify_id,
-                match_method=outcome.match_method,
-                confidence=outcome.confidence,
-                metadata=outcome.metadata,
-                confidence_evidence=outcome.confidence_evidence,
-                credits=outcome.credits,
-                album=outcome.album,
+                album=probe.album or found.record.album,
+                duration_ms=probe.duration_ms or found.record.duration_ms,
+                isrc=probe.isrc or found.record.isrc,
             )
 
         # Price against what the mappings will actually attach to: the
@@ -473,7 +438,7 @@ class LastfmInwardResolver(InwardTrackResolver):
             probe=probe,
             reuse_track=reuse_track,
             lastfm_mappings=tuple(mappings),
-            spotify_mapping=spotify_mapping,
+            found=found,
         )
 
     def _plan_lastfm_mapping(
@@ -554,26 +519,33 @@ class LastfmInwardResolver(InwardTrackResolver):
         Last.fm's artist identifier is the name string: the mapping write
         cached its connector rows, and nothing is minted from them (a name
         is capped evidence, never identity). Its album name can put a track on
-        an album that the user has. A cross-discovered Spotify mapping carries
-        real ids and mints like any Spotify payload.
+        an album that the user has. A cross-discovered record carries real ids
+        and mints like any payload of its service.
         """
-        payloads: dict[str, list[AlbumSource]] = {"spotify": [], "lastfm": []}
+        payloads: dict[str, list[AlbumSource]] = {}
         for write in writes:
-            if (spotify := write.spotify_mapping) is not None:
-                payloads["spotify"].append(
-                    AlbumSource(write.identifier, spotify.album, spotify.credits)
+            if write.found is not None:
+                record = write.found.record
+                payloads.setdefault(record.connector_name, []).append(
+                    AlbumSource(
+                        write.identifier, album_placement(record), record.artists
+                    )
                 )
-            else:
-                payloads["lastfm"].append(AlbumSource(write.identifier, None, ()))
+        # Last, because an album name can match an album that the others bring.
+        if named := [
+            AlbumSource(write.identifier, None, ())
+            for write in writes
+            if write.found is None
+        ]:
+            payloads[self.connector_name] = named
         for connector, sources in payloads.items():
-            if sources:
-                _ = await uow.mint_canonicals(
-                    connector,
-                    sources,
-                    canonicals,
-                    user_id=user_id,
-                    config=self._match_evaluation_service.config,
-                )
+            _ = await uow.mint_canonicals(
+                connector,
+                sources,
+                canonicals,
+                user_id=user_id,
+                config=self._match_evaluation_service.config,
+            )
 
     @staticmethod
     def _mapping_batch(
@@ -601,19 +573,19 @@ class LastfmInwardResolver(InwardTrackResolver):
                 )
                 for planned in write.lastfm_mappings
             )
-            if write.spotify_mapping is not None:
-                spotify = write.spotify_mapping
+            if write.found is not None:
+                record = write.found.record
                 specs.append(
                     ConnectorMappingSpec(
                         track=track,
-                        connector="spotify",
-                        connector_id=spotify.spotify_id,
-                        match_method=spotify.match_method,
-                        confidence=spotify.confidence,
-                        metadata=spotify.metadata,
-                        confidence_evidence=spotify.confidence_evidence,
-                        credits=spotify.credits,
-                        album=spotify.album,
+                        connector=record.connector_name,
+                        connector_id=record.connector_track_identifier,
+                        match_method=write.found.match_method,
+                        confidence=write.found.confidence,
+                        metadata=dict(record.raw_metadata),
+                        confidence_evidence=write.found.confidence_evidence,
+                        credits=record.artists,
+                        album=album_placement(record),
                         primary=True,
                     )
                 )

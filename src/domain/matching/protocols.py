@@ -7,13 +7,9 @@ external implementations, following the dependency inversion principle.
 from collections.abc import Sequence
 from typing import Protocol
 
-from attrs import define, field
+from attrs import define
 
-from src.domain.entities import (
-    ConnectorAlbumPlacement,
-    ConnectorArtistCredit,
-    Track,
-)
+from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -60,50 +56,45 @@ class MatchProvider(Protocol):
 
 
 @define(frozen=True, slots=True)
+class FoundRecord:
+    """The other service's record that discovery found, and how sure it is.
+
+    ``record`` names its service and its id there.
+    """
+
+    record: ConnectorTrack
+    confidence: int
+    match_method: MatchMethod
+    confidence_evidence: dict[str, object] | None = None
+
+
+@define(frozen=True, slots=True)
 class ReuseExisting:
     """Discovery resolved to an existing canonical — reuse it, create nothing new.
 
     The caller maps its own connector identifier(s) onto ``track`` instead of
-    building a fresh canonical. When ``spotify_id`` is set, the caller also
-    creates that Spotify mapping on the reused canonical — the ISRC-collision
-    path found a Spotify id that belongs on the existing owner. When it is
-    ``None`` the reused canonical already carries the Spotify mapping (the
-    ListenBrainz path found the canonical *by* that Spotify id, so no new
-    mapping is needed).
+    building a fresh canonical. When ``found`` is set, the caller also maps that
+    record onto the reused canonical — the ISRC-collision path found an id that
+    belongs on the existing owner. When it is ``None`` the reused canonical
+    already carries the mapping (the ListenBrainz path found the canonical *by*
+    that id, so no new mapping is needed).
     """
 
     track: Track
-    spotify_id: str | None = None
-    confidence: int = 0
-    match_method: MatchMethod = "canonical_reuse"
-    metadata: dict[str, object] = field(factory=dict)
-    confidence_evidence: dict[str, object] | None = None
-    # The Spotify record's own credits, ids on board, for the mapping's
-    # connector-track row.
-    credits: tuple[ConnectorArtistCredit, ...] = ()
-    # The album edition and position that record states, for the same row.
-    album: ConnectorAlbumPlacement | None = None
+    found: FoundRecord | None = None
 
 
 @define(frozen=True, slots=True)
 class NewMapping:
-    """Discovery found a Spotify match for a brand-new canonical.
+    """Discovery found a match for a brand-new canonical.
 
-    The caller builds its canonical once, then creates the Spotify mapping and
-    backfills the canonical from ``album`` / ``duration_ms`` / ``isrc``. ``isrc``
-    is ``None`` when the match was a *suspect* ISRC collision — the contested
-    code was stripped and a review queued, so the new canonical never claims it.
+    The caller builds its canonical once, fills its blanks from the record, and
+    maps the record onto it. The record has no ISRC when the match was a
+    *suspect* ISRC collision — the contested code was stripped and a review
+    queued, so the new canonical never claims it.
     """
 
-    spotify_id: str
-    confidence: int
-    match_method: MatchMethod
-    metadata: dict[str, object] = field(factory=dict)
-    confidence_evidence: dict[str, object] | None = None
-    credits: tuple[ConnectorArtistCredit, ...] = ()
-    album: ConnectorAlbumPlacement | None = None
-    duration_ms: int | None = None
-    isrc: str | None = None
+    found: FoundRecord
 
 
 @define(frozen=True, slots=True)

@@ -29,21 +29,15 @@ the plays ledger) until a later import or the re-resolution drain retries it.
 Planning and persistence run through the shared planned-write pipeline
 (``WritePlanningResolver``): the domain planner decides each answered id
 under its ISRC-only contract (names never decide), and this module owns
-payload extraction and the ``playparams_catalog_id`` detection label only.
+the ``playparams_catalog_id`` detection label only.
 """
 
 from typing import override
 
 from src.config import get_logger
 from src.config.telemetry import phase
-from src.domain.entities import (
-    ConnectorAlbumPlacement,
-    ConnectorArtistCredit,
-    Track,
-)
-from src.domain.matching.content_digest import DigestSide
+from src.domain.entities import ConnectorTrack, Track
 from src.domain.matching.evaluation_service import MatchEvaluationService
-from src.domain.matching.recording_identity import describe_recording
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     PlannedWrite,
@@ -55,32 +49,13 @@ from src.infrastructure.connectors._shared.successor_resolution import (
     SuccessorAssertion,
 )
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple.conversions import (
-    apple_album_placement,
-    create_track_from_apple_song,
-    normalized_apple_isrc,
-)
-from src.infrastructure.connectors.apple.models import AppleMusicSong
+from src.infrastructure.connectors.apple.conversions import apple_connector_track
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 logger = get_logger(__name__)
 
 
-def _current_id(song: AppleMusicSong) -> str:
-    """The id Apple considers current for this song.
-
-    ``playParams.catalogId`` outranks the resource id when present and
-    different — on library-flavored resources it carries the catalog
-    identity, and on relinked catalog songs it names the successor.
-    """
-    play_params = song.attributes.play_params
-    catalog_id = play_params.catalog_id if play_params else None
-    if catalog_id and catalog_id != song.id:
-        return catalog_id
-    return song.id
-
-
-class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
+class AppleMusicInwardResolver(WritePlanningResolver):
     """Resolves Apple Music catalog ids → canonical tracks (ISRC-only)."""
 
     _client: AppleMusicAPIClient
@@ -142,22 +117,16 @@ class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
                 f"(chunk request failed) — no backoff, retried next import"
             )
 
-        songs_by_id: dict[str, AppleMusicSong] = {}
+        records: dict[str, ConnectorTrack] = {}
         for song in lookup.songs:
-            songs_by_id.setdefault(song.id, song)
+            records.setdefault(song.id, apple_connector_track(song))
 
-        answered = [aid for aid in missing_ids if aid in songs_by_id]
-        with_isrc = {
-            aid: isrc
-            for aid in answered
-            if (isrc := normalized_apple_isrc(songs_by_id[aid])) is not None
-        }
-
-        writes = await self._plan_writes(
-            [self._answer(aid, songs_by_id[aid], with_isrc[aid]) for aid in with_isrc],
-            uow,
-            user_id=user_id,
-        )
+        answers = [
+            ProviderAnswer(requested_id=aid, record=record, names_decide=False)
+            for aid in missing_ids
+            if (record := records.get(aid)) is not None and record.isrc
+        ]
+        writes = await self._plan_writes(answers, uow, user_id=user_id)
         result, failed_ids = await self._persist_planned_writes(
             writes, uow, user_id=user_id
         )
@@ -173,19 +142,15 @@ class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
         # response. Unanswered ids (failed chunks) are excluded — they were
         # never asked-and-denied. The entries are what the v0.13.0
         # re-resolution drain reads.
-        no_isrc_ids = [aid for aid in answered if aid not in with_isrc]
-        absent_ids = [
+        planned = {answer.requested_id for answer in answers}
+        unresolvable = [
             aid
             for aid in missing_ids
-            if aid not in songs_by_id and aid not in unanswered_ids
+            if aid not in planned and aid not in unanswered_ids
         ]
-        unresolvable = no_isrc_ids + absent_ids
         if unresolvable:
             _ = await uow.get_resolution_recorder().remember_no_match(
-                [
-                    self._no_match_side(aid, songs_by_id.get(aid))
-                    for aid in unresolvable
-                ],
+                [self._no_match_side(aid, records.get(aid)) for aid in unresolvable],
                 user_id=user_id,
                 connector_name=self.connector_name,
             )
@@ -197,80 +162,9 @@ class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
 
         return result
 
-    def _no_match_side(self, apple_id: str, song: AppleMusicSong | None) -> DigestSide:
-        """What is known about an unresolvable id — song metadata if answered."""
-        if song is None:
-            return DigestSide(identifier=apple_id)
-        return DigestSide(
-            identifier=apple_id,
-            title=song.attributes.name,
-            artists=(song.attributes.artist_name,)
-            if song.attributes.artist_name
-            else (),
-            duration_ms=song.attributes.duration_in_millis or None,
-        )
-
-    @staticmethod
-    def _answer(
-        apple_id: str, song: AppleMusicSong, isrc: str
-    ) -> ProviderAnswer[AppleMusicSong]:
-        """One answered, ISRC-carrying id as the planner sees it.
-
-        ISRC-or-nothing: names never decide an Apple id, so the planner's
-        arms are the strong id's — reuse the owner, defer a suspect
-        collision, or create.
-        """
-        return ProviderAnswer(
-            requested_id=apple_id,
-            current_id=_current_id(song),
-            payload=song,
-            description=describe_recording(
-                song.attributes.name,
-                [song.attributes.artist_name],
-                song.attributes.duration_in_millis or None,
-            ),
-            isrc=isrc,
-            names_decide=False,
-        )
-
-    @override
-    def _canonical_payload(
-        self, write: PlannedWrite[AppleMusicSong], *, user_id: str
-    ) -> Track:
-        """The canonical this write creates, keyed on the *current* id."""
-        return create_track_from_apple_song(
-            write.current_id, write.payload, user_id=user_id
-        )
-
-    @override
-    def _mapping_metadata(
-        self, write: PlannedWrite[AppleMusicSong]
-    ) -> dict[str, object]:
-        """The song dump."""
-        return write.payload.model_dump()
-
-    @override
-    def _connector_credits(
-        self, write: PlannedWrite[AppleMusicSong]
-    ) -> tuple[ConnectorArtistCredit, ...]:
-        """One credit with no id.
-
-        A catalog song carries one ``artistName`` and no per-artist id
-        (artist resources arrive only via ``include=artists``, which the
-        lookup does not request).
-        """
-        name = write.payload.attributes.artist_name
-        return (ConnectorArtistCredit(credited_name=name),) if name else ()
-
-    @override
-    def _album_placement(
-        self, write: PlannedWrite[AppleMusicSong]
-    ) -> ConnectorAlbumPlacement:
-        return apple_album_placement(write.payload)
-
     @override
     def _successor_assertion(
-        self, write: PlannedWrite[AppleMusicSong], track: Track
+        self, write: PlannedWrite, track: Track
     ) -> SuccessorAssertion | None:
         """Apple's successor assertion — creations only.
 

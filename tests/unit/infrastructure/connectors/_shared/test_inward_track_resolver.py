@@ -10,10 +10,11 @@ accounting.
 
 from unittest.mock import AsyncMock, MagicMock
 
+from attrs import evolve
 import pytest
 
 from src.config import create_matching_config
-from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
+from src.domain.entities import ConnectorArtistCredit, ConnectorTrack, Track
 from src.domain.matching.canonical_resolution import (
     Create,
     DeferToReview,
@@ -608,8 +609,8 @@ class TestCanonicalReuseHook:
         assert metrics.total == 3
 
 
-class PipelineResolver(WritePlanningResolver[str]):
-    """Minimal planned-write pipeline implementor; payload is a bare string.
+class PipelineResolver(WritePlanningResolver):
+    """Minimal planned-write pipeline implementor.
 
     ``answers`` go through the real ``_plan_writes`` when set; ``writes``
     bypass planning and exercise the persist path alone.
@@ -617,8 +618,8 @@ class PipelineResolver(WritePlanningResolver[str]):
 
     def __init__(
         self,
-        writes: list[PlannedWrite[str]] | None = None,
-        answers: list[ProviderAnswer[str]] | None = None,
+        writes: list[PlannedWrite] | None = None,
+        answers: list[ProviderAnswer] | None = None,
     ):
         super().__init__()
         self.writes = writes or []
@@ -650,30 +651,8 @@ class PipelineResolver(WritePlanningResolver[str]):
         )
         return result
 
-    def _canonical_payload(self, write: PlannedWrite[str], *, user_id: str) -> Track:
-        # Every payload claims an ISRC; the base withholds a deferred one.
-        return make_track(1, title=write.payload, isrc="USUM72309818")
-
-    def _mapping_metadata(self, write: PlannedWrite[str]) -> dict[str, object]:
-        return {"payload": write.payload}
-
-    def _connector_credits(
-        self, write: PlannedWrite[str]
-    ) -> tuple[ConnectorArtistCredit, ...]:
-        return (ConnectorArtistCredit(credited_name=write.payload),)
-
-    def _album_placement(self, write: PlannedWrite[str]) -> ConnectorAlbumPlacement:
-        return ConnectorAlbumPlacement(
-            album_identifier=f"album-of:{write.payload}",
-            title=None,
-            artists=(),
-            raw_metadata={},
-            disc_number=None,
-            track_number=None,
-        )
-
     def _successor_assertion(
-        self, write: PlannedWrite[str], track: Track
+        self, write: PlannedWrite, track: Track
     ) -> SuccessorAssertion | None:
         if not (write.creates_canonical and write.requested_id_is_stale):
             return None
@@ -717,13 +696,31 @@ _CREATION = TrackResolutionRules(create_matching_config()).creation(
 )
 
 
-def _create_write(
-    requested_id: str, current_id: str | None = None
-) -> PlannedWrite[str]:
+def _record(
+    requested_id: str,
+    current_id: str | None = None,
+    *,
+    title: str | None = None,
+    artist: str = "A",
+    duration_ms: int | None = 200_000,
+    isrc: str | None = "USUM72309818",
+) -> ConnectorTrack:
+    """The provider's record; its title and album say which id was asked about."""
+    return ConnectorTrack(
+        connector_name="fake",
+        connector_track_identifier=current_id or requested_id,
+        title=title or f"song:{requested_id}",
+        artists=(ConnectorArtistCredit(credited_name=artist),),
+        album_identifier=f"album-of:{requested_id}",
+        duration_ms=duration_ms,
+        isrc=isrc,
+    )
+
+
+def _create_write(requested_id: str, current_id: str | None = None) -> PlannedWrite:
     return PlannedWrite(
         requested_id=requested_id,
-        current_id=current_id or requested_id,
-        payload=f"payload:{requested_id}",
+        record=_record(requested_id, current_id),
         match_method="direct_import",
         outcome=Create(strong_id=None, evidence=_CREATION),
     )
@@ -734,17 +731,19 @@ def _answer(
     *,
     current_id: str | None = None,
     title: str = "T",
-    artist: str = "A",
     duration_ms: int | None = 200_000,
     isrc: str | None = None,
     names_decide: bool = True,
-) -> ProviderAnswer[str]:
+) -> ProviderAnswer:
     return ProviderAnswer(
         requested_id=requested_id,
-        current_id=current_id or requested_id,
-        payload=f"payload:{requested_id}",
-        description=RecordingDescription(title, artist, duration_ms),
-        isrc=isrc,
+        record=_record(
+            requested_id,
+            current_id,
+            title=title,
+            duration_ms=duration_ms,
+            isrc=isrc,
+        ),
         names_decide=names_decide,
     )
 
@@ -896,7 +895,7 @@ class TestPlannedWritePipeline:
             for call in track_repo.save_tracks.await_args_list
             for track in call.args[0]
         }
-        assert saved == {"payload:old": "USUM72309818", "payload:sus": None}
+        assert saved == {"song:old": "USUM72309818", "T": None}
         # Post-savepoint bookkeeping saw the whole chunk, once.
         assert resolver.persisted_batches == [["old", "sus"]]
 
@@ -927,15 +926,14 @@ class TestPlannedWritePipeline:
         )
         # The payload describes the successor: a dead id names no album.
         albums = {s.connector_id: s.album for s in specs}
-        assert albums.pop("new").album_identifier == "album-of:payload:old1"
+        assert albums.pop("new").album_identifier == "album-of:old1"
         assert albums == {"old1": None, "old2": None}
 
     async def test_reuse_write_maps_requested_id_and_creates_nothing(self):
         held = make_track(7, title="Held Song")
         reuse_write = PlannedWrite(
             requested_id="id-1",
-            current_id="id-1",
-            payload="payload:id-1",
+            record=_record("id-1"),
             match_method="isrc_match",
             outcome=Reuse(evidence=_CREATION, canonical=held),
         )
@@ -958,15 +956,14 @@ class TestPlannedWritePipeline:
 
     @pytest.mark.parametrize(
         ("current_id", "album_identifier"),
-        [("id-1", "album-of:payload:id-1"), ("successor", None)],
+        [("id-1", "album-of:id-1"), ("successor", None)],
     )
-    async def test_a_reuse_states_the_album_only_for_the_id_the_payload_describes(
+    async def test_a_reuse_states_the_album_only_for_the_id_the_record_describes(
         self, current_id: str, album_identifier: str | None
     ):
         write = PlannedWrite(
             requested_id="id-1",
-            current_id=current_id,
-            payload="payload:id-1",
+            record=_record("id-1", current_id),
             match_method="isrc_match",
             outcome=Reuse(evidence=_CREATION, canonical=make_track(7)),
         )
@@ -1208,6 +1205,24 @@ class TestReuseRefusalEvents:
 
 class TestWriteFailedAccounting:
     """Rolled-back writes are reported as ``write_failed``, not dead ids."""
+
+    @pytest.mark.parametrize("lacks", [{"title": ""}, {"artists": ()}])
+    async def test_a_record_without_a_title_or_an_artist_costs_only_its_own_id(
+        self, lacks: dict[str, object]
+    ):
+        nameless = _create_write("nameless")
+        resolver = PipelineResolver([
+            evolve(nameless, record=evolve(nameless.record, **lacks)),
+            _create_write("id-1"),
+        ])
+        uow, _, _, _, _ = _pipeline_uow()
+
+        result, metrics = await resolver.resolve_to_canonical_tracks(
+            ["nameless", "id-1"], uow, user_id="test-user"
+        )
+
+        assert set(result) == {"id-1"}
+        assert metrics.write_failed == 1
 
     async def test_persist_failure_fills_write_failed_from_the_base(self):
         resolver = PipelineResolver([_create_write("id-1")])

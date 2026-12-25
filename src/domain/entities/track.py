@@ -297,6 +297,42 @@ class ConnectorTrack:
         return credits_display(self.artists)
 
 
+def canonical_from_connector_track(
+    ct: ConnectorTrack,
+    *,
+    user_id: str,
+    isrc: str | None = None,
+    unknown_artist: str | None = None,
+) -> Track:
+    """The canonical row a connector payload becomes.
+
+    ``isrc`` is the strong id the row claims — the caller decides, since a
+    contested or deliberately withheld ISRC stays on the connector track.
+    ``unknown_artist`` stands in when the payload credits nobody; ``None``
+    leaves the credit list as the payload gave it. The caller attaches the
+    connector id where the row should carry it. Each credit keeps the join
+    phrase and role the service stated; the canonical artist id is the
+    minter's to fill.
+    """
+    artists = [
+        ArtistCredit(
+            credited_name=a.credited_name, join_phrase=a.join_phrase, role=a.role
+        )
+        for a in ct.artists
+    ]
+    if not artists and unknown_artist is not None:
+        artists = [ArtistCredit(credited_name=unknown_artist)]
+    return Track(
+        title=ct.title,
+        artists=artists,
+        album=ct.album,
+        duration_ms=ct.duration_ms,
+        release_date=ct.release_date,
+        isrc=isrc,
+        user_id=user_id,
+    )
+
+
 class TrackListMetadata(TypedDict, total=False):
     """Known metadata keys that flow through TrackList pipelines.
 

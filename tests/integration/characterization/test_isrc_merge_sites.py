@@ -26,13 +26,18 @@ from src.infrastructure.connectors.lastfm.inward_resolver import LastfmInwardRes
 from src.infrastructure.connectors.spotify.cross_discovery import (
     SpotifyCrossDiscoveryProvider,
 )
+from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
+    SpotifyArtist,
+    SpotifyExternalIds,
+)
 from src.infrastructure.persistence.database.models import (
     DBConnectorTrack,
     DBTrack,
     DBTrackMapping,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_spotify_track
 
 
 class TestSaveTrackIsrcGuard:
@@ -255,24 +260,16 @@ class TestCrossDiscoveryReusesIsrcOwner:
 
         # Spotify search returns a match carrying A's ISRC, same duration
         # (non-suspect collision).
-        artist_mock = MagicMock()
-        artist_mock.name = "Radiohead"
-        # A string id, as Spotify sends: it rides on the mapping's credits,
-        # which the artist minter reads.
-        artist_mock.id = "sp_radiohead"
-        spotify_match = MagicMock()
-        spotify_match.id = "sp_creep_b"
-        spotify_match.name = "Creep"
-        spotify_match.artists = [artist_mock]
-        spotify_match.duration_ms = 238_000
-        spotify_match.album = MagicMock()
-        spotify_match.album.name = "Pablo Honey"
-        # Real values, as Spotify sends: the mapping write stores all three.
-        spotify_match.album.id = "sp_pablo_honey"
-        spotify_match.disc_number = 1
-        spotify_match.track_number = 2
-        spotify_match.external_ids = MagicMock(isrc="GBAYE9300106")
-        spotify_match.model_dump.return_value = {"id": "sp_creep_b"}
+        spotify_match = make_spotify_track(
+            "sp_creep_b",
+            "Creep",
+            artists=[SpotifyArtist(id="sp_radiohead", name="Radiohead")],
+            album=SpotifyAlbum(id="sp_pablo_honey", name="Pablo Honey"),
+            duration_ms=238_000,
+            disc_number=1,
+            track_number=2,
+            external_ids=SpotifyExternalIds(isrc="GBAYE9300106"),
+        )
         spotify_connector = AsyncMock()
         spotify_connector.connector_name = "spotify"
         spotify_connector.search_track.return_value = [spotify_match]

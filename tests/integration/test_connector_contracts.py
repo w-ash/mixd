@@ -5,24 +5,35 @@ connector is covered without an edit here: what it declares has to work, and it
 has to go by one name.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 import inspect
 from typing import get_args
+from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.connector_protocols import CAPABILITY_BACKING
+from src.application.services.track_resolution import TrackResolutionService
 from src.application.workflows.context import ConnectorRegistryImpl
+from src.domain.entities import Track
 from src.domain.entities.connector import Capability
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
+    WritePlanningResolver,
 )
 from src.infrastructure.connectors._shared.matching_provider import BaseMatchingProvider
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import ConnectorConfig
 from src.infrastructure.persistence.database.user_context import user_context
+from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
-from tests.fixtures import make_mock_uow
+from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures.service_songs import SERVICE_SONGS, Song
+from tests.fixtures.tenants import TEST_USER_ID, acting_as
 
 _CONNECTORS = sorted(discover_connectors())
 
@@ -30,7 +41,7 @@ _CONNECTORS = sorted(discover_connectors())
 @pytest.fixture(autouse=True)
 def _as_user() -> Iterator[None]:
     """A connector reads its user when it is built."""
-    with user_context("test-user"):
+    with user_context(TEST_USER_ID):
         yield
 
 
@@ -146,3 +157,156 @@ class TestOneNamePerConnector:
         assert {"apple", "lastfm", "spotify", "tidal"} == set(resolvers)
         assert all(package == name for package, name in providers.items())
         assert all(package == name for package, name in resolvers.items())
+
+
+# ── A service's songs become library tracks ──────────────────────────────────
+
+_ISRC_ONLY = ["apple", "tidal"]
+
+
+async def _play(
+    session: AsyncSession, service: str, *songs: Song, asked: Sequence[str] = ()
+) -> tuple[dict[str, Track], AsyncMock]:
+    """Resolve plays of ``songs``, and of the ``asked`` ids that nobody knows."""
+    resolver, lookup = SERVICE_SONGS[service].resolver(songs)
+    tracks, _ = await resolver.resolve_to_canonical_tracks(
+        [*(song.id for song in songs), *asked],
+        get_unit_of_work(session),
+        user_id=TEST_USER_ID,
+    )
+    return tracks, lookup
+
+
+async def _save_owner(session: AsyncSession, *, seconds: int) -> Track:
+    """A library track that already holds the song's ISRC."""
+    return (
+        await get_unit_of_work(session)
+        .get_track_repository()
+        .save_track(
+            make_track(
+                title="Creep",
+                artist="Radiohead",
+                duration_ms=seconds * 1000,
+                isrc="GBAYE9200070",
+                connector_track_identifiers={},
+            )
+        )
+    )
+
+
+async def _stored_song(session: AsyncSession, track_id: UUID) -> dict[str, object]:
+    """What the library knows about a track, with each artist's id at the service."""
+    song = (
+        await session.execute(
+            text(
+                "SELECT t.title, t.album, t.duration_ms, t.isrc, t.release_date,"
+                " a.title AS album_record, t.artists_text"
+                " FROM tracks t LEFT JOIN albums a ON a.id = t.album_id"
+                " WHERE t.id = :id"
+            ),
+            {"id": track_id},
+        )
+    ).one()
+    credits = await session.execute(
+        text(
+            "SELECT c.credited_name, s.connector_artist_identifier"
+            " FROM track_artists c"
+            " LEFT JOIN artist_mappings m ON m.artist_id = c.artist_id"
+            " LEFT JOIN connector_artists s ON s.id = m.connector_artist_id"
+            " WHERE c.track_id = :id ORDER BY c.position"
+        ),
+        {"id": track_id},
+    )
+    return {**song._mapping, "credits": [tuple(row) for row in credits]}
+
+
+class TestOneSongPerService:
+    """A song is the same song, whether it was played or liked."""
+
+    def test_every_service_that_resolves_its_ids_has_a_sample_song(self):
+        """A new service joins these cases with one entry in the samples."""
+        resolving = {_package(cls) for cls in _concrete_adapters(WritePlanningResolver)}
+
+        assert set(SERVICE_SONGS) == resolving
+
+    @pytest.mark.parametrize("service", SERVICE_SONGS)
+    async def test_a_play_and_a_like_give_the_same_song(
+        self, db_session: AsyncSession, service: str
+    ):
+        played, _ = await _play(db_session, service, Song())
+        of_the_play = await _stored_song(db_session, played["song-1"].id)
+
+        async with acting_as(db_session, "other-user"):
+            [liked] = await TrackResolutionService().ingest(
+                service,
+                [SERVICE_SONGS[service].record(Song())],
+                get_unit_of_work(db_session),
+                user_id="other-user",
+            )
+            of_the_like = await _stored_song(db_session, liked.id)
+
+        artist_id = {"spotify": "artist-1", "tidal": "artist-0"}
+        released = {"spotify": datetime(1993, 2, 22, tzinfo=UTC)}
+        assert of_the_play == of_the_like
+        assert of_the_play == {
+            "title": "Creep",
+            "artists_text": "Radiohead",
+            "credits": [("Radiohead", artist_id.get(service))],
+            "album": "Pablo Honey",
+            "album_record": "Pablo Honey",
+            "duration_ms": 239_000,
+            "release_date": released.get(service),
+            "isrc": "GBAYE9200070",
+        }
+
+    @pytest.mark.parametrize("service", SERVICE_SONGS)
+    async def test_the_holder_of_the_isrc_is_reused(
+        self, db_session: AsyncSession, service: str
+    ):
+        owner = await _save_owner(db_session, seconds=239)
+
+        tracks, _ = await _play(db_session, service, Song())
+
+        assert tracks["song-1"].id == owner.id
+        [(method, primary)] = await db_session.execute(
+            text("SELECT match_method, is_primary FROM track_mappings")
+        )
+        assert (method, primary) == ("isrc_match", True)
+
+    @pytest.mark.parametrize("service", SERVICE_SONGS)
+    async def test_a_holder_of_another_length_is_reviewed(
+        self, db_session: AsyncSession, service: str
+    ):
+        """The new track doesn't claim the ISRC until a person decides."""
+        owner = await _save_owner(db_session, seconds=179)
+
+        tracks, _ = await _play(db_session, service, Song())
+
+        assert tracks["song-1"].id != owner.id
+        assert tracks["song-1"].isrc is None
+        [(track_id, method)] = await db_session.execute(
+            text("SELECT track_id, match_method FROM match_reviews")
+        )
+        assert (track_id, method) == (owner.id, "isrc_suspect")
+
+    @pytest.mark.parametrize("service", _ISRC_ONLY)
+    async def test_a_song_without_an_isrc_is_not_stored_and_not_asked_again(
+        self, db_session: AsyncSession, service: str
+    ):
+        tracks, lookup = await _play(db_session, service, Song(isrc=None))
+        again, second_lookup = await _play(db_session, service, Song(isrc=None))
+
+        assert tracks == again == {}
+        lookup.assert_awaited()
+        second_lookup.assert_not_awaited()
+
+    @pytest.mark.parametrize("service", SERVICE_SONGS)
+    async def test_an_id_that_the_service_does_not_know_is_not_asked_again(
+        self, db_session: AsyncSession, service: str
+    ):
+        tracks, lookup = await _play(db_session, service, asked=["gone"])
+        again, second_lookup = await _play(db_session, service, asked=["gone"])
+
+        assert tracks == again == {}
+        lookup.assert_awaited()
+        second_lookup.assert_not_awaited()

@@ -35,27 +35,18 @@ re-resolution drain retries it.
 Planning and persistence run through the shared planned-write pipeline
 (``WritePlanningResolver``): the domain planner decides each answered id
 under its ISRC-only contract (names never decide), and this module owns
-payload extraction, the ``replacement_pointer`` detection label, and the two
-Tidal-specific mapping policies (the primary mapping always names the
+the ``replacement_pointer`` detection label and the two Tidal-specific mapping policies (the primary mapping always names the
 current id, and a reuse can substitute).
 """
 
 from collections.abc import Mapping, Sequence
 from typing import override
 
-from attrs import define
-
 from src.config import get_logger, settings
 from src.config.telemetry import phase
-from src.domain.entities import (
-    ConnectorAlbumPlacement,
-    ConnectorArtistCredit,
-    Track,
-)
+from src.domain.entities import Track
 from src.domain.exceptions import TidalAuthRequiredError
-from src.domain.matching.content_digest import DigestSide
 from src.domain.matching.evaluation_service import MatchEvaluationService
-from src.domain.matching.recording_identity import describe_recording
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors._shared.inward_track_resolver import (
@@ -71,12 +62,7 @@ from src.infrastructure.connectors.tidal.client import (
     TIDAL_COUNTRY_CODE,
     TidalAPIClient,
 )
-from src.infrastructure.connectors.tidal.conversions import (
-    create_track_from_tidal_detail,
-    normalized_tidal_isrc,
-    tidal_album_placement,
-    tidal_duration_ms,
-)
+from src.infrastructure.connectors.tidal.conversions import tidal_connector_track
 from src.infrastructure.connectors.tidal.models import (
     TidalTrackDetail,
     tidal_track_detail_from_document,
@@ -85,22 +71,7 @@ from src.infrastructure.connectors.tidal.models import (
 logger = get_logger(__name__)
 
 
-@define(frozen=True, slots=True)
-class _Target:
-    """One requested id's resolution target — itself, or its live successor.
-
-    ``detail`` (and everything minted from it) always describes the
-    *current* id. ``isrc`` is ``None`` for a target the conservative
-    contract cannot mint.
-    """
-
-    requested_id: str
-    current_id: str
-    detail: TidalTrackDetail
-    isrc: str | None
-
-
-class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
+class TidalInwardResolver(WritePlanningResolver):
     """Resolves Tidal track ids → canonical tracks (ISRC-only).
 
     Also the first implementor of the shared ``SuccessorHook`` protocol
@@ -232,38 +203,25 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
         # One pass over the requested ids builds the population the ISRC
         # arms decide over. A successor that is itself replaced or absent
         # drops its requested id into the unresolvable bucket (one hop only).
-        targets: list[_Target] = []
+        answers: list[ProviderAnswer] = []
         for tidal_id in missing_ids:
-            detail = details[tidal_id]
-            if detail is not None and detail.replacement_id is None:
-                targets.append(
-                    _Target(
-                        requested_id=tidal_id,
-                        current_id=tidal_id,
-                        detail=detail,
-                        isrc=normalized_tidal_isrc(detail.track),
-                    )
-                )
-                continue
-            assertion = assertions.get(tidal_id)
-            if assertion is None:
-                continue
-            successor = await self._fetch_detail(assertion.returned_id)
-            if successor is not None and successor.replacement_id is None:
-                targets.append(
-                    _Target(
-                        requested_id=tidal_id,
-                        current_id=assertion.returned_id,
-                        detail=successor,
-                        isrc=normalized_tidal_isrc(successor.track),
+            current = details[tidal_id]
+            if current is None or current.replacement_id is not None:
+                assertion = assertions.get(tidal_id)
+                if assertion is None:
+                    continue
+                current = await self._fetch_detail(assertion.returned_id)
+                if current is None or current.replacement_id is not None:
+                    continue
+            record = tidal_connector_track(current)
+            if record.isrc:
+                answers.append(
+                    ProviderAnswer(
+                        requested_id=tidal_id, record=record, names_decide=False
                     )
                 )
 
-        minted = [target for target in targets if target.isrc is not None]
-
-        writes = await self._plan_writes(
-            [self._answer(target) for target in minted], uow, user_id=user_id
-        )
+        writes = await self._plan_writes(answers, uow, user_id=user_id)
         result, failed_ids = await self._persist_planned_writes(
             writes, uow, user_id=user_id
         )
@@ -278,11 +236,16 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
         # module docstring), dead without a successor, and dead whose
         # successor could not be minted. Persist failures stay off the clock
         # — those ids were answered and are retried next import.
-        planned = {target.requested_id for target in minted}
-        unresolvable = [tid for tid in missing_ids if tid not in planned]
+        planned = {answer.requested_id for answer in answers}
+        unresolvable = [item for item in details.items() if item[0] not in planned]
         if unresolvable:
             _ = await uow.get_resolution_recorder().remember_no_match(
-                [self._no_match_side(tid, details.get(tid)) for tid in unresolvable],
+                [
+                    self._no_match_side(
+                        tid, tidal_connector_track(detail) if detail else None
+                    )
+                    for tid, detail in unresolvable
+                ],
                 user_id=user_id,
                 connector_name=self.connector_name,
             )
@@ -294,87 +257,8 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
 
         return result
 
-    def _no_match_side(
-        self, tidal_id: str, detail: TidalTrackDetail | None
-    ) -> DigestSide:
-        """What is known about an unresolvable id — track metadata if answered."""
-        if detail is None:
-            return DigestSide(identifier=tidal_id)
-        return DigestSide(
-            identifier=tidal_id,
-            title=detail.track.title,
-            artists=detail.artist_names,
-            duration_ms=tidal_duration_ms(detail.track),
-        )
-
-    @staticmethod
-    def _answer(target: _Target) -> ProviderAnswer[TidalTrackDetail]:
-        """One answered, ISRC-carrying id as the planner sees it.
-
-        ISRC-or-nothing: names never decide a Tidal id, so the planner's
-        arms are the strong id's — reuse the owner, defer a suspect
-        collision, or create.
-        """
-        detail = target.detail
-        return ProviderAnswer(
-            requested_id=target.requested_id,
-            current_id=target.current_id,
-            payload=detail,
-            description=describe_recording(
-                detail.track.title,
-                detail.artist_names,
-                tidal_duration_ms(detail.track),
-            ),
-            isrc=target.isrc,
-            names_decide=False,
-        )
-
     @override
-    def _canonical_payload(
-        self, write: PlannedWrite[TidalTrackDetail], *, user_id: str
-    ) -> Track:
-        """The canonical this write creates, keyed on the *current* id."""
-        return create_track_from_tidal_detail(
-            write.current_id, write.payload, user_id=user_id
-        )
-
-    @override
-    def _mapping_metadata(
-        self, write: PlannedWrite[TidalTrackDetail]
-    ) -> dict[str, object]:
-        """JSON-able mapping metadata from the domain-facing detail."""
-        detail = write.payload
-        return {
-            "title": detail.track.title,
-            "isrc": detail.track.isrc,
-            "duration_seconds": detail.track.duration_seconds,
-            "artist_names": list(detail.artist_names),
-        }
-
-    @override
-    def _connector_credits(
-        self, write: PlannedWrite[TidalTrackDetail]
-    ) -> tuple[ConnectorArtistCredit, ...]:
-        """The side-loaded artists, each with its Tidal id where the ids line up."""
-        detail = write.payload
-        ids: tuple[str | None, ...] = (
-            detail.artist_ids
-            if len(detail.artist_ids) == len(detail.artist_names)
-            else (None,) * len(detail.artist_names)
-        )
-        return tuple(
-            ConnectorArtistCredit(credited_name=name, connector_artist_identifier=aid)
-            for name, aid in zip(detail.artist_names, ids, strict=True)
-        )
-
-    @override
-    def _album_placement(
-        self, write: PlannedWrite[TidalTrackDetail]
-    ) -> ConnectorAlbumPlacement:
-        return tidal_album_placement(write.payload)
-
-    @override
-    def _primary_mapping_id(self, write: PlannedWrite[TidalTrackDetail]) -> str:
+    def _primary_mapping_id(self, write: PlannedWrite) -> str:
         """The primary mapping always names the *current* id.
 
         For a live requested id they are the same; for a substitution it is
@@ -385,7 +269,7 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
         return write.current_id
 
     @override
-    def _owes_stale_mapping(self, write: PlannedWrite[TidalTrackDetail]) -> bool:
+    def _owes_stale_mapping(self, write: PlannedWrite) -> bool:
         """Every stale requested id gets its cache mapping — reuses included.
 
         The successor's ISRC may already be held, and the dead requested id
@@ -395,7 +279,7 @@ class TidalInwardResolver(WritePlanningResolver[TidalTrackDetail]):
 
     @override
     def _successor_assertion(
-        self, write: PlannedWrite[TidalTrackDetail], track: Track
+        self, write: PlannedWrite, track: Track
     ) -> SuccessorAssertion | None:
         """Tidal's successor assertion — any write whose requested id is stale.
 

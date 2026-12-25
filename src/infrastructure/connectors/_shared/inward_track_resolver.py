@@ -25,7 +25,12 @@ from contextvars import ContextVar
 from attrs import Factory, define, evolve, field
 
 from src.config import create_evaluation_service, get_logger
-from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit, Track
+from src.domain.entities import (
+    ConnectorTrack,
+    Track,
+    album_placement,
+    canonical_from_connector_track,
+)
 from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.album_resolution import AlbumSource
@@ -45,8 +50,13 @@ from src.domain.matching.canonical_resolution import (
     track_name_key,
     undecided_name_pairs,
 )
+from src.domain.matching.content_digest import DigestSide
 from src.domain.matching.evaluation_service import MatchEvaluationService
-from src.domain.matching.recording_identity import RecordingDescription, identity_key
+from src.domain.matching.recording_identity import (
+    RecordingDescription,
+    describe_connector_track,
+    identity_key,
+)
 from src.domain.matching.types import evidence_number, final_score_of
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.errors import (
@@ -729,32 +739,31 @@ class LeaderNotPersistedError(LookupError):
 
 
 @define(frozen=True, slots=True)
-class ProviderAnswer[TPayload]:
+class ProviderAnswer:
     """What the provider said about one requested id, ready to be planned.
 
-    ``current_id`` is the id the provider considers current — it differs
-    from ``requested_id`` on a platform-asserted successor. ``description``
-    is the payload as the same-recording question sees it; ``isrc`` is its
-    strong id. ``names_decide`` is False where names may not settle the
-    answer: a relink (the provider's own assertion of identity) and the
-    ISRC-or-nothing connectors.
+    ``record`` stands under the id the provider considers current — it differs
+    from ``requested_id`` on a platform-asserted successor. ``names_decide`` is
+    False where names may not settle the answer: a relink (the provider's own
+    assertion of identity) and the ISRC-or-nothing connectors.
     """
 
     requested_id: str
-    current_id: str
-    payload: TPayload
-    description: RecordingDescription
-    isrc: str | None = None
+    record: ConnectorTrack
     names_decide: bool = True
 
+    @property
+    def current_id(self) -> str:
+        return self.record.connector_track_identifier
 
-def _priced_by_the_planner(write: PlannedWrite[object]) -> ResolutionEvidence:
+
+def _priced_by_the_planner(write: PlannedWrite) -> ResolutionEvidence:
     """A write's default price: the one its planner outcome carries."""
     return evidence_of(write.outcome)
 
 
 @define(frozen=True, slots=True)
-class PlannedWrite[TPayload]:
+class PlannedWrite:
     """One requested id's persist, decided before anything is written.
 
     A thin carrier over the planner's ``outcome``, keyed by *current* id —
@@ -768,8 +777,7 @@ class PlannedWrite[TPayload]:
     """
 
     requested_id: str
-    current_id: str
-    payload: TPayload
+    record: ConnectorTrack
     match_method: MatchMethod
     outcome: Outcome[str, Track]
     # The price of the decision the main mapping asserts. Defaults to the
@@ -787,6 +795,10 @@ class PlannedWrite[TPayload]:
     # live one already describes it — and owes only the requested id's
     # non-primary cache alias.
     held: bool = False
+
+    @property
+    def current_id(self) -> str:
+        return self.record.connector_track_identifier
 
     @property
     def confidence(self) -> int:
@@ -809,9 +821,9 @@ class PlannedWrite[TPayload]:
         )
 
 
-def planned_write[TPayload](
-    outcome: Outcome[str, Track], answer: ProviderAnswer[TPayload], *, held: bool
-) -> PlannedWrite[TPayload]:
+def planned_write(
+    outcome: Outcome[str, Track], answer: ProviderAnswer, *, held: bool
+) -> PlannedWrite:
     """The write one planner outcome persists as, in the connector's labels.
 
     A held write carries the plain import label: the only mapping it writes
@@ -825,15 +837,14 @@ def planned_write[TPayload](
         match_method = outcome.evidence.method
     return PlannedWrite(
         requested_id=answer.requested_id,
-        current_id=answer.current_id,
-        payload=answer.payload,
+        record=answer.record,
         match_method=match_method,
         outcome=outcome,
         held=held,
     )
 
 
-class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint], ABC):
+class WritePlanningResolver[THint = object](InwardTrackResolver[THint], ABC):
     """Inward resolver whose creations persist through planned writes.
 
     Owns the two probes and the planner call that decide a chunk of
@@ -841,13 +852,10 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
     the ``PlannedWrite``s that come out: save_tracks →
     map_tracks_to_connectors → collision reviews → substitution events —
     one savepoint for the chunk, one per id on failure, followers after
-    their leaders. Subclasses supply payload extraction and detection
-    labels only:
-
-    - ``_canonical_payload(write)`` → the Track a creation saves
-    - ``_mapping_metadata(write)`` → the main mapping's metadata
-    - ``_successor_assertion(write, track)`` → the substitution this write
-      records, or None
+    their leaders. The song, its credits, its album and its metadata all come
+    from the connector's ``ConnectorTrack``, as they do for a like. Subclasses
+    supply ``_successor_assertion(write, track)`` → the substitution this
+    write records, or None.
 
     Two policy hooks carry the per-connector mapping shape and default to
     the majority behavior; see each hook's docstring.
@@ -862,39 +870,8 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         self._rules = TrackResolutionRules(self._match_evaluation_service.config)
 
     @abstractmethod
-    def _canonical_payload(
-        self, write: PlannedWrite[TPayload], *, user_id: str
-    ) -> Track:
-        """The canonical this write creates, keyed on the *current* id.
-
-        The contested ISRC of a deferred creation is withheld by the base
-        — the owner keeps it, and the queued review decides later whether
-        the two are one recording.
-        """
-
-    @abstractmethod
-    def _mapping_metadata(self, write: PlannedWrite[TPayload]) -> dict[str, object]:
-        """JSON-able metadata the main connector mapping stores."""
-
-    @abstractmethod
-    def _connector_credits(
-        self, write: PlannedWrite[TPayload]
-    ) -> tuple[ConnectorArtistCredit, ...]:
-        """The connector's own credits for the write's payload, service ids on board.
-
-        What the connector-track row stores as its credit rows, and what the
-        artist minter reads the ids from.
-        """
-
-    @abstractmethod
-    def _album_placement(
-        self, write: PlannedWrite[TPayload]
-    ) -> ConnectorAlbumPlacement:
-        """The album edition and position the payload states for the *current* id."""
-
-    @abstractmethod
     def _successor_assertion(
-        self, write: PlannedWrite[TPayload], track: Track
+        self, write: PlannedWrite, track: Track
     ) -> SuccessorAssertion | None:
         """The successor assertion this write records, or None.
 
@@ -903,7 +880,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         Tidal any stale requested id, Spotify provider-asserted relinks).
         """
 
-    def _primary_mapping_id(self, write: PlannedWrite[TPayload]) -> str:
+    def _primary_mapping_id(self, write: PlannedWrite) -> str:
         """The connector id the main mapping names.
 
         Default: the requested id for a reuse (it answered under its own
@@ -912,7 +889,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         """
         return write.current_id if write.creates_canonical else write.requested_id
 
-    def _owes_stale_mapping(self, write: PlannedWrite[TPayload]) -> bool:
+    def _owes_stale_mapping(self, write: PlannedWrite) -> bool:
         """Does the requested id get a non-primary stale-id cache mapping?
 
         Default: only a creation whose requested id is stale. Tidal
@@ -921,7 +898,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         """
         return write.creates_canonical and write.requested_id_is_stale
 
-    def _on_writes_persisted(self, writes: Sequence[PlannedWrite[TPayload]]) -> None:
+    def _on_writes_persisted(self, writes: Sequence[PlannedWrite]) -> None:
         """Post-savepoint bookkeeping hook. Default: nothing.
 
         Runs only after a savepoint releases — over the whole chunk on the
@@ -931,7 +908,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     async def _canonicals_holding(
         self,
-        answers: Sequence[ProviderAnswer[TPayload]],
+        answers: Sequence[ProviderAnswer],
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -959,11 +936,11 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     async def _plan_writes(
         self,
-        answers: Sequence[ProviderAnswer[TPayload]],
+        answers: Sequence[ProviderAnswer],
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
-    ) -> list[PlannedWrite[TPayload]]:
+    ) -> list[PlannedWrite]:
         """The three batch probes, the planner, and one write per answer.
 
         One decision per *current* id: two requested ids the provider
@@ -979,16 +956,16 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
             return []
         track_repo = uow.get_track_repository()
 
-        by_current: dict[str, list[ProviderAnswer[TPayload]]] = {}
+        by_current: dict[str, list[ProviderAnswer]] = {}
         for answer in answers:
             by_current.setdefault(answer.current_id, []).append(answer)
         described = [
             Described(
                 key=current_id,
-                description=group[0].description,
-                strong_id=group[0].isrc,
+                description=describe_connector_track(group[0].record),
+                strong_id=group[0].record.isrc,
                 name_key=(
-                    track_name_key(group[0].description)
+                    track_name_key(describe_connector_track(group[0].record))
                     if any(answer.names_decide for answer in group)
                     else None
                 ),
@@ -1025,7 +1002,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
             rules=self._rules,
             held_owners=held,
         )
-        writes: list[PlannedWrite[TPayload]] = []
+        writes: list[PlannedWrite] = []
         for answer in answers:
             outcome = plan[answer.current_id]
             write = planned_write(outcome, answer, held=answer.current_id in held)
@@ -1047,7 +1024,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
                     logger.info(
                         f"ISRC suspect: deferring {self.connector_name}:"
                         f"{write.current_id} to review against canonical "
-                        f"{outcome.owner.id} (ISRC={answer.isrc})"
+                        f"{outcome.owner.id} (ISRC={answer.record.isrc})"
                     )
                 case "create":
                     pass
@@ -1056,7 +1033,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     async def _persist_planned_writes(
         self,
-        writes: Sequence[PlannedWrite[TPayload]],
+        writes: Sequence[PlannedWrite],
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -1081,7 +1058,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         """
         persisted: dict[str, Track] = {}
 
-        async def _persist(chunk: Sequence[PlannedWrite[TPayload]]) -> dict[str, Track]:
+        async def _persist(chunk: Sequence[PlannedWrite]) -> dict[str, Track]:
             canonicals = await self._persist_planned_bulk(
                 chunk, uow, user_id=user_id, persisted=persisted
             )
@@ -1090,7 +1067,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
             })
             return canonicals
 
-        def _log_failed_write(write: PlannedWrite[TPayload], e: Exception) -> None:
+        def _log_failed_write(write: PlannedWrite, e: Exception) -> None:
             logger.error(
                 f"Failed to create track for "
                 f"{self.connector_name}:{write.requested_id}: {e}",
@@ -1109,7 +1086,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     async def _persist_planned_bulk(
         self,
-        writes: Sequence[PlannedWrite[TPayload]],
+        writes: Sequence[PlannedWrite],
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -1127,7 +1104,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         connector_repo = uow.get_connector_repository()
         persisted = persisted or {}
 
-        creates_by_id: dict[str, PlannedWrite[TPayload]] = {}
+        creates_by_id: dict[str, PlannedWrite] = {}
         for write in writes:
             if write.creates_canonical:
                 _ = creates_by_id.setdefault(write.current_id, write)
@@ -1175,8 +1152,8 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
             [
                 AlbumSource(
                     write.requested_id,
-                    self._album_placement(write),
-                    self._connector_credits(write),
+                    album_placement(write.record),
+                    write.record.artists,
                 )
                 for write in writes
             ],
@@ -1212,18 +1189,39 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
         )
         return canonicals
 
-    def _creation_payload(
-        self, write: PlannedWrite[TPayload], *, user_id: str
-    ) -> Track:
-        """The row a creation saves, with a deferred creation's ISRC withheld."""
-        track = self._canonical_payload(write, user_id=user_id)
-        if write.defers_to_review and track.isrc:
-            track = evolve(track, isrc=None)
-        return track
+    def _creation_payload(self, write: PlannedWrite, *, user_id: str) -> Track:
+        """The row a creation saves, keyed on the *current* id.
+
+        A deferred creation doesn't claim its contested ISRC: the owner keeps
+        it, and the queued review decides later whether the two are one
+        recording.
+        """
+        record = write.record
+        if not record.title or not record.artists:
+            raise ValueError(
+                f"{self.connector_name}:{write.current_id} has no title or no artist"
+            )
+        return canonical_from_connector_track(
+            record,
+            user_id=user_id,
+            isrc=None if write.defers_to_review else record.isrc,
+        ).with_connector_track_id(self.connector_name, write.current_id)
+
+    @staticmethod
+    def _no_match_side(requested_id: str, record: ConnectorTrack | None) -> DigestSide:
+        """What is known about an unresolvable id — its metadata if answered."""
+        if record is None:
+            return DigestSide(identifier=requested_id)
+        return DigestSide(
+            identifier=requested_id,
+            title=record.title,
+            artists=tuple(credit.credited_name for credit in record.artists),
+            duration_ms=record.duration_ms,
+        )
 
     async def _queue_collision_reviews(
         self,
-        deferred: Sequence[PlannedWrite[TPayload]],
+        deferred: Sequence[PlannedWrite],
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -1275,7 +1273,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     @staticmethod
     def _collision_of(
-        write: PlannedWrite[TPayload], leaders: Mapping[str, Track]
+        write: PlannedWrite, leaders: Mapping[str, Track]
     ) -> tuple[Track, ResolutionEvidence]:
         """The owner a deferred write's review names, and the collision's price.
 
@@ -1295,7 +1293,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
     def _mapping_batch(
         self,
-        writes: Sequence[PlannedWrite[TPayload]],
+        writes: Sequence[PlannedWrite],
         canonicals: Mapping[str, Track],
     ) -> list[ConnectorMappingSpec]:
         """Every mapping the chunk owes, each saying whether it holds primacy.
@@ -1318,7 +1316,8 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
 
         for write in writes:
             track = canonicals[write.requested_id]
-            credits = self._connector_credits(write)
+            credits = write.record.artists
+            metadata: dict[str, object] = dict(write.record.raw_metadata)
             if write.held:
                 # The current id is mapped to this canonical already — that
                 # is what held means — so re-asserting it would only
@@ -1332,7 +1331,7 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
                             requested_id=write.requested_id,
                             primary_method=write.match_method,
                             confidence=write.confidence,
-                            metadata=self._mapping_metadata(write),
+                            metadata=metadata,
                             credits=credits,
                         )
                     )
@@ -1345,13 +1344,13 @@ class WritePlanningResolver[TPayload, THint = object](InwardTrackResolver[THint]
                     connector_id=connector_id,
                     match_method=write.match_method,
                     confidence=write.confidence,
-                    metadata=self._mapping_metadata(write),
+                    metadata=metadata,
                     confidence_evidence=write.evidence.evidence,
                     credits=credits,
                     # The payload describes the current id: a requested id that
                     # redirects names no album, here and in its stale mapping.
                     album=(
-                        self._album_placement(write)
+                        album_placement(write.record)
                         if connector_id == write.current_id
                         else None
                     ),

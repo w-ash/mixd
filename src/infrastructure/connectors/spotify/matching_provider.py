@@ -10,7 +10,7 @@ from uuid import UUID
 
 from src.config import create_matching_config, get_logger
 from src.config.constants import SpotifyConstants
-from src.domain.entities import Track
+from src.domain.entities import Track, album_placement
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track_mapping import MatchMethod
 from src.domain.matching.algorithms import select_best_by_title_similarity
@@ -29,7 +29,9 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
-from src.infrastructure.connectors.spotify.conversions import spotify_album_placement
+from src.infrastructure.connectors.spotify.conversions import (
+    convert_spotify_track_to_connector,
+)
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.utilities import widening_search_passes
 
@@ -239,7 +241,9 @@ class SpotifyProvider(BaseMatchingProvider):
                 connector_id=spotify_track.id,
                 match_method=match_method,
                 service_data=service_data,
-                album=spotify_album_placement(spotify_track),
+                album=album_placement(
+                    convert_spotify_track_to_connector(spotify_track)
+                ),
             )
 
         except Exception as e:

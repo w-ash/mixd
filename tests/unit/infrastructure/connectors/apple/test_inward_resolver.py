@@ -1,10 +1,9 @@
 """Tests for AppleMusicInwardResolver — conservative ISRC-only track minting.
 
-Validates the resolver's four outcomes for an answered catalog song (ISRC
-reuse, suspect collision deferral, plain creation, no-ISRC refusal), the
-playParams.catalogId dual-mapping path, backoff bookkeeping for unresolvable
-ids (failed chunks excluded), and backoff suppression inherited from the
-base class.
+Validates what is Apple's own: the playParams.catalogId dual-mapping path, the
+ids that get no backoff because Apple gave no answer, and backoff suppression
+inherited from the base class. The cases that every service shares are in
+``tests/integration/test_connector_contracts.py``.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -73,154 +72,7 @@ class TestConnectorContract:
         assert resolver._normalize_id("  1613600188 ") == "1613600188"
 
 
-class TestIsrcReuse:
-    async def test_isrc_hit_existing_track_maps_isrc_match(self):
-        """(a) An existing canonical holding the ISRC is reused at 95."""
-        existing = make_track(7, title="Held Song")
-        song = make_apple_song(
-            song_id="101",
-            album="Greatest Hits In Japan",
-            isrc="USUM72309818",
-            duration_ms=200_000,
-        )
-        resolver, _ = _make_resolver([song])
-        uow, track_repo, connector_repo, _ = _make_uow()
-        track_repo.find_tracks_by_isrcs.return_value = {"USUM72309818": existing}
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            result, metrics = await resolver.resolve_to_canonical_tracks(
-                ["101"], uow, user_id="test-user"
-            )
-
-        assert result["101"].id == existing.id
-        track_repo.save_track.assert_not_awaited()
-        specs = _mapping_specs(connector_repo)
-        assert len(specs) == 1
-        spec = specs[0]
-        assert spec.connector == "apple"
-        assert spec.connector_id == "101"
-        assert spec.match_method == "isrc_match"
-        # The planner's price, not a constant: the mapping's confidence is
-        # the model's own score and carries its evidence.
-        assert spec.confidence_evidence is not None
-        assert spec.confidence == spec.confidence_evidence["final_score"]
-        assert spec.primary is True
-        # The service's own album title, not the reused canonical's.
-        assert spec.album is not None
-        assert spec.album.title == "Greatest Hits In Japan"
-
-    async def test_suspect_duration_queues_review_and_withholds_isrc(self):
-        """(b) >10s duration disagreement → review queued, ISRC withheld."""
-        song = make_apple_song(song_id="101", isrc="USUM72309818", duration_ms=260_000)
-        resolver, _ = _make_resolver([song])
-        uow, track_repo, connector_repo, _ = _make_uow()
-        # Owner's duration differs by 60s — suspect.
-        owner = make_track(7, duration_ms=200_000)
-        track_repo.find_tracks_by_isrcs.return_value = {"USUM72309818": owner}
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            result, _ = await resolver.resolve_to_canonical_tracks(
-                ["101"], uow, user_id="test-user"
-            )
-
-        assert "101" in result
-        # A new canonical was minted, without the contested ISRC.
-        track_repo.save_track.assert_awaited_once()
-        saved = track_repo.save_track.await_args.args[0]
-        assert saved.isrc is None
-        # The collision review names the current ISRC owner.
-        review_repo = uow.get_match_review_repository()
-        review_repo.create_reviews_batch.assert_awaited_once()
-        (review,) = review_repo.create_reviews_batch.await_args.args[0]
-        assert review.connector_name == "apple"
-        assert review.track_id == owner.id
-        assert review.match_method == "isrc_suspect"
-        assert review.user_id == "test-user"
-        specs = _mapping_specs(connector_repo)
-        assert specs[0].match_method == "direct_import"
-
-    async def test_isrc_without_holder_creates_direct_import(self):
-        """(c) Nobody holds the ISRC → new canonical from Apple metadata."""
-        song = make_apple_song(song_id="101", isrc="USUM72309818")
-        resolver, _ = _make_resolver([song])
-        uow, track_repo, connector_repo, _ = _make_uow()
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            result, metrics = await resolver.resolve_to_canonical_tracks(
-                ["101"], uow, user_id="test-user"
-            )
-
-        assert "101" in result
-        assert metrics.created == 1
-        saved = track_repo.save_track.await_args.args[0]
-        assert saved.isrc == "USUM72309818"
-        assert saved.title == "Test Song"
-        assert saved.user_id == "test-user"
-        assert saved.connector_track_identifiers["apple"] == "101"
-        spec = _mapping_specs(connector_repo)[0]
-        assert spec.match_method == "direct_import"
-        assert spec.confidence == 100
-        assert spec.primary is True
-
-    async def test_mapping_credits_carry_the_name_and_no_id(self):
-        """A catalog song has one credit and no per-artist id."""
-        song = make_apple_song(song_id="101", isrc="USUM72309818")
-        resolver, _ = _make_resolver([song])
-        uow, track_repo, connector_repo, _ = _make_uow()
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            await resolver.resolve_to_canonical_tracks(
-                ["101"], uow, user_id="test-user"
-            )
-
-        saved = track_repo.save_track.await_args.args[0]
-        (spec,) = _mapping_specs(connector_repo)
-        assert spec.metadata is not None
-        assert spec.metadata["id"] == "101"
-        assert "artist_ids" not in spec.metadata
-        assert spec.credits is not None
-        assert [c.credited_name for c in spec.credits] == [
-            a.credited_name for a in saved.artists
-        ]
-        assert [c.connector_artist_identifier for c in spec.credits] == [None]
-
-
 class TestUnresolvable:
-    async def test_song_without_isrc_mints_nothing_and_backs_off(self):
-        """(d) Present but ISRC-less → no canonical, no-match backoff."""
-        song = make_apple_song(song_id="101", isrc=None)
-        resolver, _ = _make_resolver([song])
-        uow, track_repo, _, recorder = _make_uow()
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            result, metrics = await resolver.resolve_to_canonical_tracks(
-                ["101"], uow, user_id="test-user"
-            )
-
-        assert result == {}
-        assert metrics.failed == 1
-        track_repo.save_track.assert_not_awaited()
-        recorder.remember_no_match.assert_awaited_once()
-        sides = recorder.remember_no_match.await_args.args[0]
-        assert [s.identifier for s in sides] == ["101"]
-        assert recorder.remember_no_match.await_args.kwargs["connector_name"] == "apple"
-
-    async def test_absent_id_backs_off(self):
-        """(e) Id missing from the response entirely → same backoff clock."""
-        resolver, _ = _make_resolver([])
-        uow, _, _, recorder = _make_uow()
-
-        with patch(STOREFRONT_PATCH, AsyncMock(return_value="us")):
-            result, metrics = await resolver.resolve_to_canonical_tracks(
-                ["gone404"], uow, user_id="test-user"
-            )
-
-        assert result == {}
-        assert metrics.failed == 1
-        recorder.remember_no_match.assert_awaited_once()
-        sides = recorder.remember_no_match.await_args.args[0]
-        assert [s.identifier for s in sides] == ["gone404"]
-
     async def test_failed_chunk_ids_get_no_backoff(self):
         """An id in a failed chunk is unanswered, not absent — recording a
         no-match backoff would delay its retry for our own outage."""
