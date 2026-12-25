@@ -4,7 +4,7 @@ import { AUTH_VIEWS } from "#/components/auth/auth-views";
 import { AlertBanner } from "#/components/shared/AlertBanner";
 import { MixdLogo } from "#/components/shared/MixdLogo";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { authErrorMessage } from "#/lib/auth-errors";
+import { appleErrorMessage, authErrorMessage } from "#/lib/auth-errors";
 import { authPath, returnPath } from "#/lib/return-path";
 
 const NOT_KEPT =
@@ -27,9 +27,12 @@ export function Login() {
 
   const { lead, View } = AUTH_VIEWS[pathname];
   const hasSignedIn = searchParams.has("signedIn");
+  // A password link that has expired comes back with an `error` of its own.
+  const appleProblem =
+    pathname === "sign-in" && appleErrorMessage(searchParams.get("error"));
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
+    <div className="flex min-h-screen justify-center bg-background pt-[12vh]">
       <title>Sign in — Mixd</title>
       <div className="w-full max-w-sm space-y-6 p-6">
         <div className="flex flex-col items-center gap-2 text-center">
@@ -41,6 +44,7 @@ export function Login() {
         {hasSignedIn && !isPending && (
           <AlertBanner title={error ? authErrorMessage(error) : NOT_KEPT} />
         )}
+        {appleProblem && <AlertBanner title={appleProblem} />}
         {!(hasSignedIn && isPending) && <View key={pathname} />}
       </div>
       <span className="fixed right-3 bottom-3 font-mono text-[10px] text-text-faint/50">

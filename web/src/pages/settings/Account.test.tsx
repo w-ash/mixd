@@ -7,6 +7,7 @@ import {
   answerAuth,
   answerSession,
   neverAnswers,
+  setUpApple,
   signedIn,
   signedOut,
 } from "#/test/auth-service";
@@ -152,5 +153,89 @@ describe("Account", () => {
     expect(screen.getByText("Delete your account")).toBeInTheDocument();
     expect(confirm).toBeEnabled();
     errorSpy.mockRestore();
+  });
+
+  describe("Apple", () => {
+    const linkedTo = (...providers: string[]) =>
+      answerAuth("/list-accounts", () =>
+        HttpResponse.json(
+          providers.map((providerId) => ({ id: providerId, providerId })),
+        ),
+      );
+    const button = { name: "Link Apple" };
+
+    it("offers nothing until the service is set up for Apple", async () => {
+      let asked = false;
+      answerAuth("/sign-in/social", () => {
+        asked = true;
+        return HttpResponse.json({}, { status: 404 });
+      });
+      linkedTo("credential");
+      renderAccount();
+
+      await waitFor(() => expect(asked).toBe(true));
+      expect(screen.queryByText("Sign in with Apple")).not.toBeInTheDocument();
+    });
+
+    it("links Apple to this account and comes back here", async () => {
+      setUpApple(() => {});
+      linkedTo("credential");
+      let sent: unknown;
+      answerAuth("/link-social", async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({}, { status: 500 });
+      });
+      renderAccount();
+
+      await userEvent.click(await screen.findByRole("button", button));
+
+      await waitFor(() =>
+        expect(sent).toEqual({
+          provider: "apple",
+          callbackURL: "http://localhost:3000/settings/account",
+          errorCallbackURL: "http://localhost:3000/settings/account",
+        }),
+      );
+    });
+
+    it("says that Apple is linked", async () => {
+      setUpApple(() => {});
+      linkedTo("credential", "apple");
+      renderAccount();
+
+      expect(await screen.findByText("Apple is linked")).toBeInTheDocument();
+      expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        "email_does_not_match",
+        /another address than this account's.*delete mixd.*share this account's address/,
+      ],
+      [
+        "account_already_linked_to_different_user",
+        /already opens another mixd account.*ask the person who runs this mixd to delete it/,
+      ],
+      [
+        "unable_to_link_account",
+        "Something went wrong between Apple and mixd. Try again, or use your password.",
+      ],
+    ])("explains %s, and lets the user try again", async (code, message) => {
+      setUpApple(() => {});
+      linkedTo("credential");
+      renderAccount(`/settings/account?error=${code}`);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(screen.getByRole("button", button)).toBeEnabled();
+    });
+
+    it("says nothing after the user cancelled", async () => {
+      setUpApple(() => {});
+      linkedTo("credential");
+      renderAccount("/settings/account?error=user_cancelled_authorize");
+
+      expect(await screen.findByRole("button", button)).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

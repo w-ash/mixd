@@ -1,15 +1,22 @@
-import { HttpResponse } from "msw";
+import { HttpResponse, http } from "msw";
 import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { authClient } from "#/api/auth";
 import {
+  answerAuth,
   answerSession,
   neverAnswers,
   signedIn,
   signedOut,
 } from "#/test/auth-service";
-import { renderWithProviders, screen, waitFor } from "#/test/test-utils";
+import { server } from "#/test/setup";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "#/test/test-utils";
 
 import { AuthGuard } from "./AuthGuard";
 
@@ -91,5 +98,45 @@ describe("AuthGuard", () => {
 
     expect(screen.getByText("Protected content")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tells a user who isn't on the list what to do, and signs them out", async () => {
+    server.use(
+      http.get("*/api/v1/settings", () =>
+        HttpResponse.json(
+          { error: { code: "FORBIDDEN", message: "Not authorized" } },
+          { status: 403 },
+        ),
+      ),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /mixd isn't open to ada@example\.com.*choose Link Apple/,
+    );
+    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
+
+    answerAuth("/get-session", signedOut);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText(/^Sign-in page/)).toBeInTheDocument();
+  });
+
+  it("keeps the page when mixd's API has a problem", async () => {
+    let asked = false;
+    server.use(
+      http.get("*/api/v1/settings", () => {
+        asked = true;
+        return HttpResponse.json(
+          { error: { code: "NOT_FOUND", message: "Gone" } },
+          { status: 404 },
+        );
+      }),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+
+    await waitFor(() => expect(asked).toBe(true));
+    expect(screen.getByText("Protected content")).toBeInTheDocument();
   });
 });

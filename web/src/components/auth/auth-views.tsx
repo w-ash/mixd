@@ -1,16 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { authClient } from "#/api/auth";
+import { authService } from "#/api/auth";
 import { authPath, signedInUrl } from "#/lib/return-path";
 
+import { AppleSignIn } from "./AppleSignIn";
 import { AuthField, AuthForm, FormMistake } from "./AuthForm";
-
-/** The sign-in service. The routes of these views exist only with one. */
-function service() {
-  if (!authClient) throw new Error("This build has no sign-in service");
-  return authClient;
-}
 
 const text = (fields: FormData, name: string) => String(fields.get(name));
 
@@ -75,7 +70,7 @@ function SignIn() {
       <AuthForm
         submitLabel="Sign in"
         onSubmit={async (fields) => {
-          await service().signIn.email({
+          await authService().signIn.email({
             email: text(fields, "email"),
             password: text(fields, "password"),
           });
@@ -92,6 +87,7 @@ function SignIn() {
           aside={<ViewLink view="forgot-password">Forgot password?</ViewLink>}
         />
       </AuthForm>
+      <AppleSignIn />
       <p className="text-center text-sm text-text-muted">
         New here? <ViewLink view="sign-up">Create an account</ViewLink>
       </p>
@@ -108,7 +104,7 @@ function SignUp() {
         onSubmit={async (fields) => {
           const redirectTo = searchParams.get("redirectTo");
           const email = text(fields, "email");
-          const { data } = await service().signUp.email({
+          const { data } = await authService().signUp.email({
             name: text(fields, "name"),
             email,
             password: newPassword(fields),
@@ -125,6 +121,7 @@ function SignUp() {
         <EmailField />
         <NewPasswordFields label="Password" />
       </AuthForm>
+      <AppleSignIn />
       <p className="text-center text-sm text-text-muted">
         Have an account? <ViewLink view="sign-in">Sign in</ViewLink>
       </p>
@@ -139,7 +136,7 @@ function ForgotPassword() {
         submitLabel="Email me a link"
         onSubmit={async (fields) => {
           const email = text(fields, "email");
-          await service().requestPasswordReset({
+          await authService().requestPasswordReset({
             email,
             redirectTo: `${window.location.origin}/auth/reset-password`,
           });
@@ -175,7 +172,7 @@ function ResetPassword() {
       <AuthForm
         submitLabel="Save password"
         onSubmit={async (fields) => {
-          await service().resetPassword({
+          await authService().resetPassword({
             newPassword: newPassword(fields),
             token,
           });

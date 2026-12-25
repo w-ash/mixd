@@ -55,8 +55,10 @@ type SessionRead = "session" | "empty" | "error";
 
 interface ServiceOptions {
   signedIn?: boolean;
-  /** The n-th session read after a sign-in, from 1. The others give the session. */
-  read?: { nth: number; gives: SessionRead };
+  /** Whether the service is set up for Apple. */
+  apple?: boolean;
+  /** What a session read gives between a sign-in and the page load after it. */
+  readInMemory?: SessionRead;
   /** A browser that drops the cookie never gives the session back. */
   keepsSession?: boolean;
 }
@@ -64,9 +66,14 @@ interface ServiceOptions {
 /** Stands in for the auth service, which is on another origin than the app. */
 async function authService(
   page: Page,
-  { signedIn = false, read, keepsSession = true }: ServiceOptions = {},
+  {
+    signedIn = false,
+    apple = false,
+    readInMemory = "session",
+    keepsSession = true,
+  }: ServiceOptions = {},
 ) {
-  let reads = 0;
+  let signedInHere = false;
   /** What the app posted, by path. */
   const posted: Record<string, Record<string, unknown>> = {};
   const session = {
@@ -87,10 +94,8 @@ async function authService(
     switch (path) {
       case "/get-session": {
         if (!signedIn || !keepsSession) return [200, null];
-        reads += 1;
-        // Slow enough for the second read to cancel the first.
-        await new Promise((resolve) => setTimeout(resolve, 150));
-        const gives = reads === read?.nth ? read.gives : "session";
+        const hasLanded = page.url().includes("signedIn=1");
+        const gives = signedInHere && !hasLanded ? readInMemory : "session";
         if (gives === "error") return [500, null];
         return [200, gives === "session" ? session : null];
       }
@@ -99,7 +104,17 @@ async function authService(
           return [401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid" }];
         }
         signedIn = true;
+        signedInHere = true;
         return [200, { redirect: false, token: "token", user: USER }];
+      case "/sign-in/social":
+        if (!apple) return [404, { code: "PROVIDER_NOT_FOUND" }];
+        return [
+          200,
+          {
+            url: "https://appleid.apple.com/auth/authorize?client_id=mixd",
+            redirect: !posted[path].disableRedirect,
+          },
+        ];
       case "/sign-up/email":
         signedIn = true;
         return [200, { token: "token", user: USER }];
@@ -136,7 +151,7 @@ async function authService(
 async function signIn(page: Page, password = PASSWORD) {
   await page.getByLabel("Email").fill(USER.email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 test.describe("Signed out", () => {
@@ -147,7 +162,7 @@ test.describe("Signed out", () => {
     await expect(page).toHaveURL(/\/auth\/sign-in\?redirectTo=%2F$/, {
       timeout: 15000,
     });
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   });
 
   test("the short address opens the sign-in page", async ({ page }) => {
@@ -157,17 +172,17 @@ test.describe("Signed out", () => {
 });
 
 test.describe("Signing in", () => {
-  // The auth library reads the session twice after a sign-in, and drops the
-  // first answer. The second read is the one that can fail.
-  for (const [name, gives] of [
+  // The auth library reads the session again right after a sign-in, and that
+  // read can come back empty or fail. The page load that follows reads it anew.
+  for (const [name, readInMemory] of [
     ["the session reads work", "session"],
-    ["the last session read comes back empty", "empty"],
-    ["the last session read fails", "error"],
+    ["the read after the sign-in comes back empty", "empty"],
+    ["the read after the sign-in fails", "error"],
   ] as const) {
     test(`returns to the page the user came for when ${name}`, async ({
       page,
     }) => {
-      await authService(page, { read: { nth: 2, gives } });
+      await authService(page, { readInMemory });
       await page.goto("/library?q=eno");
       await signIn(page);
 
@@ -198,7 +213,45 @@ test.describe("Signing in", () => {
       "this browser did not keep the sign-in",
       { timeout: 15000 },
     );
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  });
+});
+
+test.describe("With Apple", () => {
+  test("there is no button until the service is set up for it", async ({
+    page,
+  }) => {
+    await authService(page);
+    const asked = page.waitForResponse(/\/sign-in\/social$/);
+    await page.goto("/auth/sign-in");
+    expect((await asked).status()).toBe(404);
+    await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(1);
+  });
+
+  test("the way there and back opens the page the user came for", async ({
+    page,
+  }) => {
+    const posted = await authService(page, { apple: true });
+    await page.route("https://appleid.apple.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<h1>Apple</h1>" }),
+    );
+    await page.goto("/library?q=eno");
+    await page.getByRole("button", { name: "Sign in with Apple" }).click();
+    await expect(page.getByRole("heading", { name: "Apple" })).toBeVisible();
+
+    // The service signs the user in and sends the browser back.
+    await authService(page, { apple: true, signedIn: true });
+    await page.goto(String(posted["/sign-in/social"].callbackURL));
+    await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
+  });
+
+  test("cancelling there comes back without a message", async ({ page }) => {
+    await authService(page, { apple: true });
+    await page.goto("/auth/sign-in?error=user_cancelled_authorize");
+    await expect(
+      page.getByRole("button", { name: "Sign in with Apple" }),
+    ).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 });
 

@@ -1,14 +1,15 @@
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { authClient } from "#/api/auth";
+import { authService } from "#/api/auth";
+import { AppleLink } from "#/components/auth/AppleLink";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { DeleteAccountDialog } from "#/components/shared/DeleteAccountDialog";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { authErrorMessage } from "#/lib/auth-errors";
+import { useSignOut } from "#/hooks/useSignOut";
 import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
@@ -60,31 +61,19 @@ function UserAvatar({ name, image }: { name: string; image?: string | null }) {
 
 export function Account() {
   const navigate = useNavigate();
+  const signOut = useSignOut();
   const { data: session, isPending } = useAuthSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const user = session?.user;
 
-  const handleSignOut = async () => {
-    if (!authClient) return;
-    try {
-      await authClient.signOut();
-      navigate("/auth/sign-in", { replace: true });
-    } catch (error) {
-      toasts.message("Failed to sign out", {
-        description: authErrorMessage(error),
-      });
-    }
-  };
-
   // Neon Auth (Better Auth) must have deleteUser enabled server-side.
   // The endpoint is implied by Neon Auth shipping DeleteAccountCard UI.
   const handleDeleteAccount = async () => {
-    if (!authClient) return;
     setIsDeleting(true);
     try {
-      await authClient.deleteUser();
+      await authService().deleteUser();
       toasts.success("Account deleted");
       setDeleteOpen(false);
       navigate("/auth/sign-in", { replace: true });
@@ -126,7 +115,7 @@ export function Account() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleSignOut}
+                  onClick={signOut}
                   className="self-start lg:self-auto"
                 >
                   <LogOut className="mr-1.5 size-3.5" />
@@ -135,6 +124,8 @@ export function Account() {
               </div>
             </div>
           </div>
+
+          <AppleLink />
 
           {/* Danger Zone */}
           <div className="space-y-3">

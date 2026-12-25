@@ -6,6 +6,7 @@ import {
   answerAuth,
   answerSession,
   neverAnswers,
+  setUpApple,
   signedIn,
   signedOut,
 } from "#/test/auth-service";
@@ -201,6 +202,84 @@ describe("Login", () => {
           "The sign-in service had a problem. Try again in a moment.",
         ),
       );
+    });
+  });
+
+  describe("with Apple", () => {
+    const button = { name: "Sign in with Apple" };
+
+    it("has no button until the service is set up for Apple", async () => {
+      let asked = false;
+      answerAuth("/sign-in/social", () => {
+        asked = true;
+        return HttpResponse.json(
+          { code: "PROVIDER_NOT_FOUND" },
+          { status: 404 },
+        );
+      });
+      renderLogin("sign-in");
+
+      await waitFor(() => expect(asked).toBe(true));
+      expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Sign in" }),
+      ).toBeInTheDocument();
+    });
+
+    it.each(["sign-in", "sign-up"])(
+      "leaves the %s view for Apple, and comes back to the page asked for",
+      async (view) => {
+        let sent: Record<string, unknown> = {};
+        setUpApple((body) => {
+          sent = body;
+        });
+        renderLogin(`${view}?redirectTo=%2Flibrary`);
+
+        await userEvent.click(await screen.findByRole("button", button));
+
+        await waitFor(() =>
+          expect(sent).toMatchObject({
+            provider: "apple",
+            callbackURL:
+              "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2Flibrary",
+            errorCallbackURL:
+              "http://localhost:3000/auth/sign-in?redirectTo=%2Flibrary",
+          }),
+        );
+        // It didn't get there, so the user can try again.
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "The sign-in service had a problem. Try again in a moment.",
+        );
+        expect(screen.getByRole("button", button)).toBeEnabled();
+      },
+    );
+
+    it.each([
+      [
+        "account_not_linked",
+        /already has a mixd account.*Sign in with your password, then choose Link Apple/,
+      ],
+      ["email_not_found", /Apple passed on no address/],
+      [
+        "invalid_code",
+        "Something went wrong between Apple and mixd. Try again, or use your password.",
+      ],
+    ])("explains %s", async (code, message) => {
+      renderLogin(`sign-in?redirectTo=%2Flibrary&error=${code}`);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(
+        screen.getByRole("button", { name: "Sign in" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says nothing after the user cancelled", async () => {
+      renderLogin("sign-in?error=user_cancelled_authorize");
+
+      expect(
+        await screen.findByRole("button", { name: "Sign in" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
   });
 });

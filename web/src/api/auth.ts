@@ -21,6 +21,12 @@ export const authClient = NEON_AUTH_URL
 
 export const authEnabled = authClient !== null;
 
+/** The client, for code that runs only in a build with sign-in. */
+export function authService() {
+  if (!authClient) throw new Error("This build has no sign-in service");
+  return authClient;
+}
+
 /** Resolve the current Bearer token, or undefined if auth is disabled / session expired. */
 export async function getAuthToken(): Promise<string | undefined> {
   if (!authClient) return undefined;

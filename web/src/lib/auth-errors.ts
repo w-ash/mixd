@@ -12,6 +12,30 @@ const MESSAGES: Record<string, string> = {
   INVALID_TOKEN: "This link no longer works. Ask for a new one.",
 };
 
+/**
+ * What to tell the user, for each error code on the way back from Apple. The
+ * codes are Better Auth's; Apple's own is `user_cancelled_authorize`.
+ */
+const APPLE_MESSAGES: Record<string, string> = {
+  account_not_linked:
+    "Your address already has a mixd account, and Apple isn't linked to it yet. Sign in with your password, then choose Link Apple under Settings → Account.",
+  email_does_not_match:
+    "Apple passed on another address than this account's, so nothing was linked. In your Apple Account settings, open Sign in with Apple and delete mixd. Then link Apple again and share this account's address.",
+  account_already_linked_to_different_user:
+    "That Apple Account already opens another mixd account. If that one is empty, ask the person who runs this mixd to delete it, then link Apple again.",
+  email_not_found:
+    "Apple passed on no address, and mixd needs one. In your Apple Account settings, open Sign in with Apple and delete mixd. Then try again.",
+};
+const CANCELLED = ["user_cancelled_authorize", "access_denied"];
+
+/** What went wrong at Apple, from the `error` on the page's address. */
+export function appleErrorMessage(code: string | null): string | null {
+  if (code === null || CANCELLED.includes(code)) return null;
+  return Object.hasOwn(APPLE_MESSAGES, code)
+    ? APPLE_MESSAGES[code]
+    : "Something went wrong between Apple and mixd. Try again, or use your password.";
+}
+
 /** One sentence on a failed call to the sign-in service, with what to do. */
 export function authErrorMessage(error: unknown): string {
   const answer = (

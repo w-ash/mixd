@@ -269,6 +269,7 @@ The health check (`GET /api/v1/health`) runs every 30s with a 30s grace period o
 | Concurrency | Soft limit 20, hard limit 25 connections |
 | Custom domain | `mixd.me` (TLS cert managed by Fly) |
 | Auth | [Neon Auth](https://neon.com/docs/auth/overview) (Better Auth, EdDSA JWTs) |
+| Sign in with Apple | Set up at Apple and in Neon ([guide](https://neon.com/docs/auth/guides/setup-oauth#apple-setup)). mixd asks Neon, and shows the button once it is |
 | Database | PostgreSQL 17 via [Neon](https://neon.tech) (pooler endpoint, scale-to-zero) |
 | CI Database | Neon branch per PR (replaces postgres container) |
 | Container | Multi-stage Dockerfile (Python 3.15 + Node 26) |
