@@ -56,12 +56,12 @@ class TestResolveConnectorCapability:
 
     def test_declared_but_unimplemented_raises_type_error(self) -> None:
         provider = _provider(
-            AsyncMock(spec=LikedTrackConnector), capabilities={"love_tracks"}
+            AsyncMock(spec=LikedTrackConnector), capabilities={"likes_export"}
         )
 
         with pytest.raises(
             TypeError,
-            match="declares 'love_tracks' but does not implement LoveTrackConnector",
+            match="declares 'likes_export' but does not implement LoveTrackConnector",
         ):
             resolve_connector_capability(provider, "spotify", LoveTrackConnector)
 

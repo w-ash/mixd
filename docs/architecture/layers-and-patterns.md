@@ -239,9 +239,9 @@ class PlaylistConnector(Protocol):
     async def create_playlist(self, name: str, tracks: list[Track], ...) -> str: ...
 
 # application/use_cases/_shared/connector_resolver.py — capability-gated resolvers
-def resolve_capability[T](service, uow, *, capability: Capability, protocol: type[T]) -> T: ...
+def resolve_capability[T](service, uow, port: type[T]) -> T: ...
 def resolve_liked_track_connector(service, uow) -> LikedTrackConnector: ...   # "likes_import"
-def resolve_love_track_connector(service, uow) -> LoveTrackConnector: ...     # "love_tracks"
+def resolve_love_track_connector(service, uow) -> LoveTrackConnector: ...     # "likes_export"
 def resolve_playlist_connector(service, uow) -> PlaylistConnector: ...        # "playlist_sync"
 ```
 

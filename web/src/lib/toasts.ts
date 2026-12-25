@@ -16,14 +16,8 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "#/api/client";
-import {
-  operationSpec,
-  type RunOperationType,
-  runPath,
-} from "#/lib/operation-types";
+import { operationSpec, runPath } from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
-
-export type { RunOperationType };
 
 export interface ToastAction {
   label: string;

@@ -15,8 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from src.application.runner import execute_use_case
 from src.application.services.progress_broker import get_progress_broker
 from src.application.use_cases._shared.operation_groups import (
-    OPERATION_GROUPS,
     OperationGroup,
+    operation_types_in,
 )
 from src.application.use_cases.get_operation_run import (
     GetOperationRunCommand,
@@ -72,7 +72,7 @@ async def list_operation_runs(
         user_id=user_id,
         limit=limit,
         encoded_cursor=cursor,
-        operation_types=OPERATION_GROUPS[group] if group else None,
+        operation_types=operation_types_in(group) if group else None,
         status=status,
         operation_id=operation_id,
     )

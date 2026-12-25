@@ -43,7 +43,7 @@ class Deployment:
         self.owner.execute(
             "INSERT INTO operation_runs (id, user_id, operation_type, status, "
             "started_at, counts, issues, created_at, updated_at) "
-            "VALUES (%s, %s, 'import_lastfm_history', 'running', %s, '{}', '[]', "
+            "VALUES (%s, %s, 'sync:lastfm:plays', 'running', %s, '{}', '[]', "
             "now(), now())",
             (run_id, user_id, datetime.now(UTC) - age),
         )

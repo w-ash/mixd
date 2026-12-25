@@ -84,14 +84,11 @@ mixd
 │   ├── sync LINK_ID                 Sync a linked playlist
 │   └── sync-preview LINK_ID         Preview what a sync would do
 ├── history
-│   ├── (default)                    Interactive history import menu
-│   ├── import-lastfm                Import play history from Last.fm API
 │   ├── import-spotify [FILE_PATH]   Import plays from Spotify JSON export
-│   └── checkpoints                  Show sync checkpoint status
-├── likes
-│   ├── (default)                    Interactive likes menu
-│   ├── import-spotify               Import liked tracks from Spotify
-│   └── export-lastfm                Export liked tracks to Last.fm as loves
+│   └── checkpoints                  Show how far each sync got
+├── sync
+│   ├── run TARGET                   Sync plays or likes with a service now
+│   └── schedule [TARGET]            Run a sync daily or weekly in the background
 ├── tracks
 │   ├── list                         List/search tracks in your library
 │   ├── show TRACK_ID                Show detailed track information
@@ -174,54 +171,43 @@ mixd playlist sync def-456-uuid --confirm                               # sync w
 
 ### history
 
-Import and manage your music play history.
+Import play files, and see how far each sync got.
 
 | Command | Description |
 |---------|-------------|
-| `mixd history import-lastfm` | Import play history from Last.fm API with smart daily chunking |
 | `mixd history import-spotify [FILE_PATH]` | Import play history from Spotify JSON export file(s) |
-| `mixd history checkpoints` | Show sync checkpoint status for all services |
-
-**`history import-lastfm` options:**
-- `--from-date` — start date (YYYY-MM-DD), establishes import window on first run
-- `--to-date` — end date (YYYY-MM-DD), defaults to now
+| `mixd history checkpoints` | Show how far each sync got |
 
 **`history import-spotify` options:**
 - `FILE_PATH` (optional) — path to Spotify JSON export. Without it, processes all `Streaming_History_Audio_*.json` in `data/imports/`
 - `--batch-size` / `-b` — tracks per processing batch
 
 ```bash
-mixd history import-lastfm                                          # incremental from last checkpoint
-mixd history import-lastfm --from-date 2025-01-01 --to-date 2025-06-30
 mixd history import-spotify                                         # all files in data/imports/
 mixd history import-spotify ~/Downloads/spotify_export.json
 mixd history checkpoints
 ```
 
-### likes
+### sync
 
-Import and export liked tracks across music services.
+Sync plays and likes with your services. A target is `<service>:<kind>`, for example `lastfm:plays`, `spotify:likes` or `lastfm:likes_export`; an unknown one prints the list.
 
 | Command | Description |
 |---------|-------------|
-| `mixd likes import-spotify` | Import liked tracks from Spotify into local library |
-| `mixd likes export-lastfm` | Export liked tracks to Last.fm as loved tracks |
+| `mixd sync run TARGET` | Run one sync now |
+| `mixd sync schedule [TARGET]` | Show, set, pause or remove its schedule (`--list` shows all) |
 
-**`likes import-spotify` options:**
-- `--limit` / `-l` — tracks per API request batch
-- `--max-imports` / `-m` — maximum total tracks to import
-
-**`likes export-lastfm` options:**
-- `--batch-size` / `-b` — tracks per API request batch
-- `--max-exports` / `-m` — maximum total tracks to export
-- `--date` — override checkpoint date (ISO format: `2025-08-01`)
+**`sync run` options** (one that the target doesn't take is refused):
+- `--mode` — how far to read plays: `incremental`, `recent` or `full`
+- `--since`, `--until` — plays between these days (YYYY-MM-DD)
+- `--limit` / `-l` — stop after this many
+- `--force` / `-f` — start again instead of going on from the last run
 
 ```bash
-mixd likes import-spotify
-mixd likes import-spotify --max-imports 500
-mixd likes export-lastfm
-mixd likes export-lastfm --batch-size 25 --max-exports 100
-mixd likes export-lastfm --date 2025-08-01
+mixd sync run lastfm:plays                                          # what is new since the last import
+mixd sync run lastfm:plays --since 2025-01-01 --until 2025-06-30
+mixd sync run lastfm:likes_export --limit 100
+mixd sync schedule lastfm:plays --daily --at 02:00
 ```
 
 ### tracks

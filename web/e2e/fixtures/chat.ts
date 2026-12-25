@@ -193,20 +193,13 @@ const ANSWERS: Record<string, object[]> = {
   ],
   [ASK.sync]: [
     reply("I can import everything since your last scrobble."),
-    ...proposal(
-      "sync",
-      "import_data",
-      "Import your Last.fm plays",
-      "Start import",
-      {
-        operation: "import_data",
-        source: "lastfm_history",
-        username: "mira",
-        limit: null,
-        force: false,
-        changes: ["It adds what is new", "The Last.fm account is “mira”"],
-      },
-    ),
+    ...proposal("sync", "run_sync", "Sync Last.fm plays", "Start sync", {
+      operation: "run_sync",
+      target: "lastfm:plays",
+      limit: null,
+      force: false,
+      changes: ["It adds what is new"],
+    }),
   ],
 };
 
@@ -215,13 +208,13 @@ const OUTCOMES: Record<string, object[]> = {
   "action-remove": [reply("**Festival Prep** is gone.")],
   "action-save": [reply("Saved. It runs whenever you start it.")],
   "action-sync": [
-    toolResult("action-sync", "import_data", {
+    toolResult("action-sync", "run_sync", {
       status: "operation_started",
       operation_id: OPERATION_ID,
       run_id: RUN_ID,
-      description: "Import your Last.fm plays",
+      description: "Sync Last.fm plays",
     }),
-    reply("The import is running. New plays show up as they arrive."),
+    reply("The sync is running. New plays show up as they arrive."),
   ],
 };
 

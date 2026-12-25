@@ -15,6 +15,7 @@ from uuid import UUID, uuid4, uuid7
 import pytest
 
 from src.application.chat.pending_actions import PendingAction
+from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.apply_playlist_assignments import (
     ApplyPlaylistAssignmentsResult,
 )
@@ -226,79 +227,24 @@ class TestApplyPlaylistAssignments:
         assert all(isinstance(x, UUID) for x in kwargs["assignment_ids"])
 
 
-class TestImportData:
-    async def test_lastfm_history_incremental_by_default(self) -> None:
-        capturing = _CapturingLaunch()
-        run_import = AsyncMock(return_value=Mock())
+class TestRunSync:
+    async def test_it_starts_the_sync_that_the_route_starts(self) -> None:
+        launch = AsyncMock(
+            return_value=OperationStartedResponse(operation_id="op-1", run_id="run-1")
+        )
         action = _action(
-            "import_data",
-            {
-                "source": "lastfm_history",
-                "username": "ash",
-                "limit": 500,
-                "force": False,
-            },
+            "run_sync", {"target": "spotify:likes", "limit": 100, "force": True}
         )
 
-        with (
-            patch.object(chat_operations, "launch_sse_operation", capturing),
-            patch.object(chat_operations, "run_import", run_import),
-        ):
+        with patch.object(chat_operations, "launch_sync", launch):
             await chat_operations.launch_chat_operation(action, _USER)
 
-        assert capturing.kwargs["operation_type"] == "import_lastfm_history"
-        assert capturing.kwargs["initiated_by"] == "assistant"
-        _, kwargs = run_import.await_args
-        assert kwargs["service"] == "lastfm"
-        assert kwargs["mode"] == "incremental"
-        assert kwargs["limit"] == 500
-        assert kwargs["username"] == "ash"
-
-    async def test_lastfm_history_force_uses_full_mode(self) -> None:
-        capturing = _CapturingLaunch()
-        run_import = AsyncMock(return_value=Mock())
-        action = _action(
-            "import_data",
-            {"source": "lastfm_history", "username": "ash", "force": True},
+        launch.assert_awaited_once_with(
+            _USER,
+            "spotify:likes",
+            SyncOptions(limit=100, force=True),
+            initiated_by="assistant",
         )
-
-        with (
-            patch.object(chat_operations, "launch_sse_operation", capturing),
-            patch.object(chat_operations, "run_import", run_import),
-        ):
-            await chat_operations.launch_chat_operation(action, _USER)
-
-        assert capturing.kwargs["initiated_by"] == "assistant"
-        _, kwargs = run_import.await_args
-        assert kwargs["mode"] == "full"
-
-    async def test_spotify_likes_maps_to_likes_import(self) -> None:
-        capturing = _CapturingLaunch()
-        run_likes = AsyncMock(return_value=Mock())
-        action = _action(
-            "import_data", {"source": "spotify_likes", "limit": 100, "force": True}
-        )
-
-        with (
-            patch.object(chat_operations, "launch_sse_operation", capturing),
-            patch.object(chat_operations, "run_likes_import", run_likes),
-        ):
-            await chat_operations.launch_chat_operation(action, _USER)
-
-        assert capturing.kwargs["operation_type"] == "import_spotify_likes"
-        assert capturing.kwargs["initiated_by"] == "assistant"
-        _, kwargs = run_likes.await_args
-        assert kwargs["connector"] == "spotify"
-        assert kwargs["limit"] == 100
-        assert kwargs["force"] is True
-
-    async def test_unsupported_source_is_rejected(self) -> None:
-        # spotify_history never passes the propose-time enum, so it can't reach a
-        # stored action; the launcher's belt-and-suspenders guard still rejects
-        # any source it doesn't recognise (misclassified spec safety net).
-        action = _action("import_data", {"source": "spotify_history"})
-        with pytest.raises(ToolExecutionError, match="Unknown import source"):
-            await chat_operations.launch_chat_operation(action, _USER)
 
 
 class TestRebuildPlayHistory:

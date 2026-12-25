@@ -7,6 +7,7 @@ import type {
 } from "#/api/generated/model";
 import type { OperationProgress } from "#/hooks/useOperationProgress";
 import { __resetRunToastLedger } from "#/lib/operation-toast-ledger";
+import { makeSyncTarget } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -65,73 +66,55 @@ beforeEach(() => {
 
 const checkpoints: CheckpointStatusSchema[] = [
   {
-    service: "spotify",
-    entity_type: "likes",
+    target: "spotify:likes",
     has_previous_sync: true,
     last_sync_timestamp: "2025-12-01T10:00:00Z",
+    local_count: 40,
+    remote_total: 100,
   },
   {
-    service: "lastfm",
-    entity_type: "plays",
+    target: "lastfm:plays",
     has_previous_sync: false,
     last_sync_timestamp: null,
   },
   {
-    service: "lastfm",
-    entity_type: "likes",
-    has_previous_sync: false,
-    last_sync_timestamp: null,
-  },
-  {
-    service: "spotify",
-    entity_type: "plays",
-    has_previous_sync: false,
-    last_sync_timestamp: null,
-  },
-  {
-    service: "apple",
-    entity_type: "plays",
+    target: "apple:plays",
     has_previous_sync: true,
     last_sync_timestamp: "2025-12-02T10:00:00Z",
   },
 ];
 
-function setupCheckpointsMock() {
+const LASTFM_PLAYS = makeSyncTarget({
+  modes: ["recent", "incremental", "full"],
+});
+const SPOTIFY_PLAYS = makeSyncTarget({
+  id: "spotify:plays",
+  label: "Spotify plays",
+  service: "spotify",
+  note: "Spotify keeps only your 50 latest plays.",
+  self_managed: true,
+});
+const SPOTIFY_LIKES = makeSyncTarget({
+  id: "spotify:likes",
+  label: "Spotify likes",
+  service: "spotify",
+  kind: "likes",
+});
+const LIKES_EXPORT = makeSyncTarget({
+  id: "lastfm:likes_export",
+  label: "Likes to Last.fm",
+  kind: "likes_export",
+});
+
+/** The page with these syncs. Returns the body of each run that it starts. */
+function renderSync(...targets: SyncTargetSchema[]) {
+  const started: { target: string; body: unknown }[] = [];
   server.use(
     http.get("*/api/v1/imports/checkpoints", () =>
       HttpResponse.json(checkpoints),
     ),
-  );
-}
-
-function syncTarget(overrides: Partial<SyncTargetSchema>): SyncTargetSchema {
-  return {
-    id: "lastfm:plays",
-    label: "Last.fm plays",
-    service: "lastfm",
-    self_managed: false,
-    connection: "usable",
-    ...overrides,
-  };
-}
-
-function setupSyncTargetsMock(...targets: SyncTargetSchema[]) {
-  server.use(
     http.get("*/api/v1/sync/targets", () =>
-      HttpResponse.json({
-        data:
-          targets.length > 0
-            ? targets
-            : [
-                syncTarget({}),
-                syncTarget({
-                  id: "spotify:plays",
-                  label: "Spotify recent plays",
-                  service: "spotify",
-                  self_managed: true,
-                }),
-              ],
-      }),
+      HttpResponse.json({ data: targets }),
     ),
     http.get("*/api/v1/connectors/spotify/play-polling", () =>
       HttpResponse.json({
@@ -140,190 +123,143 @@ function setupSyncTargetsMock(...targets: SyncTargetSchema[]) {
         interval_minutes: 30,
       }),
     ),
+    http.post(
+      "*/api/v1/sync/targets/:target/run",
+      async ({ request, params }) => {
+        started.push({
+          target: decodeURIComponent(String(params.target)),
+          body: await request.json(),
+        });
+        return HttpResponse.json({ operation_id: "op-1", run_id: "run-1" });
+      },
+    ),
   );
+  renderWithProviders(<Sync />);
+  return started;
 }
 
-describe("automatic-sync controls follow the server's target list", () => {
-  it("gives a self-managed target the read-only cadence, not the picker", async () => {
+async function findCard(title: string) {
+  return (await screen.findByText(title)).closest(
+    "div.rounded-xl",
+  ) as HTMLElement;
+}
+
+describe("sync cards", () => {
+  it("gives every sync that the server lists a card, a schedule and a button", async () => {
+    // A service that this build has never heard of.
+    renderSync(
+      makeSyncTarget({
+        // @ts-expect-error -- not in this build's list of targets
+        id: "newfm:likes",
+        label: "New FM likes",
+        service: "newfm",
+        kind: "likes",
+      }),
+    );
+
+    const card = await findCard("New FM likes");
+    expect(within(card).getByText("Automatic sync")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Import" })).toBeEnabled();
+  });
+
+  it("gives a self-managed sync the read-only cadence, not the picker", async () => {
     // The server owns this split: one schedule row per (user, target), and a
     // self-managed target's interval is rewritten by the poller — the picker
     // would overwrite it and switch the backoff off.
-    setupCheckpointsMock();
-    setupSyncTargetsMock();
-    renderWithProviders(<Sync />);
+    renderSync(SPOTIFY_PLAYS);
 
-    await waitFor(() => {
-      expect(screen.getByText("Every 30 minutes")).toBeInTheDocument();
-    });
+    expect(await screen.findByText("Every 30 minutes")).toBeInTheDocument();
     expect(screen.getByLabelText("Automatic play polling")).toBeInTheDocument();
+    expect(screen.getByText(SPOTIFY_PLAYS.note as string)).toBeInTheDocument();
   });
 
-  it("renders no automatic-sync control for a target the server omits", async () => {
-    // apple:plays is absent from the list above — an unknown target must not
-    // guess itself a scheduler.
-    setupCheckpointsMock();
-    setupSyncTargetsMock();
-    renderWithProviders(<Sync />);
+  it("shows the last sync of the card's own checkpoint", async () => {
+    renderSync(SPOTIFY_LIKES, LIKES_EXPORT);
 
-    await waitFor(() => {
-      expect(screen.getByText("Apple Music Recent Plays")).toBeInTheDocument();
-    });
-    const card = screen
-      .getByText("Apple Music Recent Plays")
-      .closest("div.rounded-xl") as HTMLElement;
-    expect(within(card).queryByText("Automatic sync")).not.toBeInTheDocument();
-  });
-});
-
-describe("Sync page", () => {
-  it("renders all six operation cards", () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
-
-    expect(screen.getByText("Scrobble History")).toBeInTheDocument();
-    expect(screen.getByText("Import Likes")).toBeInTheDocument();
-    expect(screen.getByText("Export Loves")).toBeInTheDocument();
-    expect(screen.getByText("Spotify Recent Plays")).toBeInTheDocument();
-    expect(screen.getByText("Spotify Data Export")).toBeInTheDocument();
-    expect(screen.getByText("Apple Music Recent Plays")).toBeInTheDocument();
+    const likes = await findCard("Spotify likes");
+    expect(await within(likes).findByText("Last sync:")).toBeInTheDocument();
+    expect(
+      within(likes).getByText("40 of 100 tracks imported"),
+    ).toBeInTheDocument();
+    // No checkpoint: "Never" on work that never ran would read as a failure.
+    const loves = await findCard("Likes to Last.fm");
+    expect(within(loves).queryByText("Last sync:")).not.toBeInTheDocument();
   });
 
-  it("renders connector icons for service identification", () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
+  it("starts with the first mode and imports in the one the user picks", async () => {
+    const started = renderSync(LASTFM_PLAYS);
+    const card = await findCard("Last.fm plays");
+    expect(screen.getByRole("radio", { name: /recent/i })).toBeChecked();
 
-    const spotifyIcons = screen.getAllByTitle("Spotify");
-    const lastfmIcons = screen.getAllByTitle("Last.fm");
-    const appleIcons = screen.getAllByTitle("Apple Music");
+    await userEvent.click(screen.getByRole("radio", { name: /full/i }));
+    await userEvent.click(within(card).getByRole("button", { name: "Import" }));
 
-    expect(spotifyIcons).toHaveLength(3);
-    expect(lastfmIcons).toHaveLength(2);
-    expect(appleIcons).toHaveLength(1);
+    await waitFor(() =>
+      expect(started).toEqual([
+        { target: "lastfm:plays", body: { mode: "full" } },
+      ]),
+    );
   });
 
-  it("renders run buttons for each operation", () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
+  it("asks for a new start once, then goes back to what is new", async () => {
+    const started = renderSync(SPOTIFY_LIKES);
+    const card = await findCard("Spotify likes");
+    const again = await within(card).findByLabelText(
+      "Re-import entire library",
+    );
+    const run = within(card).getByRole("button", { name: "Import" });
 
-    const importButtons = screen.getAllByRole("button", { name: "Import" });
-    expect(importButtons).toHaveLength(5);
-    const exportButtons = screen.getAllByRole("button", { name: "Export" });
-    expect(exportButtons).toHaveLength(1);
+    await userEvent.click(again);
+    await userEvent.click(run);
+    await waitFor(() => expect(again).not.toBeChecked());
+    await userEvent.click(run);
+
+    await waitFor(() =>
+      expect(started.map((run) => run.body)).toEqual([{ force: true }, {}]),
+    );
   });
 
-  it("renders the Apple Music checkpoint's last-sync row", async () => {
-    setupCheckpointsMock();
-    renderWithProviders(<Sync />);
-
-    const appleCard = screen
-      .getByText("Apple Music Recent Plays")
-      .closest("div.rounded-xl") as HTMLElement;
-    // The row arrives with the checkpoint: before it lands there is nothing
-    // to report, and its timestamp is real, so the row never reads "Never".
-    await waitFor(() => {
-      expect(within(appleCard).getByText("Last sync:")).toBeInTheDocument();
-    });
-    expect(within(appleCard).queryByText("Never")).not.toBeInTheDocument();
-  });
-
-  it("defaults Last.fm history to Recent and imports in the mode the user picks", async () => {
-    setupCheckpointsMock();
-    const modes: string[] = [];
+  it("says so when the list of syncs doesn't load", async () => {
     server.use(
-      http.post("*/api/v1/imports/lastfm/history", async ({ request }) => {
-        modes.push(((await request.json()) as { mode: string }).mode);
-        return HttpResponse.json({ operation_id: "op-1", run_id: "run-1" });
-      }),
-    );
-    renderWithProviders(<Sync />);
-
-    const recentBtn = screen.getByRole("radio", { name: /recent/i });
-    const incrementalBtn = screen.getByRole("radio", {
-      name: /since last import/i,
-    });
-    const fullBtn = screen.getByRole("radio", { name: /full/i });
-    expect(recentBtn).toBeChecked();
-    expect(incrementalBtn).not.toBeChecked();
-    expect(fullBtn).not.toBeChecked();
-
-    await userEvent.click(fullBtn);
-    expect(fullBtn).toBeChecked();
-    expect(recentBtn).not.toBeChecked();
-
-    const historyCard = screen
-      .getByText("Scrobble History")
-      .closest("div.rounded-xl") as HTMLElement;
-    await userEvent.click(
-      within(historyCard).getByRole("button", { name: "Import" }),
-    );
-
-    await waitFor(() => {
-      expect(modes).toEqual(["full"]);
-    });
-  });
-
-  it("gates Recent Plays on the listening-history scope", async () => {
-    // The server reports the scope gap per target: likes and playlists still
-    // work, so only the target that needs the new scope is blocked.
-    setupCheckpointsMock();
-    setupSyncTargetsMock(
-      syncTarget({
-        id: "spotify:plays",
-        label: "Spotify recent plays",
-        service: "spotify",
-        self_managed: true,
-        connection: "scope_missing",
-      }),
-      syncTarget({
-        id: "spotify:likes",
-        label: "Spotify likes",
-        service: "spotify",
-      }),
+      http.get("*/api/v1/imports/checkpoints", () => HttpResponse.json([])),
+      http.get("*/api/v1/sync/targets", () => HttpResponse.error()),
     );
     renderWithProviders(<Sync />);
 
     expect(
-      await screen.findByText(
+      await screen.findByText("Couldn't load your syncs"),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks only the sync whose permission is missing", async () => {
+    renderSync(
+      { ...SPOTIFY_PLAYS, connection: "scope_missing" },
+      SPOTIFY_LIKES,
+    );
+
+    const plays = await findCard("Spotify plays");
+    expect(
+      within(plays).getByText(
         /Reconnect Spotify in Integrations to give the permission to import/,
       ),
     ).toBeInTheDocument();
-
-    const recentCard = screen
-      .getByText("Spotify Recent Plays")
-      .closest("div.rounded-xl") as HTMLElement;
     expect(
-      within(recentCard).getByRole("button", { name: "Import" }),
+      within(plays).getByRole("button", { name: "Import" }),
     ).toBeDisabled();
-
-    // The sibling Spotify Likes import needs no new scope and stays enabled —
-    // a scope gap must not read as "Spotify is broken".
-    const likesCard = screen
-      .getByText("Import Likes")
-      .closest("div.rounded-xl") as HTMLElement;
-    expect(
-      within(likesCard).getByRole("button", { name: "Import" }),
-    ).toBeEnabled();
+    // A scope gap must not read as "Spotify is broken".
+    const likes = await findCard("Spotify likes");
+    expect(within(likes).getByRole("button", { name: "Import" })).toBeEnabled();
   });
 
-  it("names the connect step for a target with no credential", async () => {
-    setupCheckpointsMock();
-    setupSyncTargetsMock(
-      syncTarget({
-        id: "lastfm:likes",
-        label: "Last.fm loves",
-        connection: "not_connected",
-      }),
-    );
-    renderWithProviders(<Sync />);
+  it("names the connect step for a sync with no credential", async () => {
+    renderSync({ ...LIKES_EXPORT, connection: "not_connected" });
 
     // The copy names the action that unblocks the card, and matches the verb on
     // its own button — this card exports, it does not import.
+    const card = await findCard("Likes to Last.fm");
     expect(
-      await screen.findByText("Connect Last.fm in Integrations to export."),
+      within(card).getByText("Connect Last.fm in Integrations to export."),
     ).toBeInTheDocument();
-    const card = screen
-      .getByText("Export Loves")
-      .closest("div.rounded-xl") as HTMLElement;
     expect(within(card).getByRole("button", { name: "Export" })).toBeDisabled();
   });
 
@@ -332,12 +268,6 @@ describe("Sync page", () => {
     // onto the complete event) with the failure count in `counts.errors`. If the
     // card ignores that count, a run that lost tracks gets a bare green toast —
     // strictly less informative than the red one it replaced.
-    setupCheckpointsMock();
-    server.use(
-      http.post("*/api/v1/imports/lastfm/history", () =>
-        HttpResponse.json({ operation_id: "op-1", run_id: "run-1" }),
-      ),
-    );
     mockProgress = {
       status: "completed",
       current: 100,
@@ -351,11 +281,9 @@ describe("Sync page", () => {
       subOperation: null,
       subOperationHistory: {},
     };
-    renderWithProviders(<Sync />);
+    renderSync(LASTFM_PLAYS);
 
-    const historyCard = screen
-      .getByText("Scrobble History")
-      .closest("div.rounded-xl") as HTMLElement;
+    const historyCard = await findCard("Last.fm plays");
     await userEvent.click(
       within(historyCard).getByRole("button", { name: "Import" }),
     );
@@ -363,7 +291,7 @@ describe("Sync page", () => {
     await waitFor(() => {
       expect(mockRunCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
-          operationType: "import_lastfm_history",
+          operationType: "sync:lastfm:plays",
           issueCount: 2,
           failed: false,
           runId: "run-1",
@@ -373,16 +301,10 @@ describe("Sync page", () => {
   });
 
   it("does not double-announce a run the global watcher already claimed", async () => {
-    setupCheckpointsMock();
-    server.use(
-      http.post("*/api/v1/imports/lastfm/history", () =>
-        HttpResponse.json({ operation_id: "op-2", run_id: "run-2" }),
-      ),
-    );
     __resetRunToastLedger();
     // Simulate the watcher winning the race for this run's toast.
     const { claimRunToast } = await import("#/lib/operation-toast-ledger");
-    claimRunToast("run-2");
+    claimRunToast("run-1");
     mockProgress = {
       status: "completed",
       current: 1,
@@ -396,11 +318,9 @@ describe("Sync page", () => {
       subOperation: null,
       subOperationHistory: {},
     };
-    renderWithProviders(<Sync />);
+    renderSync(LASTFM_PLAYS);
 
-    const historyCard = screen
-      .getByText("Scrobble History")
-      .closest("div.rounded-xl") as HTMLElement;
+    const historyCard = await findCard("Last.fm plays");
     await userEvent.click(
       within(historyCard).getByRole("button", { name: "Import" }),
     );
@@ -410,7 +330,7 @@ describe("Sync page", () => {
     // the page, and the export card legitimately announces its own drain.
     expect(
       mockRunCompleted.mock.calls.filter(
-        ([call]) => (call as { runId?: string }).runId === "run-2",
+        ([call]) => (call as { runId?: string }).runId === "run-1",
       ),
     ).toHaveLength(0);
   });
@@ -460,7 +380,6 @@ describe("Spotify history import queue", () => {
   it("rebuilds the per-file rows from the queue endpoint after a reload", async () => {
     // No POST happens in this test: the mounted page finding a mid-drain
     // queue on the server IS the reload re-attach.
-    setupCheckpointsMock();
     useQueueHandler([
       {
         filename: "history-2019.json",
@@ -484,7 +403,7 @@ describe("Spotify history import queue", () => {
         run_id: null,
       },
     ]);
-    renderWithProviders(<Sync />);
+    renderSync();
 
     expect(await screen.findByText("history-2019.json")).toBeInTheDocument();
     expect(screen.getByText("history-2020.json")).toBeInTheDocument();
@@ -507,7 +426,6 @@ describe("Spotify history import queue", () => {
     // The regression this whole design exists for: the old card derived its
     // stream id from whichever file was running, so every advance reset it to
     // null and blanked the view. Here the id must never change.
-    setupCheckpointsMock();
     useQueueHandler(
       [
         {
@@ -542,7 +460,7 @@ describe("Spotify history import queue", () => {
         },
       ],
     );
-    renderWithProviders(<Sync />);
+    renderSync();
 
     expect(await screen.findByText("a.json")).toBeInTheDocument();
     expect(screen.getByText("Importing 1 of 2 files")).toBeInTheDocument();
@@ -567,7 +485,6 @@ describe("Spotify history import queue", () => {
   });
 
   it("Cancel remaining sends the DELETE for not-yet-started files", async () => {
-    setupCheckpointsMock();
     useQueueHandler([
       {
         filename: "a.json",
@@ -608,7 +525,7 @@ describe("Spotify history import queue", () => {
         );
       }),
     );
-    renderWithProviders(<Sync />);
+    renderSync();
 
     await userEvent.click(
       await screen.findByRole("button", { name: /cancel 1 remaining file/i }),

@@ -44,8 +44,8 @@ from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
 from src.application.chat.workflow_schema import workflow_def_to_dict
 from src.application.use_cases._shared.sync_targets import (
-    USER_SCHEDULABLE_TARGETS,
     sync_target_label,
+    user_schedulable_targets,
 )
 from src.application.use_cases.schedules import (
     DeleteScheduleCommand,
@@ -298,7 +298,7 @@ MANAGE_SCHEDULE_INPUT_SCHEMA: JsonDict = {
         },
         "sync_target": {
             "type": "string",
-            "enum": list(USER_SCHEDULABLE_TARGETS),
+            "enum": list(user_schedulable_targets()),
             "description": (
                 "A background sync identity to schedule that "
                 "sync. Supply exactly one of 'workflow_id'/'sync_target'."

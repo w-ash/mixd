@@ -5,12 +5,12 @@
 The **parity contract (D4)**: anything a user can do through the web UI
 or CLI, the in-app AI assistant can do too — and nothing more. Every
 application use case below is either covered by a chat tool or accounted
-for in an exclusion bucket (blacklisted, mechanically excluded, or
-internal plumbing). This table is generated from
+for in an exclusion bucket (blacklisted, or internal plumbing). This
+table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**103 capabilities: 87 covered, 16 excluded.**
+**103 capabilities: 88 covered, 15 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -39,6 +39,7 @@ internal plumbing). This table is generated from
 | DeleteTagUseCase | manage_tags | covered | — |
 | DeleteWorkflowUseCase | manage_workflow | covered | — |
 | DuplicateWorkflowUseCase | manage_workflow | covered | — |
+| ExportLovesUseCase | run_sync | covered | — |
 | FavoriteArtistUseCase | favorite_artist | covered | — |
 | GetAlbumDetailUseCase | query_library | covered | — |
 | GetArtistDetailUseCase | query_library | covered | — |
@@ -60,8 +61,8 @@ internal plumbing). This table is generated from
 | GetWorkflowUseCase | get_workflow | covered | — |
 | GetWorkflowVersionUseCase | query_workflow_history | covered | — |
 | ImportConnectorPlaylistsAsCanonicalUseCase | import_connector_playlists | covered | — |
-| ImportLikesUseCase | import_data | covered | — |
-| ImportTracksUseCase | import_data | covered | — |
+| ImportLikesUseCase | run_sync | covered | — |
+| ImportTracksUseCase | run_sync | covered | — |
 | InstantiateWorkflowUseCase | manage_workflow | covered | — |
 | ListActiveRunsUseCase | query_workflow_history | covered | — |
 | ListAlbumsUseCase | query_library | covered | — |
@@ -116,7 +117,6 @@ internal plumbing). This table is generated from
 | GetOperationSnapshotUseCase | — | internal | Frontend SSE-watchdog fallback keyed on an ephemeral operation_id; the agent reads run status via query_operations instead. |
 | MatchAndIdentifyTracksUseCase | — | internal | Internal enrich/import step needing a live connector API; reached via the same workflow path, no direct human surface. |
 | UpdateConnectorPlaylistUseCase | — | internal | Workflow destination.* capability built only by the engine; the agent updates a connector playlist by running a workflow with that destination. |
-| ExportLovesUseCase | — | mechanically-excluded | Produces a file export; chat has no file input/output channel. |
 
 ## Chat tools
 
@@ -161,7 +161,7 @@ chat-only for now — the latter pending the gated Tasks-extension epic.
 | import_connector_playlists | write | chat-only (pending Tasks) | Call this to import external connector playlists (e.g. |
 | apply_playlist_assignments | write | chat-only (pending Tasks) | Call this to apply tag/preference assignment rules across the library, populating playlists in bulk — omit assignment_ids to apply all, or pass specific ones. |
 | sync_playlist_link | write | chat-only (pending Tasks) | Call this to run a playlist sync link now — pass its link_id from query_playlist_links. |
-| import_data | write | chat-only (pending Tasks) | Call this to import listening data from a connector — Last.fm play history, Spotify likes, or the ~50 most recent Spotify plays (use that one for today's listening). |
+| run_sync | write | chat-only (pending Tasks) | Call this to sync plays or likes with one of the user's services now, for example to bring in today's listening or to like their songs elsewhere. |
 | rebuild_play_history | write | chat-only (pending Tasks) | Call this to re-derive the user's entire canonical play history from the imported observation ledger — converging duplicates and refreshing merged fields. |
 | mint_artists | write | chat-only (pending Tasks) | Call this when the user's artist list is empty or missing artists even though their tracks have credits — it mints canonical artists from the service artist ids already stored against the library, which is what a library imported before v0.12.1 needs. |
 | get_discogs_snapshot | read | exposed | Call this to see the user's Discogs record collection as Discogs reports it: the total number of collected releases and the most recently added items (title, artist credits, year, physical formats, date added). |

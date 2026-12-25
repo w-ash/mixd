@@ -25,7 +25,6 @@ from pathlib import Path
 from src.application.tools.registry import (
     BLACKLISTED_USE_CASES,
     INTERNAL_USE_CASES,
-    MECHANICALLY_EXCLUDED_USE_CASES,
     NOT_YET_COVERED,
     TOOLS,
 )
@@ -68,10 +67,6 @@ _RATIONALE: dict[str, str] = {
         "Interface chrome (theme), not music data; an assistant restyling the "
         "app mid-conversation is a surprise, not a capability."
     ),
-    # Mechanically excluded (no chat file channel).
-    "ExportLovesUseCase": (
-        "Produces a file export; chat has no file input/output channel."
-    ),
     # Internal plumbing (no direct human surface; reached via workflows/tools).
     "ExecuteWorkflowRunUseCase": (
         "Workflow-run executor driven by RunWorkflowUseCase / the scheduler, "
@@ -101,7 +96,6 @@ _RATIONALE: dict[str, str] = {
 
 _BUCKET_DEFAULT_RATIONALE: dict[str, str] = {
     "blacklisted": "Human-only by product decision (D4).",
-    "mechanically-excluded": "No chat channel for this capability.",
     "internal": "Engine/pipeline plumbing with no direct human surface.",
     "not-yet-covered": "Classified but not yet covered by a tool.",
 }
@@ -148,8 +142,6 @@ def _disposition(name: str, tool_by_uc: dict[str, str]) -> tuple[str, str, str]:
         return tool_by_uc[name], "covered", _EM_DASH
     if name in BLACKLISTED_USE_CASES:
         bucket = "blacklisted"
-    elif name in MECHANICALLY_EXCLUDED_USE_CASES:
-        bucket = "mechanically-excluded"
     elif name in INTERNAL_USE_CASES:
         bucket = "internal"
     elif name in NOT_YET_COVERED:
@@ -184,8 +176,8 @@ def build_matrix() -> str:
         "The **parity contract (D4)**: anything a user can do through the web UI",
         "or CLI, the in-app AI assistant can do too — and nothing more. Every",
         "application use case below is either covered by a chat tool or accounted",
-        "for in an exclusion bucket (blacklisted, mechanically excluded, or",
-        "internal plumbing). This table is generated from",
+        "for in an exclusion bucket (blacklisted, or internal plumbing). This",
+        "table is generated from",
         "`src/application/tools/registry.py` and enforced by",
         "`tests/unit/application/tools/test_registry_parity.py`.",
         "",

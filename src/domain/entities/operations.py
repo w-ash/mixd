@@ -39,6 +39,10 @@ class Unset:
 UNSET: Final = Unset()
 
 
+type SyncKind = Literal["plays", "likes", "likes_export"]
+"""What a sync moves. With its service it is a target: ``<service>:<kind>``."""
+
+
 @define(frozen=True, slots=True)
 class SyncCheckpoint:
     """Tracks sync progress for resuming interrupted music service synchronization.
@@ -49,7 +53,7 @@ class SyncCheckpoint:
 
     user_id: str
     service: str
-    entity_type: str  # 'likes', 'plays'
+    entity_type: str  # a ``SyncKind``
     last_timestamp: datetime | None = None
     cursor: str | None = None  # For pagination/continuation
     remote_total: int | None = None  # Total items reported by remote service
@@ -111,8 +115,8 @@ class SyncCheckpointStatus:
     the current state of sync operations and help them make informed decisions.
     """
 
+    target: str  # ``<service>:<kind>``
     service: str
-    entity_type: str
     last_sync_timestamp: datetime | None = None
     has_previous_sync: bool = False
     local_count: int | None = None
@@ -129,12 +133,6 @@ class SyncCheckpointStatus:
     # already have aged out of it unrecoverably. Surfaced rather than logged: the
     # user's remedy (add a second observer) is a decision only they can make.
     possible_gap: bool = False
-
-    def format_timestamp(self) -> str | None:
-        """Format timestamp for display."""
-        if self.last_sync_timestamp:
-            return self.last_sync_timestamp.strftime("%Y-%m-%d %H:%M:%S")
-        return None
 
 
 # Standard field names for track metadata across music services
@@ -504,8 +502,7 @@ class OperationResult:
 
         Use cases that handle an error internally record it as an ``errors``
         summary metric and/or an ``error`` metadata key rather than raising,
-        so a failed scheduled sync is not mistaken for a successful fire (see
-        ``_shared/sync_targets.sync_result_failed``) and the web SSE seam can
+        so a failed scheduled sync is not mistaken for a successful fire and the web SSE seam can
         surface failure the same way the scheduler and CLI already do. This
         property is the single definition all three surfaces read.
         """
@@ -518,8 +515,8 @@ class OperationResult:
         Distinguishes "the operation fully failed" from "the operation finished
         but some items couldn't be processed" — the audit row's ``partial``
         status. Deliberately a refinement of :attr:`is_failure`, never a
-        replacement: every failure-*signal* consumer (the scheduler's
-        ``sync_targets.sync_result_failed``, the CLI) keeps reading
+        replacement: every failure-*signal* consumer (the scheduler, the
+        CLI) keeps reading
         ``is_failure``, which stays true here.
 
         "Landed real work" is the allowlist in ``_SUCCESS_METRIC_NAMES``, not

@@ -72,13 +72,17 @@ const RULES: readonly Rule[] = [
   // ── long-operation starters ─────────────────────────────────────────────
   // The 202 means a run is on record, so the run log is stale at once. What the
   // run itself writes arrives later, on the terminal frame's `touched`.
-  // The queue rule is first: the imports pattern would shadow it.
+  // The queue rule is first: the upload pattern would shadow it.
   {
     match: /^\/api\/v1\/imports\/spotify\/history\/queue/,
     owns: "import-queue",
   },
   {
-    match: /^\/api\/v1\/imports\/(lastfm|spotify|apple)\//,
+    match: /^\/api\/v1\/imports\/spotify\/history/,
+    owns: "operation-runs",
+  },
+  {
+    match: /^\/api\/v1\/sync\/targets\/[^/]+\/run/,
     owns: "operation-runs",
   },
   {

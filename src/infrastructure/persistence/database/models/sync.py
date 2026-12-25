@@ -33,7 +33,7 @@ class DBSyncCheckpoint(BaseEntity):
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     service: Mapped[str] = mapped_column(String(32))  # 'spotify', 'lastfm'
-    entity_type: Mapped[str] = mapped_column(String(32))  # 'likes', 'plays'
+    entity_type: Mapped[str] = mapped_column(String(32))  # a ``SyncKind``
     last_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cursor: Mapped[str | None] = mapped_column(String(1024))  # continuation token
     remote_total: Mapped[int | None] = mapped_column(

@@ -90,8 +90,8 @@ mixd connectors              # Verify service connections
 
 ```bash
 # Import your data
-mixd likes import-spotify         # Backup liked tracks
-mixd history import-lastfm        # Import listening history
+mixd sync run spotify:likes       # Backup liked tracks
+mixd sync run lastfm:plays        # Import listening history
 
 # Run a workflow
 mixd workflow                     # Interactive workflow browser

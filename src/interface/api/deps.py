@@ -4,16 +4,15 @@ Provides dependency functions for extracting user identity and other
 request-scoped context from the ASGI scope.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import Literal, cast
 
 from fastapi import Depends, Request
 
 from src.application.chat.protocols import LLMClientProtocol
 from src.application.use_cases._shared.sync_targets import (
-    SYNC_TARGETS,
-    SyncTarget,
-    sync_target_service,
+    SyncTargetSpec,
+    sync_targets,
 )
 from src.config.constants import BusinessLimits
 from src.domain.entities.connector import Connection
@@ -47,21 +46,13 @@ def get_current_user_id(request: Request) -> str:
     return BusinessLimits.DEFAULT_USER_ID
 
 
-def require_sync_target_access(target_id: SyncTarget) -> Callable[..., Awaitable[None]]:
-    """Build a pre-flight dependency that 409s unless ``target_id`` can run.
+async def require_sync_target_access(spec: SyncTargetSpec, user_id: str) -> None:
+    """Refuse, before anything starts, a sync that the user's sign-in can't do.
 
     The verdict is the one that ``sync_target_access`` gives the list endpoint, so
-    a target can never advertise itself as runnable and then be refused at its own
-    trigger route. The user gets an immediate, actionable error instead of a
-    background operation that starts and then fails inside the importer.
+    a target can never advertise itself as runnable and then be refused.
     """
-    service = sync_target_service(target_id)
-    capability = SYNC_TARGETS[target_id].capability
-
-    async def _dep(user_id: str = Depends(get_current_user_id)) -> None:
-        _ = await require_connection(service, user_id, capability)
-
-    return _dep
+    _ = await require_connection(spec.service, user_id, spec.capability)
 
 
 async def sync_target_access(
@@ -70,8 +61,8 @@ async def sync_target_access(
     """Verdict per sync target for this user, in one token read."""
     return await load_connections(
         {
-            target: (sync_target_service(target), spec.capability)
-            for target, spec in SYNC_TARGETS.items()
+            target: (spec.service, spec.capability)
+            for target, spec in sync_targets().items()
         },
         user_id,
     )

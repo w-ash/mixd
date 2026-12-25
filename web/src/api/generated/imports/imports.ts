@@ -33,20 +33,8 @@ import type {
 } from '../model/checkpointStatusSchema.ts';
 
 import type {
-  ExportLastfmLikesRequest
-} from '../model/exportLastfmLikesRequest.ts';
-
-import type {
   HTTPValidationError
 } from '../model/hTTPValidationError.ts';
-
-import type {
-  ImportAppleRecentRequest
-} from '../model/importAppleRecentRequest.ts';
-
-import type {
-  ImportLastfmHistoryRequest
-} from '../model/importLastfmHistoryRequest.ts';
 
 import type {
   ImportQueueResponse
@@ -56,44 +44,12 @@ import type {
   ImportQueueSchema
 } from '../model/importQueueSchema.ts';
 
-import type {
-  ImportSpotifyLikesRequest
-} from '../model/importSpotifyLikesRequest.ts';
-
-import type {
-  ImportSpotifyRecentRequest
-} from '../model/importSpotifyRecentRequest.ts';
-
-import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
-
 import { customFetch } from '../../client.ts';
 import { withCacheTags } from '../../cache-tags-mutator.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
-
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
-  const seen = new Set<string>();
-  const layers: [string, string | readonly string[]][][] = [];
-  for (const source of sources.reverse()) {
-    if (!source) continue;
-    const entries = source instanceof Headers
-      ? source.entries()
-      : Symbol.iterator in source
-        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
-    const layer: [string, string | readonly string[]][] = [];
-    for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
-    }
-    for (const [name] of layer) seen.add(name.toLowerCase());
-    layers.push(layer);
-  }
-  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
-};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -111,495 +67,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importLastfmHistoryApiV1ImportsLastfmHistoryPostResponseSuccess = (importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse200) & {
-  headers: Headers;
-};
-export type importLastfmHistoryApiV1ImportsLastfmHistoryPostResponseError = (importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse422) & {
-  headers: Headers;
-};
-
-export type importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse = (importLastfmHistoryApiV1ImportsLastfmHistoryPostResponseSuccess | importLastfmHistoryApiV1ImportsLastfmHistoryPostResponseError)
-
-export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostUrl = () => {
-
-
-
-
-  return `/api/v1/imports/lastfm/history`
-}
-
-/**
- * Trigger a Last.fm listening history import.
- * @summary Import Lastfm History
- */
-export const importLastfmHistoryApiV1ImportsLastfmHistoryPost = async (importLastfmHistoryRequest: ImportLastfmHistoryRequest, options?: Parameters<typeof customFetch>[1]): Promise<importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse> => {
-
-  return customFetch<importLastfmHistoryApiV1ImportsLastfmHistoryPostResponse>(getImportLastfmHistoryApiV1ImportsLastfmHistoryPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(importLastfmHistoryRequest)
-  }
-);}
-
-
-
-
-
-export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationKey = () => ['importLastfmHistoryApiV1ImportsLastfmHistoryPost'] as const;
-
-export const useImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>, TError,ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>, TError,ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables, TContext> => {
-
-const mutationKey = getImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>, ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  importLastfmHistoryApiV1ImportsLastfmHistoryPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/imports/lastfm/history` });
-
-
-  return  customOptions}
-
-    export type ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationResult = NonNullable<Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>>
-    export type ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationBody = ImportLastfmHistoryRequest
-    export type ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationError = HTTPValidationError
-    export type ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables = {data: ImportLastfmHistoryRequest}
-
-    /**
- * Trigger a Last.fm listening history import.
- * @summary Import Lastfm History
- */
-export const useImportLastfmHistoryApiV1ImportsLastfmHistoryPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>, TError,ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof importLastfmHistoryApiV1ImportsLastfmHistoryPost>>,
-        TError,
-        ImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useImportLastfmHistoryApiV1ImportsLastfmHistoryPostMutationOptions(options), queryClient);
-    }
-    export type importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importSpotifyRecentApiV1ImportsSpotifyRecentPostResponseSuccess = (importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse200) & {
-  headers: Headers;
-};
-export type importSpotifyRecentApiV1ImportsSpotifyRecentPostResponseError = (importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse422) & {
-  headers: Headers;
-};
-
-export type importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse = (importSpotifyRecentApiV1ImportsSpotifyRecentPostResponseSuccess | importSpotifyRecentApiV1ImportsSpotifyRecentPostResponseError)
-
-export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostUrl = () => {
-
-
-
-
-  return `/api/v1/imports/spotify/recent`
-}
-
-/**
- * Poll Spotify's recently-played API for new plays.
- *
- * Scope-gated rather than merely connection-gated: a grant minted before
- * v0.10.1 still works for likes and playlists, so a bare connected check would
- * let it through and fail later inside the operation. The scope demand is the
- * sync target's own, not a second copy stated here.
- * @summary Import Spotify Recent
- */
-export const importSpotifyRecentApiV1ImportsSpotifyRecentPost = async (importSpotifyRecentRequest: ImportSpotifyRecentRequest, options?: Parameters<typeof customFetch>[1]): Promise<importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse> => {
-
-  return customFetch<importSpotifyRecentApiV1ImportsSpotifyRecentPostResponse>(getImportSpotifyRecentApiV1ImportsSpotifyRecentPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(importSpotifyRecentRequest)
-  }
-);}
-
-
-
-
-
-export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationKey = () => ['importSpotifyRecentApiV1ImportsSpotifyRecentPost'] as const;
-
-export const useImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>, TError,ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>, TError,ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables, TContext> => {
-
-const mutationKey = getImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>, ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  importSpotifyRecentApiV1ImportsSpotifyRecentPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/imports/spotify/recent` });
-
-
-  return  customOptions}
-
-    export type ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationResult = NonNullable<Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>>
-    export type ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationBody = ImportSpotifyRecentRequest
-    export type ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationError = HTTPValidationError
-    export type ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables = {data: ImportSpotifyRecentRequest}
-
-    /**
- * Poll Spotify's recently-played API for new plays.
- *
- * Scope-gated rather than merely connection-gated: a grant minted before
- * v0.10.1 still works for likes and playlists, so a bare connected check would
- * let it through and fail later inside the operation. The scope demand is the
- * sync target's own, not a second copy stated here.
- * @summary Import Spotify Recent
- */
-export const useImportSpotifyRecentApiV1ImportsSpotifyRecentPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>, TError,ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof importSpotifyRecentApiV1ImportsSpotifyRecentPost>>,
-        TError,
-        ImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useImportSpotifyRecentApiV1ImportsSpotifyRecentPostMutationOptions(options), queryClient);
-    }
-    export type importAppleRecentApiV1ImportsAppleRecentPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type importAppleRecentApiV1ImportsAppleRecentPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importAppleRecentApiV1ImportsAppleRecentPostResponseSuccess = (importAppleRecentApiV1ImportsAppleRecentPostResponse200) & {
-  headers: Headers;
-};
-export type importAppleRecentApiV1ImportsAppleRecentPostResponseError = (importAppleRecentApiV1ImportsAppleRecentPostResponse422) & {
-  headers: Headers;
-};
-
-export type importAppleRecentApiV1ImportsAppleRecentPostResponse = (importAppleRecentApiV1ImportsAppleRecentPostResponseSuccess | importAppleRecentApiV1ImportsAppleRecentPostResponseError)
-
-export const getImportAppleRecentApiV1ImportsAppleRecentPostUrl = () => {
-
-
-
-
-  return `/api/v1/imports/apple/recent`
-}
-
-/**
- * Poll Apple Music's recently-played API for new plays.
- *
- * Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
- * carry no OAuth scopes, so token presence is the whole precondition — which
- * is what the connector declares.
- * @summary Import Apple Recent
- */
-export const importAppleRecentApiV1ImportsAppleRecentPost = async (importAppleRecentRequest: ImportAppleRecentRequest, options?: Parameters<typeof customFetch>[1]): Promise<importAppleRecentApiV1ImportsAppleRecentPostResponse> => {
-
-  return customFetch<importAppleRecentApiV1ImportsAppleRecentPostResponse>(getImportAppleRecentApiV1ImportsAppleRecentPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(importAppleRecentRequest)
-  }
-);}
-
-
-
-
-
-export const getImportAppleRecentApiV1ImportsAppleRecentPostMutationKey = () => ['importAppleRecentApiV1ImportsAppleRecentPost'] as const;
-
-export const useImportAppleRecentApiV1ImportsAppleRecentPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>, TError,ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>, TError,ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables, TContext> => {
-
-const mutationKey = getImportAppleRecentApiV1ImportsAppleRecentPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>, ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  importAppleRecentApiV1ImportsAppleRecentPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/imports/apple/recent` });
-
-
-  return  customOptions}
-
-    export type ImportAppleRecentApiV1ImportsAppleRecentPostMutationResult = NonNullable<Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>>
-    export type ImportAppleRecentApiV1ImportsAppleRecentPostMutationBody = ImportAppleRecentRequest
-    export type ImportAppleRecentApiV1ImportsAppleRecentPostMutationError = HTTPValidationError
-    export type ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables = {data: ImportAppleRecentRequest}
-
-    /**
- * Poll Apple Music's recently-played API for new plays.
- *
- * Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
- * carry no OAuth scopes, so token presence is the whole precondition — which
- * is what the connector declares.
- * @summary Import Apple Recent
- */
-export const useImportAppleRecentApiV1ImportsAppleRecentPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>, TError,ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof importAppleRecentApiV1ImportsAppleRecentPost>>,
-        TError,
-        ImportAppleRecentApiV1ImportsAppleRecentPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useImportAppleRecentApiV1ImportsAppleRecentPostMutationOptions(options), queryClient);
-    }
-    export type importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importSpotifyLikesApiV1ImportsSpotifyLikesPostResponseSuccess = (importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse200) & {
-  headers: Headers;
-};
-export type importSpotifyLikesApiV1ImportsSpotifyLikesPostResponseError = (importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse422) & {
-  headers: Headers;
-};
-
-export type importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse = (importSpotifyLikesApiV1ImportsSpotifyLikesPostResponseSuccess | importSpotifyLikesApiV1ImportsSpotifyLikesPostResponseError)
-
-export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostUrl = () => {
-
-
-
-
-  return `/api/v1/imports/spotify/likes`
-}
-
-/**
- * Trigger a Spotify liked tracks import.
- * @summary Import Spotify Likes
- */
-export const importSpotifyLikesApiV1ImportsSpotifyLikesPost = async (importSpotifyLikesRequest: ImportSpotifyLikesRequest, options?: Parameters<typeof customFetch>[1]): Promise<importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse> => {
-
-  return customFetch<importSpotifyLikesApiV1ImportsSpotifyLikesPostResponse>(getImportSpotifyLikesApiV1ImportsSpotifyLikesPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(importSpotifyLikesRequest)
-  }
-);}
-
-
-
-
-
-export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationKey = () => ['importSpotifyLikesApiV1ImportsSpotifyLikesPost'] as const;
-
-export const useImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>, TError,ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>, TError,ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables, TContext> => {
-
-const mutationKey = getImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>, ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  importSpotifyLikesApiV1ImportsSpotifyLikesPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/imports/spotify/likes` });
-
-
-  return  customOptions}
-
-    export type ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationResult = NonNullable<Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>>
-    export type ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationBody = ImportSpotifyLikesRequest
-    export type ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationError = HTTPValidationError
-    export type ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables = {data: ImportSpotifyLikesRequest}
-
-    /**
- * Trigger a Spotify liked tracks import.
- * @summary Import Spotify Likes
- */
-export const useImportSpotifyLikesApiV1ImportsSpotifyLikesPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>, TError,ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof importSpotifyLikesApiV1ImportsSpotifyLikesPost>>,
-        TError,
-        ImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useImportSpotifyLikesApiV1ImportsSpotifyLikesPostMutationOptions(options), queryClient);
-    }
-    export type exportLastfmLikesApiV1ImportsLastfmLikesPostResponse200 = {
-  data: OperationStartedResponse
-  status: 200
-}
-
-export type exportLastfmLikesApiV1ImportsLastfmLikesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type exportLastfmLikesApiV1ImportsLastfmLikesPostResponseSuccess = (exportLastfmLikesApiV1ImportsLastfmLikesPostResponse200) & {
-  headers: Headers;
-};
-export type exportLastfmLikesApiV1ImportsLastfmLikesPostResponseError = (exportLastfmLikesApiV1ImportsLastfmLikesPostResponse422) & {
-  headers: Headers;
-};
-
-export type exportLastfmLikesApiV1ImportsLastfmLikesPostResponse = (exportLastfmLikesApiV1ImportsLastfmLikesPostResponseSuccess | exportLastfmLikesApiV1ImportsLastfmLikesPostResponseError)
-
-export const getExportLastfmLikesApiV1ImportsLastfmLikesPostUrl = () => {
-
-
-
-
-  return `/api/v1/imports/lastfm/likes`
-}
-
-/**
- * Trigger a Last.fm likes export (love tracks on Last.fm).
- * @summary Export Lastfm Likes
- */
-export const exportLastfmLikesApiV1ImportsLastfmLikesPost = async (exportLastfmLikesRequest: ExportLastfmLikesRequest, options?: Parameters<typeof customFetch>[1]): Promise<exportLastfmLikesApiV1ImportsLastfmLikesPostResponse> => {
-
-  return customFetch<exportLastfmLikesApiV1ImportsLastfmLikesPostResponse>(getExportLastfmLikesApiV1ImportsLastfmLikesPostUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(exportLastfmLikesRequest)
-  }
-);}
-
-
-
-
-
-export const getExportLastfmLikesApiV1ImportsLastfmLikesPostMutationKey = () => ['exportLastfmLikesApiV1ImportsLastfmLikesPost'] as const;
-
-export const useExportLastfmLikesApiV1ImportsLastfmLikesPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>, TError,ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>, TError,ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables, TContext> => {
-
-const mutationKey = getExportLastfmLikesApiV1ImportsLastfmLikesPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>, ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  exportLastfmLikesApiV1ImportsLastfmLikesPost(data,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/imports/lastfm/likes` });
-
-
-  return  customOptions}
-
-    export type ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationResult = NonNullable<Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>>
-    export type ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationBody = ExportLastfmLikesRequest
-    export type ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationError = HTTPValidationError
-    export type ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables = {data: ExportLastfmLikesRequest}
-
-    /**
- * Trigger a Last.fm likes export (love tracks on Last.fm).
- * @summary Export Lastfm Likes
- */
-export const useExportLastfmLikesApiV1ImportsLastfmLikesPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>, TError,ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof exportLastfmLikesApiV1ImportsLastfmLikesPost>>,
-        TError,
-        ExportLastfmLikesApiV1ImportsLastfmLikesPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useExportLastfmLikesApiV1ImportsLastfmLikesPostMutationOptions(options), queryClient);
-    }
-    export type importSpotifyHistoryApiV1ImportsSpotifyHistoryPostResponse200 = {
+export type importSpotifyHistoryApiV1ImportsSpotifyHistoryPostResponse200 = {
   data: ImportQueueSchema
   status: 200
 }
@@ -950,7 +418,7 @@ export const getGetCheckpointsApiV1ImportsCheckpointsGetUrl = () => {
 }
 
 /**
- * Get sync checkpoint status for all known service/entity combinations.
+ * Get how far each sync target got.
  * @summary Get Checkpoints
  */
 export const getCheckpointsApiV1ImportsCheckpointsGet = async ( options?: Parameters<typeof customFetch>[1]): Promise<getCheckpointsApiV1ImportsCheckpointsGetResponse> => {
@@ -999,7 +467,7 @@ export type GetCheckpointsApiV1ImportsCheckpointsGetQueryError = unknown
 
 
 /**
- * Get sync checkpoint status for all known service/entity combinations.
+ * Get how far each sync target got.
  * @summary Get Checkpoints
  */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
@@ -1013,7 +481,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
- * Get sync checkpoint status for all known service/entity combinations.
+ * Get how far each sync target got.
  * @summary Get Checkpoints
  */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
@@ -1027,7 +495,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
- * Get sync checkpoint status for all known service/entity combinations.
+ * Get how far each sync target got.
  * @summary Get Checkpoints
  */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(
@@ -1035,7 +503,7 @@ export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<Retu
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError> }
 /**
- * Get sync checkpoint status for all known service/entity combinations.
+ * Get how far each sync target got.
  * @summary Get Checkpoints
  */
 export function useGetCheckpointsApiV1ImportsCheckpointsGet<TData = Awaited<ReturnType<typeof getCheckpointsApiV1ImportsCheckpointsGet>>, TError = unknown>(

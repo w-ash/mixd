@@ -7,32 +7,29 @@ import {
 } from "#/api/generated/connectors/connectors";
 import {
   useCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDelete,
-  useExportLastfmLikesApiV1ImportsLastfmLikesPost,
   useGetCheckpointsApiV1ImportsCheckpointsGet,
   useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet,
-  useImportAppleRecentApiV1ImportsAppleRecentPost,
-  useImportLastfmHistoryApiV1ImportsLastfmHistoryPost,
   useImportSpotifyHistoryApiV1ImportsSpotifyHistoryPost,
-  useImportSpotifyLikesApiV1ImportsSpotifyLikesPost,
-  useImportSpotifyRecentApiV1ImportsSpotifyRecentPost,
 } from "#/api/generated/imports/imports";
 import type {
   CheckpointStatusSchema,
-  ImportLastfmHistoryRequestMode,
+  SyncKind,
   SyncTargetSchema,
   SyncTargetSchemaId,
 } from "#/api/generated/model";
+import {
+  useListSyncTargetsApiV1SyncTargetsGet,
+  useRunSyncTargetApiV1SyncTargetsTargetRunPost,
+} from "#/api/generated/sync/sync";
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
-import {
-  DatabaseUnavailable,
-  isDatabaseUnavailable,
-} from "#/components/shared/DatabaseUnavailable";
 import { FileUpload } from "#/components/shared/FileUpload";
 import { OperationProgress } from "#/components/shared/OperationProgress";
+import { QueryStates } from "#/components/shared/QueryStates";
 import { ScheduleCard } from "#/components/shared/ScheduleCard";
 import { SectionHeader } from "#/components/shared/SectionHeader";
+import { BlocksSkeleton } from "#/components/shared/skeletons";
 import { Button } from "#/components/ui/button";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
@@ -41,21 +38,26 @@ import type { OperationProgress as OperationProgressState } from "#/hooks/useOpe
 import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
 import { useSyncScheduleController } from "#/hooks/useScheduleController";
-import { useSyncTargetBlock } from "#/hooks/useSyncTargetBlock";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { formatCount, formatDateTime } from "#/lib/format";
 import { isSettled } from "#/lib/import-queue";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
 import { pluralSuffix } from "#/lib/pluralize";
 import { describeMinutes } from "#/lib/schedule";
-import { type RunOperationType, toasts } from "#/lib/toasts";
+import {
+  IMPORT_MODE_COPY,
+  SYNC_KIND_COPY,
+  syncTargetBlock,
+} from "#/lib/sync-target";
+import { toasts } from "#/lib/toasts";
 import { cn } from "#/lib/utils";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
 
 // ─── Sync targets ───────────────────────────────────────────────
 
 /**
- * Automatic-sync control for a sync target. Only the background-syncable cards
- * have one; the file-upload imports (which can't run unattended) render none.
+ * Automatic-sync control for a sync target. A file upload can't run unattended
+ * and has none.
  *
  * Which control appears is the server's call, not a prop: a `self_managed`
  * target gets the read-only cadence plus toggle instead of the daily/weekly
@@ -63,7 +65,7 @@ import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
  * and a self-managed target's interval is rewritten by the poller after every
  * poll, so saving it through the picker would overwrite the adaptive cadence
  * and switch the backoff off. The backend enforces the same rule by keeping it
- * out of `USER_SCHEDULABLE_TARGETS`, which makes its upsert route 400.
+ * out of the schedulable targets, which makes its upsert route 400.
  */
 function SyncScheduleField({ target }: { target: SyncTargetSchema }) {
   if (target.self_managed) {
@@ -94,17 +96,17 @@ interface OperationCardProps {
   checkpoint: CheckpointStatusSchema | undefined;
   operationId: string | null;
   runId: string | null;
-  operationType: RunOperationType;
+  operationType: string;
   isPending: boolean;
   onTrigger: () => void;
   triggerLabel?: string;
   /** Card-local reason the trigger can't fire (nothing selected, work already
    * in flight). Connector readiness comes from the sync target instead. */
   triggerDisabled?: boolean;
-  /** Background-sync target id (e.g. `lastfm:plays`). When set, the card gates
-   * its trigger on the target's readiness and shows an automatic-sync control;
-   * which one is the server's call — see `SyncScheduleField`. */
-  syncTarget?: SyncTargetSchemaId;
+  /** The sync behind the card. When set, the card gates its trigger on the
+   * target's readiness and shows an automatic-sync control; which one is the
+   * server's call — see `SyncScheduleField`. */
+  target?: SyncTargetSchema;
   /** Extra card body rendered above the progress bar. */
   children?: React.ReactNode;
   /** Card body needing the live progress the card is already subscribed to —
@@ -126,16 +128,13 @@ function OperationCard({
   onTrigger,
   triggerLabel = "Import",
   triggerDisabled,
-  syncTarget,
+  target,
   children,
   renderDetail,
   hideProgressBar = false,
 }: OperationCardProps) {
   const { progress, isActive } = useOperationProgress(operationId);
-  const { target, block: blocked } = useSyncTargetBlock(
-    syncTarget,
-    triggerLabel.toLowerCase(),
-  );
+  const blocked = target ? syncTargetBlock(target, triggerLabel) : null;
 
   useRunCompletedToast({ operationId, runId, progress, operationType });
 
@@ -296,229 +295,99 @@ function PlayPollingField({ service }: { service: string }) {
 
 // ─── Import Operations ──────────────────────────────────────────
 
-const HISTORY_MODES = [
-  {
-    value: "recent",
-    label: "Recent",
-    desc: "Last 90 days of scrobbles",
-  },
-  {
-    value: "incremental",
-    label: "Since last import",
-    desc: "Everything new since your last import",
-  },
-  {
-    value: "full",
-    label: "Full",
-    desc: "Complete listening history (may be slow)",
-  },
-] as const;
-
-/** Find a checkpoint for a service+entity combo from the pre-fetched list. */
-function findCheckpoint(
-  checkpoints: CheckpointStatusSchema[],
-  service: string,
-  entityType: string,
-): CheckpointStatusSchema | undefined {
-  return checkpoints.find(
-    (cp) => cp.service === service && cp.entity_type === entityType,
-  );
-}
-
-function LastfmHistoryImport({
-  checkpoints,
+/** One card for any sync: what it moves and how comes from the server's list. */
+function SyncTargetCard({
+  target,
+  checkpoint,
 }: {
-  checkpoints: CheckpointStatusSchema[];
+  target: SyncTargetSchema;
+  checkpoint: CheckpointStatusSchema | undefined;
 }) {
-  const [mode, setMode] = useState<ImportLastfmHistoryRequestMode>("recent");
+  const [mode, setMode] = useState(target.modes[0]);
+  const [startAgain, setStartAgain] = useState(false);
   const operation = useImportOperation(
-    useImportLastfmHistoryApiV1ImportsLastfmHistoryPost(),
-    "Last.fm history import",
+    useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
+    target.label,
   );
+  const copy = SYNC_KIND_COPY[target.kind];
 
   return (
     <OperationCard
-      connector="lastfm"
-      title="Scrobble History"
-      description="Pull listening history from your Last.fm account."
-      checkpoint={findCheckpoint(checkpoints, "lastfm", "plays")}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType="import_lastfm_history"
-      isPending={operation.isPending}
-      onTrigger={() => operation.trigger({ data: { mode } })}
-      syncTarget="lastfm:plays"
-    >
-      <div>
-        <SegmentedControl
-          label="Import mode"
-          options={HISTORY_MODES}
-          value={mode}
-          onValueChange={setMode}
-          size="sm"
-          className="flex w-full"
-        />
-        <p className="mt-2 text-xs text-text-faint">
-          {HISTORY_MODES.find((m) => m.value === mode)?.desc}
-        </p>
-      </div>
-    </OperationCard>
-  );
-}
-
-function SpotifyLikesImport({
-  checkpoints,
-}: {
-  checkpoints: CheckpointStatusSchema[];
-}) {
-  const [reimportAll, setReimportAll] = useState(false);
-  const operation = useImportOperation(
-    useImportSpotifyLikesApiV1ImportsSpotifyLikesPost(),
-    "Spotify likes import",
-  );
-  const checkpoint = findCheckpoint(checkpoints, "spotify", "likes");
-
-  const hasGap =
-    checkpoint?.remote_total != null &&
-    checkpoint?.local_count != null &&
-    checkpoint.local_count < checkpoint.remote_total * 0.95;
-
-  return (
-    <OperationCard
-      connector="spotify"
-      title="Import Likes"
-      description="Backup your Spotify liked tracks to the local database."
+      connector={target.service}
+      title={target.label}
+      description={copy.describe(getConnectorLabel(target.service))}
       checkpoint={checkpoint}
       operationId={operation.operationId}
       runId={operation.runId}
-      operationType="import_spotify_likes"
+      operationType={`sync:${target.id}`}
       isPending={operation.isPending}
       onTrigger={() =>
-        operation.trigger({ data: { force: reimportAll } }, () =>
-          setReimportAll(false),
+        operation.trigger(
+          {
+            target: target.id,
+            data: { ...(mode && { mode }), ...(startAgain && { force: true }) },
+          },
+          () => setStartAgain(false),
         )
       }
-      syncTarget="spotify:likes"
+      triggerLabel={copy.action}
+      target={target}
     >
-      {checkpoint?.local_count != null && (
-        <p className="mt-2 font-mono text-xs text-text-muted">
-          {hasGap
-            ? `${formatCount(checkpoint.local_count)} of ${formatCount(checkpoint.remote_total ?? 0)} track${pluralSuffix(checkpoint.remote_total ?? 0)} imported`
-            : `${formatCount(checkpoint.local_count)} track${pluralSuffix(checkpoint.local_count)} imported`}
-        </p>
+      {mode && (
+        <div>
+          <SegmentedControl
+            label="Import mode"
+            options={target.modes.map((value) => ({
+              value,
+              label: IMPORT_MODE_COPY[value].label,
+            }))}
+            value={mode}
+            onValueChange={setMode}
+            size="sm"
+            className="flex w-full"
+          />
+          <p className="mt-2 text-xs text-text-faint">
+            {IMPORT_MODE_COPY[mode].describe}
+          </p>
+        </div>
       )}
-      {checkpoint != null && (
+      {target.kind === "likes" && checkpoint && (
+        <LikesProgress checkpoint={checkpoint} />
+      )}
+      {target.kind === "likes" && checkpoint && (
         <label
-          htmlFor="spotify-reimport-all"
+          htmlFor={`start-again-${target.id}`}
           className="mt-2 flex items-center gap-2"
         >
           <Switch
-            id="spotify-reimport-all"
+            id={`start-again-${target.id}`}
             size="sm"
-            checked={reimportAll}
-            onCheckedChange={setReimportAll}
+            checked={startAgain}
+            onCheckedChange={setStartAgain}
           />
           <span className="font-body text-xs text-text-muted">
             Re-import entire library
           </span>
         </label>
       )}
+      {target.note && (
+        <p className="mt-2 text-xs text-text-faint">{target.note}</p>
+      )}
     </OperationCard>
   );
 }
 
-function LastfmLikesExport({
-  checkpoints,
-}: {
-  checkpoints: CheckpointStatusSchema[];
-}) {
-  const operation = useImportOperation(
-    useExportLastfmLikesApiV1ImportsLastfmLikesPost(),
-    "Last.fm likes export",
-  );
-
+/** How many of the service's likes are here, once an import has counted them. */
+function LikesProgress({ checkpoint }: { checkpoint: CheckpointStatusSchema }) {
+  const { local_count: here, remote_total: there } = checkpoint;
+  if (here == null) return null;
+  const hasGap = there != null && here < there * 0.95;
   return (
-    <OperationCard
-      connector="lastfm"
-      title="Export Loves"
-      description="Love your liked tracks on Last.fm."
-      checkpoint={findCheckpoint(checkpoints, "lastfm", "likes")}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType="export_lastfm_likes"
-      isPending={operation.isPending}
-      triggerLabel="Export"
-      onTrigger={() => operation.trigger({ data: {} })}
-      syncTarget="lastfm:likes"
-    />
-  );
-}
-
-function SpotifyRecentImport({
-  checkpoints,
-}: {
-  checkpoints: CheckpointStatusSchema[];
-}) {
-  const operation = useImportOperation(
-    useImportSpotifyRecentApiV1ImportsSpotifyRecentPost(),
-    "Spotify recent plays import",
-  );
-
-  return (
-    <OperationCard
-      connector="spotify"
-      title="Spotify Recent Plays"
-      description="Pull your latest listening straight from Spotify, so today's plays count today."
-      // The API poll position, not the export's — this is the cursor the next
-      // poll resumes from.
-      checkpoint={findCheckpoint(checkpoints, "spotify", "plays")}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType="import_spotify_recent"
-      isPending={operation.isPending}
-      onTrigger={() => operation.trigger({ data: {} })}
-      syncTarget="spotify:plays"
-    >
-      <details className="mt-2 text-xs text-text-faint">
-        <summary className="cursor-pointer hover:text-text-muted">
-          Why only ~50 plays?
-        </summary>
-        <p className="mt-1 pl-3 border-l border-border">
-          Spotify only keeps your 50 most recent plays available. Import
-          regularly and nothing is missed — earlier history comes from Last.fm
-          or a data export, and both merge into the same plays rather than
-          duplicating them.
-        </p>
-      </details>
-    </OperationCard>
-  );
-}
-
-function AppleRecentImport({
-  checkpoints,
-}: {
-  checkpoints: CheckpointStatusSchema[];
-}) {
-  const operation = useImportOperation(
-    useImportAppleRecentApiV1ImportsAppleRecentPost(),
-    "Apple Music recent plays import",
-  );
-
-  return (
-    <OperationCard
-      connector="apple"
-      title="Apple Music Recent Plays"
-      description="Poll Apple Music's recently-played feed for new listens."
-      // The API poll position, not an export's — this is the fingerprint the
-      // next poll resumes from.
-      checkpoint={findCheckpoint(checkpoints, "apple", "plays")}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType="import_apple_recent"
-      isPending={operation.isPending}
-      onTrigger={() => operation.trigger({ data: {} })}
-      syncTarget="apple:plays"
-    />
+    <p className="mt-2 font-mono text-xs text-text-muted">
+      {hasGap
+        ? `${formatCount(here)} of ${formatCount(there)} track${pluralSuffix(there)} imported`
+        : `${formatCount(here)} track${pluralSuffix(here)} imported`}
+    </p>
   );
 }
 
@@ -592,8 +461,8 @@ function SpotifyHistoryImport() {
       title="Spotify Data Export"
       description="Upload the streaming history JSON files from your Spotify privacy data download — the whole export at once."
       // No checkpoint: a file upload has no resume position. The
-      // ("spotify","plays") checkpoint tracks the API poll cursor and is
-      // shown on the Recent Plays card instead.
+      // checkpoint of the plays sync tracks the API poll cursor and is shown
+      // on that card instead.
       checkpoint={undefined}
       // ONE id for the whole export: deriving it from the running file meant
       // re-attaching at every handover, attached to nothing in between. Dropped
@@ -602,7 +471,7 @@ function SpotifyHistoryImport() {
       operationId={queueActive ? (queue?.operation_id ?? null) : null}
       // The drain writes no audit row; the durable record is one per file.
       runId={null}
-      operationType="import_spotify_history"
+      operationType="import_play_file"
       isPending={mutation.isPending}
       onTrigger={trigger}
       triggerDisabled={selectedFiles.length === 0 || queueActive}
@@ -647,10 +516,50 @@ function SpotifyHistoryImport() {
 
 // ─── Page ───────────────────────────────────────────────────────
 
+/** The cards of the targets that move one of `kinds`, then the page's own. */
+function SyncCards({
+  kinds,
+  targets,
+  checkpoints,
+  children,
+}: {
+  kinds: readonly SyncKind[];
+  targets: SyncTargetSchema[];
+  checkpoints: CheckpointStatusSchema[];
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-3">
+      {targets
+        .filter((target) => kinds.includes(target.kind))
+        .map((target, index) => (
+          <div
+            key={target.id}
+            className="animate-fade-up"
+            style={{ animationDelay: `${index * 75}ms` }}
+          >
+            <SyncTargetCard
+              target={target}
+              checkpoint={checkpoints.find((cp) => cp.target === target.id)}
+            />
+          </div>
+        ))}
+      {children}
+    </div>
+  );
+}
+
 export function Sync() {
-  const { data, isLoadingError, error } =
+  const { data: checkpointData, isLoadingError: checkpointsFailed } =
     useGetCheckpointsApiV1ImportsCheckpointsGet();
-  const checkpoints = data?.status === 200 ? data.data : [];
+  const checkpoints = checkpointData?.status === 200 ? checkpointData.data : [];
+  const { data, isPending, isLoadingError, error } =
+    useListSyncTargetsApiV1SyncTargetsGet({
+      // The route's cache tag also reads `connectors`, so a connect or disconnect
+      // refetches it; between those it is static.
+      query: { staleTime: STALE.STATIC },
+    });
+  const targets = data?.status === 200 ? data.data.data : [];
 
   return (
     <div>
@@ -660,81 +569,53 @@ export function Sync() {
         description="Import and sync your music data across services."
       />
 
-      {isLoadingError && isDatabaseUnavailable(error) ? (
-        <DatabaseUnavailable />
-      ) : (
-        <>
-          {isLoadingError && (
-            <div
-              role="alert"
-              className="mb-6 flex items-center gap-2 rounded-lg border border-status-expired/30 bg-status-expired/5 px-4 py-2.5 text-sm text-status-expired"
-            >
-              <AlertTriangle className="size-4 shrink-0" />
-              <span>
-                Couldn&apos;t load sync history. Timestamps may be unavailable.
-              </span>
-            </div>
-          )}
-
-          <div className="space-y-12">
-            {/* ── Listening History ──────────────────────── */}
-            <section className="space-y-3">
-              <SectionHeader
-                title="Listening History"
-                description="Your play counts across services — scrobbles, stream history, and data exports."
-              />
-              <div className="space-y-3">
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "0ms" }}
-                >
-                  <LastfmHistoryImport checkpoints={checkpoints} />
-                </div>
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "75ms" }}
-                >
-                  <SpotifyRecentImport checkpoints={checkpoints} />
-                </div>
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "150ms" }}
-                >
-                  <SpotifyHistoryImport />
-                </div>
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "225ms" }}
-                >
-                  <AppleRecentImport checkpoints={checkpoints} />
-                </div>
-              </div>
-            </section>
-
-            {/* ── Liked Tracks ──────────────────────────── */}
-            <section className="space-y-3">
-              <SectionHeader
-                title="Liked Tracks"
-                description="Tracks you've hearted or loved — sync between Spotify and Last.fm."
-              />
-              <div className="space-y-3">
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "0ms" }}
-                >
-                  <SpotifyLikesImport checkpoints={checkpoints} />
-                </div>
-                <div
-                  className="animate-fade-up"
-                  style={{ animationDelay: "75ms" }}
-                >
-                  <LastfmLikesExport checkpoints={checkpoints} />
-                </div>
-              </div>
-            </section>
+      <QueryStates
+        loading={isPending}
+        isError={isLoadingError}
+        error={error}
+        errorHeading="Couldn't load your syncs"
+        skeleton={<BlocksSkeleton count={5} className="h-32 rounded-xl" />}
+      >
+        {checkpointsFailed && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center gap-2 rounded-lg border border-status-expired/30 bg-status-expired/5 px-4 py-2.5 text-sm text-status-expired"
+          >
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>
+              Couldn&apos;t load sync history. Timestamps may be unavailable.
+            </span>
           </div>
-        </>
-      )}
+        )}
+
+        <div className="space-y-12">
+          <section className="space-y-3">
+            <SectionHeader
+              title="Listening History"
+              description="Your play counts across services — scrobbles, stream history, and data exports."
+            />
+            <SyncCards
+              kinds={["plays"]}
+              targets={targets}
+              checkpoints={checkpoints}
+            >
+              <SpotifyHistoryImport />
+            </SyncCards>
+          </section>
+
+          <section className="space-y-3">
+            <SectionHeader
+              title="Liked Tracks"
+              description="Songs you've liked — bring them in from one service, and like them on another."
+            />
+            <SyncCards
+              kinds={["likes", "likes_export"]}
+              targets={targets}
+              checkpoints={checkpoints}
+            />
+          </section>
+        </div>
+      </QueryStates>
     </div>
   );
 }

@@ -13,6 +13,7 @@ from attrs import define, field
 
 from src.config import get_logger
 from src.domain.entities import OperationResult
+from src.domain.entities.connector import ImportMode
 from src.domain.entities.progress import ProgressEmitter
 
 logger = get_logger(__name__)
@@ -30,11 +31,10 @@ class ImportProgressSpec:
     """
 
     service: Literal["lastfm", "spotify"]
-    mode: Literal["recent", "incremental", "full", "file"]
+    mode: ImportMode
     limit: int | None = None
     username: str | None = None
     file_path: Path | None = None
-    confirm: bool = False
     from_date: datetime | None = None
     to_date: datetime | None = None
     batch_size: int | None = None

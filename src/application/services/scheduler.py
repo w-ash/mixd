@@ -428,7 +428,7 @@ async def _process_one(
         )
         return
     except UnschedulableSyncTargetError as exc:
-        # Orphaned target (a connector removed from SYNC_TARGETS while a schedule
+        # Orphaned target (a connector that no longer has it, while a schedule
         # for it remains). Disable instead of failing every tick forever.
         logger.warning(
             "scheduled sync target unschedulable — disabling schedule",

@@ -11,7 +11,7 @@ import sys
 import pytest
 from starlette.requests import Request
 
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config.constants import BusinessLimits
 from src.domain.exceptions import (
     ConnectorAuthRequiredError,
@@ -84,7 +84,7 @@ class TestSyncTargetAccess:
         assert storage.single_calls == []
         assert storage.batch_calls == [(("apple", "lastfm", "spotify"), "usr-1")]
         assert {target: verdict.state for target, verdict in access.items()} == (
-            dict.fromkeys(SYNC_TARGETS, "not_connected")
+            dict.fromkeys(sync_targets(), "not_connected")
         )
 
 
@@ -93,7 +93,7 @@ class TestRequireSyncTargetAccess:
         self, storage: _RecordingTokenStorage
     ) -> None:
         with pytest.raises(ConnectorAuthRequiredError) as excinfo:
-            await require_sync_target_access("apple:plays")("usr-1")
+            await require_sync_target_access(sync_targets()["apple:plays"], "usr-1")
 
         assert (excinfo.value.service, excinfo.value.reason) == (
             "apple",

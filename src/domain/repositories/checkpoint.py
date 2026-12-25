@@ -5,11 +5,12 @@ Split from the former monolithic ``interfaces.py``.
 
 from collections.abc import Awaitable
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Protocol
 
 from src.domain.entities import (
     SyncCheckpoint,
 )
+from src.domain.entities.operations import SyncKind
 from src.domain.entities.shared import JsonDict
 
 
@@ -31,13 +32,13 @@ class CheckpointRepositoryProtocol(Protocol):
     """
 
     def get_sync_checkpoint(
-        self, user_id: str, service: str, entity_type: Literal["likes", "plays"]
+        self, user_id: str, service: str, entity_type: SyncKind
     ) -> Awaitable[SyncCheckpoint | None]:
         """Get sync checkpoint (``user_id`` = the mixd user; see class docstring)."""
         ...
 
     def get_or_create_sync_checkpoint(
-        self, user_id: str, service: str, entity_type: Literal["likes", "plays"]
+        self, user_id: str, service: str, entity_type: SyncKind
     ) -> Awaitable[SyncCheckpoint]:
         """Get the checkpoint, or a fresh unsaved one on miss (non-persisting)."""
         ...
@@ -60,7 +61,7 @@ class CheckpointRepositoryProtocol(Protocol):
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
         *,
         now: datetime,
         max_age: timedelta,
@@ -92,7 +93,7 @@ class CheckpointRepositoryProtocol(Protocol):
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
         *,
         polled_at: datetime | None,
         poll_state: JsonDict,

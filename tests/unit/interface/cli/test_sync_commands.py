@@ -1,4 +1,4 @@
-"""CLI tests for `mixd sync schedule` and the shared schedule orchestration.
+"""CLI tests for `mixd sync run`, `mixd sync schedule` and the shared orchestration.
 
 The use cases and ``run_schedule_command`` are tested elsewhere; these assert
 the thin CLI shell — option parsing, target resolution/validation, the
@@ -7,23 +7,79 @@ forwarded. ``run_schedule_command`` is patched at each command module's call
 site (per the cli-patterns rule) so no database is touched.
 """
 
+from collections.abc import Iterator
+from datetime import UTC, datetime
 import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
 
+from src.application.services.sync_target_runner import SyncTargetRunOutcome
+from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.schedules import (
     ListSchedulesResult,
     ScheduleListEntry,
 )
+from src.domain.entities.operations import OperationResult
 from src.domain.entities.schedule import Schedule
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.interface.cli.app import app
 from tests.fixtures import plain
 
 pytestmark = pytest.mark.unit
 
 runner = CliRunner()
+
+
+class TestSyncRun:
+    @pytest.fixture
+    def ran(self) -> Iterator[AsyncMock]:
+        outcome = SyncTargetRunOutcome(
+            status="completed", result=OperationResult(operation_name="Likes export")
+        )
+        with patch(
+            "src.application.services.sync_target_runner.run_sync_by_hand",
+            AsyncMock(return_value=outcome),
+        ) as run:
+            yield run
+
+    def test_the_options_reach_the_sync(self, ran: AsyncMock) -> None:
+        result = runner.invoke(
+            app,
+            "sync run lastfm:plays --mode full --since 2025-03-01 --limit 5",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert ran.await_args.args[1:] == (
+            "lastfm:plays",
+            SyncOptions(
+                mode="full", since=datetime(2025, 3, 1, tzinfo=UTC), until=None, limit=5
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        "arguments", [["bogus:plays"], ["lastfm:likes_export", "--force"]]
+    )
+    def test_what_no_sync_can_do_is_refused(
+        self, ran: AsyncMock, arguments: list[str]
+    ) -> None:
+        result = runner.invoke(app, ["sync", "run", *arguments])
+
+        assert result.exit_code == 2  # typer.BadParameter
+        ran.assert_not_awaited()
+
+    def test_a_dead_sign_in_exits_1_and_says_how_to_connect(
+        self, ran: AsyncMock
+    ) -> None:
+        ran.return_value = SyncTargetRunOutcome(
+            status="failed", error=ConnectorAuthRequiredError("spotify", "reconnect")
+        )
+
+        result = runner.invoke(app, ["sync", "run", "spotify:likes"])
+
+        assert result.exit_code == 1
+        assert "mixd connectors auth spotify" in plain(result.output)
 
 
 class TestSyncSchedule:

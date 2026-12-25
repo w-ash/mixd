@@ -47,6 +47,7 @@ describe("Spotify Data Export queue appearance", () => {
     ];
     server.use(
       http.get("*/api/v1/imports/checkpoints", () => HttpResponse.json([])),
+      http.get("*/api/v1/sync/targets", () => HttpResponse.json({ data: [] })),
       http.get("*/api/v1/imports/spotify/history/queue", () => {
         // The idle answer is a 200, not a 404 — "nothing is importing" is a
         // successful read, so the page needs no error branch to render it.

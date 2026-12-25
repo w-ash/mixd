@@ -13,20 +13,20 @@ answers "what ran recently?" as well as list paging.
 """
 
 from collections.abc import Mapping
-from typing import Literal, cast
+from typing import cast
 
 from src.application.chat.dispatchers._common import (
     iso,
     opt_int,
     opt_str,
     require_choice,
-    require_str,
     require_str_list,
     require_uuid,
     user_text,
 )
 from src.application.chat.protocols import ToolContext
 from src.application.runner import execute_use_case
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.application.use_cases.get_operation_run import (
     GetOperationRunCommand,
     GetOperationRunUseCase,
@@ -35,7 +35,7 @@ from src.application.use_cases.list_operation_runs import (
     ListOperationRunsCommand,
     ListOperationRunsUseCase,
 )
-from src.application.use_cases.sync_likes import (
+from src.application.use_cases.sync_checkpoints import (
     GetSyncCheckpointStatusCommand,
     GetSyncCheckpointStatusUseCase,
 )
@@ -47,7 +47,6 @@ _VIEWS = ("run_detail", "run_list", "sync_checkpoint")
 # Mirrors ``OperationStatus`` (domain ``operation_run.py``) — the tool's enum must
 # offer every state a row can actually hold, or the filter silently can't reach one.
 _STATUSES = ("running", "complete", "partial", "error", "cancelled")
-_ENTITY_TYPES = ("likes", "plays")
 
 
 def _is_identifier_key(key: str) -> bool:
@@ -161,23 +160,16 @@ async def _view_run_list(
 async def _view_sync_checkpoint(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonDict:
-    """A service's likes/plays sync checkpoint state."""
-    service = require_str(tool_input, "service")
-    entity_type = cast(
-        Literal["likes", "plays"],
-        require_choice(tool_input, "entity_type", _ENTITY_TYPES),
-    )
-    command = GetSyncCheckpointStatusCommand(
-        user_id=ctx.user_id, service=service, entity_type=entity_type
-    )
-    status = await execute_use_case(
+    """How far one sync target got."""
+    target = require_choice(tool_input, "target", tuple(sync_targets()))
+    command = GetSyncCheckpointStatusCommand(user_id=ctx.user_id, target=target)
+    [status] = await execute_use_case(
         lambda uow: GetSyncCheckpointStatusUseCase().execute(command, uow),
         user_id=ctx.user_id,
     )
     return {
         "view": "sync_checkpoint",
-        "service": status.service,
-        "entity_type": status.entity_type,
+        "target": status.target,
         "last_sync_timestamp": iso(status.last_sync_timestamp),
         "has_previous_sync": status.has_previous_sync,
         "local_count": status.local_count,
@@ -192,7 +184,7 @@ async def handle_query_operations(
     """Dispatch one operations ``view`` to its use case and project the result.
 
     Defaults to the ``run_list`` view. 'run_detail' requires run_id;
-    'sync_checkpoint' requires service and entity_type. Missing required fields
+    'sync_checkpoint' requires target. Missing required fields
     and unknown views raise ``ToolExecutionError`` naming what is valid so the
     model self-corrects in the same turn.
     """
@@ -218,8 +210,7 @@ QUERY_OPERATIONS_INPUT_SCHEMA: JsonDict = {
                 "Which operations view to read. 'run_list' (default): a "
                 "paginated activity feed of recent runs. 'run_detail': one "
                 "run's full status/counts/issues (requires run_id). "
-                "'sync_checkpoint': a service's sync state (requires service "
-                "and entity_type)."
+                "'sync_checkpoint': how far one sync got (requires target)."
             ),
         },
         "run_id": {
@@ -250,17 +241,10 @@ QUERY_OPERATIONS_INPUT_SCHEMA: JsonDict = {
             "enum": list(_STATUSES),
             "description": "run_list: restrict the feed to runs with this status.",
         },
-        "service": {
+        "target": {
             "type": "string",
-            "description": (
-                "sync_checkpoint: service name whose checkpoint to read (e.g. "
-                "'spotify', 'lastfm')."
-            ),
-        },
-        "entity_type": {
-            "type": "string",
-            "enum": list(_ENTITY_TYPES),
-            "description": "sync_checkpoint: which entity's checkpoint to read.",
+            "enum": list(sync_targets()),
+            "description": "sync_checkpoint: which sync to read.",
         },
     },
     "additionalProperties": False,
@@ -277,7 +261,7 @@ SPECS: list[dict[str, object]] = [
             "operation_types/status, page with cursor), 'run_detail' for one "
             "run's full status/counts/issues by run_id (for a run that has a "
             "`workflow`, use query_workflow_history instead), 'sync_checkpoint' "
-            "for a service's likes/plays sync checkpoint. Use it before "
+            "for how far one sync got. Use it before "
             "answering questions about what ran, whether an import finished, or "
             "when a service last synced."
         ),

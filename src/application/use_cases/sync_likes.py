@@ -1,14 +1,13 @@
 """Synchronizes liked tracks between a connector and the local library.
 
 Imports liked tracks from any connector declaring ``likes_import`` and exports
-locally liked tracks to any connector declaring ``love_tracks``. Both sides are
+locally liked tracks to any connector declaring ``likes_export``. Both sides are
 connector-agnostic: the service name arrives on the command, and every display
 string is derived from the registry descriptor. Supports incremental syncing
 with checkpoints to resume interrupted operations.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 from uuid import UUID
 
 from attrs import Factory, define
@@ -28,19 +27,12 @@ from src.domain.entities import (
     ConnectorTrack,
     OperationResult,
     SyncCheckpoint,
-    SyncCheckpointStatus,
     Track,
 )
-from src.domain.entities.operations import UNSET, PollHealth, Unset
+from src.domain.entities.operations import UNSET, Unset
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.repositories.errors import is_transient_contention
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.play_poll_decision import (
-    PollDecisionInputs,
-    PollState,
-    cap_for,
-    poll_health,
-)
 
 logger = get_logger(__name__)
 
@@ -105,25 +97,6 @@ class ExportLovesCommand:
     batch_size: int | None = None
     max_exports: int | None = None
     override_date: datetime | None = None
-
-
-@define(frozen=True, slots=True)
-class GetSyncCheckpointStatusCommand:
-    """Parameters for retrieving sync checkpoint status."""
-
-    user_id: str
-    service: str
-    entity_type: Literal["likes", "plays"]
-
-
-# All known service/entity combinations for checkpoint queries.
-CHECKPOINT_COMBINATIONS: tuple[tuple[str, Literal["likes", "plays"]], ...] = (
-    ("spotify", "likes"),
-    ("lastfm", "likes"),
-    ("lastfm", "plays"),
-    ("spotify", "plays"),
-    ("apple", "plays"),
-)
 
 
 # -------------------------------------------------------------------------
@@ -521,7 +494,7 @@ class ExportLovesUseCase:
         )
         checkpoint = (
             await uow.get_checkpoint_repository().get_or_create_sync_checkpoint(
-                user_id=command.user_id, service=service, entity_type="likes"
+                user_id=command.user_id, service=service, entity_type="likes_export"
             )
         )
 
@@ -762,188 +735,6 @@ class ExportLovesUseCase:
         return results
 
 
-@define(slots=True)
-class GetSyncCheckpointStatusUseCase:
-    """Retrieves sync checkpoint status for UI display."""
-
-    async def execute(
-        self, command: GetSyncCheckpointStatusCommand, uow: UnitOfWorkProtocol
-    ) -> SyncCheckpointStatus:
-        """Get checkpoint status for a service and entity type."""
-        async with uow:
-            return await self._get_status(
-                command.user_id, command.service, command.entity_type, uow
-            )
-
-    async def execute_all(
-        self,
-        user_id: str,
-        combinations: tuple[tuple[str, Literal["likes", "plays"]], ...],
-        uow: UnitOfWorkProtocol,
-    ) -> list[SyncCheckpointStatus]:
-        """Get every requested checkpoint status in two queries.
-
-        The whole surface is read up front — one checkpoint listing, one
-        grouped like count — rather than fanning out per combination, so
-        adding a connector costs no extra round-trips.
-        """
-        async with uow:
-            checkpoints = await uow.get_checkpoint_repository().list_for_user(user_id)
-            by_key = {(c.service, c.entity_type): c for c in checkpoints}
-            like_services = sorted({
-                service for service, entity in combinations if entity == "likes"
-            })
-            counts = (
-                await uow.get_like_repository().count_liked_tracks_by_service(
-                    like_services, user_id=user_id
-                )
-                if like_services
-                else {}
-            )
-            lastfm_plays = by_key.get(("lastfm", "plays"))
-
-            statuses: list[SyncCheckpointStatus] = []
-            for service, entity_type in combinations:
-                checkpoint = by_key.get((service, entity_type))
-                local_count = (
-                    counts.get(service, 0)
-                    if entity_type == "likes" and checkpoint is not None
-                    else None
-                )
-                statuses.append(
-                    _build_status(
-                        service, entity_type, checkpoint, local_count, lastfm_plays
-                    )
-                )
-            return statuses
-
-    @staticmethod
-    async def _get_status(
-        user_id: str,
-        service: str,
-        entity_type: Literal["likes", "plays"],
-        uow: UnitOfWorkProtocol,
-    ) -> SyncCheckpointStatus:
-        repo = uow.get_checkpoint_repository()
-        checkpoint = await repo.get_sync_checkpoint(
-            user_id=user_id,
-            service=service,
-            entity_type=entity_type,
-        )
-
-        # Enrich likes checkpoints with local count from the database
-        local_count: int | None = None
-        if entity_type == "likes" and checkpoint is not None:
-            like_repo = uow.get_like_repository()
-            local_count = await like_repo.count_liked_tracks(service, user_id=user_id)
-
-        # The poll health of the adaptively-polled channel is judged against
-        # the Last.fm plays checkpoint; nothing else needs it.
-        lastfm_plays = (
-            await repo.get_sync_checkpoint(
-                user_id=user_id, service="lastfm", entity_type="plays"
-            )
-            if _is_poll_target(service, entity_type)
-            else None
-        )
-
-        return _build_status(
-            service, entity_type, checkpoint, local_count, lastfm_plays
-        )
-
-
-@define(frozen=True, slots=True)
-class _PollStatus:
-    """The polling half of a checkpoint's status, or all-None for one that isn't."""
-
-    last_polled_at: datetime | None = None
-    effective_interval_seconds: int | None = None
-    health: PollHealth | None = None
-    possible_gap: bool = False
-
-
-def _is_poll_target(service: str, entity_type: str) -> bool:
-    """True for the one channel the adaptive poll policy drives."""
-    # Function-scoped: play_poll_policy reaches back into this module through
-    # sync_targets, so a module-level import would close the cycle.
-    from src.application.services.play_poll_policy import PLAY_POLL_TARGET
-
-    return f"{service}:{entity_type}" == PLAY_POLL_TARGET
-
-
-def _build_status(
-    service: str,
-    entity_type: Literal["likes", "plays"],
-    checkpoint: SyncCheckpoint | None,
-    local_count: int | None,
-    lastfm_plays: SyncCheckpoint | None,
-) -> SyncCheckpointStatus:
-    """Assemble one checkpoint's read model from already-loaded rows."""
-    poll = _poll_status(service, entity_type, checkpoint, lastfm_plays)
-    return SyncCheckpointStatus(
-        service=service,
-        entity_type=entity_type,
-        last_sync_timestamp=checkpoint.last_timestamp if checkpoint else None,
-        has_previous_sync=checkpoint is not None
-        and checkpoint.last_timestamp is not None,
-        local_count=local_count,
-        remote_total=checkpoint.remote_total if checkpoint else None,
-        last_polled_at=poll.last_polled_at,
-        effective_interval_seconds=poll.effective_interval_seconds,
-        poll_health=poll.health,
-        possible_gap=poll.possible_gap,
-    )
-
-
-def _poll_status(
-    service: str,
-    entity_type: str,
-    checkpoint: SyncCheckpoint | None,
-    lastfm: SyncCheckpoint | None,
-) -> _PollStatus:
-    """Polling status for the adaptively-polled channel; empty for every other.
-
-    Only ``PLAY_POLL_TARGET`` is polled, so the other checkpoints report
-    nothing rather than a misleading "never polled" — they are not *supposed* to
-    be polled, and rendering them as overdue would be a false alarm.
-
-    Health cannot be derived from ``last_polled_at`` alone: under adaptive
-    backoff a 20-hour-old check is healthy at the daily floor and broken at the
-    sole-observer cap, so the interval it was judged against travels with it.
-    """
-    if not _is_poll_target(service, entity_type) or checkpoint is None:
-        return _PollStatus()
-
-    now = datetime.now(UTC)
-    state = PollState.from_json(checkpoint.poll_state)
-    # Through the domain's own selector rather than re-deriving the rule here:
-    # if "redundant" ever means something else, the poller and this health
-    # surface must change together, or a checkpoint reads "healthy" against an
-    # interval the poller is no longer using — which is the entire reason the
-    # interval travels with the status.
-    cap = cap_for(
-        PollDecisionInputs(
-            now=now,
-            trigger="schedule",
-            last_polled_at=checkpoint.last_polled_at,
-            state=state,
-            sign_in_usable=True,
-            lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
-        )
-    )
-    interval = state.effective_interval_seconds(cap_seconds=cap)
-    return _PollStatus(
-        last_polled_at=checkpoint.last_polled_at,
-        effective_interval_seconds=interval,
-        health=poll_health(
-            now=now,
-            last_polled_at=checkpoint.last_polled_at,
-            effective_interval_seconds=interval,
-        ),
-        possible_gap=state.possible_gap,
-    )
-
-
 # -------------------------------------------------------------------------
 # APPLICATION LAYER INTERFACES
 # -------------------------------------------------------------------------
@@ -995,34 +786,5 @@ async def run_loves_export(
     )
     return await execute_use_case(
         lambda uow: ExportLovesUseCase().execute(command, uow, progress_emitter),
-        user_id=user_id,
-    )
-
-
-async def get_sync_checkpoint_status(
-    user_id: str,
-    service: str,
-    entity_type: Literal["likes", "plays"],
-) -> SyncCheckpointStatus:
-    """Get sync checkpoint status for UI display."""
-    from src.application.runner import execute_use_case
-
-    command = GetSyncCheckpointStatusCommand(
-        user_id=user_id, service=service, entity_type=entity_type
-    )
-    return await execute_use_case(
-        lambda uow: GetSyncCheckpointStatusUseCase().execute(command, uow),
-        user_id=user_id,
-    )
-
-
-async def get_all_checkpoint_statuses(user_id: str) -> list[SyncCheckpointStatus]:
-    """Get checkpoint statuses for all known service/entity combinations in a single session."""
-    from src.application.runner import execute_use_case
-
-    return await execute_use_case(
-        lambda uow: GetSyncCheckpointStatusUseCase().execute_all(
-            user_id, CHECKPOINT_COMBINATIONS, uow
-        ),
         user_id=user_id,
     )

@@ -60,7 +60,7 @@ from src.interface.api.services.sse_operations import (
 )
 
 # The drain and each per-file run name the same work, spelled once.
-_OPERATION_TYPE = "import_spotify_history"
+_OPERATION_TYPE = "import_play_file"
 
 logger = get_logger(__name__).bind(service="import_queue")
 

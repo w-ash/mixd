@@ -135,34 +135,35 @@ class TestSyncCheckpointView:
     ) -> None:
         _patch(
             monkeypatch,
-            SyncCheckpointStatus(
-                service="spotify",
-                entity_type="likes",
-                last_sync_timestamp=datetime(2026, 7, 3, tzinfo=UTC),
-                has_previous_sync=True,
-                local_count=42,
-                remote_total=50,
-            ),
+            [
+                SyncCheckpointStatus(
+                    target="spotify:likes",
+                    service="spotify",
+                    last_sync_timestamp=datetime(2026, 7, 3, tzinfo=UTC),
+                    has_previous_sync=True,
+                    local_count=42,
+                    remote_total=50,
+                ),
+            ],
         )
 
         result = await operations.handle_query_operations(
-            {"view": "sync_checkpoint", "service": "spotify", "entity_type": "likes"},
+            {"view": "sync_checkpoint", "target": "spotify:likes"},
             _CTX,
         )
 
         assert isinstance(result, dict)
         assert result["view"] == "sync_checkpoint"
-        assert result["service"] == "spotify"
-        assert result["entity_type"] == "likes"
+        assert result["target"] == "spotify:likes"
         assert result["last_sync_timestamp"] == "2026-07-03T00:00:00+00:00"
         assert result["has_previous_sync"] is True
         assert result["local_count"] == 42
         assert result["remote_total"] == 50
 
-    async def test_missing_entity_type_is_actionable(self) -> None:
-        with pytest.raises(ToolExecutionError, match="entity_type"):
+    async def test_an_unknown_target_names_the_valid_ones(self) -> None:
+        with pytest.raises(ToolExecutionError, match="spotify:likes"):
             await operations.handle_query_operations(
-                {"view": "sync_checkpoint", "service": "spotify"}, _CTX
+                {"view": "sync_checkpoint", "target": "spotify"}, _CTX
             )
 
 

@@ -2,7 +2,7 @@
 
 Every ``*UseCase`` class in ``src/application/use_cases`` must be classified in
 exactly one bucket: covered by a ToolSpec, blacklisted (human-only),
-mechanically excluded (no chat channel), internal plumbing, or not-yet-covered.
+internal plumbing, or not-yet-covered.
 A new use case that lands in none of these buckets fails here — so "anything a
 human can do, the agent can do" can't silently rot as features ship.
 
@@ -20,7 +20,6 @@ from src.application.tools import registry
 from src.application.tools.registry import (
     BLACKLISTED_USE_CASES,
     INTERNAL_USE_CASES,
-    MECHANICALLY_EXCLUDED_USE_CASES,
     NOT_YET_COVERED,
     TOOLS,
     ToolSpec,
@@ -60,7 +59,6 @@ def test_every_use_case_is_classified_exactly_once() -> None:
     buckets = {
         "covered": covered,
         "blacklisted": set(BLACKLISTED_USE_CASES),
-        "mechanically_excluded": set(MECHANICALLY_EXCLUDED_USE_CASES),
         "internal": set(INTERNAL_USE_CASES),
         "not_yet_covered": set(NOT_YET_COVERED),
     }

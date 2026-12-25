@@ -4,7 +4,7 @@
 registry mints the Apple recently-played importer, the two-phase orchestrator
 writes ledger rows on the ``("apple", "apple_api")`` channel, and the
 checkpoint (fingerprint + poll time) becomes visible through
-``get_all_checkpoint_statuses``. Only the HTTP edge is faked — the client's
+``get_sync_checkpoint_statuses``. Only the HTTP edge is faked — the client's
 ``get_recently_played`` is patched class-level; everything below it is real.
 
 The canonical track is pre-mapped to the Apple catalog id so resolution stays
@@ -22,7 +22,7 @@ import pytest
 import sqlalchemy as sa
 
 from src.application.services.sync_target_runner import run_sync_target
-from src.application.use_cases.sync_likes import get_all_checkpoint_statuses
+from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
@@ -126,8 +126,5 @@ class TestApplePlaysSyncTarget:
         assert len(plays) == 1
         assert plays[0].service == "apple"
 
-        statuses = await get_all_checkpoint_statuses(user_id)
-        apple = next(
-            s for s in statuses if (s.service, s.entity_type) == ("apple", "plays")
-        )
+        [apple] = await get_sync_checkpoint_statuses(user_id, "apple:plays")
         assert apple.has_previous_sync is True

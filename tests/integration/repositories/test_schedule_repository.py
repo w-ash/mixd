@@ -179,7 +179,7 @@ class TestFindDueSchedules:
             _sync_schedule("u1", sync_target="spotify:likes", status="disabled")
         )
         await repo.create(
-            _sync_schedule("u1", sync_target="lastfm:likes", next_run_at=_LATER)
+            _sync_schedule("u1", sync_target="lastfm:likes_export", next_run_at=_LATER)
         )
 
         due = await repo.find_due_schedules(_DUE)

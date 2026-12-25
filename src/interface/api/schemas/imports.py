@@ -7,62 +7,12 @@ from pydantic import BaseModel, ConfigDict
 
 from src.domain.entities.operation_run import OperationStatus
 from src.domain.entities.shared import JsonDict
+from src.interface.api.schemas.sync import SyncTargetId
 
 # A queue entry's vocabulary is the run vocabulary plus the one pre-run state.
 # Defined here (not in the queue service) so the wire schema and the in-memory
 # entry share a single definition without a schemas → services import cycle.
 type QueueEntryStatus = Literal["queued"] | OperationStatus
-
-
-class ImportLastfmHistoryRequest(BaseModel):
-    """Request body for triggering a Last.fm history import."""
-
-    mode: Literal["recent", "incremental", "full"] = "incremental"
-    limit: int | None = None
-    from_date: datetime | None = None
-    to_date: datetime | None = None
-
-
-class ImportSpotifyLikesRequest(BaseModel):
-    """Request body for triggering a Spotify likes import."""
-
-    limit: int | None = None
-    max_imports: int | None = None
-    force: bool = False
-
-
-class ImportSpotifyRecentRequest(BaseModel):
-    """Request body for polling Spotify's recently-played API.
-
-    No mode field: the stored cursor makes every poll incremental. ``limit`` is
-    clamped to the endpoint's 50-play ceiling downstream. ``force`` ignores the
-    cursor for one poll and re-reads the whole retained window — a recovery
-    lever for a cursor that ran ahead of what was actually stored; re-ingesting
-    seen plays is harmless (the ledger conflict-skips them).
-    """
-
-    limit: int | None = None
-    force: bool = False
-
-
-class ImportAppleRecentRequest(BaseModel):
-    """Request body for polling Apple Music's recently-played API.
-
-    No mode, no limit: the stored window fingerprint makes every poll
-    incremental, and the endpoint's page size is fixed rather than caller-set.
-    ``force`` re-seeds that fingerprint for one poll — a recovery lever for a
-    fingerprint that ran ahead of what was actually stored, not a re-import
-    (Apple's feed carries no timestamps to re-ingest seen plays against).
-    """
-
-    force: bool = False
-
-
-class ExportLastfmLikesRequest(BaseModel):
-    """Request body for triggering a Last.fm likes export."""
-
-    batch_size: int | None = None
-    max_exports: int | None = None
 
 
 class OperationStartedResponse(BaseModel):
@@ -144,12 +94,11 @@ class ImportQueueResponse(BaseModel):
 
 
 class CheckpointStatusSchema(BaseModel):
-    """Sync checkpoint status for a single service + entity type."""
+    """How far one sync target got."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    service: str
-    entity_type: str
+    target: SyncTargetId
     last_sync_timestamp: datetime | None = None
     has_previous_sync: bool = False
     local_count: int | None = None

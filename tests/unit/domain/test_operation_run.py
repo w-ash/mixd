@@ -56,7 +56,7 @@ def test_is_retryable_false_for_running_run() -> None:
 
 
 def test_is_retryable_false_for_non_retryable_operation_type() -> None:
-    assert _run(operation_type="import_lastfm_history").is_retryable is False
+    assert _run(operation_type="sync:lastfm:plays").is_retryable is False
 
 
 def test_is_retryable_false_when_no_failed_items() -> None:

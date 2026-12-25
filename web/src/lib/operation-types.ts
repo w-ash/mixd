@@ -1,7 +1,7 @@
 /**
  * Single source of truth for how the operation types on the activity list read.
  *
- * One entry per type carries everything the UI needs: the display label for run
+ * One entry per type, and one per kind of sync, carries everything the UI needs: the display label for run
  * logs and the terminal-toast spec. The table is keyed on the full union, so a
  * new backend operation type is a compile error until every surface has copy
  * for it.
@@ -9,7 +9,8 @@
 
 import type { ListOperationRunsApiV1OperationRunsGetType } from "#/api/generated/model/listOperationRunsApiV1OperationRunsGetType";
 import type { OperationRunSummarySchema } from "#/api/generated/model/operationRunSummarySchema";
-import type { SyncTargetSchemaId } from "#/api/generated/model/syncTargetSchemaId";
+import type { SyncKind } from "#/api/generated/model/syncKind";
+import { getConnectorLabel } from "#/lib/connector-brand";
 
 import { pluralize } from "./pluralize";
 
@@ -31,13 +32,9 @@ export function isOperationGroup(
   return value !== null && Object.hasOwn(OPERATION_GROUP_LABELS, value);
 }
 
+/** Every type but the syncs, which `SYNC_KINDS` covers. */
 export type RunOperationType =
-  | "import_lastfm_history"
-  | "import_spotify_likes"
-  | "export_lastfm_likes"
-  | "import_spotify_history"
-  | "import_spotify_recent"
-  | "import_apple_recent"
+  | "import_play_file"
   | "import_connector_playlists"
   | "apply_assignments_bulk"
   | "sync_playlist_link"
@@ -58,42 +55,14 @@ export interface OperationTypeSpec {
   title: (count: number) => string;
 }
 
+const PLAY_COUNT_KEYS = ["track_plays", "connector_plays", "raw_plays"];
+
 export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
-  import_lastfm_history: {
-    label: "Last.fm history import",
-    countKeys: ["track_plays", "connector_plays", "raw_plays"],
+  import_play_file: {
+    label: "Play file import",
+    countKeys: PLAY_COUNT_KEYS,
     title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "scrobble")}` : "Import complete",
-  },
-  import_spotify_likes: {
-    label: "Spotify likes import",
-    countKeys: ["imported", "already_liked", "candidates"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "like")}` : "Import complete",
-  },
-  export_lastfm_likes: {
-    label: "Last.fm likes export",
-    countKeys: ["exported", "already_loved", "candidates"],
-    title: (n) =>
-      n > 0 ? `Exported ${pluralize(n, "love")}` : "Export complete",
-  },
-  import_spotify_history: {
-    label: "Spotify history import",
-    countKeys: ["track_plays", "connector_plays", "raw_plays"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "scrobble")}` : "Import complete",
-  },
-  import_spotify_recent: {
-    label: "Spotify recent plays import",
-    countKeys: ["track_plays", "connector_plays", "raw_plays"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "recent play")}` : "Already up to date",
-  },
-  import_apple_recent: {
-    label: "Apple Music recent plays import",
-    countKeys: ["track_plays", "connector_plays", "raw_plays"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "recent play")}` : "Already up to date",
+      n > 0 ? `Imported ${pluralize(n, "play")}` : "Import complete",
   },
   import_connector_playlists: {
     label: "Playlist import",
@@ -129,25 +98,42 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
   },
 };
 
-/** A scheduled run is recorded as `sync:<target>`. It does the work named here. */
-const SYNC_TARGET_WORK: Record<SyncTargetSchemaId, RunOperationType> = {
-  "apple:plays": "import_apple_recent",
-  "lastfm:likes": "export_lastfm_likes",
-  "lastfm:plays": "import_lastfm_history",
-  "spotify:likes": "import_spotify_likes",
-  "spotify:plays": "import_spotify_recent",
+/** A sync is recorded as `sync:<service>:<kind>`; its copy follows the kind. */
+const SYNC_KINDS: Record<
+  SyncKind,
+  Omit<OperationTypeSpec, "label"> & { label: (service: string) => string }
+> = {
+  plays: {
+    label: (service) => `${service} plays`,
+    countKeys: PLAY_COUNT_KEYS,
+    title: (n) =>
+      n > 0 ? `Imported ${pluralize(n, "play")}` : "Already up to date",
+  },
+  likes: {
+    label: (service) => `${service} likes`,
+    countKeys: ["imported", "already_liked", "candidates"],
+    title: (n) =>
+      n > 0 ? `Imported ${pluralize(n, "like")}` : "Already up to date",
+  },
+  likes_export: {
+    label: (service) => `Likes to ${service}`,
+    countKeys: ["exported", "already_loved", "candidates"],
+    title: (n) =>
+      n > 0 ? `Exported ${pluralize(n, "like")}` : "Already up to date",
+  },
 };
 
 /** The copy for a wire-level `operation_type`, if this build knows the type. */
 export function operationSpec(
   operationType: string,
 ): OperationTypeSpec | undefined {
-  const target = operationType.replace(/^sync:/, "");
-  const work = Object.hasOwn(SYNC_TARGET_WORK, target)
-    ? SYNC_TARGET_WORK[target as SyncTargetSchemaId]
-    : operationType;
-  return Object.hasOwn(OPERATION_TYPES, work)
-    ? OPERATION_TYPES[work as RunOperationType]
+  const [prefix, service, kind] = operationType.split(":");
+  if (prefix === "sync" && service && kind && Object.hasOwn(SYNC_KINDS, kind)) {
+    const spec = SYNC_KINDS[kind as SyncKind];
+    return { ...spec, label: spec.label(getConnectorLabel(service)) };
+  }
+  return Object.hasOwn(OPERATION_TYPES, operationType)
+    ? OPERATION_TYPES[operationType as RunOperationType]
     : undefined;
 }
 

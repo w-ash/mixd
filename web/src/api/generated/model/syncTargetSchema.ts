@@ -6,20 +6,23 @@
  * OpenAPI spec version: 0.12.2.8
  */
 import type { ConnectionState } from './connectionState.ts';
+import type { ImportMode } from './importMode.ts';
+import type { SyncKind } from './syncKind.ts';
 import type { SyncTargetSchemaId } from './syncTargetSchemaId.ts';
 
 /**
- * One dispatchable sync target: its id, label, cadence owner, and readiness.
+ * One sync target: what it moves, how it can run, and whether it can run now.
  *
- * ``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,
- * which would reintroduce inside the backend the mirror this endpoint deletes
- * from the frontend. ``connection`` is per user and comes from the same rule the
- * trigger routes 409 on: a target runs when it is ``usable``.
+ * ``connection`` is per user and comes from the same rule that the run route
+ * refuses with a 409: a target runs when it is ``usable``.
  */
 export interface SyncTargetSchema {
   id: SyncTargetSchemaId;
   label: string;
   service: string;
+  kind: SyncKind;
+  modes: ImportMode[];
+  note: string | null;
   self_managed: boolean;
   connection: ConnectionState;
 }

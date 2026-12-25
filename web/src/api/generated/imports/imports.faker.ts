@@ -21,24 +21,10 @@ import type {
   ImportQueueSchema
 } from '../model/importQueueSchema.ts';
 
-import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
-
 import {
   OperationStatus
 } from '../model/operationStatus.ts';
 
-
-export const getImportLastfmHistoryApiV1ImportsLastfmHistoryPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
-
-export const getImportSpotifyRecentApiV1ImportsSpotifyRecentPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
-
-export const getImportAppleRecentApiV1ImportsAppleRecentPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
-
-export const getImportSpotifyLikesApiV1ImportsSpotifyLikesPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
-
-export const getExportLastfmLikesApiV1ImportsLastfmLikesPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
 
 export const getImportSpotifyHistoryApiV1ImportsSpotifyHistoryPostResponseMock = (overrideResponse: Partial<Extract<ImportQueueSchema, object>> = {}): ImportQueueSchema => ({queue_id: faker.string.alpha({length: {min: 10, max: 20}}), operation_id: faker.string.alpha({length: {min: 10, max: 20}}), started_at: faker.date.past().toISOString().slice(0, 19) + 'Z', entries: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({filename: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.number.int(), status: faker.helpers.arrayElement(["queued",faker.helpers.arrayElement(Object.values(OperationStatus)),]), operation_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), size_bytes: faker.number.int(), started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), settled_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), counts: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),[],null,])
@@ -52,5 +38,5 @@ export const getCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDeleteRe
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),[],null,])
       },null,])})), ...overrideResponse})
 
-export const getGetCheckpointsApiV1ImportsCheckpointsGetResponseMock = (overrideResponse?: CheckpointStatusSchema[]): CheckpointStatusSchema[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({service: faker.string.alpha({length: {min: 10, max: 20}}), entity_type: faker.string.alpha({length: {min: 10, max: 20}}), last_sync_timestamp: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), has_previous_sync: faker.datatype.boolean(), local_count: faker.helpers.arrayElement([faker.number.int(),null,]), remote_total: faker.helpers.arrayElement([faker.number.int(),null,]), last_polled_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), effective_interval_seconds: faker.helpers.arrayElement([faker.number.int(),null,]), poll_health: faker.helpers.arrayElement([faker.helpers.arrayElement(['healthy','overdue'] as const),null,]), possible_gap: faker.datatype.boolean()})))
+export const getGetCheckpointsApiV1ImportsCheckpointsGetResponseMock = (overrideResponse?: CheckpointStatusSchema[]): CheckpointStatusSchema[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({target: faker.helpers.arrayElement(['apple:plays','lastfm:likes_export','lastfm:plays','spotify:likes','spotify:plays'] as const), last_sync_timestamp: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), has_previous_sync: faker.datatype.boolean(), local_count: faker.helpers.arrayElement([faker.number.int(),null,]), remote_total: faker.helpers.arrayElement([faker.number.int(),null,]), last_polled_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), effective_interval_seconds: faker.helpers.arrayElement([faker.number.int(),null,]), poll_health: faker.helpers.arrayElement([faker.helpers.arrayElement(['healthy','overdue'] as const),null,]), possible_gap: faker.datatype.boolean()})))
 

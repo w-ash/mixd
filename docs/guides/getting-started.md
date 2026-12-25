@@ -68,10 +68,10 @@ With credentials configured:
 
 ```bash
 # Backup your Spotify liked tracks
-mixd likes import-spotify
+mixd sync run spotify:likes
 
 # Import Last.fm listening history
-mixd history import-lastfm
+mixd sync run lastfm:plays
 ```
 
 Both commands show progress and report totals when complete.

@@ -13,9 +13,9 @@ export const Capability = {
   playlist_import: 'playlist_import',
   playlist_sync: 'playlist_sync',
   likes_import: 'likes_import',
+  likes_export: 'likes_export',
   history_import_file: 'history_import_file',
   history_import_api: 'history_import_api',
   track_enrichment: 'track_enrichment',
   library_contains: 'library_contains',
-  love_tracks: 'love_tracks',
 } as const;

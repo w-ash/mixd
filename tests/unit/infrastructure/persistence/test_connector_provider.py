@@ -34,7 +34,7 @@ class TestDescribe:
 
     def test_descriptor_carries_registry_facts(self):
         with patch(
-            "src.infrastructure.connectors.discover_connectors",
+            "src.infrastructure.connectors.discovery.discover_connectors",
             return_value=_FAKE_REGISTRY,
         ):
             descriptor = _provider().describe("fakefm")

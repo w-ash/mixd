@@ -32,10 +32,10 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it.each([
-    ["import_lastfm_history", { track_plays: 7 }, "Imported 7 scrobbles"],
-    ["import_spotify_history", { track_plays: 3 }, "Imported 3 scrobbles"],
-    ["import_spotify_likes", { imported: 5 }, "Imported 5 likes"],
-    ["export_lastfm_likes", { exported: 2 }, "Exported 2 loves"],
+    ["sync:lastfm:plays", { track_plays: 7 }, "Imported 7 plays"],
+    ["import_play_file", { track_plays: 3 }, "Imported 3 plays"],
+    ["sync:spotify:likes", { imported: 5 }, "Imported 5 likes"],
+    ["sync:lastfm:likes_export", { exported: 2 }, "Exported 2 likes"],
   ] as const)(
     "%s reads its real metric key → %s",
     (operationType, counts, expectedTitle) => {
@@ -55,28 +55,28 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
 
   it("falls back to the generic title when no known key is present", () => {
     toasts.runCompleted({
-      operationType: "import_spotify_likes",
+      operationType: "sync:spotify:likes",
       counts: { not_a_real_key: 99 },
       issueCount: 0,
       runId: null,
       onNavigate: noop,
     });
     expect(toast.success).toHaveBeenCalledWith(
-      "Import complete",
+      "Already up to date",
       expect.anything(),
     );
   });
 
   it("falls back to 0/generic title on an empty counts payload", () => {
     toasts.runCompleted({
-      operationType: "export_lastfm_likes",
+      operationType: "import_play_file",
       counts: {},
       issueCount: 0,
       runId: null,
       onNavigate: noop,
     });
     expect(toast.success).toHaveBeenCalledWith(
-      "Export complete",
+      "Import complete",
       expect.anything(),
     );
   });
@@ -106,7 +106,7 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
     // The live stream has no `partial` event — `counts.errors` is the whole
     // signal, so this path must not resolve to `toast.success`.
     toasts.runCompleted({
-      operationType: "import_lastfm_history",
+      operationType: "sync:lastfm:plays",
       counts: { track_plays: 98, errors: 2 },
       issueCount: issueCountFromCounts({ track_plays: 98, errors: 2 }),
       runId: "run-1",
@@ -114,7 +114,7 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
     });
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
-      "Imported 98 scrobbles",
+      "Imported 98 plays",
       expect.objectContaining({
         description: "2 items had issues",
         action: expect.objectContaining({ label: "View log" }),

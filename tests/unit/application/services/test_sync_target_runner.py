@@ -49,7 +49,7 @@ def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
     """Register one target and stub the audit-row writers."""
     run_id = uuid7()
     with (
-        patch.dict(sync_target_runner.SYNC_TARGETS, {_TARGET: spec}, clear=False),
+        patch.object(sync_target_runner, "sync_targets", lambda: {_TARGET: spec}),
         patch.object(
             sync_target_runner, "start_run", AsyncMock(return_value=run_id)
         ) as m_start,
@@ -62,10 +62,13 @@ def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
 
 def _spec(run: AsyncMock, **kwargs: object) -> SyncTargetSpec:
     return SyncTargetSpec(
+        service="lastfm",
+        kind="plays",
         label="Test target",
-        run=run,
-        operation_type="import_lastfm_history",
+        runner=run,
         capability="history_import_api",
+        options=frozenset({"mode", "limit", "force"}),
+        modes=("incremental", "full"),
         **kwargs,  # pyright: ignore[reportArgumentType]
     )
 

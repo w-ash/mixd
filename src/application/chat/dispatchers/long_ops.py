@@ -16,7 +16,7 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 - ``import_connector_playlists`` — ``{operation, connector_name, identifiers, sync_direction, force}``
 - ``apply_playlist_assignments`` — ``{operation, connector_name?, assignment_ids?}``
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
-- ``import_data`` — ``{operation, source, limit?, username?, force?}``
+- ``run_sync`` — ``{operation, target, limit?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
 - ``mint_artists`` — ``{operation, limit?, dry_run}``
 """
@@ -49,20 +49,12 @@ from src.application.chat.dispatchers._targets import (
     quoted,
 )
 from src.application.chat.protocols import ToolContext
+from src.application.use_cases._shared.sync_targets import SyncOptions, sync_targets
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
 
-# SyncDirection supports pull/push only. The Spotify GDPR-export import stays
-# out of chat — its route ingests an uploaded file, which chat can't supply —
-# but the recently-played API import needs no file, so it is offered here.
 _SYNC_DIRECTIONS = ("pull", "push")
-_IMPORT_LABELS = {
-    "lastfm_history": "your Last.fm plays",
-    "spotify_likes": "your Spotify likes",
-    "spotify_recent": "your recent Spotify plays",
-}
-_IMPORT_SOURCES = tuple(_IMPORT_LABELS)
 
 # --- run_workflow -----------------------------------------------------------
 
@@ -282,68 +274,65 @@ async def handle_sync_playlist_link(
     )
 
 
-# --- import_data ------------------------------------------------------------
+# --- run_sync ---------------------------------------------------------------
 
-IMPORT_DATA_INPUT_SCHEMA: JsonDict = {
+RUN_SYNC_INPUT_SCHEMA: JsonDict = {
     "type": "object",
     "properties": {
-        "source": {
+        "target": {
             "type": "string",
-            "enum": list(_IMPORT_SOURCES),
+            "enum": list(sync_targets()),
             "description": (
-                "What to import: 'lastfm_history' (Last.fm play history), "
-                "'spotify_likes' (liked tracks), or 'spotify_recent' (the ~50 "
-                "most recent Spotify plays — use this for today's listening)."
+                "What to sync: '<service>:plays' brings in listening history, "
+                "'<service>:likes' brings in liked songs, "
+                "'<service>:likes_export' likes the user's songs on that service."
             ),
-        },
-        "username": {
-            "type": "string",
-            "description": "Last.fm username (required for lastfm_history).",
         },
         "limit": {
             "type": "integer",
-            "description": "Cap the number of items imported (1-50000). Omit for all.",
+            "description": "Cap the number of items (1-50000). Omit for all.",
         },
         "force": {
             "type": "boolean",
-            "description": "Re-import from the beginning rather than resuming a checkpoint.",
+            "description": "Start from the beginning rather than resuming a checkpoint.",
         },
     },
-    "required": ["source"],
+    "required": ["target"],
     "additionalProperties": False,
 }
 
 
-async def handle_import_data(
+async def handle_run_sync(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    source = require_choice(tool_input, "source", _IMPORT_SOURCES)
-    username = opt_str(tool_input, "username")
-    if source == "lastfm_history" and not username:
-        raise ToolExecutionError("'username' is required to import Last.fm history")
-    # 0 is the "no cap" sentinel -> None (import all); a real cap is 1-50000.
+    target = require_choice(tool_input, "target", tuple(sync_targets()))
+    spec = sync_targets()[target]
+    # 0 is the "no cap" sentinel -> None (move all); a real cap is 1-50000.
     limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=50000)
     force = opt_bool(tool_input, "force", default=False)
+    try:
+        spec.check(SyncOptions(limit=limit or None, force=force))
+    except ValueError as exc:
+        raise ToolExecutionError(str(exc)) from exc
     changes = ["It starts from the beginning" if force else "It adds what is new"]
     if limit:
         changes.append(f"It stops after {limit:,}")
-    if source == "lastfm_history" and username:
-        changes.append(f"The Last.fm account is {quoted(username)}")
+    if spec.note:
+        changes.append(spec.note)
     details: JsonDict = {
-        "operation": "import_data",
-        "source": source,
-        "username": username,
+        "operation": "run_sync",
+        "target": target,
         "limit": limit or None,
         "force": force,
         "changes": changes,
     }
     return await propose_action(
         ctx,
-        "import_data",
+        "run_sync",
         tool_input,
-        f"Import {_IMPORT_LABELS[source]}",
+        f"Sync {spec.label}",
         details,
-        label="Start import",
+        label="Start sync",
     )
 
 
@@ -491,16 +480,20 @@ SPECS: list[dict[str, object]] = [
         "launches_operation": True,
     },
     {
-        "name": "import_data",
+        "name": "run_sync",
         "description": (
-            "Call this to import listening data from a connector — Last.fm play "
-            "history, Spotify likes, or the ~50 most recent Spotify plays "
-            "(use that one for today's listening). Pass the source (and a "
-            "username for Last.fm). It runs in the background with progress."
+            "Call this to sync plays or likes with one of the user's services "
+            "now, for example to bring in today's listening or to like their "
+            "songs elsewhere. Pass the target. It runs in the background with "
+            "progress."
         ),
-        "input_schema": IMPORT_DATA_INPUT_SCHEMA,
-        "dispatch": handle_import_data,
-        "use_cases": ("ImportTracksUseCase", "ImportLikesUseCase"),
+        "input_schema": RUN_SYNC_INPUT_SCHEMA,
+        "dispatch": handle_run_sync,
+        "use_cases": (
+            "ImportTracksUseCase",
+            "ImportLikesUseCase",
+            "ExportLovesUseCase",
+        ),
         "kind": "write",
         "launches_operation": True,
     },

@@ -53,12 +53,12 @@ describe("Activity", () => {
     setupListMock([
       makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000001",
-        operation_type: "import_spotify_likes",
+        operation_type: "sync:spotify:likes",
         status: "complete",
       }),
       makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000002",
-        operation_type: "import_spotify_history",
+        operation_type: "import_play_file",
         status: "partial",
         counts: { track_plays: 98, errors: 2 },
         issue_count: 3,
@@ -73,8 +73,8 @@ describe("Activity", () => {
 
     const rows = await screen.findAllByRole("button", { expanded: false });
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Spotify likes import"),
-      expect.stringContaining("Spotify history import"),
+      expect.stringContaining("Spotify likes"),
+      expect.stringContaining("Play file import"),
       expect.stringContaining("Apply all assignments"),
     ]);
     // A partial run is told apart from both a clean and a failed one.
@@ -104,7 +104,7 @@ describe("Activity", () => {
       id: targetId,
       operation_id: null,
       touched: [],
-      operation_type: "import_spotify_history",
+      operation_type: "import_play_file",
       started_at: "2026-04-26T10:00:00Z",
       ended_at: "2026-04-26T10:01:00Z",
       status: "partial",
@@ -151,7 +151,7 @@ describe("Activity", () => {
     setupListMock([
       makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000001",
-        operation_type: "import_spotify_likes",
+        operation_type: "sync:spotify:likes",
         initiated_by: "assistant",
       }),
       makeOperationRunSummary({
@@ -163,19 +163,19 @@ describe("Activity", () => {
     renderWithProviders(<Activity />);
 
     // Exactly one Assistant badge — the manual run does not get one.
-    await screen.findByText("Spotify likes import");
+    await screen.findByText("Spotify likes");
     expect(screen.getAllByText("Assistant")).toHaveLength(1);
   });
 
   it("puts a linked run on top when it is older than the first page", async () => {
     const linked = "00000000-0000-0000-0000-000000000079";
     setupListMock([
-      makeOperationRunSummary({ operation_type: "import_spotify_likes" }),
+      makeOperationRunSummary({ operation_type: "sync:spotify:likes" }),
     ]);
     setupDetailMock({
       ...makeOperationRunSummary({
         id: linked,
-        operation_type: "import_lastfm_history",
+        operation_type: "sync:lastfm:plays",
         status: "running",
         ended_at: null,
       }),
@@ -187,21 +187,21 @@ describe("Activity", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: /Last.fm history import/,
+        name: /Last.fm plays/,
         expanded: true,
       }),
     ).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("Last.fm history import");
+    expect(rows[0]).toHaveTextContent("Last.fm plays");
     expect(rows).toHaveLength(2);
 
     // Closing the row leaves it in place, so that it can be opened again.
     await userEvent.click(
-      screen.getByRole("button", { name: /Last.fm history import/ }),
+      screen.getByRole("button", { name: /Last.fm plays/ }),
     );
     expect(
       await screen.findByRole("button", {
-        name: /Last.fm history import/,
+        name: /Last.fm plays/,
         expanded: false,
       }),
     ).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe("Activity", () => {
       id: targetId,
       operation_id: null,
       touched: [],
-      operation_type: "import_lastfm_history",
+      operation_type: "sync:lastfm:plays",
       started_at: "2026-04-26T10:00:00Z",
       ended_at: "2026-04-26T10:01:00Z",
       status: "complete",
@@ -240,7 +240,7 @@ describe("Activity", () => {
   it("shows the live progress of a running operation, and settles its row", async () => {
     const running = makeOperationRunSummary({
       operation_id: "op-1",
-      operation_type: "import_lastfm_history",
+      operation_type: "sync:lastfm:plays",
       status: "running",
       ended_at: null,
     });
@@ -271,7 +271,7 @@ describe("Activity", () => {
     setupListMock([{ ...running, status: "complete" }]);
     finish.resolve();
 
-    const row = screen.getByRole("button", { name: /Last.fm history import/ });
+    const row = screen.getByRole("button", { name: /Last.fm plays/ });
     expect(await within(row).findByText("Complete")).toBeInTheDocument();
     expect(screen.queryByText("120/500")).not.toBeInTheDocument();
   });
@@ -285,7 +285,7 @@ describe("Activity", () => {
             older
               ? makeOperationRunSummary({
                   id: "00000000-0000-0000-0000-000000000002",
-                  operation_type: "import_spotify_likes",
+                  operation_type: "sync:spotify:likes",
                 })
               : makeOperationRunSummary(),
           ],
@@ -300,8 +300,8 @@ describe("Activity", () => {
       await screen.findByRole("button", { name: "Load more" }),
     );
 
-    expect(await screen.findByText("Spotify likes import")).toBeInTheDocument();
-    expect(screen.getByText("Last.fm history import")).toBeInTheDocument();
+    expect(await screen.findByText("Spotify likes")).toBeInTheDocument();
+    expect(screen.getByText("Last.fm plays")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Load more" }),
     ).not.toBeInTheDocument();
@@ -316,7 +316,7 @@ describe("Activity", () => {
             type === "likes"
               ? [
                   makeOperationRunSummary({
-                    operation_type: "import_spotify_likes",
+                    operation_type: "sync:spotify:likes",
                   }),
                 ]
               : type === null
@@ -339,7 +339,7 @@ describe("Activity", () => {
       screen.getByRole("combobox", { name: "Filter by type" }),
     );
     await userEvent.click(await screen.findByRole("option", { name: "Likes" }));
-    expect(await screen.findByText("Spotify likes import")).toBeInTheDocument();
+    expect(await screen.findByText("Spotify likes")).toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("combobox", { name: "Filter by type" }),
@@ -347,9 +347,7 @@ describe("Activity", () => {
     await userEvent.click(
       await screen.findByRole("option", { name: "All types" }),
     );
-    expect(
-      await screen.findByText("Last.fm history import"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Last.fm plays")).toBeInTheDocument();
   });
 
   it("leads from a workflow run to the run's own page", async () => {

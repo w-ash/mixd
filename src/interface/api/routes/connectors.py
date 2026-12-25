@@ -24,7 +24,7 @@ from src.application.use_cases.list_connector_playlists import (
     ListConnectorPlaylistsCommand,
     ListConnectorPlaylistsUseCase,
 )
-from src.application.use_cases.sync_likes import get_all_checkpoint_statuses
+from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
 from src.domain.entities.connector import (
     Capability,
 )
@@ -133,11 +133,11 @@ async def get_connectors(
 async def _last_synced_by_service(user_id: str) -> dict[str, datetime]:
     """Return the most recent ``last_sync_timestamp`` per service for a user.
 
-    Reuses the existing ``get_all_checkpoint_statuses`` use case (also powers
+    Reuses the existing ``get_sync_checkpoint_statuses`` use case (also powers
     the imports + CLI history status views), keeping the "how do we know
     when a user last synced" logic in one place.
     """
-    statuses = await get_all_checkpoint_statuses(user_id=user_id)
+    statuses = await get_sync_checkpoint_statuses(user_id)
     latest: dict[str, datetime] = {}
     for s in statuses:
         if s.last_sync_timestamp is None:
@@ -226,7 +226,7 @@ async def set_connector_play_polling(
     """Turn adaptive play polling on or off for a connector.
 
     Separate from the schedule routes on purpose: this target's cadence is
-    self-managed, so it is deliberately excluded from ``USER_SCHEDULABLE_TARGETS``
+    self-managed, so it is deliberately excluded from ``user_schedulable_targets()``
     and its upsert route 400s. What a user *can* decide is whether it runs, and
     that needs a surface — enabling otherwise happens only inside the OAuth
     callback, stranding anyone who consented before the feature shipped.

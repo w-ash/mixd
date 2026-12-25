@@ -172,7 +172,6 @@ def _register_commands() -> None:
         connector_commands,
         discogs_commands,
         history_commands,
-        likes_commands,
         mcp_commands,
         playlist_commands,
         plays_commands,
@@ -204,7 +203,7 @@ def _register_commands() -> None:
     app.add_typer(
         history_commands.app,
         name="history",
-        help="Import and manage your music play history",
+        help="Import play files and see how far each sync got",
         rich_help_panel="🔄 Track Data Sync",
     )
 
@@ -216,16 +215,9 @@ def _register_commands() -> None:
     )
 
     app.add_typer(
-        likes_commands.app,
-        name="likes",
-        help="Import and export your liked tracks across music services",
-        rich_help_panel="🔄 Track Data Sync",
-    )
-
-    app.add_typer(
         sync_commands.app,
         name="sync",
-        help="Schedule recurring background data syncs",
+        help="Sync plays and likes with your services, now or on a schedule",
         rich_help_panel="🔄 Track Data Sync",
     )
 

@@ -1,7 +1,7 @@
 """Interface-layer ``OperationLauncher`` for confirmed long-running chat tools.
 
 Epic 3's five long tools (``run_workflow``, ``import_connector_playlists``,
-``apply_playlist_assignments``, ``sync_playlist_link``, ``import_data``) carry no
+``apply_playlist_assignments``, ``sync_playlist_link``, ``run_sync``) carry no
 application executor: launching a background SSE operation needs the operation
 registry, progress broker, and background dispatch, all of which live in the
 interface layer. So the application registry calls this launcher on confirmation
@@ -22,6 +22,7 @@ from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction
 from src.application.services.progress_broker import get_progress_broker
+from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.apply_playlist_assignments import (
     apply_to_operation_result,
     run_apply_playlist_assignments,
@@ -30,9 +31,7 @@ from src.application.use_cases.import_connector_playlist_as_canonical import (
     run_import_connector_playlists_as_canonical,
     to_operation_result,
 )
-from src.application.use_cases.import_play_history import ImportMode, run_import
 from src.application.use_cases.rebuild_play_history import run_rebuild
-from src.application.use_cases.sync_likes import run_likes_import
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
@@ -41,6 +40,7 @@ from src.interface.api.services.artist_minting import launch_artist_minting
 from src.interface.api.services.playlist_sync import launch_playlist_link_sync
 from src.interface.api.services.progress import OperationBoundEmitter
 from src.interface.api.services.sse_operations import launch_sse_operation
+from src.interface.api.services.sync_runs import launch_sync
 from src.interface.api.services.workflow_execution import launch_workflow_run
 
 # One launcher: reads the confirmed action's details, kicks off the background
@@ -188,91 +188,15 @@ async def _launch_apply_playlist_assignments(
     return resp.operation_id, resp.run_id
 
 
-async def _launch_import_data(
-    details: JsonDict, user_id: str
-) -> tuple[str, str | None]:
-    """Mirror the ``POST /imports/*`` routes reachable from chat.
-
-    The Spotify GDPR-export import stays out: its REST route ingests an uploaded
-    file the chat channel can't provide, so it never reaches the enum and
-    ``import_data``'s propose-time ``require_choice`` rejects it before an action
-    is stored. The recently-played API import (v0.10.1) needs no file and is
-    offered as ``spotify_recent``.
-    """
-    source = _require_str(details, "source")
-    limit = _opt_int(details, "limit")
-    force = _flag(details, "force")
-
-    if source == "lastfm_history":
-        # ``force`` = re-import from the beginning (full) vs resume a checkpoint
-        # (incremental) — the same semantics the details contract documents.
-        mode: ImportMode = "full" if force else "incremental"
-        username = _opt_str(details, "username")
-
-        async def _lastfm(emitter: OperationBoundEmitter) -> object:
-            return await run_import(
-                user_id=user_id,
-                service="lastfm",
-                mode=mode,
-                limit=limit,
-                username=username,
-                progress_emitter=emitter,
-            )
-
-        resp = await launch_sse_operation(
-            user_id=user_id,
-            operation_type="import_lastfm_history",
-            coro_factory=_lastfm,
-            initiated_by="assistant",
-        )
-        return resp.operation_id, resp.run_id
-
-    if source == "spotify_likes":
-
-        async def _likes(emitter: OperationBoundEmitter) -> object:
-            return await run_likes_import(
-                user_id=user_id,
-                connector="spotify",
-                limit=limit,
-                force=force,
-                progress_emitter=emitter,
-            )
-
-        resp = await launch_sse_operation(
-            user_id=user_id,
-            operation_type="import_spotify_likes",
-            coro_factory=_likes,
-            initiated_by="assistant",
-        )
-        return resp.operation_id, resp.run_id
-
-    if source == "spotify_recent":
-
-        async def _recent(emitter: OperationBoundEmitter) -> object:
-            # ``force`` = ignore the stored poll cursor and re-read the whole
-            # retained window. Dropping it here would let the model promise a
-            # from-scratch re-import on the confirmation card and then quietly
-            # resume, which is the one behaviour the card must not lie about.
-            return await run_import(
-                user_id=user_id,
-                service="spotify",
-                mode="recent",
-                limit=limit,
-                progress_emitter=emitter,
-                force=force,
-            )
-
-        resp = await launch_sse_operation(
-            user_id=user_id,
-            operation_type="import_spotify_recent",
-            coro_factory=_recent,
-            initiated_by="assistant",
-        )
-        return resp.operation_id, resp.run_id
-
-    # Unreachable in practice — the propose-time enum admits only the sources
-    # above — but kept as a loud guard against a future misclassified spec.
-    raise ToolExecutionError(f"Unknown import source: {source}")
+async def _launch_run_sync(details: JsonDict, user_id: str) -> tuple[str, str | None]:
+    """Mirror ``POST /sync/targets/{target}/run``."""
+    resp = await launch_sync(
+        user_id,
+        _require_str(details, "target"),
+        SyncOptions(limit=_opt_int(details, "limit"), force=_flag(details, "force")),
+        initiated_by="assistant",
+    )
+    return resp.operation_id, resp.run_id
 
 
 async def _launch_rebuild_play_history(
@@ -320,7 +244,7 @@ _LAUNCHERS: dict[str, _LaunchFn] = {
     "sync_playlist_link": _launch_sync_playlist_link,
     "import_connector_playlists": _launch_import_connector_playlists,
     "apply_playlist_assignments": _launch_apply_playlist_assignments,
-    "import_data": _launch_import_data,
+    "run_sync": _launch_run_sync,
     "rebuild_play_history": _launch_rebuild_play_history,
     "mint_artists": _launch_mint_artists,
 }

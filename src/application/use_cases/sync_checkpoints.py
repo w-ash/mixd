@@ -1,0 +1,171 @@
+"""Where each sync target stands, for the Sync page, the CLI and the assistant."""
+
+from datetime import UTC, datetime
+
+from attrs import define
+
+from src.application.services.play_poll_policy import PLAY_POLL_TARGET
+from src.application.use_cases._shared.sync_targets import (
+    SyncTargetSpec,
+    require_sync_target,
+    sync_targets,
+)
+from src.domain.entities import SyncCheckpoint, SyncCheckpointStatus
+from src.domain.entities.operations import PollHealth
+from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.domain.services.play_poll_decision import (
+    PollDecisionInputs,
+    PollState,
+    cap_for,
+    poll_health,
+)
+
+
+@define(frozen=True, slots=True)
+class GetSyncCheckpointStatusCommand:
+    """Whose checkpoints, and of which target. No target means all of them."""
+
+    user_id: str
+    target: str | None = None
+
+
+@define(slots=True)
+class GetSyncCheckpointStatusUseCase:
+    """Reads the checkpoint status of the sync targets."""
+
+    async def execute(
+        self, command: GetSyncCheckpointStatusCommand, uow: UnitOfWorkProtocol
+    ) -> list[SyncCheckpointStatus]:
+        """Get the statuses in two queries, whatever the number of targets.
+
+        Raises:
+            ValueError: If no connector has the target.
+        """
+        targets = (
+            sync_targets()
+            if command.target is None
+            else {command.target: require_sync_target(command.target)}
+        )
+        async with uow:
+            checkpoints = await uow.get_checkpoint_repository().list_for_user(
+                command.user_id
+            )
+            by_key = {(c.service, c.entity_type): c for c in checkpoints}
+            liked_on = sorted({
+                spec.service for spec in targets.values() if spec.kind != "plays"
+            })
+            counts = (
+                await uow.get_like_repository().count_liked_tracks_by_service(
+                    liked_on, user_id=command.user_id
+                )
+                if liked_on
+                else {}
+            )
+            return [
+                _build_status(
+                    target,
+                    spec,
+                    checkpoint := by_key.get((spec.service, spec.kind)),
+                    local_count=counts.get(spec.service, 0)
+                    if spec.kind != "plays" and checkpoint is not None
+                    else None,
+                    lastfm_plays=by_key.get(("lastfm", "plays")),
+                )
+                for target, spec in targets.items()
+            ]
+
+
+@define(frozen=True, slots=True)
+class _PollStatus:
+    """The polling half of a checkpoint's status, or all-None for one that isn't."""
+
+    last_polled_at: datetime | None = None
+    effective_interval_seconds: int | None = None
+    health: PollHealth | None = None
+    possible_gap: bool = False
+
+
+def _build_status(
+    target: str,
+    spec: SyncTargetSpec,
+    checkpoint: SyncCheckpoint | None,
+    *,
+    local_count: int | None,
+    lastfm_plays: SyncCheckpoint | None,
+) -> SyncCheckpointStatus:
+    """Assemble one checkpoint's read model from already-loaded rows."""
+    poll = _poll_status(target, checkpoint, lastfm_plays)
+    return SyncCheckpointStatus(
+        target=target,
+        service=spec.service,
+        last_sync_timestamp=checkpoint.last_timestamp if checkpoint else None,
+        has_previous_sync=checkpoint is not None
+        and checkpoint.last_timestamp is not None,
+        local_count=local_count,
+        remote_total=checkpoint.remote_total if checkpoint else None,
+        last_polled_at=poll.last_polled_at,
+        effective_interval_seconds=poll.effective_interval_seconds,
+        poll_health=poll.health,
+        possible_gap=poll.possible_gap,
+    )
+
+
+def _poll_status(
+    target: str,
+    checkpoint: SyncCheckpoint | None,
+    lastfm: SyncCheckpoint | None,
+) -> _PollStatus:
+    """Polling status for the adaptively-polled channel; empty for every other.
+
+    Only ``PLAY_POLL_TARGET`` is polled, so the other checkpoints report
+    nothing rather than a misleading "never polled" — they are not *supposed* to
+    be polled, and rendering them as overdue would be a false alarm.
+
+    Health cannot be derived from ``last_polled_at`` alone: under adaptive
+    backoff a 20-hour-old check is healthy at the daily floor and broken at the
+    sole-observer cap, so the interval it was judged against travels with it.
+    """
+    if target != PLAY_POLL_TARGET or checkpoint is None:
+        return _PollStatus()
+
+    now = datetime.now(UTC)
+    state = PollState.from_json(checkpoint.poll_state)
+    # Through the domain's own selector rather than re-deriving the rule here:
+    # if "redundant" ever means something else, the poller and this health
+    # surface must change together, or a checkpoint reads "healthy" against an
+    # interval the poller is no longer using — which is the entire reason the
+    # interval travels with the status.
+    cap = cap_for(
+        PollDecisionInputs(
+            now=now,
+            trigger="schedule",
+            last_polled_at=checkpoint.last_polled_at,
+            state=state,
+            sign_in_usable=True,
+            lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
+        )
+    )
+    interval = state.effective_interval_seconds(cap_seconds=cap)
+    return _PollStatus(
+        last_polled_at=checkpoint.last_polled_at,
+        effective_interval_seconds=interval,
+        health=poll_health(
+            now=now,
+            last_polled_at=checkpoint.last_polled_at,
+            effective_interval_seconds=interval,
+        ),
+        possible_gap=state.possible_gap,
+    )
+
+
+async def get_sync_checkpoint_statuses(
+    user_id: str, target: str | None = None
+) -> list[SyncCheckpointStatus]:
+    """Get the status of one target, or of all of them, in a single session."""
+    from src.application.runner import execute_use_case
+
+    command = GetSyncCheckpointStatusCommand(user_id=user_id, target=target)
+    return await execute_use_case(
+        lambda uow: GetSyncCheckpointStatusUseCase().execute(command, uow),
+        user_id=user_id,
+    )

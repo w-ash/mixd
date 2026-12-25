@@ -9,9 +9,11 @@ import type {
   OperationRunSummarySchema,
   PlayPollingResponse,
   SyncTargetListResponse,
-  SyncTargetSchemaId,
 } from "../../src/api/generated/model";
-import { makeConnectorMetadata } from "../../src/test/factories";
+import {
+  makeConnectorMetadata,
+  makeSyncTarget,
+} from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
 import { type ApiMocks, json, pending, sse } from "./route-mock";
 import { WF_A } from "./workflows";
@@ -40,30 +42,37 @@ const CONNECTORS: ConnectorMetadataSchema[] = [
 ];
 
 const SYNC_TARGETS: SyncTargetListResponse = {
-  data: (
-    [
-      ["lastfm:plays", "Last.fm plays"],
-      ["apple:plays", "Apple Music plays"],
-      ["spotify:likes", "Spotify likes"],
-      ["lastfm:likes", "Last.fm likes"],
-      ["spotify:plays", "Spotify plays"],
-    ] satisfies [SyncTargetSchemaId, string][]
-  ).map(([id, label]) => {
-    const service = id.split(":")[0];
-    return {
-      id,
-      label,
-      service,
-      self_managed: id === "spotify:plays",
-      connection: "usable" as const,
-    };
-  }),
+  data: [
+    makeSyncTarget({
+      id: "apple:plays",
+      label: "Apple Music plays",
+      service: "apple",
+    }),
+    makeSyncTarget({
+      id: "lastfm:likes_export",
+      label: "Likes to Last.fm",
+      kind: "likes_export",
+    }),
+    makeSyncTarget({ modes: ["recent", "incremental", "full"] }),
+    makeSyncTarget({
+      id: "spotify:likes",
+      label: "Spotify likes",
+      service: "spotify",
+      kind: "likes",
+    }),
+    makeSyncTarget({
+      id: "spotify:plays",
+      label: "Spotify plays",
+      service: "spotify",
+      note: "Spotify keeps only your 50 latest plays, so sync often. Older plays come from Last.fm or from a data export, and the same play is never counted twice.",
+      self_managed: true,
+    }),
+  ],
 };
 
 const CHECKPOINTS: CheckpointStatusSchema[] = [
   {
-    service: "spotify",
-    entity_type: "plays",
+    target: "spotify:plays",
     last_sync_timestamp: hoursAgo(3),
     has_previous_sync: true,
     last_polled_at: hoursAgo(0.2),
@@ -71,14 +80,12 @@ const CHECKPOINTS: CheckpointStatusSchema[] = [
     poll_health: "healthy",
   },
   {
-    service: "lastfm",
-    entity_type: "plays",
+    target: "lastfm:plays",
     last_sync_timestamp: hoursAgo(9),
     has_previous_sync: true,
   },
   {
-    service: "spotify",
-    entity_type: "likes",
+    target: "spotify:likes",
     last_sync_timestamp: daysAgo(2),
     has_previous_sync: true,
     local_count: 4_190,
@@ -165,7 +172,7 @@ const run = (
 ): OperationRunSummarySchema => ({
   id: fixtureId("operation", n),
   operation_id: `op-history-${n}`,
-  operation_type: "import_lastfm_history",
+  operation_type: "sync:lastfm:plays",
   started_at: hoursAgo(n * 19),
   ended_at: hoursAgo(n * 19 - 0.1),
   status: "complete",
@@ -178,10 +185,10 @@ const run = (
 });
 
 const OPERATION_RUNS: OperationRunSummarySchema[] = [
-  run(1, { trigger_detail: "web", operation_type: "import_spotify_recent" }),
+  run(1, { trigger_detail: "web", operation_type: "sync:spotify:plays" }),
   run(2, {
     status: "partial",
-    operation_type: "import_spotify_likes",
+    operation_type: "sync:spotify:likes",
     counts: { imported: 118, already_liked: 4_072 },
     issue_count: 2,
     retryable: true,
@@ -194,7 +201,7 @@ const OPERATION_RUNS: OperationRunSummarySchema[] = [
   }),
   run(4, { initiated_by: "assistant" }),
   run(5, { status: "cancelled", operation_type: "artist_minting" }),
-  run(6, { operation_type: "import_spotify_history" }),
+  run(6, { operation_type: "import_play_file" }),
   run(7, {
     operation_type: "workflow_run",
     counts: { output_track_count: 48 },
@@ -221,7 +228,7 @@ export const PARTIAL_RUN_ID = PARTIAL_RUN.id;
 export const runningActivity: ApiMocks = {
   "GET /operation-runs": ({ query }) => {
     const running = run(0, {
-      operation_type: "import_lastfm_history",
+      operation_type: "sync:lastfm:plays",
       operation_id: "op-import",
       started_at: hoursAgo(0.1),
       ended_at: null,

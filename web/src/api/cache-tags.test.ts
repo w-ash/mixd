@@ -95,7 +95,8 @@ describe("write tags", () => {
   });
 
   it.each([
-    "/api/v1/imports/lastfm/history",
+    "/api/v1/sync/targets/{target}/run",
+    "/api/v1/imports/spotify/history",
     "/api/v1/connectors/{service}/playlists/import",
     "/api/v1/playlist-assignments/apply-bulk",
     "/api/v1/playlists/{playlist_id}/links/{link_id}/sync",

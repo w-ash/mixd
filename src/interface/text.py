@@ -4,6 +4,6 @@
 def humanize_identifier(value: str) -> str:
     """Render a snake_case identifier as a title-cased label.
 
-    ``import_lastfm_history`` -> ``Import Lastfm History``.
+    ``rebuild_play_history`` -> ``Rebuild Play History``.
     """
     return value.replace("_", " ").title()

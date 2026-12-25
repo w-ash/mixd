@@ -69,7 +69,7 @@ describe("ScheduleFailuresBanner", () => {
       makeSchedule({
         id: "d",
         status: "disabled",
-        sync_target: "lastfm:likes",
+        sync_target: "lastfm:likes_export",
         target_label: "Last.fm loves",
         consecutive_failures: 9,
       }),

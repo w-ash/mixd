@@ -1,7 +1,6 @@
 """Repository for synchronization checkpoints."""
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 from sqlalchemy import or_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -9,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import SyncCheckpoint
+from src.domain.entities.operations import SyncKind
 from src.domain.entities.shared import JsonDict
 from src.infrastructure.persistence.database.models import DBSyncCheckpoint
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
@@ -40,7 +40,7 @@ class SyncCheckpointRepository(BaseRepository[DBSyncCheckpoint, SyncCheckpoint])
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
     ) -> SyncCheckpoint | None:
         """Get synchronization checkpoint for incremental operations."""
         return await self.find_one_by({
@@ -64,7 +64,7 @@ class SyncCheckpointRepository(BaseRepository[DBSyncCheckpoint, SyncCheckpoint])
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
     ) -> SyncCheckpoint:
         """Get the checkpoint, or a fresh unsaved one if none exists.
 
@@ -112,7 +112,7 @@ class SyncCheckpointRepository(BaseRepository[DBSyncCheckpoint, SyncCheckpoint])
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
         *,
         now: datetime,
         max_age: timedelta,
@@ -169,7 +169,7 @@ class SyncCheckpointRepository(BaseRepository[DBSyncCheckpoint, SyncCheckpoint])
         self,
         user_id: str,
         service: str,
-        entity_type: Literal["likes", "plays"],
+        entity_type: SyncKind,
         *,
         polled_at: datetime | None,
         poll_state: JsonDict,

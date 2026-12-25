@@ -16,13 +16,16 @@ from typing import Final, Protocol, runtime_checkable
 from uuid import UUID
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack
-from src.domain.entities.connector import Capability, ConnectorDescriptor
+from src.domain.entities.connector import (
+    Capability,
+    ConnectorDescriptor,
+    ImportMode,
+)
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
-from src.domain.repositories.play import ImportKind
 from src.domain.repositories.track import TrackRepositoryProtocol
 
 
@@ -286,21 +289,21 @@ class PlaylistConnector(Protocol):
         ...
 
 
-type CapabilityBacking = type[object] | ImportKind
+type CapabilityBacking = type[object] | ImportMode
 
 CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
-    "history_import_api": "api",
+    "history_import_api": "incremental",
     "history_import_file": "file",
     "library_contains": LibraryContainsConnector,
+    "likes_export": LoveTrackConnector,
     "likes_import": LikedTrackConnector,
-    "love_tracks": LoveTrackConnector,
     "playlist_import": UserPlaylistsConnector,
     "playlist_sync": PlaylistConnector,
     "track_enrichment": TrackMetadataConnector,
 }
 """What a connector must have for each capability that it declares.
 
-Either the port that it implements, or, for plays, the kind of its importer."""
+Either the port that it implements, or, for plays, the mode that its importer takes."""
 
 _CAPABILITY_OF_PORT: Final[Mapping[object, Capability]] = {
     backing: capability for capability, backing in CAPABILITY_BACKING.items()

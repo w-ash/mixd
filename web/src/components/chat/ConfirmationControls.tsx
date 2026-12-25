@@ -36,7 +36,7 @@ const PLACE_BY_TOOL: Record<string, keyof typeof PLACES> = {
   import_connector_playlists: "activity",
   apply_playlist_assignments: "activity",
   sync_playlist_link: "activity",
-  import_data: "activity",
+  run_sync: "activity",
   rebuild_play_history: "activity",
   mint_artists: "activity",
 };

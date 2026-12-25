@@ -570,8 +570,8 @@ class TestBusyGate:
         repo = OperationRunRepository(db_session)
         now = datetime.now(UTC)
         for operation_type, hours in (
-            ("import_lastfm_history", 1),
-            ("import_spotify_history", 30),
+            ("sync:lastfm:plays", 1),
+            ("import_play_file", 30),
         ):
             await repo.create(
                 make_operation_run(

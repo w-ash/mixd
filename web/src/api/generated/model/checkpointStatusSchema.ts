@@ -6,13 +6,13 @@
  * OpenAPI spec version: 0.12.2.8
  */
 import type { CheckpointStatusSchemaPollHealth } from './checkpointStatusSchemaPollHealth.ts';
+import type { CheckpointStatusSchemaTarget } from './checkpointStatusSchemaTarget.ts';
 
 /**
- * Sync checkpoint status for a single service + entity type.
+ * How far one sync target got.
  */
 export interface CheckpointStatusSchema {
-  service: string;
-  entity_type: string;
+  target: CheckpointStatusSchemaTarget;
   last_sync_timestamp?: string | null;
   has_previous_sync?: boolean;
   local_count?: number | null;

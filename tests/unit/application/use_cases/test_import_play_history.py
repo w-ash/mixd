@@ -58,7 +58,7 @@ class TestImportTracksCommand:
             ImportTracksCommand(
                 user_id="test-user",
                 service="spotify",
-                mode="recent",
+                mode="incremental",
                 file_path=Path("/data/export.json"),
             )
 
@@ -93,7 +93,7 @@ class TestImportTracksUseCase:
 
         uow = _uow(importer_error=ConnectorQuotaExhaustedError("spotify"))
         command = ImportTracksCommand(
-            user_id="test-user", service="spotify", mode="recent"
+            user_id="test-user", service="spotify", mode="incremental"
         )
 
         with pytest.raises(ConnectorQuotaExhaustedError):
@@ -129,7 +129,13 @@ class TestImportTracksUseCase:
             ),
             (
                 "full",
-                {"confirm": True},
+                {},
+                LastfmImportParams(limit=50000),
+            ),
+            (
+                # Starting again is the whole history, not what is new.
+                "incremental",
+                {"additional_options": {"force": True}},
                 LastfmImportParams(limit=50000),
             ),
         ],
@@ -149,7 +155,7 @@ class TestImportTracksUseCase:
         assert result.mode == mode
         assert runner.call_args.kwargs["params"] == expected
         uow.get_play_import_provider().create_play_importer.assert_awaited_once_with(
-            "lastfm", "api", uow
+            "lastfm", mode, uow
         )
 
     async def test_spotify_file_builds_file_params_and_kind(self):
@@ -187,16 +193,15 @@ class TestImportTracksUseCase:
             (500, 50),
         ],
     )
-    @pytest.mark.parametrize("mode", ["recent", "incremental"])
-    async def test_spotify_api_modes_clamp_limit(self, mode, limit, expected_limit):
-        """Both API spellings share one branch, and the limit is clamped to 1..50."""
+    async def test_spotify_clamps_the_limit(self, limit, expected_limit):
+        """The limit is clamped to 1..50, the window that Spotify keeps."""
         uow = _uow()
         op_result = OperationResult(operation_name="test")
         use_case = ImportTracksUseCase()
         cmd = ImportTracksCommand(
             user_id="test-user",
             service="spotify",
-            mode=mode,
+            mode="incremental",
             limit=limit,
             additional_options={"force": True},
         )
@@ -208,13 +213,14 @@ class TestImportTracksUseCase:
             limit=expected_limit, force=True
         )
 
-    @pytest.mark.parametrize("mode", ["recent", "incremental"])
-    async def test_apple_modes_build_force_only_params(self, mode):
+    async def test_apple_builds_force_only_params(self):
         """Apple carries no limit: the importer's prefix-diff bounds the ingest."""
         uow = _uow()
         op_result = OperationResult(operation_name="test")
         use_case = ImportTracksUseCase()
-        cmd = ImportTracksCommand(user_id="test-user", service="apple", mode=mode)
+        cmd = ImportTracksCommand(
+            user_id="test-user", service="apple", mode="incremental"
+        )
 
         with self._patched_two_phase(op_result) as runner:
             result = await use_case.execute(cmd, uow)
@@ -239,21 +245,6 @@ class TestImportTracksUseCase:
         steps = [name for name, _, _ in uow.mock_calls]
         assert steps.index("commit_batch") < steps.index("savepoint")
         uow.rollback.assert_awaited_once_with()
-
-    async def test_unconfirmed_full_history_is_cancelled(self):
-        """An unconfirmed full history import never reaches the runner."""
-        uow = _uow()
-        use_case = ImportTracksUseCase()
-        cmd = ImportTracksCommand(
-            user_id="test-user", service="lastfm", mode="full", confirm=False
-        )
-
-        with self._patched_two_phase(OperationResult(operation_name="test")) as runner:
-            result = await use_case.execute(cmd, uow)
-
-        runner.assert_not_awaited()
-        assert result.operation_result.metadata["cancelled"] is True
-        assert result.operation_result.summary_metrics.get("status") == 0
 
     async def test_missing_file_path_is_reported_as_failure(self):
         """The file-mode guard survives a command that dodged validation."""

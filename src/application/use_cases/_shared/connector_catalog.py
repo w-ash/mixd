@@ -71,28 +71,18 @@ class ConnectorCatalog(Protocol):
 class _DiscoveryConnectorCatalog:
     """Catalog backed by infrastructure connector discovery."""
 
-    def _descriptors(self) -> dict[str, ConnectorDescriptor]:
-        from src.infrastructure.connectors import discover_connectors
-
-        return {
-            name: ConnectorDescriptor(
-                name=name,
-                display_name=config["display_name"],
-                category=config["category"],
-                auth_method=config["auth_method"],
-                capabilities=config["capabilities"],
-            )
-            for name, config in discover_connectors().items()
-        }
-
     def list_descriptors(self) -> list[ConnectorDescriptor]:
-        return list(self._descriptors().values())
+        from src.infrastructure.connectors import (
+            describe_connector,
+            discover_connectors,
+        )
+
+        return [describe_connector(name) for name in discover_connectors()]
 
     def describe(self, name: str) -> ConnectorDescriptor:
-        descriptor = self._descriptors().get(name)
-        if descriptor is None:
-            raise ValueError(f"Unknown connector: {name}")
-        return descriptor
+        from src.infrastructure.connectors import describe_connector
+
+        return describe_connector(name)
 
     def create_connector(self, name: str, *, user_id: str) -> object:
         from src.infrastructure.connectors import discover_connectors

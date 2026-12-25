@@ -14,6 +14,7 @@ import type {
   PlaylistDetailSchema,
   PlaylistEntrySchema,
   PlaylistSummarySchema,
+  SyncTargetSchema,
 } from "#/api/generated/model";
 // The generated model barrel does not re-export these schemas, so they come
 // straight from their generated modules.
@@ -67,7 +68,7 @@ const connectorDefaults: Record<
   lastfm: {
     category: "history",
     auth_method: "oauth",
-    capabilities: ["history_import_api", "love_tracks", "track_enrichment"],
+    capabilities: ["history_import_api", "likes_export", "track_enrichment"],
   },
   musicbrainz: {
     category: "enrichment",
@@ -206,7 +207,7 @@ export function makeOperationRunSummary(
   return {
     id: "00000000-0000-0000-0000-000000000001",
     operation_id: null,
-    operation_type: "import_lastfm_history",
+    operation_type: "sync:lastfm:plays",
     started_at: "2026-04-26T10:00:00Z",
     ended_at: "2026-04-26T10:01:00Z",
     status: "complete",
@@ -265,6 +266,23 @@ export function makeAlbumDetail(
     tracks,
     connector_mappings: [],
     details_pending: false,
+    ...overrides,
+  };
+}
+
+/** One sync, as `/sync/targets` lists it. */
+export function makeSyncTarget(
+  overrides?: Partial<SyncTargetSchema>,
+): SyncTargetSchema {
+  return {
+    id: "lastfm:plays",
+    label: "Last.fm plays",
+    service: "lastfm",
+    kind: "plays",
+    modes: [],
+    note: null,
+    self_managed: false,
+    connection: "usable",
     ...overrides,
   };
 }

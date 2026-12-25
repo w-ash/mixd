@@ -257,12 +257,16 @@ def get_connector_config() -> ConnectorConfig:
         "auth_method": "oauth",
         "capabilities": frozenset({
             "history_import_api",
-            "love_tracks",
+            "likes_export",
             "track_enrichment",
         }),
         "sign_in": SignInRules(from_settings=_sign_in_from_settings),
         "build_auth_url": build_auth_url,
-        "play_importer_factories": {"api": play_factory.create_play_importer},
+        "play_importer_factories": {
+            "recent": play_factory.create_play_importer,
+            "incremental": play_factory.create_play_importer,
+            "full": play_factory.create_play_importer,
+        },
         "play_resolver_factory": play_factory.create_play_resolver,
         # Last.fm addresses artists by name — the mapping identifier *is* the
         # name — so the page path carries it URL-encoded.

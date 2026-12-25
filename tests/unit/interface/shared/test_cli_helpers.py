@@ -19,7 +19,6 @@ from src.application.services.batch_file_import_service import ImportProgressSpe
 from src.interface.cli.cli_helpers import (
     console as cli_console,
     parse_date_string,
-    prompt_batch_size,
     run_import_with_progress,
     validate_date_range,
     validate_file_path,
@@ -78,34 +77,6 @@ class TestValidateDateRange:
         assert "from-date cannot be later than to-date" in capture.get()
 
 
-class TestPromptBatchSize:
-    """Test batch size prompting."""
-
-    @patch("src.interface.cli.cli_helpers.Prompt.ask")
-    def test_prompt_with_valid_integer_returns_int(self, mock_ask):
-        """User input of valid integer returns int."""
-        mock_ask.return_value = "100"
-        result = prompt_batch_size()
-        assert result == 100
-
-    @patch("src.interface.cli.cli_helpers.Prompt.ask")
-    def test_prompt_with_empty_returns_none(self, mock_ask):
-        """User input of empty string returns None (default)."""
-        mock_ask.return_value = ""
-        result = prompt_batch_size()
-        assert result is None
-
-    @patch("src.interface.cli.cli_helpers.Prompt.ask")
-    def test_prompt_uses_correct_message(self, mock_ask):
-        """Prompt message is descriptive."""
-        mock_ask.return_value = ""
-        prompt_batch_size()
-        mock_ask.assert_called_once_with(
-            "Batch size (leave empty for default)",
-            default="",
-        )
-
-
 class TestValidateFilePath:
     """Test file path validation."""
 
@@ -145,7 +116,6 @@ class TestRunImportWithProgress:
             limit=500,
             username="rj",
             file_path=Path("/exports/history.json"),
-            confirm=True,
             from_date=from_date,
             to_date=to_date,
             batch_size=200,
@@ -176,7 +146,6 @@ class TestRunImportWithProgress:
             limit=500,
             username="rj",
             file_path=Path("/exports/history.json"),
-            confirm=True,
             from_date=from_date,
             to_date=to_date,
             progress_emitter=broker,

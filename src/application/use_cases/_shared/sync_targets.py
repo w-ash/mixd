@@ -1,36 +1,46 @@
-"""Schedulable sync targets and their dispatch — one source of truth.
+"""What can sync: one target for each capability to sync that a connector declares.
 
-A background-sync schedule names a ``"service:entity"`` target. ``SYNC_TARGETS``
-is the single enumeration: it maps each target to how it runs, what to call it,
-whether a user may schedule it, and — for adaptive targets — the hooks that
-decide whether a given trigger should run at all. The schedulable set and the
-validator both derive from it, so adding a connector is a one-entry edit here.
+A target is named ``"<service>:<kind>"``. Nothing lists the targets: a connector
+that declares ``history_import_api``, ``likes_import`` or ``likes_export`` has the
+target ``<service>:plays``, ``<service>:likes`` or ``<service>:likes_export``. The
+schedules, the API, the assistant, the CLI and the activity groups all read them
+from here, so a new connector needs no edit outside its package.
+
+The direction is part of the name, because one service can do both, and the two
+directions keep their own checkpoint.
 
 **Dispatchable is not the same as user-schedulable.** The adaptive play poller
 owns its own cadence: it rewrites ``interval_minutes`` on its schedule row after
 every poll so the scheduler sleeps through a backed-off interval instead of
 waking to be told no. There is exactly one schedule row per (user, sync_target),
 so a user editing that row through the generic daily/weekly picker would silently
-convert it to a fixed cadence and switch the adaptivity off. Marking the target
-``user_schedulable=False`` keeps it out of ``validate_sync_target`` — and
-therefore out of the upsert route and the assistant's tool enums — while leaving
-it fully dispatchable by the scheduler.
+convert it to a fixed cadence and switch the adaptivity off. A connector that
+declares ``supports_play_polling`` therefore has a plays target that
+``validate_sync_target`` refuses, while the scheduler still runs it.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime, timedelta
-from functools import partial
-from typing import Final, Literal
+from functools import cache
+from typing import Final
 
 from attrs import define
 
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases.import_play_history import run_import
 from src.application.use_cases.sync_likes import (
     run_likes_import,
     run_loves_export,
 )
-from src.domain.entities.connector import Capability
-from src.domain.entities.operations import OperationResult
+from src.domain.entities.connector import (
+    Capability,
+    ConnectorDescriptor,
+    ImportMode,
+)
+from src.domain.entities.operations import OperationResult, SyncKind
+from src.domain.entities.progress import ProgressEmitter
 from src.domain.services.play_poll_decision import PollTrigger
 
 # Re-exported from domain rather than redeclared: the value crosses this seam
@@ -76,31 +86,164 @@ class PollOutcome:
     result: object = None
 
 
-type SyncRunner = Callable[[str], Awaitable[object]]
 type PollBeginHook = Callable[[TriggerContext], Awaitable[PollClaim]]
 type PollFinishHook = Callable[[PollOutcome], Awaitable[None]]
 
 
 @define(frozen=True, slots=True)
+class SyncOptions:
+    """What the one who starts a sync can ask for. A scheduled run asks nothing."""
+
+    mode: ImportMode | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    # The most items to move. None moves all.
+    limit: int | None = None
+    # Start again instead of going on from the last run.
+    force: bool = False
+
+    def asked(self) -> frozenset[str]:
+        """The names of the options that are set."""
+        values = {
+            "mode": self.mode,
+            "since": self.since,
+            "until": self.until,
+            "limit": self.limit,
+            "force": self.force,
+        }
+        return frozenset(name for name, value in values.items() if value)
+
+
+type SyncRunner = Callable[
+    [str, str, SyncOptions, ProgressEmitter | None], Awaitable[OperationResult]
+]
+
+
+async def _run_plays(
+    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+) -> OperationResult:
+    return await run_import(
+        user_id,
+        service,
+        options.mode or "incremental",
+        limit=options.limit,
+        from_date=options.since,
+        to_date=options.until,
+        progress_emitter=emitter,
+        force=options.force,
+    )
+
+
+async def _run_likes(
+    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+) -> OperationResult:
+    return await run_likes_import(
+        user_id,
+        connector=service,
+        max_imports=options.limit,
+        force=options.force,
+        progress_emitter=emitter,
+    )
+
+
+async def _run_likes_export(
+    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+) -> OperationResult:
+    return await run_loves_export(
+        user_id,
+        connector=service,
+        max_exports=options.limit,
+        progress_emitter=emitter,
+    )
+
+
+@define(frozen=True, slots=True)
+class _Kind:
+    """One kind of sync, for every service that declares its capability."""
+
+    capability: Capability
+    # Takes the service's display name.
+    label: str
+    run: SyncRunner
+    # The names of the ``SyncOptions`` that it reads.
+    options: frozenset[str]
+
+
+_KINDS: Final[Mapping[SyncKind, _Kind]] = {
+    "plays": _Kind(
+        capability="history_import_api",
+        label="{} plays",
+        run=_run_plays,
+        options=frozenset({"mode", "since", "until", "limit", "force"}),
+    ),
+    "likes": _Kind(
+        capability="likes_import",
+        label="{} likes",
+        run=_run_likes,
+        options=frozenset({"limit", "force"}),
+    ),
+    "likes_export": _Kind(
+        capability="likes_export",
+        label="Likes to {}",
+        run=_run_likes_export,
+        options=frozenset({"limit"}),
+    ),
+}
+
+
+@define(frozen=True, slots=True, kw_only=True)
 class SyncTargetSpec:
     """Everything the runner and the interfaces need to know about one target."""
 
+    service: str
+    kind: SyncKind
     # Human-readable name — the single source of display labels, consumed by the
     # API list read-model and the CLI schedule table.
     label: str
-    run: SyncRunner
-    # Names the same work a user-launched import does, so a scheduled run and a
-    # hand-triggered one resolve to one entry in every operation-type-keyed table.
-    operation_type: str
+    runner: SyncRunner
     # What the user's sign-in has to allow. The trigger route's 409 gate and the
     # list endpoint's availability flag both read it, so a target can never
     # advertise itself as runnable and then be refused.
     capability: Capability
+    options: frozenset[str]
+    # The modes that ``SyncOptions.mode`` can name, the default of a run by hand first.
+    modes: tuple[ImportMode, ...] = ()
+    # What the user should know about this service before they sync.
+    note: str | None = None
     # False for targets whose cadence is managed for the user (see module docs).
     user_schedulable: bool = True
     # Supplied as a pair, or not at all. A target with no hooks always runs.
     try_begin_poll: PollBeginHook | None = None
     finish_poll: PollFinishHook | None = None
+
+    def check(self, options: SyncOptions) -> None:
+        """Refuse an option that this target would not act on.
+
+        Raises:
+            ValueError: If the target doesn't take an option or the mode.
+        """
+        if unused := sorted(options.asked() - self.options):
+            raise ValueError(f"{self.label} takes no {', '.join(unused)}")
+        if options.mode is not None and options.mode not in self.modes:
+            raise ValueError(
+                f"{self.label} takes no mode {options.mode!r}; it takes: "
+                f"{', '.join(self.modes)}"
+            )
+
+    async def run(
+        self,
+        user_id: str,
+        options: SyncOptions | None = None,
+        emitter: ProgressEmitter | None = None,
+    ) -> OperationResult:
+        """Do the work of this target for one user.
+
+        Raises:
+            ValueError: If the target doesn't take one of the options.
+        """
+        options = options or SyncOptions()
+        self.check(options)
+        return await self.runner(user_id, self.service, options, emitter)
 
 
 def _play_poll_hooks() -> tuple[PollBeginHook, PollFinishHook]:
@@ -125,72 +268,49 @@ async def _finish_play_poll(outcome: PollOutcome) -> None:
     await finish(outcome)
 
 
-# The dispatchable ids as a wire type, so the OpenAPI enum has one source. It
-# does NOT key ``SYNC_TARGETS``: runtime lookups arrive as unvalidated strings (a
-# stored row may name a retired target and still has to render), so keying by the
-# literal would only buy a second str-keyed copy. ``test_cache_tags`` pins the
-# two together instead. A plain alias, not PEP 695 — it annotates a Pydantic field.
-SyncTarget = Literal[
-    "apple:plays",
-    "lastfm:likes",
-    "lastfm:plays",
-    "spotify:likes",
-    "spotify:plays",
-]
-
-# target → how it runs. The keys ARE the dispatchable targets. A scheduled
-# ``lastfm:plays`` always runs an *incremental* import — full/file imports are
-# user-initiated, never scheduled.
-SYNC_TARGETS: Final[Mapping[str, SyncTargetSpec]] = {
-    "lastfm:plays": SyncTargetSpec(
-        label="Last.fm plays",
-        run=lambda user_id: run_import(user_id, "lastfm", "incremental"),
-        operation_type="import_lastfm_history",
-        capability="history_import_api",
-    ),
-    "apple:plays": SyncTargetSpec(
-        label="Apple Music plays",
-        run=lambda user_id: run_import(user_id, "apple", "incremental"),
-        operation_type="import_apple_recent",
-        capability="history_import_api",
-        # Plain schedulable, deliberately unlike spotify:plays: the adaptive
-        # poll policy hardcodes spotify/lastfm, so this target has no poll
-        # hooks and an ordinary user-managed cadence. Revisit when the policy
-        # grows a per-target seam.
-    ),
-    "spotify:likes": SyncTargetSpec(
-        label="Spotify likes",
-        run=partial(run_likes_import, connector="spotify"),
-        operation_type="import_spotify_likes",
-        capability="likes_import",
-    ),
-    "lastfm:likes": SyncTargetSpec(
-        label="Last.fm loves",
-        run=partial(run_loves_export, connector="lastfm"),
-        operation_type="export_lastfm_likes",
-        capability="love_tracks",
-    ),
-    "spotify:plays": SyncTargetSpec(
-        label="Spotify recent plays",
-        run=lambda user_id: run_import(user_id, "spotify", "incremental"),
-        operation_type="import_spotify_recent",
-        capability="history_import_api",
-        # Cadence is adaptive and self-managed — see the module docstring.
-        user_schedulable=False,
-        try_begin_poll=_begin_play_poll,
-        finish_poll=_finish_play_poll,
-    ),
-}
-
-# The subset a user (or the assistant, or the API) may attach a schedule to.
-USER_SCHEDULABLE_TARGETS: Final[tuple[str, ...]] = tuple(
-    sorted(t for t, spec in SYNC_TARGETS.items() if spec.user_schedulable)
-)
+def derive_sync_targets(
+    descriptors: Iterable[ConnectorDescriptor],
+) -> dict[str, SyncTargetSpec]:
+    """The targets of these connectors, by name."""
+    targets: dict[str, SyncTargetSpec] = {}
+    for connector in descriptors:
+        for kind, work in _KINDS.items():
+            if work.capability not in connector.capabilities:
+                continue
+            polled = kind == "plays" and connector.supports_play_polling
+            targets[f"{connector.name}:{kind}"] = SyncTargetSpec(
+                service=connector.name,
+                kind=kind,
+                label=work.label.format(connector.display_name),
+                runner=work.run,
+                capability=work.capability,
+                options=work.options,
+                # A file is uploaded, so it is never a sync.
+                modes=tuple(m for m in connector.import_modes if m != "file")
+                if "mode" in work.options
+                else (),
+                note=connector.capability_notes.get(work.capability),
+                user_schedulable=not polled,
+                try_begin_poll=_begin_play_poll if polled else None,
+                finish_poll=_finish_play_poll if polled else None,
+            )
+    return dict(sorted(targets.items()))
 
 
-def sync_target_service(target: str) -> str:
-    """Registry key of the connector that a sync target runs on."""
-    return target.partition(":")[0]
+@cache
+def sync_targets() -> Mapping[str, SyncTargetSpec]:
+    """The targets of the registered connectors, by name."""
+    return derive_sync_targets(default_connector_catalog().list_descriptors())
+
+
+def user_schedulable_targets() -> tuple[str, ...]:
+    """The targets a user, the assistant or the API may attach a schedule to."""
+    return tuple(t for t, spec in sync_targets().items() if spec.user_schedulable)
+
+
+def sync_operation_type(target: str) -> str:
+    """The name that every run of a target has in the log, whoever started it."""
+    return f"sync:{target}"
 
 
 def sync_target_label(target: str) -> str:
@@ -199,36 +319,32 @@ def sync_target_label(target: str) -> str:
     Reads the full map, not just the schedulable subset: the play poller's
     schedule row is real and appears in listings, so it needs a real label.
     """
-    spec = SYNC_TARGETS.get(target)
+    spec = sync_targets().get(target)
     return spec.label if spec else target
+
+
+def require_sync_target(raw: str) -> SyncTargetSpec:
+    """The target of this name.
+
+    Raises:
+        ValueError: If no connector has it.
+    """
+    spec = sync_targets().get(raw)
+    if spec is None:
+        raise ValueError(
+            f"unknown sync target {raw!r}; valid targets: {', '.join(sync_targets())}"
+        )
+    return spec
 
 
 def validate_sync_target(raw: str) -> str:
     """Return the sync target if a user may schedule it, else raise ``ValueError``.
 
-    Deliberately narrower than ``SYNC_TARGETS``: a self-managed target is
+    Deliberately narrower than ``sync_targets()``: a self-managed target is
     dispatchable but must not be reachable from the generic cadence surfaces,
     which would overwrite its adaptive interval with a fixed one.
     """
-    if raw not in USER_SCHEDULABLE_TARGETS:
-        valid = ", ".join(USER_SCHEDULABLE_TARGETS)
+    if raw not in user_schedulable_targets():
+        valid = ", ".join(user_schedulable_targets())
         raise ValueError(f"unknown sync target {raw!r}; valid targets: {valid}")
     return raw
-
-
-def sync_result_failed(result: object) -> bool:
-    """True if a sync dispatch's return value signals a (soft) failure.
-
-    The sync use cases behind ``SYNC_TARGETS`` (``run_import``,
-    ``run_likes_import``, ``run_loves_export``) do NOT raise on a
-    handled failure — they catch it and return an ``OperationResult`` that records
-    the failure via an ``errors`` summary metric and an ``error`` metadata key
-    (see ``import_play_history``). The runner must read that signal, otherwise a
-    failed sync is recorded as a successful fire. A non-``OperationResult``
-    return carries no failure signal and is treated as success.
-
-    Reads ``OperationResult.is_failure`` — the same predicate the web SSE seam
-    uses — so the scheduler, the web UI, and the CLI never disagree on what a
-    failed sync looks like.
-    """
-    return isinstance(result, OperationResult) and result.is_failure

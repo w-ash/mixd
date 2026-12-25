@@ -315,6 +315,7 @@ def create_app() -> FastAPI:
     from src.interface.api.routes.schedules import router as schedules_router
     from src.interface.api.routes.settings import router as settings_router
     from src.interface.api.routes.stats import router as stats_router
+    from src.interface.api.routes.sync import router as sync_router
     from src.interface.api.routes.tags import router as tags_router
     from src.interface.api.routes.tracks import router as tracks_router
     from src.interface.api.routes.workflows import router as workflows_router
@@ -424,6 +425,7 @@ def create_app() -> FastAPI:
     app.include_router(operation_runs_router, prefix="/api/v1")
     app.include_router(reviews_router, prefix="/api/v1")
     app.include_router(schedules_router, prefix="/api/v1")
+    app.include_router(sync_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(chat_router, prefix="/api/v1")
     app.include_router(assistant_router, prefix="/api/v1")

@@ -43,6 +43,7 @@ from src.application.services.operation_run_recorder import (
     start_run,
 )
 from src.application.services.progress_broker import get_progress_broker
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config import get_logger
 from src.config.constants import SSEConstants, WorkflowConstants
 from src.domain.entities.operation_run import (
@@ -249,7 +250,8 @@ async def run_sse_operation(
     #
     # The one string that names an operation carries both its human label and its
     # cache tags, so the label is derived here rather than by the caller.
-    description = humanize_identifier(operation_type)
+    sync = sync_targets().get(operation_type.removeprefix("sync:"))
+    description = sync.label if sync else humanize_identifier(operation_type)
     await safe_start_operation(operation_id, description, parent_operation_id)
     status: OperationStatus = "complete"
     counts: JsonDict | None = None
@@ -500,8 +502,7 @@ async def launch_sse_operation(
 ) -> OperationStartedResponse:
     """Run the standard kickoff → background → return-202 shape.
 
-    Six routes share this exact pattern (Last.fm/Spotify imports, likes
-    sync/export, connector playlist import, bulk apply-assignments).
+    Syncs, the connector playlist import and the bulk apply share this pattern.
     Wrapping it here keeps each route handler at ~3 lines of business
     logic — define the use case call, pass the factory, return.
 

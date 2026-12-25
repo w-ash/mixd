@@ -199,14 +199,14 @@ class TestBuildTerminalEvent:
             "op-1",
             "completed",
             run_id=run_id,
-            operation_type="import_lastfm_history",
+            operation_type="sync:lastfm:plays",
             counts={"track_plays": 12},
         )
 
         data = _validated({"event": event, "data": payload})
         assert data["run_id"] == str(run_id)
         assert data["counts"] == {"track_plays": 12}
-        assert data["touched"] == list(touches_for("import_lastfm_history"))
+        assert data["touched"] == list(touches_for("sync:lastfm:plays"))
 
     def test_preview_complete_payload(self) -> None:
         event = WorkflowConstants.SSE_EVENT_PREVIEW_COMPLETE

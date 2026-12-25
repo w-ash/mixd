@@ -3,21 +3,25 @@
 from collections.abc import Mapping
 from typing import Final, Literal
 
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
+from src.application.use_cases._shared.sync_targets import (
+    sync_operation_type,
+    sync_targets,
+)
 from src.domain.entities.activity import WORKFLOW_RUN_OPERATION_TYPE
+from src.domain.entities.operations import SyncKind
 
 # A plain alias, not PEP 695: it annotates a FastAPI query parameter.
 OperationGroup = Literal["plays", "likes", "playlists", "artists", "workflows"]
 
-_LAUNCHED: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
-    "plays": (
-        "import_lastfm_history",
-        "import_spotify_history",
-        "import_spotify_recent",
-        "import_apple_recent",
-        "rebuild_play_history",
-    ),
-    "likes": ("import_spotify_likes", "export_lastfm_likes"),
+SYNC_GROUPS: Final[Mapping[SyncKind, OperationGroup]] = {
+    "plays": "plays",
+    "likes": "likes",
+    "likes_export": "likes",
+}
+
+_OTHER_WORK: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
+    "plays": ("import_play_file", "rebuild_play_history"),
+    "likes": (),
     "playlists": (
         "import_connector_playlists",
         "apply_assignments_bulk",
@@ -27,15 +31,14 @@ _LAUNCHED: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
     "workflows": (WORKFLOW_RUN_OPERATION_TYPE,),
 }
 
-# A scheduled sync is in the group of the work that its target does.
-OPERATION_GROUPS: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
-    group: (
-        *types,
+
+def operation_types_in(group: OperationGroup) -> tuple[str, ...]:
+    """Every operation type that the filter ``group`` shows."""
+    return (
+        *_OTHER_WORK[group],
         *(
-            f"sync:{target}"
-            for target, spec in SYNC_TARGETS.items()
-            if spec.operation_type in types
+            sync_operation_type(target)
+            for target, spec in sync_targets().items()
+            if SYNC_GROUPS[spec.kind] == group
         ),
     )
-    for group, types in _LAUNCHED.items()
-}

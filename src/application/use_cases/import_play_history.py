@@ -8,7 +8,6 @@ polling (v0.10.1).
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
 
 from attrs import define, field
 
@@ -19,6 +18,7 @@ from src.config import get_logger
 from src.config.constants import BusinessLimits
 from src.config.logging import logging_context
 from src.domain.entities import OperationResult
+from src.domain.entities.connector import ImportMode
 from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
@@ -26,7 +26,6 @@ from src.domain.exceptions import (
 from src.domain.repositories.play import (
     RECENTLY_PLAYED_PAGE_LIMIT,
     AppleRecentImportParams,
-    ImportKind,
     LastfmImportParams,
     PlayImporterProtocol,
     PlayImportParams,
@@ -36,9 +35,6 @@ from src.domain.repositories.play import (
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-ServiceType = Literal["lastfm", "spotify", "apple"]
-ImportMode = Literal["recent", "incremental", "full", "file"]
 
 
 @define(frozen=True, slots=True)
@@ -55,7 +51,6 @@ class ImportTracksCommand:
         limit: Maximum tracks to import (LastFM only).
         username: LastFM username for user-specific imports.
         file_path: Path to Spotify data export JSON file.
-        confirm: Whether user confirmed destructive operations.
         from_date: Start date for date range filtering (incremental mode only).
         to_date: End date for date range filtering (incremental mode only).
         additional_options: Extra service-specific parameters.
@@ -65,14 +60,13 @@ class ImportTracksCommand:
     """
 
     user_id: str
-    service: ServiceType
+    service: str
     mode: ImportMode
 
     # Service-specific parameters
     limit: int | None = None  # For lastfm recent/full imports
     username: str | None = None  # For lastfm incremental/full imports
     file_path: Path | None = None  # For spotify file imports
-    confirm: bool = False  # For destructive operations like full history
     from_date: datetime | None = None  # Start date for date range filtering
     to_date: datetime | None = None  # End date for date range filtering
 
@@ -82,14 +76,13 @@ class ImportTracksCommand:
     def __attrs_post_init__(self) -> None:
         """Validates service and mode compatibility.
 
-        Spotify accepts ``file`` (GDPR export upload) plus ``recent`` and
-        ``incremental`` (recently-played API, v0.10.1). It does NOT accept
-        ``full``: that endpoint retains only the trailing ~50 plays, so there is
-        no "whole history" to ask for — earlier plays arrive via Last.fm or the
-        next export.
+        Spotify accepts ``file`` (GDPR export upload) and ``incremental``
+        (recently-played API). That endpoint retains only the trailing ~50
+        plays, so there is no "whole history" to ask for — earlier plays arrive
+        via Last.fm or the next export.
 
         Raises:
-            ValueError: If LastFM uses file mode, Spotify uses full mode, a
+            ValueError: If LastFM uses file mode, Spotify uses recent or full mode, a
                 Spotify file import has no file_path, or a Spotify API import
                 was handed one.
         """
@@ -97,11 +90,12 @@ class ImportTracksCommand:
             if self.mode == "file":
                 raise ValueError("LastFM service doesn't support file mode")
         elif self.service == "spotify":
-            if self.mode == "full":
+            if self.mode in ("recent", "full"):
                 raise ValueError(
-                    "Spotify doesn't support full mode: the recently-played API "
-                    "retains only the trailing ~50 plays. Use mode='recent' for "
-                    "live plays, or mode='file' with a data export for history."
+                    f"Spotify doesn't support {self.mode} mode: the "
+                    "recently-played API retains only the trailing ~50 plays. Use "
+                    "mode='incremental' for live plays, or mode='file' with a data "
+                    "export for history."
                 )
             if self.mode == "file" and not self.file_path:
                 raise ValueError("file_path is required for Spotify file imports")
@@ -114,11 +108,11 @@ class ImportTracksCommand:
             # Only the recently-played poll exists: Apple offers no export
             # file, and the feed retains only a trailing window, so there is
             # no "whole history" to ask for.
-            if self.mode not in ("recent", "incremental"):
+            if self.mode != "incremental":
                 raise ValueError(
                     f"Apple Music doesn't support mode: {self.mode}. The "
                     f"recently-played API is the only source — use "
-                    f"mode='recent' or mode='incremental'."
+                    f"mode='incremental'."
                 )
             if self.file_path:
                 raise ValueError(
@@ -142,7 +136,7 @@ class ImportTracksResult:
     """
 
     operation_result: OperationResult
-    service: ServiceType
+    service: str
     mode: ImportMode
     execution_time_ms: int = 0
 
@@ -273,25 +267,15 @@ class ImportTracksUseCase:
                 params: PlayImportParams = LastfmImportParams(
                     limit=command.limit or 1000
                 )
-            case ("lastfm", "incremental"):
+            case ("lastfm", "incremental") if not command.additional_options.get(
+                "force"
+            ):
                 params = LastfmImportParams(
                     username=command.username,
                     from_date=command.from_date,
                     to_date=command.to_date,
                 )
-            case ("lastfm", "full"):
-                # Confirmation UI is the caller's responsibility: an
-                # unconfirmed full history import is cancelled, not run.
-                if not command.confirm:
-                    cancelled = OperationResult(
-                        operation_name="Last.fm Full History Import",
-                        execution_time=0.0,
-                    )
-                    cancelled.metadata["cancelled"] = True
-                    cancelled.summary_metrics.add(
-                        "status", 0, "Cancelled", significance=0
-                    )
-                    return cancelled
+            case ("lastfm", "incremental" | "full"):
                 params = LastfmImportParams(limit=50000)
             case ("lastfm", _):
                 raise ValueError(f"LastFM service doesn't support mode: {command.mode}")
@@ -303,14 +287,8 @@ class ImportTracksUseCase:
                     uow,
                     progress_emitter,
                     params=SpotifyImportParams(file_path=Path(command.file_path)),
-                    kind="file",
                 )
-            case ("spotify", "recent" | "incremental"):
-                # Deliberately one branch: the stored cursor makes every poll
-                # incremental, so "recent" and "incremental" cannot differ here.
-                # Both are accepted so each caller can use the word that fits
-                # (the UI says recent, a scheduled sync says incremental).
-                #
+            case ("spotify", "incremental"):
                 # Clamped on both ends: a caller asking for more than the
                 # endpoint retains cannot get it, and a zero/negative limit
                 # would otherwise reach Spotify verbatim and come back as an
@@ -326,14 +304,14 @@ class ImportTracksUseCase:
                     f"Spotify service doesn't support mode: {command.mode}"
                 )
             case ("apple", _):
-                # Only recent/incremental reach here (the command validator
-                # rejects the rest) and they are identical: the stored window
-                # fingerprint makes every poll incremental. No limit either —
-                # the endpoint's page size is fixed and the importer's
+                # Only incremental reaches here. No limit: the
+                # endpoint's page size is fixed and the importer's
                 # prefix-diff, not a count, bounds the ingest.
                 params = AppleRecentImportParams(
                     force=bool(command.additional_options.get("force"))
                 )
+            case _:
+                raise ValueError(f"No play import for service: {command.service}")
 
         return await self._run_two_phase(command, uow, progress_emitter, params=params)
 
@@ -354,7 +332,7 @@ class ImportTracksUseCase:
         self,
         service: str,
         uow: UnitOfWorkProtocol,
-        kind: ImportKind = "api",
+        mode: ImportMode,
     ) -> PlayImporterProtocol:
         """Create service-specific importer via the UoW's import provider.
 
@@ -365,14 +343,14 @@ class ImportTracksUseCase:
         Args:
             service: Generic service identifier (resolved by the provider)
             uow: Database transaction manager providing repository access.
-            kind: Where the data comes from — a live API read or an uploaded
-                export file. One service can offer both (Spotify does).
+            mode: What to read. It decides the source: a live API or an uploaded
+                export file.
 
         Returns:
             Service-specific importer implementing PlayImporterProtocol
         """
         return await uow.get_play_import_provider().create_play_importer(
-            service, kind, uow
+            service, mode, uow
         )
 
     async def _run_two_phase(
@@ -382,20 +360,18 @@ class ImportTracksUseCase:
         progress_emitter: ProgressEmitter,
         *,
         params: PlayImportParams,
-        kind: ImportKind = "api",
     ) -> OperationResult:
         """Runs the two-phase import shared by every service and mode.
 
         Phase 1 ingests raw plays as connector_plays; phase 2 resolves them to
         canonical track_plays. The application layer names no connector: the
-        service string and ``kind`` select the importer through the provider.
+        service string and the mode select the importer through the provider.
 
         Args:
             command: Import configuration (service, mode, user).
             uow: Database transaction manager for atomic operations.
             progress_emitter: Emitter for real-time progress updates.
             params: Importer-specific frozen import selectors.
-            kind: Live API read or uploaded export file.
 
         Returns:
             Import statistics with plays ingested and resolved to canonical tracks.
@@ -403,7 +379,9 @@ class ImportTracksUseCase:
         Raises:
             Exception: Any importer or resolver failure, logged then re-raised.
         """
-        importer = await self._create_service_importer(command.service, uow, kind)
+        importer = await self._create_service_importer(
+            command.service, uow, command.mode
+        )
         orchestrator = await self._create_play_import_orchestrator(uow)
 
         try:
@@ -440,12 +418,11 @@ class ImportTracksUseCase:
 
 async def run_import(
     user_id: str,
-    service: ServiceType,
+    service: str,
     mode: ImportMode,
     limit: int | None = None,
     username: str | None = None,
     file_path: Path | None = None,
-    confirm: bool = False,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
     progress_emitter: ProgressEmitter | None = None,
@@ -463,7 +440,6 @@ async def run_import(
         limit: Maximum number of items to import.
         username: LastFM username for user-specific imports.
         file_path: File path for file-based imports.
-        confirm: Whether to confirm before importing.
         from_date: Start date for date range filtering (incremental mode only).
         to_date: End date for date range filtering (incremental mode only).
         progress_emitter: Optional progress emitter (defaults to null implementation)
@@ -487,7 +463,6 @@ async def run_import(
         limit=limit,
         username=username,
         file_path=file_path,
-        confirm=confirm,
         from_date=from_date,
         to_date=to_date,
         additional_options=additional_options,

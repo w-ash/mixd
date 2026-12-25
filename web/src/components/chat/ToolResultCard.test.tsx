@@ -131,7 +131,7 @@ describe("ToolResultCard dispatch", () => {
       <ToolResultCard
         toolCall={{
           id: "op1",
-          name: "import_lastfm_history",
+          name: "sync:lastfm:plays",
           kind: "write",
           result: {
             status: "operation_started",

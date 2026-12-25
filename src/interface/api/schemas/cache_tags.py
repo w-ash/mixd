@@ -2,7 +2,7 @@
 
 One table, keyed by ``operation_type``, because ``operation_type`` is already the
 granular name of *what ran*: every ``launch_sse_operation`` caller passes one,
-every ``OperationRun`` row stores one, and the scheduler mints ``sync:<target>``.
+every ``OperationRun`` row stores one, and every sync has ``sync:<target>``.
 Nothing needs declaring at a callsite, and no operation can run without naming
 itself.
 
@@ -26,7 +26,8 @@ below errs toward including.
 from collections.abc import Mapping
 from typing import Final, Literal
 
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
+from src.application.use_cases._shared.sync_targets import sync_targets
+from src.domain.entities.operations import SyncKind
 
 CacheTag = Literal[
     "albums",
@@ -69,15 +70,25 @@ _PLAY_IMPORT: Final[tuple[CacheTag, ...]] = (
     "stats",
 )
 
-# A likes import writes liked-state onto canonical tracks and advances the likes
-# checkpoint. No plays ingested.
-_LIKES_IMPORT: Final[tuple[CacheTag, ...]] = (
-    *_RUN_LOG,
-    "tracks",
-    "checkpoints",
-    "connectors",
-    "stats",
-)
+# By what the sync moves, so a new service needs no row. A scheduled run moves
+# ``last_run_at`` and ``consecutive_failures`` on its schedule too, and every run
+# of a target has the same type, so each kind has ``schedules``.
+SYNC_TOUCHES: Final[Mapping[SyncKind, tuple[CacheTag, ...]]] = {
+    "plays": (*_PLAY_IMPORT, "schedules"),
+    # Writes liked-state onto canonical tracks and advances the likes checkpoint.
+    # No plays ingested.
+    "likes": (
+        *_RUN_LOG,
+        "tracks",
+        "checkpoints",
+        "connectors",
+        "stats",
+        "schedules",
+    ),
+    # Pushes local likes OUT. Nothing local changes but the export checkpoint,
+    # and therefore the card's freshness line.
+    "likes_export": (*_RUN_LOG, "checkpoints", "connectors", "schedules"),
+}
 
 # Anything moving tracks between a canonical playlist and a connector one: the
 # playlist, its entries, its links, and the browse row's ``import_status``.
@@ -87,16 +98,9 @@ _PLAYLIST_WRITE: Final[tuple[CacheTag, ...]] = (
     "connector-playlists",
 )
 
-_LAUNCHED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
-    "import_lastfm_history": _PLAY_IMPORT,
-    "import_spotify_recent": _PLAY_IMPORT,
-    "import_apple_recent": _PLAY_IMPORT,
-    # GDPR-export file import — same ingest path (``run_import``), same writes.
-    "import_spotify_history": (*_PLAY_IMPORT, "import-queue"),
-    "import_spotify_likes": _LIKES_IMPORT,
-    # Pushes local likes OUT to Last.fm. Nothing local changes but the export
-    # checkpoint, and therefore the card's freshness line.
-    "export_lastfm_likes": (*_RUN_LOG, "checkpoints", "connectors"),
+OPERATION_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
+    # An uploaded export file: same ingest path as a sync of plays, same writes.
+    "import_play_file": (*_PLAY_IMPORT, "import-queue"),
     # Creates a canonical Playlist + PlaylistLink per imported playlist; new
     # tracks land canonically too, and the library totals move.
     "import_connector_playlists": (*_PLAYLIST_WRITE, "tracks", "stats"),
@@ -124,30 +128,6 @@ _LAUNCHED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
     "artist_minting": (*_RUN_LOG, "artists", "tracks"),
 }
 
-# Scheduled fires (``sync_target_runner``) run the same imports but additionally
-# move ``last_run_at`` and ``consecutive_failures`` on the schedule row. They have
-# no SSE stream, so these reach the client only through the run-log read path.
-#
-# Derived, not spelled: a scheduled fire runs the work its target's
-# ``operation_type`` names, so its tags are that operation's plus ``schedules``.
-# ``.get`` rather than ``[]``: an untagged target must fail the guard test with
-# its own message, not a KeyError while importing this module — which every SSE
-# and run-log path imports, so the API would not start and the test that names
-# the fix could not even be collected.
-_SCHEDULED_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
-    f"sync:{target}": (
-        *_LAUNCHED_TOUCHES.get(spec.operation_type, ()),
-        "schedules",
-    )
-    for target, spec in SYNC_TARGETS.items()
-}
-
-OPERATION_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
-    **_LAUNCHED_TOUCHES,
-    **_SCHEDULED_TOUCHES,
-}
-
-
 # Families whose own rows advance once per completed child of a parented run —
 # the import queue's manifest, and nothing else. A parent stream carries these
 # per item; the full set rides the parent's own terminal, once.
@@ -170,4 +150,7 @@ def touches_for(operation_type: str) -> tuple[CacheTag, ...]:
     be the guess this table exists to replace. ``test_cache_tags.py`` stops the
     unknown set from growing.
     """
-    return OPERATION_TOUCHES.get(operation_type, ())
+    spec = sync_targets().get(operation_type.removeprefix("sync:"))
+    return (
+        SYNC_TOUCHES[spec.kind] if spec else OPERATION_TOUCHES.get(operation_type, ())
+    )

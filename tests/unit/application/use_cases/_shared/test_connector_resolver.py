@@ -70,7 +70,7 @@ class TestCapabilityGate:
     def test_declared_but_unimplemented_raises_type_error(self) -> None:
         """The registry and the adapter disagree — a wiring bug, not a 501."""
         connector = AsyncMock(spec=LikedTrackConnector)
-        uow = _uow(connector, capabilities={"love_tracks"}, name="lastfm")
+        uow = _uow(connector, capabilities={"likes_export"}, name="lastfm")
 
         with pytest.raises(TypeError, match="LoveTrackConnector"):
             resolve_love_track_connector("lastfm", uow)

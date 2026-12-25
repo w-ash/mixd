@@ -21,7 +21,7 @@ from .shared import JsonDict, empty_json_map, utc_now_factory
 # ``partial`` sits between ``complete`` and ``error``: the run did real work AND
 # recorded per-item errors (see ``OperationResult.is_partial_failure``). It is a
 # presentation refinement of the audit row only — every failure *signal* consumer
-# (the scheduler's ``sync_result_failed``, the CLI) still reads
+# (the scheduler, the CLI) still reads
 # ``OperationResult.is_failure``, which a partial run sets exactly as before.
 # Mirrored by the API's ``OperationStatusLiteral`` and the
 # ``ck_operation_runs_valid_status`` CHECK constraint — all three must agree.

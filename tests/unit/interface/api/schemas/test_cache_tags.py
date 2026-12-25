@@ -12,11 +12,18 @@ from collections import Counter
 from pathlib import Path
 from typing import get_args
 
-from src.application.use_cases._shared.operation_groups import OPERATION_GROUPS
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS, SyncTarget
+from src.application.use_cases._shared.operation_groups import (
+    OperationGroup,
+    operation_types_in,
+)
+from src.application.use_cases._shared.sync_targets import (
+    sync_operation_type,
+    sync_targets,
+)
 import src.interface.api as api_pkg
 from src.interface.api.schemas.cache_tags import (
     OPERATION_TOUCHES,
+    SYNC_TOUCHES,
     CacheTag,
     touches_for,
 )
@@ -29,6 +36,8 @@ _TAGGED_CALLS = frozenset({
     "build_terminal_event",
     "push_terminal_best_effort",
 })
+
+_ALL_TOUCHES = (*OPERATION_TOUCHES.values(), *SYNC_TOUCHES.values())
 
 
 def _discover_launched_operation_types() -> set[str]:
@@ -79,6 +88,13 @@ def _discover_launched_operation_types() -> set[str]:
                     found.add(str(kw.value.value))
                 elif isinstance(kw.value, ast.Name) and kw.value.id in consts:
                     found.add(consts[kw.value.id])
+                elif (
+                    isinstance(kw.value, ast.Call)
+                    and isinstance(kw.value.func, ast.Name)
+                    and kw.value.func.id == sync_operation_type.__name__
+                ):
+                    # Covered by its own test: the names come from the registry.
+                    continue
                 else:
                     raise AssertionError(
                         f"{path}:{kw.value.lineno} names an operation whose "
@@ -99,38 +115,15 @@ def test_every_launched_operation_type_has_tags() -> None:
     )
 
 
-def test_every_sync_target_has_a_scheduled_row() -> None:
-    """Adding a connector should be a one-file edit, not a silent gap.
-
-    Scheduled runs never touch ``launch_sse_operation``, so the scan above can't
-    see them — but they do write run-log rows the client reads.
-    """
-    expected = {f"sync:{target}" for target in SYNC_TARGETS}
-    missing = expected - OPERATION_TOUCHES.keys()
-    assert not missing, f"Sync targets with no cache tags: {sorted(missing)}"
-
-
-def test_every_sync_target_operation_type_has_a_launched_row() -> None:
-    """A scheduled row derives from the work its target names.
-
-    Derived with ``.get``, so a target whose ``operation_type`` has no row would
-    otherwise ship a ``("schedules",)``-only row that looks tagged — and, before
-    that, took the API down at import. This is the message that should fire.
-    """
-    missing = sorted(
-        f"{target} → {spec.operation_type}"
-        for target, spec in SYNC_TARGETS.items()
-        if spec.operation_type not in OPERATION_TOUCHES
-    )
-    assert not missing, (
-        f"Sync targets whose operation type has no tags: {missing}. "
-        "Add a row to OPERATION_TOUCHES naming what the operation writes."
-    )
+def test_every_sync_has_tags() -> None:
+    """A new connector's syncs are tagged by what they move, without an edit."""
+    untagged = [t for t in sync_targets() if not touches_for(sync_operation_type(t))]
+    assert not untagged
 
 
 def test_every_tag_used_is_declared() -> None:
     declared = set(get_args(CacheTag))
-    used = {tag for tags in OPERATION_TOUCHES.values() for tag in tags}
+    used = {tag for tags in _ALL_TOUCHES for tag in tags}
     assert used <= declared, f"Undeclared tags in use: {sorted(used - declared)}"
 
 
@@ -144,19 +137,9 @@ def test_no_row_is_empty() -> None:
     One assertion over the whole table rather than a case per row: the failure
     should name every offender at once, and the row count grows per connector.
     """
-    empty = sorted(key for key, tags in OPERATION_TOUCHES.items() if not tags)
+    rows = {**OPERATION_TOUCHES, **SYNC_TOUCHES}
+    empty = sorted(key for key, tags in rows.items() if not tags)
     assert not empty, f"Operation types with no cache tags: {empty}"
-
-
-def test_sync_target_literal_matches_the_registry() -> None:
-    """The wire enum and the dispatch table name the same set, both directions.
-
-    A registry key missing from the literal is already a type error. The other
-    direction is not: a literal member with no registry entry ships as an
-    OpenAPI enum value the server cannot dispatch — the mirror this milestone
-    exists to delete, reintroduced inside the backend.
-    """
-    assert set(get_args(SyncTarget)) == set(SYNC_TARGETS)
 
 
 def test_every_listed_operation_is_in_one_activity_group() -> None:
@@ -164,8 +147,11 @@ def test_every_listed_operation_is_in_one_activity_group() -> None:
 
     A preview is the one tagged operation that leaves no record to list.
     """
-    grouped = Counter(t for types in OPERATION_GROUPS.values() for t in types)
-    assert grouped == Counter(OPERATION_TOUCHES.keys() - {"workflow_preview"})
+    grouped = Counter(
+        t for group in get_args(OperationGroup) for t in operation_types_in(group)
+    )
+    syncs = {sync_operation_type(target) for target in sync_targets()}
+    assert grouped == Counter((OPERATION_TOUCHES.keys() | syncs) - {"workflow_preview"})
 
 
 # Families the client uses but no server operation can emit: they are dirtied by
@@ -183,5 +169,5 @@ _CLIENT_ONLY_TAGS = {
 
 
 def test_declared_tags_no_operation_emits_are_the_known_client_only_set() -> None:
-    emitted = {tag for tags in OPERATION_TOUCHES.values() for tag in tags}
+    emitted = {tag for tags in _ALL_TOUCHES for tag in tags}
     assert set(get_args(CacheTag)) - emitted == _CLIENT_ONLY_TAGS

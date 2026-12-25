@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config.constants import SSEConstants
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.repositories.token_storage import (
@@ -137,13 +138,11 @@ def _parse_sse_events(raw: str) -> list[dict[str, str]]:
     return events
 
 
-_RUN_IMPORT = "src.application.use_cases.import_play_history.run_import"
-_RUN_LIKES_IMPORT = "src.application.use_cases.sync_likes.run_likes_import"
-_RUN_LOVES_EXPORT = "src.application.use_cases.sync_likes.run_loves_export"
+_TARGETS = "src.application.use_cases._shared.sync_targets"
 
 
-class TestImportEndpoints:
-    """Each trigger route records its run and hands the request body to its use case.
+class TestRunSyncTarget:
+    """The one start route records its run and hands the body to the use case.
 
     The conftest stub drops the background task, so the launched factory is
     captured here and driven by hand with the use case patched at its module.
@@ -151,7 +150,7 @@ class TestImportEndpoints:
 
     @pytest.fixture(autouse=True)
     def _connected(self):
-        # The import routes 409 without a stored token (6c), and spotify:plays also
+        # The run route 409s without a stored token, and spotify:plays also
         # needs the recently-played scope. Report every connector as fully granted.
         storage = AsyncMock()
         storage.load_token = AsyncMock(
@@ -179,91 +178,92 @@ class TestImportEndpoints:
         return factories
 
     @pytest.mark.parametrize(
-        ("path", "body", "use_case", "operation_type", "expected"),
+        ("target", "body", "use_case", "expected"),
         [
             pytest.param(
-                "/api/v1/imports/lastfm/history",
+                "lastfm:plays",
                 {"mode": "full", "limit": 7},
-                _RUN_IMPORT,
-                "import_lastfm_history",
-                {"service": "lastfm", "mode": "full", "limit": 7},
-                id="lastfm-history",
+                "run_import",
+                {"args": ("lastfm", "full"), "limit": 7},
+                id="plays-with-a-mode",
             ),
             pytest.param(
-                "/api/v1/imports/lastfm/history",
-                {},
-                _RUN_IMPORT,
-                "import_lastfm_history",
-                {"service": "lastfm", "mode": "incremental", "limit": None},
-                id="lastfm-history-default-mode",
-            ),
-            pytest.param(
-                "/api/v1/imports/spotify/recent",
+                "spotify:plays",
                 {"limit": 50, "force": True},
-                _RUN_IMPORT,
-                "import_spotify_recent",
-                {"service": "spotify", "mode": "recent", "limit": 50, "force": True},
-                id="spotify-recent-force",
+                "run_import",
+                {"args": ("spotify", "incremental"), "limit": 50, "force": True},
+                id="plays",
             ),
             pytest.param(
-                "/api/v1/imports/apple/recent",
+                # Its sign-in names no permissions, so there are none to miss.
+                "apple:plays",
                 {"force": True},
-                _RUN_IMPORT,
-                "import_apple_recent",
-                {"service": "apple", "mode": "recent", "force": True},
-                id="apple-recent-force",
+                "run_import",
+                {"args": ("apple", "incremental"), "force": True},
+                id="plays-of-a-service-without-scopes",
             ),
             pytest.param(
-                "/api/v1/imports/spotify/likes",
-                {"limit": 10, "max_imports": 5, "force": True},
-                _RUN_LIKES_IMPORT,
-                "import_spotify_likes",
-                {"connector": "spotify", "limit": 10, "max_imports": 5, "force": True},
-                id="spotify-likes",
+                "spotify:likes",
+                {"limit": 5, "force": True},
+                "run_likes_import",
+                {"args": (), "connector": "spotify", "max_imports": 5, "force": True},
+                id="likes",
             ),
             pytest.param(
-                "/api/v1/imports/lastfm/likes",
-                {"batch_size": 10, "max_exports": 5},
-                _RUN_LOVES_EXPORT,
-                "export_lastfm_likes",
-                {"connector": "lastfm", "batch_size": 10, "max_exports": 5},
-                id="lastfm-likes-export",
+                "lastfm:likes_export",
+                {"limit": 5},
+                "run_loves_export",
+                {"args": (), "connector": "lastfm", "max_exports": 5},
+                id="likes-export",
             ),
         ],
     )
-    async def test_route_records_its_run_and_forwards_the_body(
+    async def test_the_route_records_its_run_and_forwards_the_body(
         self,
         client: httpx2.AsyncClient,
         launched: list,
-        path: str,
+        target: str,
         body: dict,
         use_case: str,
-        operation_type: str,
         expected: dict,
     ):
-        response = await client.post(path, json=body)
+        response = await client.post(f"/api/v1/sync/targets/{target}/run", json=body)
 
         assert response.status_code == 200
         started = response.json()
         run = await client.get(f"/api/v1/operation-runs/{started['run_id']}")
-        assert run.json()["operation_type"] == operation_type
+        assert run.json()["operation_type"] == f"sync:{target}"
         assert run.json()["operation_id"] == started["operation_id"]
 
-        use_case_mock = AsyncMock(return_value=None)
-        with patch(use_case, use_case_mock):
+        with patch(f"{_TARGETS}.{use_case}", AsyncMock(return_value=None)) as work:
             await launched[0]()
 
-        kwargs = use_case_mock.await_args.kwargs
-        assert kwargs["user_id"] == TEST_USER_ID
-        assert {key: kwargs[key] for key in expected} == expected
+        args = work.await_args.args
+        assert args[0] == TEST_USER_ID
+        given = {"args": args[1:], **work.await_args.kwargs}
+        assert {key: given[key] for key in expected} == expected
 
-    async def test_import_lastfm_history_invalid_mode(self, client: httpx2.AsyncClient):
-        response = await client.post(
-            "/api/v1/imports/lastfm/history",
-            json={"mode": "invalid_mode"},
-        )
+    @pytest.mark.parametrize(
+        ("target", "body", "status"),
+        [
+            ("spotify:hearts", {}, 404),
+            ("lastfm:plays", {"mode": "invalid_mode"}, 422),
+            ("spotify:plays", {"mode": "full"}, 400),
+            ("lastfm:likes_export", {"force": True}, 400),
+        ],
+    )
+    async def test_what_a_target_cannot_do_starts_nothing(
+        self,
+        client: httpx2.AsyncClient,
+        launched: list,
+        target: str,
+        body: dict,
+        status: int,
+    ):
+        response = await client.post(f"/api/v1/sync/targets/{target}/run", json=body)
 
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == status
+        assert launched == []
 
 
 class TestLastfmUsernameResolution:
@@ -332,16 +332,17 @@ class TestConnectorConnectPreflight:
             return_value=storage,
         )
 
-    async def test_lastfm_history_409_when_not_connected(
-        self, client: httpx2.AsyncClient
+    @pytest.mark.parametrize("target", sync_targets())
+    async def test_a_sync_without_a_connection_is_refused(
+        self, client: httpx2.AsyncClient, target: str
     ):
         with self._disconnected():
-            response = await client.post(
-                "/api/v1/imports/lastfm/history", json={"mode": "recent"}
-            )
+            response = await client.post(f"/api/v1/sync/targets/{target}/run", json={})
+
         assert response.status_code == 409
-        assert response.json()["error"]["code"] == "CONNECTOR_NOT_CONNECTED"
-        assert response.json()["error"]["details"]["connector"] == "lastfm"
+        error = response.json()["error"]
+        assert error["code"] == "CONNECTOR_NOT_CONNECTED"
+        assert error["details"]["connector"] == target.partition(":")[0]
 
     async def test_a_dead_sign_in_starts_nothing(self, client: httpx2.AsyncClient):
         storage = DatabaseTokenStorage()
@@ -350,35 +351,12 @@ class TestConnectorConnectPreflight:
         )
         await storage.mark_rejected("apple", TEST_USER_ID, "mut")
 
-        response = await client.post("/api/v1/imports/apple/recent", json={})
+        response = await client.post("/api/v1/sync/targets/apple:plays/run", json={})
 
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "CONNECTOR_RECONNECT"
         runs = await client.get("/api/v1/operation-runs")
         assert runs.json()["data"] == []
-
-    async def test_spotify_likes_409_when_not_connected(
-        self, client: httpx2.AsyncClient
-    ):
-        with self._disconnected():
-            response = await client.post("/api/v1/imports/spotify/likes", json={})
-        assert response.status_code == 409
-        assert response.json()["error"]["details"]["connector"] == "spotify"
-
-    async def test_lastfm_likes_export_409_when_not_connected(
-        self, client: httpx2.AsyncClient
-    ):
-        with self._disconnected():
-            response = await client.post("/api/v1/imports/lastfm/likes", json={})
-        assert response.status_code == 409
-
-    async def test_spotify_recent_409_when_not_connected(
-        self, client: httpx2.AsyncClient
-    ):
-        with self._disconnected():
-            response = await client.post("/api/v1/imports/spotify/recent", json={})
-        assert response.status_code == 409
-        assert response.json()["error"]["code"] == "CONNECTOR_NOT_CONNECTED"
 
     async def test_spotify_recent_409_when_grant_lacks_the_scope(
         self, client: httpx2.AsyncClient
@@ -401,62 +379,15 @@ class TestConnectorConnectPreflight:
             "src.infrastructure.connectors._shared.connections.get_token_storage",
             return_value=storage,
         ):
-            response = await client.post("/api/v1/imports/spotify/recent", json={})
+            response = await client.post(
+                "/api/v1/sync/targets/spotify:plays/run", json={}
+            )
 
         assert response.status_code == 409
         error = response.json()["error"]
         assert error["code"] == "CONNECTOR_SCOPE_MISSING"
         assert error["details"]["connector"] == "spotify"
         assert error["details"]["missing_scopes"] == ["user-read-recently-played"]
-
-    async def test_spotify_recent_accepted_when_scope_granted(
-        self, client: httpx2.AsyncClient
-    ):
-        storage = AsyncMock()
-        storage.load_token = AsyncMock(
-            return_value=StoredToken(
-                account_name="connected",
-                session_key="sk",
-                scope="user-library-read user-read-recently-played",
-            )
-        )
-        with patch(
-            "src.infrastructure.connectors._shared.connections.get_token_storage",
-            return_value=storage,
-        ):
-            response = await client.post(
-                "/api/v1/imports/spotify/recent", json={"limit": 50}
-            )
-
-        assert response.status_code == 200
-        assert response.json()["operation_id"]
-
-    async def test_apple_recent_409_when_not_connected(
-        self, client: httpx2.AsyncClient
-    ):
-        with self._disconnected():
-            response = await client.post("/api/v1/imports/apple/recent", json={})
-        assert response.status_code == 409
-        assert response.json()["error"]["code"] == "CONNECTOR_NOT_CONNECTED"
-        assert response.json()["error"]["details"]["connector"] == "apple"
-
-    async def test_apple_recent_accepted_when_connected(
-        self, client: httpx2.AsyncClient
-    ):
-        # Apple's browser-bridge MUTs carry no OAuth scopes, so token presence
-        # (not scope) is the whole precondition — a plain connected token.
-        storage = AsyncMock()
-        storage.load_token = AsyncMock(
-            return_value=StoredToken(account_name="connected", session_key="sk")
-        )
-        with patch(
-            "src.infrastructure.connectors._shared.connections.get_token_storage",
-            return_value=storage,
-        ):
-            response = await client.post("/api/v1/imports/apple/recent", json={})
-
-        assert response.status_code == 200
-        assert response.json()["operation_id"]
 
     async def test_spotify_history_upload_is_not_gated(
         self, client: httpx2.AsyncClient
@@ -702,7 +633,7 @@ class TestSpotifyHistoryQueueDrain:
         rows = {
             row["id"]: row
             for row in runs.json()["data"]
-            if row["operation_type"] == "import_spotify_history"
+            if row["operation_type"] == "import_play_file"
         }
         assert set(rows) == set(run_ids)
         for row in rows.values():
@@ -848,22 +779,11 @@ class TestSpotifyHistoryQueueDrain:
 class TestCheckpointEndpoints:
     """Tests the checkpoint status retrieval endpoint."""
 
-    async def test_get_checkpoints_returns_list(self, client: httpx2.AsyncClient):
+    async def test_every_sync_target_has_a_checkpoint(self, client: httpx2.AsyncClient):
         response = await client.get("/api/v1/imports/checkpoints")
 
         assert response.status_code == 200
-        data = response.json()
-        assert isinstance(data, list)
-        assert (
-            len(data) == 5
-        )  # spotify/likes, lastfm/likes, lastfm/plays, spotify/plays, apple/plays
-        assert {(e["service"], e["entity_type"]) for e in data} == {
-            ("spotify", "likes"),
-            ("lastfm", "likes"),
-            ("lastfm", "plays"),
-            ("spotify", "plays"),
-            ("apple", "plays"),
-        }
+        assert [row["target"] for row in response.json()] == list(sync_targets())
 
     async def test_checkpoints_no_previous_sync_for_fresh_db(
         self, client: httpx2.AsyncClient

@@ -24,7 +24,7 @@ def audit_outcome(result: object) -> tuple[OperationStatus, JsonDict | None]:
 
     A use case that handled a failure internally returns an ``OperationResult``
     with ``is_failure`` set — the same soft-failure signal the scheduler reads
-    (``sync_targets.sync_result_failed``) and the CLI renders. The audit row must
+    (``OperationResult.is_failure``) and the CLI renders. The audit row must
     record that as a failure with the run's counts, not a blanket ``complete``.
 
     A failure that still landed work (``is_partial_failure``) records as

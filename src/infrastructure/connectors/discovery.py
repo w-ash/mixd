@@ -11,6 +11,7 @@ import sys
 from typing import cast
 
 from src.config import get_logger
+from src.domain.entities.connector import ConnectorDescriptor
 from src.infrastructure.connectors._shared.metric_registry import register_metrics
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
@@ -87,3 +88,24 @@ def discover_connectors() -> dict[str, ConnectorConfig]:
     # Cache the results for subsequent calls
     _connectors_cache = discovered
     return _connectors_cache
+
+
+def describe_connector(name: str) -> ConnectorDescriptor:
+    """What one registered connector declares, in domain terms.
+
+    Raises:
+        ValueError: If the connector is not registered.
+    """
+    config = discover_connectors().get(name)
+    if config is None:
+        raise ValueError(f"Unknown connector: {name}")
+    return ConnectorDescriptor(
+        name=name,
+        display_name=config["display_name"],
+        category=config["category"],
+        auth_method=config["auth_method"],
+        capabilities=config["capabilities"],
+        import_modes=tuple(config.get("play_importer_factories", {})),
+        supports_play_polling=config.get("supports_play_polling", False),
+        capability_notes=config.get("capability_notes", {}),
+    )

@@ -4,13 +4,12 @@ import {
   isOperationGroup,
   OPERATION_TYPES,
   operationLabel,
+  operationSpec,
 } from "./operation-types";
 
 describe("operationLabel", () => {
   it("returns the display label for a known operation type", () => {
-    expect(operationLabel("import_lastfm_history")).toBe(
-      "Last.fm history import",
-    );
+    expect(operationLabel("rebuild_play_history")).toBe("Play history rebuild");
   });
 
   it("labels playlist import connector-generically", () => {
@@ -19,10 +18,16 @@ describe("operationLabel", () => {
     );
   });
 
-  it("labels a scheduled sync by the work it does", () => {
-    expect(operationLabel("sync:lastfm:plays")).toBe("Last.fm history import");
-    expect(operationLabel("sync:tidal:plays")).toBe("Operation");
-    expect(operationLabel("resync:lastfm:plays")).toBe("Operation");
+  it.each([
+    ["sync:lastfm:plays", "Last.fm plays"],
+    ["sync:spotify:likes", "Spotify likes"],
+    ["sync:lastfm:likes_export", "Likes to Last.fm"],
+    // A service whose sync is newer than this build.
+    ["sync:newfm:plays", "newfm plays"],
+    ["sync:lastfm:constructor", "Operation"],
+    ["resync:lastfm:plays", "Operation"],
+  ])("labels the sync %s as %s", (type, label) => {
+    expect(operationLabel(type)).toBe(label);
   });
 
   it("falls back to a generic phrase for a type this build does not know", () => {
@@ -53,21 +58,6 @@ describe("OPERATION_TYPES", () => {
     }
   });
 
-  it("pluralizes titles and falls back to a zero-count phrase", () => {
-    const spec = OPERATION_TYPES.import_lastfm_history;
-    expect(spec.title(1)).toBe("Imported 1 scrobble");
-    expect(spec.title(2)).toBe("Imported 2 scrobbles");
-    expect(spec.title(0)).toBe("Import complete");
-  });
-
-  it.each(["import_spotify_recent", "import_apple_recent"] as const)(
-    "%s gives the count of recent plays once",
-    (type) => {
-      expect(OPERATION_TYPES[type].title(1)).toBe("Imported 1 recent play");
-      expect(OPERATION_TYPES[type].title(3)).toBe("Imported 3 recent plays");
-    },
-  );
-
   it.each([
     ["sync_playlist_link", 0, "Playlist synced"],
     ["sync_playlist_link", 1, "Playlist synced, 1 track added"],
@@ -77,5 +67,16 @@ describe("OPERATION_TYPES", () => {
     ["rebuild_play_history", 9, "Rebuilt 9 plays"],
   ] as const)("titles %s with %i as %s", (type, count, title) => {
     expect(OPERATION_TYPES[type].title(count)).toBe(title);
+  });
+});
+
+describe("operationSpec", () => {
+  it.each([
+    ["plays", 0, "Already up to date"],
+    ["plays", 1, "Imported 1 play"],
+    ["likes", 3, "Imported 3 likes"],
+    ["likes_export", 2, "Exported 2 likes"],
+  ])("titles a sync of %s with %i as %s", (kind, count, title) => {
+    expect(operationSpec(`sync:spotify:${kind}`)?.title(count)).toBe(title);
   });
 });

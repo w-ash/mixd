@@ -21,7 +21,6 @@ from uuid import UUID
 
 from attrs import define, field
 from rich.markup import escape
-from rich.prompt import Prompt
 from rich.table import Table
 import typer
 
@@ -126,28 +125,6 @@ def parse_date_string(
         return dt
 
 
-def parse_iso_date(date_str: str | None) -> datetime | None:
-    """Parse ISO date/datetime string with optional time component.
-
-    Handles both 'YYYY-MM-DD' and 'YYYY-MM-DDTHH:MM:SS' formats.
-    Returns None on empty input or parse failure — callers own error messages.
-
-    Args:
-        date_str: ISO date string to parse, or None/empty
-
-    Returns:
-        Timezone-aware datetime in UTC, or None if input is empty/invalid
-    """
-    if not date_str:
-        return None
-    try:
-        if "T" in date_str:
-            return datetime.fromisoformat(date_str)
-        return datetime.fromisoformat(f"{date_str}T00:00:00+00:00")
-    except ValueError:
-        return None
-
-
 def validate_date_range(
     from_datetime: datetime | None, to_datetime: datetime | None
 ) -> None:
@@ -163,19 +140,6 @@ def validate_date_range(
     if from_datetime and to_datetime and from_datetime > to_datetime:
         console.print("[red]from-date cannot be later than to-date[/red]")
         raise typer.Exit(1)
-
-
-def prompt_batch_size() -> int | None:
-    """Prompt user for batch size with validation.
-
-    Returns:
-        Batch size as integer or None for default
-    """
-    batch_size_str = Prompt.ask(
-        "Batch size (leave empty for default)",
-        default="",
-    )
-    return int(batch_size_str) if batch_size_str else None
 
 
 def validate_file_path(file_path: Path) -> None:
@@ -243,7 +207,6 @@ def run_import_with_progress(
             limit=spec.limit,
             username=spec.username,
             file_path=spec.file_path,
-            confirm=spec.confirm,
             from_date=spec.from_date,
             to_date=spec.to_date,
             progress_emitter=emitter,

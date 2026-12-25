@@ -26,7 +26,7 @@ from tests.fixtures.tenants import TEST_USER_ID
 
 async def _seed_run(
     user_id: str = TEST_USER_ID,
-    operation_type: str = "import_lastfm_history",
+    operation_type: str = "sync:lastfm:plays",
     started_at: datetime | None = None,
     status: str = "complete",
     counts: dict | None = None,
@@ -128,9 +128,9 @@ class TestListOperationRuns:
         self, client: httpx2.AsyncClient
     ) -> None:
         """A scheduled sync is in the group of the work it does."""
-        await _seed_run(operation_type="import_lastfm_history")
+        await _seed_run(operation_type="sync:lastfm:plays")
         await _seed_run(operation_type="sync:spotify:plays")
-        await _seed_run(operation_type="import_spotify_likes")
+        await _seed_run(operation_type="sync:spotify:likes")
         await _seed_run(operation_type="artist_minting")
 
         async def types_in(group: str) -> set[str]:
@@ -138,7 +138,7 @@ class TestListOperationRuns:
             return {row["operation_type"] for row in rows["data"]}
 
         assert await types_in("plays") == {
-            "import_lastfm_history",
+            "sync:lastfm:plays",
             "sync:spotify:plays",
         }
         assert await types_in("artists") == {"artist_minting"}
@@ -364,7 +364,7 @@ class TestRetryFailed:
         self, client: httpx2.AsyncClient
     ) -> None:
         run = await _seed_run(
-            operation_type="import_lastfm_history",
+            operation_type="sync:lastfm:plays",
             status="error",
             issues=[{"connector_playlist_identifier": "plA", "message": "boom"}],
             request_params={"connector_name": "spotify", "sync_direction": "pull"},
@@ -440,19 +440,20 @@ class TestCacheTagsOnRunRows:
     async def test_row_carries_tags_derived_from_its_operation_type(
         self, client: httpx2.AsyncClient
     ) -> None:
-        run = await _seed_run(operation_type="import_lastfm_history")
+        run = await _seed_run(operation_type="sync:lastfm:plays")
 
         rows = (await client.get("/api/v1/operation-runs")).json()["data"]
         row = next(r for r in rows if r["id"] == str(run.id))
 
         # A play import stales the run log, plays, tracks, the sync checkpoint,
-        # the connector card that reads it, and the dashboard totals.
+        # the connector card that reads it, its schedule, and the dashboard totals.
         assert set(row["touched"]) == {
             "operation-runs",
             "plays",
             "tracks",
             "checkpoints",
             "connectors",
+            "schedules",
             "stats",
         }
 

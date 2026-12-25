@@ -548,7 +548,7 @@ class ScheduleRepository(BaseRepository[DBSchedule, Schedule]):
     ) -> bool:
         """Disable a claimed schedule and release its claim (cross-tenant).
 
-        For an orphaned target (a connector removed from ``SYNC_TARGETS`` while a
+        For an orphaned target (a connector that no longer has it, while a
         schedule for it remains): flipping ``status`` to ``disabled`` drops it from
         the due poll, turning a forever-failing schedule into a one-time, surfaced
         event. Holds the same ``started_at IS NOT NULL`` claim-release guard as

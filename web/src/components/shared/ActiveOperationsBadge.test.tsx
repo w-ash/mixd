@@ -14,7 +14,7 @@ function running(
 ): OperationRunSummarySchema {
   return makeOperationRunSummary({
     id,
-    operation_type: workflow ? "workflow_run" : "import_lastfm_history",
+    operation_type: workflow ? "workflow_run" : "sync:lastfm:plays",
     status: "running",
     workflow,
   });

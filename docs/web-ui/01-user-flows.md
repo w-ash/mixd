@@ -36,7 +36,7 @@ The web UI reads existing credentials established by the CLI (`mixd` commands or
 2. **Spotify** checks for a valid token in the `.spotify_cache` file (same file the CLI writes).
    - If found and not expired: shows **Connected** with the account name.
    - If expired: backend attempts a token refresh using the stored refresh token.
-   - If missing or refresh fails: shows **Not Connected** with guidance: "Run `mixd likes import-spotify` from the CLI to authenticate, or paste credentials below."
+   - If missing or refresh fails: shows **Not Connected** with guidance: "Run `mixd connectors auth spotify` from the CLI to authenticate, or paste credentials below."
 
 3. **Manual token input** (fallback): Settings provides a text field to paste a Spotify OAuth token directly. This is for development convenience — the CLI remains the primary auth method.
 
@@ -625,10 +625,8 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
    - **Available Operations** section:
      - Each card shows: operation name, description, connector icon, last run time, status badge
      - Cards:
-       - "Import Spotify Liked Songs" -- `POST /imports/spotify/likes`
-       - "Import Last.fm Listening History" -- `POST /imports/lastfm/history`
+       - One card per sync target, from `GET /sync/targets` -- `POST /sync/targets/{target}/run`
        - "Upload Spotify GDPR Export" -- `POST /imports/spotify/history`
-       - "Export Likes to Last.fm" -- `POST /imports/lastfm/export-likes`
 
    - **Sync Checkpoints** section:
      - Table showing: Service, Entity Type, Last Sync Timestamp, Cursor/Position
@@ -658,7 +656,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
    - **Start Import** button
 
 2. User clicks **Start Import**.
-   - Frontend calls `POST /imports/lastfm/history` with `{ from_date?, to_date? }`.
+   - Frontend calls `POST /sync/targets/lastfm:plays/run` with `{ mode }`.
    - Returns `{ operation_id: "..." }`.
 
 3. The card transitions to a **live progress view**:
@@ -682,7 +680,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 2 | `POST /imports/lastfm/history` | `ImportPlayHistoryUseCase` | ✅ Implemented (v0.3.1) |
+| 2 | `POST /sync/targets/lastfm:plays/run` | `ImportTracksUseCase` | ✅ Implemented (v0.13.0) |
 | 4 | `GET /operations/{id}/progress` | SSE stream | ✅ Implemented (v0.3.1) |
 | 5 | `GET /imports/checkpoints` | Checkpoint query | ✅ Implemented (v0.3.1) |
 
@@ -745,7 +743,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
    - **Start Export** button.
 
 2. User clicks **Start Export**.
-   - Calls `POST /imports/lastfm/export-likes`.
+   - Calls `POST /sync/targets/lastfm:likes_export/run`.
    - Returns `{ operation_id }`. Progress view shows.
 
 3. Progress: "Loving track 45 of 142 on Last.fm..."
@@ -756,7 +754,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
 | 1 | `GET /imports/lastfm/export-likes/preview` | Preview count | Needs implementation |
-| 2 | `POST /imports/lastfm/likes` | `SyncLikesUseCase` (Last.fm export) | ✅ Implemented (v0.3.1) |
+| 2 | `POST /sync/targets/lastfm:likes_export/run` | `ExportLovesUseCase` | ✅ Implemented (v0.13.0) |
 
 **Edge cases**:
 - Last.fm rate limiting: Backend retries with exponential backoff. Progress shows "Rate limited, retrying..."
@@ -830,8 +828,8 @@ With one operation running, the badge leads straight to that run.
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| List what can sync | `GET /sync/targets` | Derived from the services' capabilities | 🔜 Planned (v0.13.0; today a fixed list) |
-| Run one | `POST /sync/targets/{target}/run` | Likes import or export | 🔜 Planned (v0.13.0) |
+| List what can sync | `GET /sync/targets` | Derived from the services' capabilities | ✅ Implemented (v0.13.0) |
+| Run one | `POST /sync/targets/{target}/run` | Likes import or export | ✅ Implemented (v0.13.0) |
 
 **Edge cases**:
 - A song saved in the Apple library without a heart isn't a like and isn't imported.

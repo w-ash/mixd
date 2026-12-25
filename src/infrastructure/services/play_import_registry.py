@@ -2,12 +2,12 @@
 
 Connectors declare their play factories on ``ConnectorConfig``
 (``play_importer_factories``, ``play_resolver_factory``), and this registry
-resolves ``(service, kind)`` requests against those declarations — a new
+resolves ``(service, mode)`` requests against those declarations — a new
 connector wires its play channels by editing only its own package.
 """
 
+from src.domain.entities.connector import ImportMode
 from src.domain.repositories.play import (
-    ImportKind,
     PlayImporterProtocol,
     PlayResolverProtocol,
 )
@@ -18,24 +18,24 @@ from src.infrastructure.connectors.protocols import (
     PlayResolverFactory,
 )
 
-__all__ = ["ImportKind", "PlayImportServiceRegistry", "get_play_import_registry"]
+__all__ = ["PlayImportServiceRegistry", "get_play_import_registry"]
 
 
 class PlayImportServiceRegistry:
     """Resolves play importers and resolvers from connector declarations.
 
-    Importers key on ``(service, ImportKind)``; resolvers stay per-service,
+    Importers key on ``(service, ImportMode)``; resolvers stay per-service,
     because resolution depends on the identifiers a service mints, not on how
     rows arrived. Lookups read ``discover_connectors()`` per call — the
     discovery cache makes that cheap, and no table here can go stale.
     """
 
-    def _importer_factories(self) -> dict[tuple[str, ImportKind], PlayImporterFactory]:
-        """Declared ``(service, kind)`` → importer factory across all connectors."""
+    def _importer_factories(self) -> dict[tuple[str, ImportMode], PlayImporterFactory]:
+        """Declared ``(service, mode)`` → importer factory across all connectors."""
         return {
-            (name, kind): factory
+            (name, mode): factory
             for name, config in discover_connectors().items()
-            for kind, factory in config.get("play_importer_factories", {}).items()
+            for mode, factory in config.get("play_importer_factories", {}).items()
         }
 
     def _resolver_factories(self) -> dict[str, PlayResolverFactory]:
@@ -47,9 +47,9 @@ class PlayImportServiceRegistry:
         }
 
     async def create_play_importer(
-        self, service: str, kind: ImportKind, uow: UnitOfWorkProtocol
+        self, service: str, mode: ImportMode, uow: UnitOfWorkProtocol
     ) -> PlayImporterProtocol:
-        """Importer for ``service`` reading from ``kind`` (live API or export file).
+        """Importer that reads ``service`` in one ``mode``.
 
         Raises ValueError when no connector declares the combination.
         """
@@ -57,11 +57,11 @@ class PlayImportServiceRegistry:
         # factories are zero-arg, so nothing here consumes it.
         del uow
         factories = self._importer_factories()
-        factory = factories.get((service, kind))
+        factory = factories.get((service, mode))
         if factory is None:
-            supported = ", ".join(f"{svc}:{knd}" for svc, knd in sorted(factories))
+            supported = ", ".join(f"{svc}:{name}" for svc, name in sorted(factories))
             raise ValueError(
-                f"Unsupported import '{service}:{kind}'. Supported: {supported}"
+                f"Unsupported import '{service}:{mode}'. Supported: {supported}"
             )
         return factory()
 

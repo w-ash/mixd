@@ -14,10 +14,8 @@ import pytest
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases.sync_likes import (
-    CHECKPOINT_COMBINATIONS,
     ExportLovesCommand,
     ExportLovesUseCase,
-    GetSyncCheckpointStatusUseCase,
     ImportLikesCommand,
     ImportLikesUseCase,
 )
@@ -679,7 +677,7 @@ def _provider_uow(name: str, display_name: str):
         display_name=display_name,
         category="streaming",
         auth_method="oauth",
-        capabilities=frozenset({"likes_import", "love_tracks"}),
+        capabilities=frozenset({"likes_import", "likes_export"}),
     )
     uow = make_mock_uow(connector_provider=provider)
     checkpoint_repo = uow.get_checkpoint_repository()
@@ -910,56 +908,3 @@ class TestExportCheckpointWatermark:
         saved = checkpoint_repo.save_sync_checkpoint.await_args.args[0]
         lookback = timedelta(seconds=60)
         assert before - lookback <= saved.last_timestamp <= after - lookback
-
-
-class TestCheckpointStatusBatchRead:
-    """``execute_all`` reads the whole surface in two queries, not per combination."""
-
-    @pytest.fixture
-    def mock_uow(self):
-        from datetime import UTC, datetime
-
-        from src.domain.entities import SyncCheckpoint
-
-        uow = make_mock_uow()
-        checkpoint_repo = uow.get_checkpoint_repository()
-        checkpoint_repo.list_for_user = AsyncMock(
-            return_value=[
-                SyncCheckpoint(
-                    user_id="u",
-                    service="spotify",
-                    entity_type="likes",
-                    last_timestamp=datetime(2026, 8, 1, tzinfo=UTC),
-                ),
-                SyncCheckpoint(user_id="u", service="lastfm", entity_type="likes"),
-            ]
-        )
-        uow.get_like_repository().count_liked_tracks_by_service = AsyncMock(
-            return_value={"spotify": 42, "lastfm": 7}
-        )
-        return uow
-
-    async def test_two_queries_cover_every_combination(self, mock_uow) -> None:
-        statuses = await GetSyncCheckpointStatusUseCase().execute_all(
-            "u", CHECKPOINT_COMBINATIONS, mock_uow
-        )
-
-        checkpoint_repo = mock_uow.get_checkpoint_repository()
-        checkpoint_repo.list_for_user.assert_awaited_once_with("u")
-        checkpoint_repo.get_sync_checkpoint.assert_not_awaited()
-        like_repo = mock_uow.get_like_repository()
-        like_repo.count_liked_tracks_by_service.assert_awaited_once()
-        like_repo.count_liked_tracks.assert_not_awaited()
-        assert len(statuses) == len(CHECKPOINT_COMBINATIONS)
-
-    async def test_local_count_only_for_likes_with_a_checkpoint(self, mock_uow) -> None:
-        statuses = await GetSyncCheckpointStatusUseCase().execute_all(
-            "u", CHECKPOINT_COMBINATIONS, mock_uow
-        )
-
-        by_key = {(s.service, s.entity_type): s for s in statuses}
-        assert by_key["spotify", "likes"].local_count == 42
-        assert by_key["lastfm", "likes"].local_count == 7
-        # No checkpoint row for the plays channels — nothing to count against
-        assert by_key["spotify", "plays"].local_count is None
-        assert by_key["lastfm", "plays"].local_count is None

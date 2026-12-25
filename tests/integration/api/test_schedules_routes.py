@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Mapping
 import httpx2
 import pytest
 
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.infrastructure.connectors._shared import connections as connections_module
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from tests.fixtures.factories import nonexistent_id
@@ -188,7 +188,7 @@ class TestSyncTargetsList:
 
         assert resp.status_code == 200
         rows = resp.json()["data"]
-        assert {r["id"] for r in rows} == set(SYNC_TARGETS)
+        assert {r["id"] for r in rows} == set(sync_targets())
 
     async def test_labels_come_from_the_registry(
         self, client: httpx2.AsyncClient
@@ -196,7 +196,7 @@ class TestSyncTargetsList:
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
 
         assert {r["id"]: r["label"] for r in rows} == {
-            target: spec.label for target, spec in SYNC_TARGETS.items()
+            target: spec.label for target, spec in sync_targets().items()
         }
 
     async def test_self_managed_marks_only_the_adaptive_poller(
@@ -208,7 +208,9 @@ class TestSyncTargetsList:
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
 
         assert {r["id"] for r in rows if r["self_managed"]} == {
-            target for target, spec in SYNC_TARGETS.items() if not spec.user_schedulable
+            target
+            for target, spec in sync_targets().items()
+            if not spec.user_schedulable
         }
 
     async def test_service_names_the_connector_registry_key(
@@ -218,7 +220,7 @@ class TestSyncTargetsList:
 
         assert {r["id"]: r["service"] for r in rows} == {
             "apple:plays": "apple",
-            "lastfm:likes": "lastfm",
+            "lastfm:likes_export": "lastfm",
             "lastfm:plays": "lastfm",
             "spotify:likes": "spotify",
             "spotify:plays": "spotify",

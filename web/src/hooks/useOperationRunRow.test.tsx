@@ -16,7 +16,7 @@ function row(
   return {
     id: "run-1",
     operation_id: "op-1",
-    operation_type: "import_lastfm_history",
+    operation_type: "sync:lastfm:plays",
     started_at: "2026-01-01T10:00:00Z",
     ended_at: "2026-01-01T10:05:00Z",
     status: "complete",

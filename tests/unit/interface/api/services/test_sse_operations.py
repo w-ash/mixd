@@ -50,9 +50,7 @@ def _op_id() -> str:
     return f"op-{uuid4()}"
 
 
-def _run_op(
-    *args: object, operation_type: str = "import_lastfm_history", **kwargs: object
-):
+def _run_op(*args: object, operation_type: str = "sync:lastfm:plays", **kwargs: object):
     """Run the real operation runner with an operation type these tests ignore."""
     return sse_operations.run_sse_operation(
         *args, operation_type=operation_type, **kwargs
@@ -193,7 +191,7 @@ class TestRunSseOperationTerminalEvent:
                 coro(),
                 run_id=uuid4(),
                 user_id="u1",
-                operation_type="import_lastfm_history",
+                operation_type="sync:lastfm:plays",
             )
 
             terminal = [
@@ -226,7 +224,7 @@ class TestRunSseOperationTerminalEvent:
                 coro(),
                 run_id=uuid4(),
                 user_id="u1",
-                operation_type="import_lastfm_history",
+                operation_type="sync:lastfm:plays",
             )
 
             terminal = [
@@ -258,7 +256,7 @@ class TestRunSseOperationTerminalEvent:
                 coro(),
                 run_id=uuid4(),
                 user_id="u1",
-                operation_type="import_lastfm_history",
+                operation_type="sync:lastfm:plays",
             )
 
             terminal = [
@@ -306,7 +304,7 @@ class TestRunSseOperationTerminalEvent:
                 coro(),
                 run_id=uuid4(),
                 user_id="u1",
-                operation_type="import_spotify_history",
+                operation_type="import_play_file",
             )
 
             sub = [
@@ -788,7 +786,7 @@ class TestOccupiesSlot:
                 # Default path: full set → 429.
                 with pytest.raises(HTTPException) as exc_info:
                     await sse_operations.prepare_sse_operation_with_emitter(
-                        user_id="u1", operation_type="import_spotify_history"
+                        user_id="u1", operation_type="import_play_file"
                     )
                 assert exc_info.value.status_code == 429
 
@@ -799,7 +797,7 @@ class TestOccupiesSlot:
                     _emitter,
                 ) = await sse_operations.prepare_sse_operation_with_emitter(
                     user_id="u1",
-                    operation_type="import_spotify_history",
+                    operation_type="import_play_file",
                     occupies_slot=False,
                 )
             await get_operation_registry().unregister(operation_id)
@@ -878,7 +876,7 @@ class TestLaunchSseOperationThreadsResult:
         ):
             await sse_operations.launch_sse_operation(
                 user_id="u1",
-                operation_type="import_lastfm_history",
+                operation_type="sync:lastfm:plays",
                 coro_factory=_factory,
             )
             # launch_background captured the lambda; drive it to run the seam.

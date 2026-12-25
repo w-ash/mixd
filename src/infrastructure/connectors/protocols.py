@@ -15,11 +15,11 @@ from src.domain.entities.connector import (
     Capability,
     ConnectorAuthMethod,
     ConnectorCategory,
+    ImportMode,
     StoredSignIn,
 )
 from src.domain.matching.protocols import CrossDiscoveryProvider
 from src.domain.repositories.play import (
-    ImportKind,
     PlayImporterProtocol,
     PlayResolverProtocol,
 )
@@ -102,15 +102,18 @@ class ConnectorConfig(TypedDict):
     discovery registers them via ``register_metrics``.
 
     Play wiring is config-declared so a new connector's channels need no
-    edits outside its package. ``play_importer_factories`` (keyed by
-    ``ImportKind``) and ``play_resolver_factory`` feed the
-    ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
+    edits outside its package. ``play_importer_factories`` has one entry for each
+    ``ImportMode`` that the service takes, the default first. It and
+    ``play_resolver_factory`` feed the ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
     marks the connector as a cross-discovery source other connectors resolve
     through discovery instead of a concrete import.
     ``supports_play_polling`` gates the adaptive play-polling surface: the
     poll policy itself is application-owned (``play_poll_policy``), so the
     interface keys its enable/teardown calls off this flag — configs cannot
     reference application code.
+
+    ``capability_notes`` says what is particular about the service when a user
+    uses a capability, for the card and the assistant.
 
     ``sign_in`` says what is particular about the users' sign-ins.
 
@@ -129,8 +132,9 @@ class ConnectorConfig(TypedDict):
     category: ConnectorCategory
     auth_method: ConnectorAuthMethod
     capabilities: frozenset[Capability]
+    capability_notes: NotRequired[Mapping[Capability, str]]
     build_auth_url: BuildAuthUrlFn | None
-    play_importer_factories: NotRequired[Mapping[ImportKind, PlayImporterFactory]]
+    play_importer_factories: NotRequired[Mapping[ImportMode, PlayImporterFactory]]
     play_resolver_factory: NotRequired[PlayResolverFactory]
     cross_discovery_factory: NotRequired[CrossDiscoveryFactory]
     supports_play_polling: NotRequired[bool]

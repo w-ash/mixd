@@ -18,6 +18,7 @@ from src.domain.entities import (
     PlaySource,
     TrackPlay,
 )
+from src.domain.entities.connector import ImportMode
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.repositories.keyset import KeysetSort
 
@@ -96,12 +97,6 @@ type PlayImportParams = (
     | SpotifyRecentImportParams
     | AppleRecentImportParams
 )
-
-# Where an import's data comes from. One service can offer both — Spotify reads
-# GDPR export files AND polls the recently-played API — so the importer registry
-# keys on (service, kind) rather than service alone.
-type ImportKind = Literal["file", "api"]
-
 
 # Play events page newest-first on ``(played_at, id)``; the cursor codec and
 # the repository seek read this one declaration.
@@ -492,7 +487,7 @@ class PlayResolverProtocol(Protocol):
 
 
 class PlayImportProvider(Protocol):
-    """Looks up the importer/resolver a given service and import kind need.
+    """Looks up the importer/resolver a given service and import mode need.
 
     Only the *lookup* is infrastructure — both return values are already
     domain protocols. Declaring the lookup here is what lets the import use
@@ -501,9 +496,9 @@ class PlayImportProvider(Protocol):
     """
 
     def create_play_importer(
-        self, service: str, kind: ImportKind, uow: UnitOfWorkProtocol
+        self, service: str, mode: ImportMode, uow: UnitOfWorkProtocol
     ) -> Awaitable[PlayImporterProtocol]:
-        """Importer for ``service`` reading from ``kind`` (live API or export file)."""
+        """Importer that reads ``service`` in one ``mode``."""
         ...
 
     def create_play_resolver(

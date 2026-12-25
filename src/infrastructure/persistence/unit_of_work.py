@@ -349,7 +349,10 @@ class DatabaseUnitOfWork:
 
     def get_service_connector_provider(self) -> ServiceConnectorProvider:
         """Get service connector provider with per-UoW instance caching."""
-        from src.infrastructure.connectors import discover_connectors
+        from src.infrastructure.connectors import (
+            describe_connector,
+            discover_connectors,
+        )
 
         cache = self._connector_cache
 
@@ -367,17 +370,7 @@ class DatabaseUnitOfWork:
                 return instance
 
             def describe(self, service_name: str) -> ConnectorDescriptor:
-                connectors = discover_connectors()
-                config = connectors.get(service_name)
-                if config is None:
-                    raise ValueError(f"Unknown connector: {service_name}")
-                return ConnectorDescriptor(
-                    name=service_name,
-                    display_name=config["display_name"],
-                    category=config["category"],
-                    auth_method=config["auth_method"],
-                    capabilities=config["capabilities"],
-                )
+                return describe_connector(service_name)
 
         return CachingConnectorProvider()
 

@@ -18,18 +18,30 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.application import runner
 from src.application.connector_protocols import CAPABILITY_BACKING
 from src.application.services.track_resolution import TrackResolutionService
+from src.application.use_cases._shared.operation_groups import (
+    SYNC_GROUPS,
+    OperationGroup,
+    operation_types_in,
+)
+from src.application.use_cases._shared.sync_targets import (
+    sync_operation_type,
+    sync_targets,
+)
+from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
 from src.application.workflows.context import ConnectorRegistryImpl
 from src.config import settings
 from src.config.settings import CredentialsConfig
-from src.domain.entities import Track
+from src.domain.entities import OperationResult, Track
 from src.domain.entities.connector import (
     CREDENTIAL_AUTH_METHODS,
     Capability,
     ConnectionState,
 )
 from src.domain.exceptions import ConnectorAuthRequiredError
+from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors._shared.connector_status import get_connector_status
 from src.infrastructure.connectors._shared.inward_track_resolver import (
@@ -43,6 +55,7 @@ from src.infrastructure.connectors.protocols import ConnectorConfig
 from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
+from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
 from tests.fixtures.service_songs import SERVICE_SONGS, Song
 from tests.fixtures.tenants import TEST_USER_ID, acting_as
@@ -113,6 +126,99 @@ class TestRegistry:
 
         with pytest.raises(ValueError, match="Unknown connector: nonexistent"):
             registry.get_connector("nonexistent")
+
+
+class _FakeService:
+    """Answers every port that a sync uses, and remembers what it was asked."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def get_liked_tracks(self, limit: int = 50, cursor: str | None = None):
+        self.asked.append("likes")
+        return [], None, 0
+
+    async def love_tracks(self, items: Sequence[tuple[str, str]]) -> list[bool]:
+        self.asked.append("likes_export")
+        return [True] * len(items)
+
+    async def import_plays(self, uow, params, **_):
+        self.asked.append("plays")
+        return OperationResult(operation_name="plays"), []
+
+
+_SYNC_CAPABILITIES: dict[Capability, str] = {
+    "history_import_api": "plays",
+    "likes_import": "likes",
+    "likes_export": "likes_export",
+}
+
+
+class TestEverySync:
+    """What a connector declares is all it takes to sync, everywhere."""
+
+    @pytest.fixture
+    def service(
+        self, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> _FakeService:
+        """The registry as it is, with one fake behind every connector."""
+        fake = _FakeService()
+        registry = {
+            name: config
+            | {
+                "factory": lambda: fake,
+                "play_importer_factories": dict.fromkeys(
+                    config.get("play_importer_factories", {}), lambda: fake
+                ),
+            }
+            for name, config in discover_connectors().items()
+        }
+
+        async def _on_the_session(work, **_):
+            return await work(get_unit_of_work(db_session))
+
+        monkeypatch.setattr(discovery, "_connectors_cache", registry)
+        monkeypatch.setattr(runner, "execute_use_case", _on_the_session)
+        return fake
+
+    def test_every_capability_to_sync_has_one_target(self):
+        assert {
+            f"{name}:{kind}"
+            for name, config in discover_connectors().items()
+            for capability, kind in _SYNC_CAPABILITIES.items()
+            if capability in config["capabilities"]
+        } == set(sync_targets())
+
+    @pytest.mark.parametrize("target", sync_targets())
+    async def test_a_target_runs_and_is_shown_everywhere(
+        self, target: str, service: _FakeService, db_session: AsyncSession
+    ):
+        spec = sync_targets()[target]
+        if spec.kind == "likes_export":
+            await _liked_song(db_session)
+
+        result = await spec.run(TEST_USER_ID)
+
+        assert not result.is_failure
+        assert service.asked == [spec.kind]
+        assert spec.label != target
+        assert touches_for(sync_operation_type(target))
+        assert [
+            group
+            for group in get_args(OperationGroup)
+            if sync_operation_type(target) in operation_types_in(group)
+        ] == [SYNC_GROUPS[spec.kind]]
+        [status] = await get_sync_checkpoint_statuses(TEST_USER_ID, target)
+        # The plays checkpoint is the importer's own, and this one is a fake.
+        assert status.has_previous_sync is (spec.kind != "plays")
+
+
+async def _liked_song(session: AsyncSession) -> None:
+    uow = get_unit_of_work(session)
+    song = await uow.get_track_repository().save_track(make_track())
+    await uow.get_like_repository().save_track_likes_batch(
+        [(song.id, "mixd", None)], user_id=TEST_USER_ID
+    )
 
 
 class _RecordingStorage:

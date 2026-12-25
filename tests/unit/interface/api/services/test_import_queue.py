@@ -204,7 +204,7 @@ class TestOneSlotInvariant:
                     _run_id,
                     _emitter,
                 ) = await sse_operations.prepare_sse_operation_with_emitter(
-                    user_id="u1", operation_type="import_lastfm_history"
+                    user_id="u1", operation_type="sync:lastfm:plays"
                 )
             await sse_operations.get_operation_registry().unregister(operation_id)
 

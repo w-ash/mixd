@@ -4677,7 +4677,7 @@
           "connectors"
         ],
         "summary": "Set Connector Play Polling",
-        "description": "Turn adaptive play polling on or off for a connector.\n\nSeparate from the schedule routes on purpose: this target's cadence is\nself-managed, so it is deliberately excluded from ``USER_SCHEDULABLE_TARGETS``\nand its upsert route 400s. What a user *can* decide is whether it runs, and\nthat needs a surface \u2014 enabling otherwise happens only inside the OAuth\ncallback, stranding anyone who consented before the feature shipped.",
+        "description": "Turn adaptive play polling on or off for a connector.\n\nSeparate from the schedule routes on purpose: this target's cadence is\nself-managed, so it is deliberately excluded from ``user_schedulable_targets()``\nand its upsert route 400s. What a user *can* decide is whether it runs, and\nthat needs a surface \u2014 enabling otherwise happens only inside the OAuth\ncallback, stranding anyone who consented before the feature shipped.",
         "operationId": "set_connector_play_polling_api_v1_connectors__service__play_polling_put",
         "parameters": [
           {
@@ -4873,216 +4873,6 @@
         }
       }
     },
-    "/api/v1/imports/lastfm/history": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Import Lastfm History",
-        "description": "Trigger a Last.fm listening history import.",
-        "operationId": "import_lastfm_history_api_v1_imports_lastfm_history_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportLastfmHistoryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/imports/spotify/recent": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Import Spotify Recent",
-        "description": "Poll Spotify's recently-played API for new plays.\n\nScope-gated rather than merely connection-gated: a grant minted before\nv0.10.1 still works for likes and playlists, so a bare connected check would\nlet it through and fail later inside the operation. The scope demand is the\nsync target's own, not a second copy stated here.",
-        "operationId": "import_spotify_recent_api_v1_imports_spotify_recent_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportSpotifyRecentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/imports/apple/recent": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Import Apple Recent",
-        "description": "Poll Apple Music's recently-played API for new plays.\n\nConnection-gated rather than scope-gated: Apple's browser-bridge MUTs\ncarry no OAuth scopes, so token presence is the whole precondition \u2014 which\nis what the connector declares.",
-        "operationId": "import_apple_recent_api_v1_imports_apple_recent_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportAppleRecentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/imports/spotify/likes": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Import Spotify Likes",
-        "description": "Trigger a Spotify liked tracks import.",
-        "operationId": "import_spotify_likes_api_v1_imports_spotify_likes_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportSpotifyLikesRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/imports/lastfm/likes": {
-      "post": {
-        "tags": [
-          "imports"
-        ],
-        "summary": "Export Lastfm Likes",
-        "description": "Trigger a Last.fm likes export (love tracks on Last.fm).",
-        "operationId": "export_lastfm_likes_api_v1_imports_lastfm_likes_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExportLastfmLikesRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/imports/spotify/history": {
       "post": {
         "tags": [
@@ -5173,7 +4963,7 @@
           "imports"
         ],
         "summary": "Get Checkpoints",
-        "description": "Get sync checkpoint status for all known service/entity combinations.",
+        "description": "Get how far each sync target got.",
         "operationId": "get_checkpoints_api_v1_imports_checkpoints_get",
         "responses": {
           "200": {
@@ -5603,28 +5393,6 @@
         }
       }
     },
-    "/api/v1/sync/targets": {
-      "get": {
-        "tags": [
-          "schedules"
-        ],
-        "summary": "List Sync Targets",
-        "description": "The sync targets this server can dispatch, and whether this user can run them.\n\nServer truth for the Sync page's scheduler cards: the list, the labels, which\ncadences a user may edit, and \u2014 from the same predicate the trigger routes\n409 on \u2014 whether the target's connector is connected and sufficiently scoped.\nThe readiness half is per user; the dispatch table is not. No use case: the\ncredential probe is the OAuth carve-out the dependency already owns.",
-        "operationId": "list_sync_targets_api_v1_sync_targets_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SyncTargetListResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/schedules": {
       "get": {
         "tags": [
@@ -5812,6 +5580,88 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/targets": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "List Sync Targets",
+        "description": "The sync targets this server can dispatch, and whether this user can run them.\n\nNo use case: the credential probe is the OAuth carve-out the dependency\nalready owns.",
+        "operationId": "list_sync_targets_api_v1_sync_targets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTargetListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/targets/{target}/run": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Run Sync Target",
+        "description": "Start one sync in the background and return the handle of its progress.",
+        "operationId": "run_sync_target_api_v1_sync_targets__target__run_post",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "apple:plays",
+                "lastfm:likes_export",
+                "lastfm:plays",
+                "spotify:likes",
+                "spotify:plays"
+              ],
+              "title": "Target"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationStartedResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -7029,11 +6879,11 @@
           "playlist_import",
           "playlist_sync",
           "likes_import",
+          "likes_export",
           "history_import_file",
           "history_import_api",
           "track_enrichment",
-          "library_contains",
-          "love_tracks"
+          "library_contains"
         ]
       },
       "ChatFeedbackRequest": {
@@ -7194,13 +7044,16 @@
       },
       "CheckpointStatusSchema": {
         "properties": {
-          "service": {
+          "target": {
             "type": "string",
-            "title": "Service"
-          },
-          "entity_type": {
-            "type": "string",
-            "title": "Entity Type"
+            "enum": [
+              "apple:plays",
+              "lastfm:likes_export",
+              "lastfm:plays",
+              "spotify:likes",
+              "spotify:plays"
+            ],
+            "title": "Target"
           },
           "last_sync_timestamp": {
             "anyOf": [
@@ -7287,11 +7140,10 @@
         },
         "type": "object",
         "required": [
-          "service",
-          "entity_type"
+          "target"
         ],
         "title": "CheckpointStatusSchema",
-        "description": "Sync checkpoint status for a single service + entity type."
+        "description": "How far one sync target got."
       },
       "ComparedArtistSchema": {
         "properties": {
@@ -8178,35 +8030,6 @@
           "max"
         ]
       },
-      "ExportLastfmLikesRequest": {
-        "properties": {
-          "batch_size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Batch Size"
-          },
-          "max_exports": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Exports"
-          }
-        },
-        "type": "object",
-        "title": "ExportLastfmLikesRequest",
-        "description": "Request body for triggering a Last.fm likes export."
-      },
       "FallbackShareSchema": {
         "properties": {
           "connector_name": {
@@ -8304,18 +8127,6 @@
         ],
         "title": "HistogramBinSchema"
       },
-      "ImportAppleRecentRequest": {
-        "properties": {
-          "force": {
-            "type": "boolean",
-            "title": "Force",
-            "default": false
-          }
-        },
-        "type": "object",
-        "title": "ImportAppleRecentRequest",
-        "description": "Request body for polling Apple Music's recently-played API.\n\nNo mode, no limit: the stored window fingerprint makes every poll\nincremental, and the endpoint's page size is fixed rather than caller-set.\n``force`` re-seeds that fingerprint for one poll \u2014 a recovery lever for a\nfingerprint that ran ahead of what was actually stored, not a re-import\n(Apple's feed carries no timestamps to re-ingest seen plays against)."
-      },
       "ImportConnectorPlaylistsRequest": {
         "properties": {
           "connector_playlist_identifiers": {
@@ -8343,57 +8154,14 @@
         "title": "ImportConnectorPlaylistsRequest",
         "description": "Body for POST /connectors/{service}/playlists/import.\n\nEach ID is a provider-native playlist ID (not a Mixd UUID). The whole\nbatch shares one ``sync_direction`` \u2014 per-playlist direction overrides\ncan be added later if a workflow demands it.\n\nThe endpoint returns ``OperationStartedResponse``; per-playlist outcomes\n(succeeded / skipped_unchanged / failed with track counts and failure\nmessages) stream as SSE sub-operation events on\n``GET /api/v1/operations/{operation_id}/progress``."
       },
-      "ImportLastfmHistoryRequest": {
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "recent",
-              "incremental",
-              "full"
-            ],
-            "title": "Mode",
-            "default": "incremental"
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "from_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Date"
-          },
-          "to_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Date"
-          }
-        },
-        "type": "object",
-        "title": "ImportLastfmHistoryRequest",
-        "description": "Request body for triggering a Last.fm history import."
+      "ImportMode": {
+        "type": "string",
+        "enum": [
+          "incremental",
+          "recent",
+          "full",
+          "file"
+        ]
       },
       "ImportQueueEntrySchema": {
         "properties": {
@@ -8531,63 +8299,6 @@
         ],
         "title": "ImportQueueSchema",
         "description": "A queue that exists, in upload order.\n\nThe response of every endpoint that either creates the queue or acts on an\nexisting one, so nothing here is nullable and there is no \"is there a queue\"\nflag to branch on.\n\n``operation_id`` is the drain's SSE handle \u2014 one id for the whole export,\nwith each file a sub-operation of it, so the client attaches once instead of\nre-attaching per entry."
-      },
-      "ImportSpotifyLikesRequest": {
-        "properties": {
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "max_imports": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Imports"
-          },
-          "force": {
-            "type": "boolean",
-            "title": "Force",
-            "default": false
-          }
-        },
-        "type": "object",
-        "title": "ImportSpotifyLikesRequest",
-        "description": "Request body for triggering a Spotify likes import."
-      },
-      "ImportSpotifyRecentRequest": {
-        "properties": {
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "force": {
-            "type": "boolean",
-            "title": "Force",
-            "default": false
-          }
-        },
-        "type": "object",
-        "title": "ImportSpotifyRecentRequest",
-        "description": "Request body for polling Spotify's recently-played API.\n\nNo mode field: the stored cursor makes every poll incremental. ``limit`` is\nclamped to the endpoint's 50-play ceiling downstream. ``force`` ignores the\ncursor for one poll and re-reads the whole retained window \u2014 a recovery\nlever for a cursor that ran ahead of what was actually stored; re-ingesting\nseen plays is harmless (the ledger conflict-skips them)."
       },
       "JsonDict": {
         "additionalProperties": {
@@ -11533,6 +11244,14 @@
         "title": "SetPreferenceRequest",
         "description": "Request body for PUT /tracks/{id}/preference."
       },
+      "SyncKind": {
+        "type": "string",
+        "enum": [
+          "plays",
+          "likes",
+          "likes_export"
+        ]
+      },
       "SyncLinkRequest": {
         "properties": {
           "direction_override": {
@@ -11647,6 +11366,64 @@
         "title": "SyncPreviewResponse",
         "description": "Preview of what a sync operation would change (read-only).\n\nWhen ``has_comparison_data`` is False, the link has never been synced\nand no locally-cached external playlist exists for diffing."
       },
+      "SyncRunRequest": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SyncRunRequest",
+        "description": "What to ask of one run. An option that the target doesn't take is a 400."
+      },
       "SyncTargetListResponse": {
         "properties": {
           "data": {
@@ -11669,7 +11446,7 @@
             "type": "string",
             "enum": [
               "apple:plays",
-              "lastfm:likes",
+              "lastfm:likes_export",
               "lastfm:plays",
               "spotify:likes",
               "spotify:plays"
@@ -11684,6 +11461,27 @@
             "type": "string",
             "title": "Service"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SyncKind"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/ImportMode"
+            },
+            "type": "array",
+            "title": "Modes"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "self_managed": {
             "type": "boolean",
             "title": "Self Managed"
@@ -11697,11 +11495,14 @@
           "id",
           "label",
           "service",
+          "kind",
+          "modes",
+          "note",
           "self_managed",
           "connection"
         ],
         "title": "SyncTargetSchema",
-        "description": "One dispatchable sync target: its id, label, cadence owner, and readiness.\n\n``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,\nwhich would reintroduce inside the backend the mirror this endpoint deletes\nfrom the frontend. ``connection`` is per user and comes from the same rule the\ntrigger routes 409 on: a target runs when it is ``usable``."
+        "description": "One sync target: what it moves, how it can run, and whether it can run now.\n\n``connection`` is per user and comes from the same rule that the run route\nrefuses with a 409: a target runs when it is ``usable``."
       },
       "TagOperationResult": {
         "properties": {

@@ -9,10 +9,10 @@ Provider-specific knowledge (OAuth flow assembly, session-key exchange,
 refresh semantics, client IDs) lives in ``src/infrastructure/connectors/``.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Final, Literal
 
-from attrs import define
+from attrs import define, field
 
 type ConnectorCategory = Literal["streaming", "enrichment", "history", "physical"]
 """Taxonomy of music-service kinds, used to group connectors on the UI.
@@ -53,17 +53,21 @@ type Capability = Literal[
     "playlist_import",
     "playlist_sync",
     "likes_import",
+    "likes_export",
     "history_import_file",
     "history_import_api",
     "track_enrichment",
     "library_contains",
-    "love_tracks",
 ]
 """Stable capability names. Narrowed to a Literal union so a typo like
 ``"playlist_impot"`` is a compile error in connector configs, route handlers,
 Pydantic serialisation, and — via Orval — in the frontend's
 ``Array.prototype.includes`` calls. Adding a capability touches only this
 definition; existing consumers stay exhaustive."""
+
+type ImportMode = Literal["incremental", "recent", "full", "file"]
+"""How far a play import reads: what is new, the latest plays, the whole history,
+or an export file that the user uploads."""
 
 
 type ConnectionState = Literal["usable", "not_connected", "reconnect", "scope_missing"]
@@ -167,3 +171,9 @@ class ConnectorDescriptor:
     category: ConnectorCategory
     auth_method: ConnectorAuthMethod
     capabilities: frozenset[Capability]
+    # What a play import of this service can do, the default first.
+    import_modes: tuple[ImportMode, ...] = ()
+    # The server decides when to look for new plays, not a schedule of the user.
+    supports_play_polling: bool = False
+    # What a user should know before they use a capability, in one or two sentences.
+    capability_notes: Mapping[Capability, str] = field(factory=dict[Capability, str])

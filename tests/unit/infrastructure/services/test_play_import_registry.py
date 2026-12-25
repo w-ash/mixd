@@ -22,22 +22,22 @@ class TestDeclaredCombos:
     """Every combination a shipped connector declares resolves to an importer."""
 
     @pytest.mark.parametrize(
-        ("service", "kind", "importer_class"),
+        ("service", "mode", "importer_class"),
         [
             ("spotify", "file", "SpotifyPlayImporter"),
-            ("spotify", "api", "SpotifyRecentlyPlayedImporter"),
-            ("lastfm", "api", "LastfmPlayImporter"),
-            ("apple", "api", "AppleMusicRecentlyPlayedImporter"),
+            ("spotify", "incremental", "SpotifyRecentlyPlayedImporter"),
+            ("lastfm", "full", "LastfmPlayImporter"),
+            ("apple", "incremental", "AppleMusicRecentlyPlayedImporter"),
         ],
     )
     async def test_declared_combo_resolves_to_its_importer(
-        self, service: str, kind: str, importer_class: str
+        self, service: str, mode: str, importer_class: str
     ) -> None:
         # A Spotify export file and the recently-played API are different
         # channels; swapping their factories would import through the wrong one.
         registry = get_play_import_registry()
 
-        importer = await registry.create_play_importer(service, kind, make_mock_uow())
+        importer = await registry.create_play_importer(service, mode, make_mock_uow())
 
         assert type(importer).__name__ == importer_class
 
@@ -64,12 +64,14 @@ class TestConfigDriven:
     async def test_declared_factory_is_used(self) -> None:
         importer = object()
         fake_config = {
-            "play_importer_factories": {"api": lambda: importer},
+            "play_importer_factories": {"incremental": lambda: importer},
         }
 
         with patch(_DISCOVERY, return_value={"faux": fake_config}):
             registry = PlayImportServiceRegistry()
-            built = await registry.create_play_importer("faux", "api", make_mock_uow())
+            built = await registry.create_play_importer(
+                "faux", "incremental", make_mock_uow()
+            )
 
             assert built is importer
             # With only faux registered, the spotify combos are gone too —

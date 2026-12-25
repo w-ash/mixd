@@ -1,20 +1,16 @@
-"""CLI commands for scheduling background data syncs (v0.8.2).
+"""CLI commands that run and schedule syncs.
 
-`mixd sync schedule <target>` schedules a recurring background sync — Last.fm
-play-history import or a likes import/export — on a daily or weekly cadence. It
-is the sync-side peer of `mixd workflow schedule`; both are thin wrappers over
-the shared ``run_schedule_command`` orchestrator so validation and dispatch live
-in exactly one place.
+`mixd sync run <target>` runs one now; `mixd sync schedule <target>` runs it
+daily or weekly in the background. The targets come from what the connectors
+declare (``_shared/sync_targets.py``). A target that the server polls by itself,
+such as ``spotify:plays``, runs here but takes no schedule: a fixed cadence would
+switch its adaptive one off.
 
-Schedulable targets are ``USER_SCHEDULABLE_TARGETS`` (e.g. ``lastfm:plays``,
-``spotify:likes``, ``lastfm:likes``). ``spotify:plays`` is deliberately absent:
-it is importable on demand (`mixd history import-spotify-recent`) and polled
-automatically on an adaptive cadence it manages itself, so exposing it to a
-fixed daily/weekly picker would overwrite that cadence and switch the backoff
-off (v0.10.1 Epic C).
+Scheduling is the sync-side peer of `mixd workflow schedule`; both are thin
+wrappers over the shared ``run_schedule_command`` orchestrator.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from rich.table import Table
 import typer
@@ -25,19 +21,85 @@ from src.interface.cli.cli_helpers import (
     format_next_run,
     get_cli_user_id,
     handle_cli_error,
+    parse_date_string,
     run_schedule_command,
+    run_with_progress,
+    validate_date_range,
     validate_sync_target_arg,
 )
 from src.interface.cli.console import get_console, get_error_console
+from src.interface.cli.ui import display_operation_result
 
 console = get_console()
 err_console = get_error_console()
 
 app = typer.Typer(
-    help="Schedule recurring background data syncs",
+    help="Sync plays and likes with your services, now or on a schedule",
     no_args_is_help=True,
     rich_markup_mode="rich",
 )
+
+
+@app.command(name="run")
+def run_sync(
+    target: Annotated[
+        str,
+        typer.Argument(help="Sync target, e.g. lastfm:plays / spotify:likes"),
+    ],
+    mode: Annotated[
+        Literal["incremental", "recent", "full"] | None,
+        typer.Option("--mode", help="How far to read plays"),
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option("--since", help="Plays from this day on, YYYY-MM-DD")
+    ] = None,
+    until: Annotated[
+        str | None, typer.Option("--until", help="Plays up to this day, YYYY-MM-DD")
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-l", min=1, help="Stop after this many")
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", "-f", help="Start again instead of going on"),
+    ] = False,
+) -> None:
+    """Run one sync now and show its result.
+
+    Examples: `mixd sync run lastfm:plays --since 2025-03-01` /
+    `mixd sync run lastfm:likes_export --limit 100`.
+    """
+    from src.application.services.sync_target_runner import run_sync_by_hand
+    from src.application.use_cases._shared.sync_targets import (
+        SyncOptions,
+        require_sync_target,
+    )
+
+    since_at = parse_date_string(since, "since")
+    until_at = parse_date_string(until, "until")
+    validate_date_range(since_at, until_at)
+    try:
+        spec = require_sync_target(target)
+        options = SyncOptions(
+            mode=mode,
+            since=since_at,
+            until=until_at,
+            limit=limit,
+            force=force,
+        )
+        spec.check(options)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    outcome = run_with_progress(
+        lambda emitter: run_sync_by_hand(
+            get_cli_user_id(), target, options, emitter=emitter
+        )
+    )
+    if outcome.error:
+        handle_cli_error(outcome.error, f"{spec.label}: sync failed")
+    if outcome.result:
+        display_operation_result(outcome.result)
 
 
 @app.command(name="schedule")
@@ -45,7 +107,7 @@ def schedule_sync(
     target: Annotated[
         str | None,
         typer.Argument(
-            help="Sync target, e.g. lastfm:plays / spotify:likes / lastfm:likes"
+            help="Sync target, e.g. lastfm:plays / spotify:likes / lastfm:likes_export"
         ),
     ] = None,
     daily: Annotated[

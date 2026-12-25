@@ -816,16 +816,24 @@ data: {
 
 ---
 
-## 4. Imports
+## 4. Syncs and Imports
 
 ```
-POST   /imports/lastfm/history
-       body: { mode: "recent" | "incremental" | "full", limit?: int, from_date?: str, to_date?: str }
-       → { operation_id: str }
+GET    /sync/targets
+       → { data: SyncTarget[] }
+
+SyncTarget { id, label, service, kind, modes, note?, self_managed, connection }
+kind: "plays" | "likes" | "likes_export"
+
+POST   /sync/targets/{target}/run
+       body: { mode?: "recent" | "incremental" | "full", since?: str, until?: str, limit?: int, force?: bool }
+       → { operation_id: str, run_id: str }
 ```
-- **Use case**: `ImportPlayHistoryUseCase` (via `run_import()`)
-- **Status**: ✅ Implemented (v0.3.1)
-- **Background**: Launches as background task, returns operation_id immediately for SSE progress subscription
+- **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
+- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLovesUseCase`
+- **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it. Nothing starts.
+- **Background**: returns at once; progress comes over SSE. The run is listed as `sync:<target>`, like a scheduled one.
+- **Status**: ✅ Implemented (v0.13.0)
 
 ```
 POST   /imports/spotify/history
@@ -850,33 +858,10 @@ status: "queued" | "running" | "complete" | "partial" | "error" | "cancelled"
 - **Streaming (v0.10.2.13)**: `operation_id` is the **drain's** SSE handle — one id for the whole export, valid until the drain settles (plus the read window), after which the stream 404s and this endpoint is the restore source. Files stream as sub-operations of it: `sub_operation_started` → `sub_progress` → `sub_operation_completed` (carrying that file's `counts`), and the drain's own `progress` counts settled **files**. Every sub-event carries `item_operation_id` naming the file it belongs to, so a phase nested inside a file still attributes to that file's row.
 
 ```
-POST   /imports/spotify/likes
-       body: { limit?: int, max_imports?: int }
-       → { operation_id: str }
-```
-- **Use case**: `ImportLikesUseCase` (via `run_likes_import(connector="spotify")`)
-- **Status**: ✅ Implemented (v0.3.1)
-
-```
-POST   /imports/lastfm/likes
-       body: { batch_size?: int, max_exports?: int }
-       → { operation_id: str }
-```
-- **Use case**: `ExportLovesUseCase` (via `run_loves_export(connector="lastfm")`)
-- **Status**: ✅ Implemented (v0.3.1)
-
-```
-GET    /imports/lastfm/likes/preview
-       → { count: int, tracks: TrackSummary[] }
-```
-- **Use case**: Preview export count
-- **Status**: Needs implementation
-
-```
 GET    /imports/checkpoints
        → CheckpointStatus[] (flat array, no envelope)
 ```
-- **Use case**: Checkpoint query (via `get_sync_checkpoint_status()`)
+- **Use case**: `GetSyncCheckpointStatusUseCase`, one row per sync target
 - **Status**: ✅ Implemented (v0.3.1)
 
 ### Import Object Schemas
@@ -891,8 +876,7 @@ Defined in `src/interface/api/schemas/imports.py`.
 
 // CheckpointStatus
 {
-  "service": "spotify | lastfm",
-  "entity_type": "likes | plays",
+  "target": "spotify:likes",
   "last_sync_timestamp": "ISO8601 | null",
   "has_previous_sync": true
 }
@@ -1199,8 +1183,8 @@ Fields:
 | `DeleteCanonicalPlaylistUseCase` | `DELETE /playlists/{id}` | `routes/playlists.py` | v0.3.0 |
 | *(no use case)* | `GET /connectors` | `routes/connectors.py` | v0.3.0 |
 | *(no use case)* | `GET /health` | `routes/health.py` | v0.3.0 |
-| `ImportPlayHistoryUseCase` | `POST /imports/lastfm/history`, `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
-| `SyncLikesUseCase` | `POST /imports/spotify/likes`, `POST /imports/lastfm/likes` | `routes/imports.py` | v0.3.1 |
+| `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
+| `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLovesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |
 | SSE progress streaming | `GET /operations/{id}/progress` | `routes/operations.py` | v0.3.1 |
 | `ListTracksUseCase` | `GET /tracks` | `routes/tracks.py` | v0.3.2 |

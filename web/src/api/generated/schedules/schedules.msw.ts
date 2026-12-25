@@ -30,32 +30,15 @@ import type {
   ScheduleUpsertRequest
 } from '../model/scheduleUpsertRequest.ts';
 
-import type {
-  SyncTargetListResponse
-} from '../model/syncTargetListResponse.ts';
-
 import {
   getGetSyncScheduleApiV1SyncSchedulesTargetIdGetResponseMock,
   getListSchedulesApiV1SchedulesGetResponseMock,
-  getListSyncTargetsApiV1SyncTargetsGetResponseMock,
   getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponseMock,
   getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponseMock
 } from './schedules.faker.ts';
 
-export { getListSyncTargetsApiV1SyncTargetsGetResponseMock, getListSchedulesApiV1SchedulesGetResponseMock, getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponseMock, getGetSyncScheduleApiV1SyncSchedulesTargetIdGetResponseMock, getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponseMock } from './schedules.faker.ts';
+export { getListSchedulesApiV1SchedulesGetResponseMock, getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutResponseMock, getGetSyncScheduleApiV1SyncSchedulesTargetIdGetResponseMock, getToggleSyncScheduleApiV1SyncSchedulesTargetIdPatchResponseMock } from './schedules.faker.ts';
 
-
-export const getListSyncTargetsApiV1SyncTargetsGetMockHandler = (overrideResponse?: SyncTargetListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<SyncTargetListResponse> | SyncTargetListResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/sync/targets', async (info: Parameters<HttpResponseResolver>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getListSyncTargetsApiV1SyncTargetsGetResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
 
 export const getListSchedulesApiV1SchedulesGetMockHandler = (overrideResponse?: ScheduleListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ScheduleListResponse> | ScheduleListResponse), options?: RequestHandlerOptions) => {
   return http.get('*/api/v1/schedules', async (info: Parameters<HttpResponseResolver>[0]) => {
@@ -115,7 +98,6 @@ export const getDeleteSyncScheduleApiV1SyncSchedulesTargetIdDeleteMockHandler = 
   }, options)
 }
 export const getSchedulesMock = () => [
-  getListSyncTargetsApiV1SyncTargetsGetMockHandler(),
   getListSchedulesApiV1SchedulesGetMockHandler(),
   getUpsertSyncScheduleApiV1SyncSchedulesTargetIdPutMockHandler(),
   getGetSyncScheduleApiV1SyncSchedulesTargetIdGetMockHandler(),

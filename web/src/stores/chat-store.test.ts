@@ -149,7 +149,7 @@ describe("chat-store", () => {
         .setToolResult(
           id,
           "op-1",
-          "import_lastfm_history",
+          "sync:lastfm:plays",
           { status: "operation_started", operation_id: "o1" },
           false,
         );
@@ -157,7 +157,7 @@ describe("chat-store", () => {
       const call = useChatStore.getState().messages[0].toolCalls?.[0];
       expect(call).toMatchObject({
         id: "op-1",
-        name: "import_lastfm_history",
+        name: "sync:lastfm:plays",
         kind: "write",
         isError: false,
         result: { status: "operation_started", operation_id: "o1" },

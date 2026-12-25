@@ -16,6 +16,7 @@ import {
   __resetRunToastLedger,
   claimRunToast,
 } from "#/lib/operation-toast-ledger";
+import { makeSyncTarget } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -75,7 +76,7 @@ function mockRunRow(overrides: Partial<OperationRunSummarySchema> = {}) {
   const row: OperationRunSummarySchema = {
     id: "run-1",
     operation_id: "op-1",
-    operation_type: "import_lastfm_history",
+    operation_type: "sync:lastfm:plays",
     started_at: "2026-01-01T10:00:00Z",
     ended_at: "2026-01-01T10:05:00Z",
     status: "complete",
@@ -88,7 +89,10 @@ function mockRunRow(overrides: Partial<OperationRunSummarySchema> = {}) {
   };
   server.use(
     http.get("*/api/v1/imports/checkpoints", () => HttpResponse.json([])),
-    http.post("*/api/v1/imports/lastfm/history", () =>
+    http.get("*/api/v1/sync/targets", () =>
+      HttpResponse.json({ data: [makeSyncTarget()] }),
+    ),
+    http.post("*/api/v1/sync/targets/:target/run", () =>
       HttpResponse.json({ operation_id: "op-1", run_id: "run-1" }),
     ),
     http.get("*/api/v1/operation-runs", () =>
@@ -99,9 +103,9 @@ function mockRunRow(overrides: Partial<OperationRunSummarySchema> = {}) {
 
 async function startImport() {
   renderWithProviders(<Sync />);
-  const card = screen
-    .getByText("Scrobble History")
-    .closest("div.rounded-xl") as HTMLElement;
+  const card = (await screen.findByText("Last.fm plays")).closest(
+    "div.rounded-xl",
+  ) as HTMLElement;
   await userEvent.click(within(card).getByRole("button", { name: "Import" }));
   return card;
 }
@@ -120,7 +124,7 @@ describe("Sync page — SSE stream lost mid-run", () => {
     await waitFor(() => {
       expect(mockRunCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
-          operationType: "import_lastfm_history",
+          operationType: "sync:lastfm:plays",
           issueCount: 2,
           failed: false,
           runId: "run-1",

@@ -15,7 +15,6 @@ from scripts.generate_capability_matrix import _OUTPUT_PATH, build_matrix
 _DISPOSITIONS = {
     "covered",
     "blacklisted",
-    "mechanically-excluded",
     "internal",
     "not-yet-covered",
 }

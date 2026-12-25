@@ -489,7 +489,7 @@ export const getSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPutUrl =
  * Turn adaptive play polling on or off for a connector.
  *
  * Separate from the schedule routes on purpose: this target's cadence is
- * self-managed, so it is deliberately excluded from ``USER_SCHEDULABLE_TARGETS``
+ * self-managed, so it is deliberately excluded from ``user_schedulable_targets()``
  * and its upsert route 400s. What a user *can* decide is whether it runs, and
  * that needs a surface — enabling otherwise happens only inside the OAuth
  * callback, stranding anyone who consented before the feature shipped.
@@ -549,7 +549,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Turn adaptive play polling on or off for a connector.
  *
  * Separate from the schedule routes on purpose: this target's cadence is
- * self-managed, so it is deliberately excluded from ``USER_SCHEDULABLE_TARGETS``
+ * self-managed, so it is deliberately excluded from ``user_schedulable_targets()``
  * and its upsert route 400s. What a user *can* decide is whether it runs, and
  * that needs a surface — enabling otherwise happens only inside the OAuth
  * callback, stranding anyone who consented before the feature shipped.

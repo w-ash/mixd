@@ -11,9 +11,8 @@ The parity contract (D4): anything a human can do through the app, the agent
 can do — and nothing more. The classification sets below make that contract
 explicit and testable (``tests/unit/application/tools/test_registry_parity.py``):
 every ``*UseCase`` class in ``src/application/use_cases`` must be reachable from
-a ``ToolSpec`` or accounted for as blacklisted (human-only), mechanically
-excluded (no chat channel), internal plumbing, or not-yet-covered (v0.9.1's
-job). A CI test fails on any unclassified class, so the contract can't decay as
+a ``ToolSpec`` or accounted for as blacklisted (human-only), internal plumbing,
+or not-yet-covered. A CI test fails on any unclassified class, so the contract can't decay as
 features ship.
 """
 
@@ -737,11 +736,6 @@ BLACKLISTED_USE_CASES: frozenset[str] = frozenset({
     # reads the open questions and the answers with ``query_library``.
     "AnswerSameArtistUseCase",
     "UndoSameArtistAnswerUseCase",
-})
-
-# Excluded because chat has no file input/output channel, not by policy.
-MECHANICALLY_EXCLUDED_USE_CASES: frozenset[str] = frozenset({
-    "ExportLovesUseCase",
 })
 
 # Engine/pipeline plumbing with no direct human surface — the agent reaches

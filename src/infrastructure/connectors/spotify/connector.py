@@ -382,6 +382,13 @@ def get_connector_config() -> ConnectorConfig:
             "track_enrichment",
             "library_contains",
         }),
+        "capability_notes": {
+            "history_import_api": (
+                "Spotify keeps only your 50 latest plays, so sync often. Older"
+                " plays come from Last.fm or from a data export, and the same"
+                " play is never counted twice."
+            ),
+        },
         "sign_in": SignInRules(
             scopes=CAPABILITY_SCOPES,
             lifetime=SIGN_IN_LIFETIME,
@@ -389,8 +396,8 @@ def get_connector_config() -> ConnectorConfig:
         ),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {
+            "incremental": play_factory.create_recently_played_importer,
             "file": play_factory.create_play_importer,
-            "api": play_factory.create_recently_played_importer,
         },
         "play_resolver_factory": play_factory.create_play_resolver,
         "cross_discovery_factory": play_factory.create_cross_discovery_provider,
