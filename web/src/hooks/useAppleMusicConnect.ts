@@ -10,6 +10,10 @@ import { toasts } from "#/lib/toasts";
 export interface MusicKitInstance {
   /** Opens Apple's login sheet; resolves to the Music User Token. */
   authorize(): Promise<string | undefined>;
+  /** Ends the sign-in that MusicKit keeps in this browser. */
+  unauthorize(): Promise<unknown>;
+  /** Whether MusicKit has a sign-in, from this visit or an earlier one. */
+  readonly isAuthorized: boolean;
 }
 
 /** The subset of the MusicKit JS v3 global the connect flow touches. */
@@ -141,7 +145,9 @@ interface UseAppleMusicConnectOptions {
  * Connect click's transient user activation. With the setup prewarmed the
  * click chain is effectively just `authorize()`, keeping even Safari's
  * strict activation budget happy. If the prewarm failed, the click retries
- * the full chain — Chrome/Firefox tolerate the extra awaits.
+ * the full chain — Chrome/Firefox tolerate the extra awaits. The same goes
+ * for a sign-in that has to be ended first: if the browser then blocks the
+ * sheet, the next click has nothing left to end.
  */
 export function useAppleMusicConnect({
   prewarm = false,
@@ -191,6 +197,12 @@ export function useAppleMusicConnect({
     setIsConnecting(true);
     try {
       const instance = await ensureSetup();
+
+      // MusicKit's sign-in outlives mixd's: it can be that of the person who used
+      // this browser before, or the one that Apple has just refused.
+      if (instance.isAuthorized) {
+        await instance.unauthorize().catch(() => undefined);
+      }
 
       let musicUserToken: string | undefined;
       try {

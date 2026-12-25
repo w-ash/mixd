@@ -139,6 +139,34 @@ describe("useAppleMusicConnect prewarm", () => {
   });
 });
 
+describe("an Apple sign-in that this browser still has", () => {
+  it.each([
+    ["ends it before asking for the new one", undefined],
+    ["asks for the new one, also if ending it fails", new Error("offline")],
+  ])("%s", async (_, failure) => {
+    const steps: string[] = [];
+    const { unauthorize } = mockMusicKit(
+      vi.fn(async () => {
+        steps.push("authorize");
+        return "mut-of-this-user";
+      }),
+      { isAuthorized: true },
+    );
+    unauthorize.mockImplementation(async () => {
+      steps.push("unauthorize");
+      if (failure) throw failure;
+    });
+    stubConnectRoutes();
+    const { result } = renderHook(() => useAppleMusicConnect(), {
+      wrapper: makeWrapper(),
+    });
+
+    await act(() => result.current.connect());
+
+    expect(steps).toEqual(["unauthorize", "authorize"]);
+  });
+});
+
 describe("authorize() rejection classification", () => {
   it("maps a blocked-popup rejection to the allow-popups toast, not the quiet cancel", async () => {
     const errorSpy = vi.spyOn(toasts, "error");
@@ -196,7 +224,11 @@ describe("loadMusicKit hardening", () => {
 
   const fakeStatic: MusicKitStatic = {
     configure: () => Promise.resolve(undefined),
-    getInstance: () => ({ authorize: () => Promise.resolve("mut") }),
+    getInstance: () => ({
+      authorize: () => Promise.resolve("mut"),
+      unauthorize: () => Promise.resolve(undefined),
+      isAuthorized: false,
+    }),
   };
 
   /** Fresh module instance → fresh module-level promise cache. */

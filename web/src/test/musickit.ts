@@ -8,14 +8,13 @@ import { vi } from "vitest";
  */
 export function mockMusicKit(
   authorize = vi.fn().mockResolvedValue("mut-123"),
-): {
-  configure: ReturnType<typeof vi.fn>;
-  authorize: typeof authorize;
-} {
+  { isAuthorized = false } = {},
+) {
   const configure = vi.fn().mockResolvedValue(undefined);
+  const unauthorize = vi.fn().mockResolvedValue(undefined);
   window.MusicKit = {
     configure,
-    getInstance: () => ({ authorize }),
+    getInstance: () => ({ authorize, unauthorize, isAuthorized }),
   };
-  return { configure, authorize };
+  return { configure, authorize, unauthorize };
 }
