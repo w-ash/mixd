@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { makeSyncTarget } from "#/test/factories";
 
-import { syncTargetBlock } from "./sync-target";
+import { SYNC_KIND_COPY, syncTargetBlock } from "./sync-target";
+
+describe("SYNC_KIND_COPY", () => {
+  it.each(Object.entries(SYNC_KIND_COPY))(
+    "%s: the card names the service that it is about",
+    (_, copy) => {
+      expect(copy.describe("Tidal")).toContain("Tidal");
+    },
+  );
+});
 
 describe("syncTargetBlock", () => {
   it.each([

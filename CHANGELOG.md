@@ -6,6 +6,29 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0] — 2026-12-25
+
+**Every service you connected now tells you the same way whether it still works, and every sync starts the same way.** A sign-in that has ended says so on its card, with the name of the account and a Reconnect button. Before, it could look as if you had never connected.
+
+- **One Sync page.** Each sync has a card with the same parts: what it does, a button, a schedule, when it last ran. A sync with a dead sign-in is refused at once and says why.
+- **Likes arrive completely.** An import from Spotify stops at the last complete import, no longer at a page of songs that are liked already, so it finds a like behind 200 others. **The first likes import after this update reads your whole list once.** An export to Last.fm sends what Last.fm doesn't have, and its card says how many that is before you start.
+- **A new sign-in page**, made by mixd, because Neon stopped fixing the one before. Your password stays the same. Every problem gets its own message with what to do, and when someone else signs in on your browser, nothing of yours is left on the page. Connecting Apple Music no longer takes over the Apple account that somebody used in this browser before.
+- **Sign in with Apple** is built and stays hidden until it is set up at Apple and Neon.
+- **In a terminal**, `mixd sync run <target>` starts any sync, for example `mixd sync run lastfm:plays --since 2026-12-01`. It says why a sync failed, and the run is in Activity. It replaces `mixd history import-lastfm`, `mixd history import-spotify-recent`, `mixd likes import-spotify`, `mixd likes export-lastfm` and their menus.
+- **Last.fm.** "Full" reads your history from the first scrobble; it read 30 days. Reading an old range again no longer sets "Last sync" back. A play count comes from the account you connected; on a shared server it was the owner's.
+- **Files.** A Spotify export file whose plays could not all be saved stays in the folder for the next import, and `mixd history import-spotify` names each file that lost plays.
+- **Deleting your account** says what it does: it deletes the sign-in, and your music data stays.
+
+**If you run mixd yourself:**
+- `APPLE_MUSIC_ORIGIN` is now `APPLE_ORIGIN`, and with `NEON_AUTH_URL` set Apple Music doesn't connect without it. `APPLE_SIGN_IN=true` shows the Apple button.
+- Turn the sign-up webhook off at Neon: its route is gone.
+- In the API, `status` replaces `connected`, `auth_error` and `token_expires_at`, and `POST /sync/targets/<target>/run` replaces the import routes. In a schedule or a script, `lastfm:likes` is now `lastfm:likes_export`.
+- While the update installs, Apple Music shows as not connected for a minute.
+
+**For developers:** each service is one package that declares what it can do, one contract suite runs over all of them, and CI refuses a new service name outside those packages.
+
+→ [details](docs/backlog/v0.13.x.md#v0130-sign-in-and-shared-seams)
+
 ## [0.12.2.8] — 2026-12-25
 
 **mixd no longer installs a package with a known security hole.** GitHub had 16 open alerts, all about packages that others bring in, for the sign-in page and for a test tool. mixd used none of the faulty parts, and signing in works as before.

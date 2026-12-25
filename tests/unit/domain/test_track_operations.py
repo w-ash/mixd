@@ -41,6 +41,34 @@ def test_a_record_that_credits_nobody_still_becomes_a_song():
     assert [credit.credited_name for credit in song.artists] == ["Unknown"]
 
 
+def test_a_song_keeps_what_the_record_says():
+    """Whatever is left out here is missing in the library until another service
+    brings it. The caller alone decides about the ISRC."""
+    record = ConnectorTrack(
+        connector_name="spotify",
+        connector_track_identifier="sp1",
+        title="Under Pressure",
+        artists=[
+            ConnectorArtistCredit(credited_name="Queen", join_phrase=" & "),
+            ConnectorArtistCredit(credited_name="David Bowie"),
+        ],
+        album_identifier="al1",
+        album="Hot Space",
+        duration_ms=248_000,
+        release_date=datetime(1982, 5, 21, tzinfo=UTC),
+        isrc="GBUM71029604",
+    )
+
+    song = canonical_from_connector_track(
+        record, user_id=TEST_USER_ID, isrc="GBUM71029605"
+    )
+
+    assert credits_display(song.artists) == "Queen & David Bowie"
+    assert (song.album, song.duration_ms) == ("Hot Space", 248_000)
+    assert song.release_date == datetime(1982, 5, 21, tzinfo=UTC)
+    assert (song.isrc, song.user_id) == ("GBUM71029605", TEST_USER_ID)
+
+
 class TestTrackEntity:
     """Test core track entity behavior and business rules."""
 

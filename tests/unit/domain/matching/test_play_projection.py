@@ -764,6 +764,16 @@ class TestSpotifyApiChannel:
         assert "merged_from_spotify_api" in merged.context
         assert merged.context["merged_from_spotify_api"]["context_type"] == "playlist"
 
+    @pytest.mark.parametrize("observe", [_export_obs, _api_obs])
+    def test_a_play_names_its_spotify_song(self, observe):
+        """``track_plays.context`` stores the song under these names."""
+        groups, _stats = group_ledger_entries([observe(ended_at=_BASE)])
+
+        context = merge_group(groups[0]).context
+
+        assert context["spotify_track_uri"] == "spotify:track:4iV5W9uYEdYUVa79Axb7Rh"
+        assert context["spotify_track_id"] == "4iV5W9uYEdYUVa79Axb7Rh"
+
     def test_stamped_shift_normalizes_the_end_stamp_back_to_the_start(self):
         """C1: the correction is ledger data, read through the existing seam."""
         ended = _BASE + timedelta(milliseconds=201_000)

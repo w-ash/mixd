@@ -65,7 +65,7 @@ afterEach(() => {
 
 describe("useAppleMusicConnect prewarm", () => {
   it("prewarms config + configure on mount; the click only runs authorize()", async () => {
-    const { configure, authorize } = mockMusicKit();
+    const { configure, authorize, unauthorize } = mockMusicKit();
     const counters = stubConnectRoutes();
 
     const { result } = renderHook(
@@ -86,6 +86,7 @@ describe("useAppleMusicConnect prewarm", () => {
     });
 
     expect(authorize).toHaveBeenCalledTimes(1);
+    expect(unauthorize).not.toHaveBeenCalled();
     // The click path reused the prewarmed setup — no second config fetch.
     expect(counters.configFetches).toBe(1);
   });

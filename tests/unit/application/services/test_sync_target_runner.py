@@ -156,7 +156,8 @@ class TestCancelledRun:
 
         with _env(_spec(run), finalize=AsyncMock(side_effect=slowly)):
             task = asyncio.create_task(run_sync_by_hand("u1", _TARGET, SyncOptions()))
-            await writing.wait()
+            async with asyncio.timeout(5):
+                await writing.wait()
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task

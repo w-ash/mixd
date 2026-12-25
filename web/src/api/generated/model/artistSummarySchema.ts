@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.2.8
+ * OpenAPI spec version: 0.13.0
  */
 import type { ArtistKind } from './artistKind.ts';
 import type { SameNameSchema } from './sameNameSchema.ts';

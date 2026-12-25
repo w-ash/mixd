@@ -13,6 +13,7 @@ from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     TrackResolutionMetrics,
 )
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.play_resolver import (
     AppleMusicConnectorPlayResolver,
 )
@@ -101,13 +102,11 @@ class TestResolveConnectorPlays:
 
 class TestLifecycle:
     async def test_aclose_closes_the_client_pool(self):
-        """The orchestrator closes factory-built resolvers after resolution;
-        the resolver's aclose must release its client's httpx2 pool."""
-        client = AsyncMock()
-        resolver = AppleMusicConnectorPlayResolver(
-            client=client, inward_resolver=AsyncMock()
-        )
+        """The orchestrator closes factory-built resolvers after resolution.
+        Else every import leaves a connection pool open."""
+        client = AppleMusicAPIClient()
+        resolver = AppleMusicConnectorPlayResolver(client=client)
 
         await resolver.aclose()
 
-        client.aclose.assert_awaited_once()
+        assert client._client.is_closed

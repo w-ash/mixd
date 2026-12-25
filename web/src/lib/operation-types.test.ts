@@ -75,6 +75,7 @@ describe("operationSpec", () => {
     ["plays", 0, "Already up to date"],
     ["plays", 1, "Imported 1 play"],
     ["likes", 3, "Imported 3 likes"],
+    ["likes_export", 0, "Already up to date"],
     ["likes_export", 2, "Exported 2 likes"],
   ])("titles a sync of %s with %i as %s", (kind, count, title) => {
     expect(operationSpec(`sync:spotify:${kind}`)?.title(count)).toBe(title);

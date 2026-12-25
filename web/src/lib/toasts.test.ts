@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "#/api/client";
 import {
   connectErrorMessage,
+  formatApiError,
   issueCountFromCounts,
   type ToastAction,
   toasts,
@@ -163,6 +164,21 @@ describe("connectErrorMessage", () => {
   it("returns null when there is no error", () => {
     expect(connectErrorMessage(null)).toBeNull();
     expect(connectErrorMessage(undefined)).toBeNull();
+  });
+});
+
+describe("formatApiError", () => {
+  it.each([
+    ["CONNECTOR_NOT_CONNECTED", "Not connected"],
+    ["CONNECTOR_RECONNECT", "Reconnect needed"],
+    ["CONNECTOR_SCOPE_MISSING", "Reconnect needed"],
+  ])("says for %s what to do about the connection", (code, title) => {
+    const said = "Reconnect Last.fm in Settings → Integrations.";
+
+    expect(formatApiError(new ApiError(409, code, said))).toEqual({
+      title,
+      description: said,
+    });
   });
 });
 
