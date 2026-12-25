@@ -17,15 +17,12 @@
 | Apple Music in Now Playing | Not possible | The only way |
 | Where the user listens | Their own app, any device | A browser tab that must stay open |
 | Plays in the ledger | From the services' feeds | mixd has to record its own unless Apple's feed returns them, which the v0.13.0 probe can show |
-| Terms | Spotify's policy on remote control | Spotify: no mixing with "streams or any other content from another service". Apple: full songs, started by the user, with standard controls |
 | Work | One capability per service | A player, its surface, and its failure states |
 
 ## Evidence ledger
 
 | Date | Type | Source | What it shows | Supports | Strength/caveat |
 |---|---|---|---|---|---|
-| 2026-12-25 | [S] | [Apple Developer Program License Agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/), MusicKit | Playback needs full songs, a start by the user and standard controls; album art and text "may not be used separately from music playback or managing playlists" | Steers only (cost), plays (rights to artwork) | Official; `re-verify` |
-| 2026-12-25 | [S] | [Spotify Developer Policy](https://developer.spotify.com/policy), in force 2027-01-07, III.5 | Forbids a product "integrated with streams or any other content from another service" | Steers only | Official; how far it reaches is not explained; `re-verify` |
 | 2026-12-25 | [A] | Apple developer forum, [thread 841024](https://developer.apple.com/forums/thread/841024), [thread 845320](https://developer.apple.com/forums/thread/845320) | Users miss plays from the library and own playlists in the recently-played feed. Whether plays from MusicKit JS appear there: not found | Plays too, only if mixd records them itself | User reports without an answer from Apple |
 
 ## What would change my mind

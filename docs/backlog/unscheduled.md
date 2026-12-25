@@ -69,7 +69,7 @@ The larger question — what "ownership of listening data" means architecturally
     - **Ways to ignore, to choose from**: a device; a date range; both together; one play, track or artist; days of nearly round-the-clock playback, as a suggestion only.
     - **Direction**: an ignored play stays stored and stops counting, and the user can undo it. So it belongs where plays are projected (`domain/matching/play_projection.py`), not in the import: play counts, the library rule (`repositories/track/library.py`), artist and album totals, and workflows then follow.
     - **What is known**: the Spotify history export states the device of each play, stored in `connector_plays.raw_metadata -> 'service_metadata' ->> 'platform'` (for example `OS X 10.9.5 [x86 4]`). Spotify's recent-plays API and Last.fm state none ([findings](play-import-convergence-findings.md)), so a device rule covers imported history only. The string changes with each system update, so one computer has several.
-    - **Undo and storage**: v0.13.3 adds the ledger reason `withdrawn` for a listen that the user takes back; an ignored play can use the same mark.
+    - **Undo and storage**: v0.13.3 adds the ledger reason `withdrawn` for a listen that the user takes back. It empties the row's `resolved_track_id`, because the projection counts every row that has a song. An ignored play can use the same mark, but its undo has to find the song again.
     - **Open questions**: how to show devices so that a user recognizes one; whether a rule also applies to later imports; what happens to a play that Last.fm has too; songs known only from ignored plays leave the library, and the user should see how many before they confirm.
 
 ## Enrichment Sources

@@ -44,7 +44,6 @@ This is a deliberate hybrid of three industry practices: **Architecture Decision
 - [PDR-001: Data ownership model](PDR-001-data-ownership-model.md) — sovereign server + exit rights vs local-first authority
 - [PDR-002: Multi-user scale posture](PDR-002-multi-user-scale-posture.md) — which ring of multi-user machinery activates at which evidence threshold
 - [PDR-004: Is mixd a player?](PDR-004-is-mixd-a-player.md) — whether mixd ever produces sound, or only shows, steers and records what other apps play
-- [PDR-005: What the assistant may read and do on a service](PDR-005-assistant-reach-per-service.md) — the limit to "anything the app can do, the assistant can do", with a date: 7 January 2027
 
 ## Decided dossiers
 
