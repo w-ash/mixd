@@ -1,72 +1,139 @@
-"""Give stored songs the artist ids that their Spotify records lack.
+"""Link the credits of stored songs to artists.
 
-A credit is linked to an artist by the service's artist id, never by a name.
-An older import stored names only, so nothing that is stored can link them.
+A credit is linked by the service's artist id, never by a name. An older import
+stored names only, so those songs are read from Spotify again first.
 """
 
+from collections import defaultdict
+from collections.abc import Sequence
 from itertools import batched
 from typing import Final
 
-from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import (
     resolve_track_payload_connector,
 )
-from src.config import get_logger
+from src.config import create_matching_config, get_logger
+from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.playlist import SPOTIFY_CONNECTOR
+from src.domain.matching.artist_resolution import ArtistCreditSource
+from src.domain.matching.config import MatchingConfig
 from src.domain.matching.content_digest import DigestSide
+from src.domain.repositories.minting import MintSummary
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
 
-# Songs per read and per commit. Several requests, so that one that fails does
-# not look like an outage.
+# Songs per commit. For Spotify that is several requests, so that one that
+# fails does not look like an outage.
 _BATCH_SONGS: Final = 500
 
 
-async def identify_credits(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
-    """Read the songs that only name their artists again, and count those that got ids.
+async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
+    """Store what Spotify says now about the songs whose record has no artist ids.
 
-    Commits each batch. A song that Spotify has no artist id for waits, longer
-    each time. One that got no answer is asked about by the next import.
+    Commits each batch. A song that Spotify does not know waits, longer each
+    time. One that got no answer is asked about by the next import.
     """
-    identifiers = await uow.get_connector_repository().list_unidentified_records(
+    connectors = uow.get_connector_repository()
+    identifiers = await connectors.list_unidentified_records(
         SPOTIFY_CONNECTOR, user_id=user_id
     )
     if not identifiers:
-        return 0
+        return
     source = resolve_track_payload_connector(SPOTIFY_CONNECTOR, uow)
-    resolution = TrackResolutionService()
     recorder = uow.get_resolution_recorder()
-    count = 0
+    # A read can take seconds, and must not hold a connection.
+    await commit_batch(uow)
     for batch in batched(identifiers, _BATCH_SONGS, strict=False):
-        # The read can take seconds, and must not hold a connection.
-        await commit_batch(uow)
         answers = await source.get_track_payloads(batch)
         if answers.unanswered.issuperset(batch):
             logger.warning("Spotify gave no answer about songs without artist ids")
-            break
-        identified = {
-            identifier: payload
-            for identifier, payload in answers.found.items()
-            if any(credit.connector_artist_identifier for credit in payload.artists)
-        }
-        ingested, _failed = await resolution.ingest_isolating(
-            SPOTIFY_CONNECTOR, list(identified.values()), uow, user_id=user_id
+            return
+        _ = await connectors.upsert_connector_tracks(
+            SPOTIFY_CONNECTOR, list(answers.found.values())
         )
-        count += len(ingested)
         _ = await recorder.clear_negatives(
-            list(identified), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
+            list(answers.found), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
         )
+        unknown = set(batch) - answers.found.keys() - answers.unanswered
         _ = await recorder.remember_no_match(
-            [
-                DigestSide(identifier)
-                for identifier in batch
-                if identifier not in identified and identifier not in answers.unanswered
-            ],
+            [DigestSide(identifier) for identifier in sorted(unknown)],
             user_id=user_id,
             connector_name=SPOTIFY_CONNECTOR,
         )
         await commit_batch(uow)
-    logger.info("Songs read again for artist ids", asked=len(identifiers), got=count)
-    return count
+        logger.info(
+            "Songs read again for their artist ids",
+            found=len(answers.found),
+            unknown=len(unknown),
+            unanswered=len(answers.unanswered),
+        )
+
+
+async def link_stored_credits(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
+    """Link every credit whose stored record has the artist's id.
+
+    A stored record serves every user, so another user's import can have
+    brought the id. Commits each page.
+    """
+    connectors = uow.get_connector_repository()
+    config = create_matching_config()
+    after = None
+    while sources := await connectors.list_unlinked_credit_sources(
+        user_id=user_id, after_track_id=after, limit=_BATCH_SONGS
+    ):
+        after = sources[-1][0].id
+        # An import links credits too, so the two take turns.
+        await uow.get_track_repository().acquire_ingest_lock(user_id)
+        _ = await mint_credit_page(uow, sources, user_id=user_id, config=config)
+        await commit_batch(uow)
+
+
+async def mint_credit_page(
+    uow: UnitOfWorkProtocol,
+    sources: Sequence[tuple[Track, ConnectorTrack]],
+    *,
+    user_id: str,
+    config: MatchingConfig,
+) -> MintSummary:
+    """Hand one page's credits to the artist minter, one call per connector.
+
+    The minter reads the connector-artist records a single service stored, so a
+    page spanning services is one call each. ``canonicals`` is keyed by the
+    payload's own identifier: two canonicals live-mapped to the same payload can
+    only fill the first, which is the same arbitration the import path makes.
+
+    Each call reads its tracks again: a track with payloads on two services had
+    its credits linked by the first one's call.
+    """
+    by_connector: defaultdict[str, list[tuple[Track, ConnectorTrack]]] = defaultdict(
+        list
+    )
+    for track, payload in sources:
+        by_connector[payload.connector_name].append((track, payload))
+    minter = uow.get_artist_minter()
+    summaries: list[MintSummary] = []
+    for connector, group in by_connector.items():
+        current = await uow.get_track_repository().find_tracks_by_ids(
+            [track.id for track, _ in group], with_credits=True
+        )
+        credits: list[ArtistCreditSource] = []
+        canonicals: dict[str, Track] = {}
+        for track, payload in group:
+            key = payload.connector_track_identifier
+            fresh = current.get(track.id)
+            if fresh is None or key in canonicals:
+                continue
+            canonicals[key] = fresh
+            credits.append(ArtistCreditSource(key, payload.artists))
+        summaries.append(
+            await minter.mint(
+                connector, credits, canonicals, user_id=user_id, config=config
+            )
+        )
+    return MintSummary(
+        created=sum(s.created for s in summaries),
+        reused=sum(s.reused for s in summaries),
+        linked=sum(s.linked for s in summaries),
+    )

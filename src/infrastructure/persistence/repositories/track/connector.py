@@ -1598,7 +1598,6 @@ class TrackConnectorRepository:
         )
         stmt = (
             select(DBConnectorTrack.connector_track_identifier)
-            .distinct()
             .join(
                 DBTrackMapping,
                 DBTrackMapping.connector_track_id == DBConnectorTrack.id,
@@ -1610,7 +1609,7 @@ class TrackConnectorRepository:
                 DBTrackMapping.user_id == user_id,
                 DBTrackMapping.is_primary.is_(True),
                 live_only(DBTrackMapping),
-                DBConnectorTrack.connector_name == connector,
+                DBTrackMapping.connector_name == connector,
                 ~_payload_has_identified_credit(),
                 ~waits,
             )

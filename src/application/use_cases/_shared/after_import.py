@@ -4,7 +4,10 @@ from src.application.use_cases._shared.album_placement import (
     place_library_tracks,
     place_library_tracks_by_name,
 )
-from src.application.use_cases._shared.artist_credits import identify_credits
+from src.application.use_cases._shared.artist_credits import (
+    link_stored_credits,
+    read_unidentified_records,
+)
 from src.config import get_logger
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -17,8 +20,13 @@ async def complete_after_import(uow: UnitOfWorkProtocol, *, user_id: str) -> Non
     The import has committed its own work. A failure here is logged and does
     not change the import's result: the next import tries again.
     """
-    # The artists come first: their payloads can name an album too.
-    for step in (identify_credits, place_library_tracks, place_library_tracks_by_name):
+    # What Spotify says about a song can name its album too, so that comes first.
+    for step in (
+        read_unidentified_records,
+        link_stored_credits,
+        place_library_tracks,
+        place_library_tracks_by_name,
+    ):
         try:
             _ = await step(uow, user_id=user_id)
         except Exception:

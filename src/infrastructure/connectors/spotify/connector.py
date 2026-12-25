@@ -7,6 +7,7 @@ SpotifyAPIClient, SpotifyOperations, and conversion utilities.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+import re
 from typing import cast, override
 from uuid import UUID
 
@@ -32,6 +33,7 @@ from src.infrastructure.connectors.spotify.client import (
     SpotifyTracksFetch,
 )
 from src.infrastructure.connectors.spotify.conversions import (
+    convert_spotify_playlist_to_connector,
     convert_spotify_track_to_connector,
     spotify_album_payload,
 )
@@ -52,6 +54,8 @@ from src.infrastructure.connectors.spotify.playlist_sync_operations import (
 )
 
 # Track conversion registry removed - conversions handled directly in modules
+
+_TRACK_ID = re.compile(r"[0-9A-Za-z]{22}")
 
 # Get contextual logger with service binding
 logger = get_logger(__name__).bind(service="spotify")
@@ -161,8 +165,13 @@ class SpotifyConnector(BaseAPIConnector):
     async def get_track_payloads(
         self, identifiers: Sequence[str]
     ) -> BatchAnswers[str, ConnectorTrack]:
-        """Read tracks, 50 ids a request, under the ids they were asked for by."""
-        fetch = await self.get_tracks_by_ids(list(identifiers))
+        """Read tracks, 50 ids a request, under the ids they were asked for by.
+
+        One malformed id fails its whole request, so Spotify is not asked.
+        """
+        fetch = await self.get_tracks_by_ids([
+            identifier for identifier in identifiers if _TRACK_ID.fullmatch(identifier)
+        ])
         return BatchAnswers(
             found={
                 identifier: evolve(
@@ -300,8 +309,6 @@ class SpotifyConnector(BaseAPIConnector):
         not a full tracks list. Callers that need tracks must follow up
         with ``get_playlist`` or ``get_playlist_with_all_tracks`` per ID.
         """
-        from .conversions import convert_spotify_playlist_to_connector
-
         spotify_playlists = await self._operations.fetch_all_user_playlists()
         return [convert_spotify_playlist_to_connector(p) for p in spotify_playlists]
 

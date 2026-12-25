@@ -3,12 +3,11 @@
 An import mints artists from the ids its payload carries, so a track minted
 before v0.12.1 — or backfilled into ``track_artists`` by migration 061, which
 writes every credit with ``artist_id = NULL`` — has credits no canonical
-artist owns. The minter only runs when an import re-encounters the track, and
-a library nobody re-imports is never re-encountered: its ``connector_artists``
-rows and the service ids on its ``connector_track_artists`` rows sit unused
-and ``/artists`` stays empty.
+artist owns. The last step of an import links those whose stored record has the
+artist's id (``_shared/artist_credits.py``). A library nobody imports into
+needs a run of its own.
 
-This operation is that catch-up pass. It reads the stored payloads back —
+This operation is that run, with a limit, a dry run and a report. It reads the stored payloads back —
 never the network, and never MusicBrainz — and hands each page's credits to
 the same ``uow.get_artist_minter()`` walk the import path uses, so every
 identity decision is made in exactly one place. Artist *identity* against
@@ -28,6 +27,7 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.use_cases._shared.artist_credits import mint_credit_page
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.config import create_matching_config, get_logger
 from src.config.constants import BusinessLimits
@@ -39,8 +39,6 @@ from src.domain.entities.progress import (
     create_progress_event,
     tracked_operation,
 )
-from src.domain.matching.artist_resolution import ArtistCreditSource
-from src.domain.matching.config import MatchingConfig
 from src.domain.repositories.minting import MintSummary
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -141,8 +139,10 @@ class MintArtistsUseCase:
                     if command.dry_run:
                         tally.available += _identified_credits(sources)
                     else:
-                        await self._mint_page(
-                            sources, uow, tally, command=command, config=config
+                        tally.add(
+                            await mint_credit_page(
+                                uow, sources, user_id=command.user_id, config=config
+                            )
                         )
                         await commit_batch(uow)
 
@@ -172,50 +172,6 @@ class MintArtistsUseCase:
             return self.page_size
         return max(0, min(self.page_size, command.limit - tally.tracks))
 
-    async def _mint_page(
-        self,
-        sources: Sequence[tuple[Track, ConnectorTrack]],
-        uow: UnitOfWorkProtocol,
-        tally: _Tally,
-        *,
-        command: MintArtistsCommand,
-        config: MatchingConfig,
-    ) -> None:
-        """Hand one page's credits to the minter, one call per connector.
-
-        The minter reads the connector-artist records a single service stored,
-        so a page spanning services is one call each. ``canonicals`` is keyed by
-        the payload's own identifier: two canonicals live-mapped to the same
-        payload can only fill the first, which is the same arbitration the
-        import path makes.
-
-        Each call reads its tracks again: a track with payloads on two
-        services had its credits linked by the first one's call.
-        """
-        minter = uow.get_artist_minter()
-        track_repo = uow.get_track_repository()
-        for connector, group in _by_connector(sources).items():
-            current = await track_repo.find_tracks_by_ids(
-                [track.id for track, _ in group], with_credits=True
-            )
-            credits: list[ArtistCreditSource] = []
-            canonicals: dict[str, Track] = {}
-            for track, payload in group:
-                key = payload.connector_track_identifier
-                fresh = current.get(track.id)
-                if fresh is None or key in canonicals:
-                    continue
-                canonicals[key] = fresh
-                credits.append(ArtistCreditSource(key, payload.artists))
-            summary = await minter.mint(
-                connector,
-                credits,
-                canonicals,
-                user_id=command.user_id,
-                config=config,
-            )
-            tally.add(summary)
-
     def _build_result(self, tally: _Tally, *, dry_run: bool) -> MintArtistsResult:
         """Render the run's counters as a reportable result."""
         operation_name = "Artist Minting (dry run)" if dry_run else "Artist Minting"
@@ -241,16 +197,6 @@ class MintArtistsUseCase:
                 significance=4,
             )
         return MintArtistsResult(result=result)
-
-
-def _by_connector(
-    sources: Sequence[tuple[Track, ConnectorTrack]],
-) -> dict[str, list[tuple[Track, ConnectorTrack]]]:
-    """A page's pairs grouped by the service whose records they name."""
-    grouped: dict[str, list[tuple[Track, ConnectorTrack]]] = {}
-    for pair in sources:
-        grouped.setdefault(pair[1].connector_name, []).append(pair)
-    return grouped
 
 
 def _identified_credits(sources: Sequence[tuple[Track, ConnectorTrack]]) -> int:
