@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { authClient } from "#/api/auth";
 import {
-  answerAuth,
   answerSession,
   neverAnswers,
   signedIn,
@@ -21,6 +20,10 @@ import {
 import { AuthGuard } from "./AuthGuard";
 
 vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
+
+// jsdom can't load a page. That the page load comes is tested in the browser.
+const loadPage = vi.hoisted(() => vi.fn());
+vi.mock("#/lib/page-load", () => ({ loadPage }));
 
 function SignInPage() {
   return <div>Sign-in page{useLocation().search}</div>;
@@ -117,9 +120,8 @@ describe("AuthGuard", () => {
     );
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
 
-    answerAuth("/get-session", signedOut);
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByText(/^Sign-in page/)).toBeInTheDocument();
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
   });
 
   it("keeps the page when mixd's API has a problem", async () => {

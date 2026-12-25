@@ -31,6 +31,9 @@ export async function answerSession(resolver: HttpResponseResolver) {
   );
   answerAuth("/get-session", signedOut);
   await authClient.signOut();
+  // The client reads again 10 ms after a sign-out. That read must not come later
+  // and cancel the one below.
+  await delay(20);
   await read()?.refetch();
   answerAuth("/get-session", resolver);
   if (resolver === neverAnswers) {
@@ -65,21 +68,27 @@ export function setUpApple(onAsk: (body: Record<string, unknown>) => void) {
 
 export const signedOut: HttpResponseResolver = () => HttpResponse.json(null);
 
-export const signedIn: HttpResponseResolver = () =>
-  HttpResponse.json({
-    user: {
-      id: "user-123",
-      name: "Ada Lovelace",
-      email: "ada@example.com",
-      image: null,
-      emailVerified: true,
-      createdAt: "2025-01-01T00:00:00Z",
-      updatedAt: "2025-01-01T00:00:00Z",
-    },
-    session: {
-      id: "session-1",
-      userId: "user-123",
-      token: "jwt-token",
-      expiresAt: "2099-01-01T00:00:00Z",
-    },
-  });
+/** A session of Ada, or of the user that `user` makes of her. */
+export const sessionOf =
+  (user: Record<string, unknown> = {}): HttpResponseResolver =>
+  () =>
+    HttpResponse.json({
+      user: {
+        id: "user-123",
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+        image: null,
+        emailVerified: true,
+        createdAt: "2025-01-01T00:00:00Z",
+        updatedAt: "2025-01-01T00:00:00Z",
+        ...user,
+      },
+      session: {
+        id: "session-1",
+        userId: user.id ?? "user-123",
+        token: "jwt-token",
+        expiresAt: "2099-01-01T00:00:00Z",
+      },
+    });
+
+export const signedIn = sessionOf();

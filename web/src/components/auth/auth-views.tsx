@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { authService } from "#/api/auth";
+import { loadPage } from "#/lib/page-load";
 import { authPath, signedInUrl } from "#/lib/return-path";
 
 import { AppleSignIn } from "./AppleSignIn";
@@ -59,7 +60,7 @@ function ViewLink({ view, children }: { view: string; children: ReactNode }) {
 function leave(redirectTo: string | null) {
   // The sign-in page can see the session first, and has then left already.
   if (window.location.pathname.startsWith("/auth/")) {
-    window.location.assign(signedInUrl(redirectTo));
+    loadPage(signedInUrl(redirectTo));
   }
 }
 

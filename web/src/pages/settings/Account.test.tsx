@@ -1,5 +1,4 @@
 import { HttpResponse } from "msw";
-import { Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toasts } from "#/lib/toasts";
@@ -7,9 +6,9 @@ import {
   answerAuth,
   answerSession,
   neverAnswers,
+  sessionOf,
   setUpApple,
   signedIn,
-  signedOut,
 } from "#/test/auth-service";
 import {
   renderWithProviders,
@@ -22,14 +21,14 @@ import { Account } from "./Account";
 
 vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
 
+// jsdom can't load a page. That the page load comes is tested in the browser.
+const loadPage = vi.hoisted(() => vi.fn());
+vi.mock("#/lib/page-load", () => ({ loadPage }));
+
 function renderAccount(url = "/settings/account") {
-  return renderWithProviders(
-    <Routes>
-      <Route path="/settings/account" element={<Account />} />
-      <Route path="/auth/sign-in" element={<p>Sign-in page</p>} />
-    </Routes>,
-    { routerProps: { initialEntries: [url] } },
-  );
+  return renderWithProviders(<Account />, {
+    routerProps: { initialEntries: [url] },
+  });
 }
 
 async function openDeleteDialog(typed: string) {
@@ -41,7 +40,10 @@ async function openDeleteDialog(typed: string) {
 }
 
 describe("Account", () => {
-  beforeEach(() => answerSession(signedIn));
+  beforeEach(async () => {
+    loadPage.mockReset();
+    await answerSession(signedIn);
+  });
 
   it("renders skeleton while loading", async () => {
     await answerSession(neverAnswers);
@@ -61,31 +63,24 @@ describe("Account", () => {
   });
 
   it("renders avatar image when provided", async () => {
-    await answerSession(async (info) => {
-      const answer = await (signedIn(info) as HttpResponse<string>).json();
-      return HttpResponse.json({
-        ...answer,
-        user: { ...answer.user, image: "https://example.com/avatar.jpg" },
-      });
-    });
+    await answerSession(sessionOf({ image: "https://example.com/avatar.jpg" }));
     renderAccount();
 
     const img = screen.getByRole("img", { name: "Ada Lovelace" });
     expect(img).toHaveAttribute("src", "https://example.com/avatar.jpg");
   });
 
-  it("signs out and lands on the sign-in page", async () => {
+  it("signs out and loads the sign-in page", async () => {
     let calls = 0;
     answerAuth("/sign-out", () => {
       calls += 1;
-      answerAuth("/get-session", signedOut);
       return HttpResponse.json({ success: true });
     });
     renderAccount();
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
     expect(calls).toBe(1);
   });
 
@@ -102,7 +97,7 @@ describe("Account", () => {
           "The sign-in service had a problem. Try again in a moment.",
       }),
     );
-    expect(screen.queryByText("Sign-in page")).not.toBeInTheDocument();
+    expect(loadPage).not.toHaveBeenCalled();
     toast.mockRestore();
   });
 
@@ -118,18 +113,17 @@ describe("Account", () => {
     expect(confirm).toBeEnabled();
   });
 
-  it("deletes the account and lands on the sign-in page", async () => {
+  it("deletes the account and loads the sign-in page", async () => {
     let calls = 0;
     answerAuth("/delete-user", () => {
       calls += 1;
-      answerAuth("/get-session", signedOut);
       return HttpResponse.json({ success: true });
     });
     renderAccount();
 
     await userEvent.click(await openDeleteDialog("DELETE"));
 
-    expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
     expect(calls).toBe(1);
   });
 

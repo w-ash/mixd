@@ -1,5 +1,7 @@
 import { expect, type Page, type Request, test } from "@playwright/test";
 
+import { PLAYLISTS } from "./fixtures/playlists";
+
 /**
  * Every way through the sign-in pages, up to the page the user asked for.
  *
@@ -10,10 +12,10 @@ import { expect, type Page, type Request, test } from "@playwright/test";
  * non-asset requests and return controlled responses.
  */
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ context }) => {
   // Intercept all non-asset requests: they would hang without a backend.
   // Static assets (JS, CSS, fonts) are served by Vite and must pass through.
-  await page.route("**/*", async (route) => {
+  await context.route("**/*", async (route) => {
     const url = route.request().url();
 
     // Pages and static assets come from Vite: pass through
@@ -45,6 +47,7 @@ const USER = {
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
+const NEXT_USER = { ...USER, id: "u2", email: "next@example.com", name: "Next" };
 const PASSWORD = "a-password-1";
 
 type SessionRead = "session" | "empty" | "error";
@@ -70,17 +73,18 @@ async function authService(
   }: ServiceOptions = {},
 ) {
   let signedInHere = false;
+  let user = signedIn ? USER : null;
   /** What the app posted, by path. */
   const posted: Record<string, Record<string, unknown>> = {};
-  const session = {
-    user: USER,
+  const sessionOf = (user: typeof USER) => ({
+    user,
     session: {
-      id: "s1",
-      token: "token",
-      userId: USER.id,
+      id: `session-${user.id}`,
+      token: `token-${user.id}`,
+      userId: user.id,
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     },
-  };
+  });
 
   async function answer(request: Request): Promise<[number, unknown]> {
     const path = new URL(request.url()).pathname.replace("/auth", "");
@@ -89,19 +93,19 @@ async function authService(
     }
     switch (path) {
       case "/get-session": {
-        if (!signedIn || !keepsSession) return [200, null];
+        if (!user || !keepsSession) return [200, null];
         const hasLanded = page.url().includes("signedIn=1");
         const gives = signedInHere && !hasLanded ? readInMemory : "session";
         if (gives === "error") return [500, null];
-        return [200, gives === "session" ? session : null];
+        return [200, gives === "session" ? sessionOf(user) : null];
       }
       case "/sign-in/email":
         if (posted[path].password !== PASSWORD) {
           return [401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid" }];
         }
-        signedIn = true;
+        user = posted[path].email === NEXT_USER.email ? NEXT_USER : USER;
         signedInHere = true;
-        return [200, { redirect: false, token: "token", user: USER }];
+        return [200, { redirect: false, token: "token", user }];
       case "/sign-in/social":
         if (!apple) return [404, { code: "PROVIDER_NOT_FOUND" }];
         return [
@@ -112,10 +116,11 @@ async function authService(
           },
         ];
       case "/sign-up/email":
-        signedIn = true;
-        return [200, { token: "token", user: USER }];
+        user = USER;
+        return [200, { token: "token", user }];
       case "/sign-out":
-        signedIn = false;
+      case "/delete-user":
+        user = null;
         return [200, { success: true }];
       case "/request-password-reset":
       case "/reset-password":
@@ -125,7 +130,7 @@ async function authService(
     }
   }
 
-  await page.route("http://localhost:9999/auth/**", async (route) => {
+  await page.context().route("http://localhost:9999/auth/**", async (route) => {
     const [status, body] =
       route.request().method() === "OPTIONS"
         ? [200, null]
@@ -144,8 +149,8 @@ async function authService(
   return posted;
 }
 
-async function signIn(page: Page, password = PASSWORD) {
-  await page.getByLabel("Email").fill(USER.email);
+async function signIn(page: Page, password = PASSWORD, { email } = USER) {
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
@@ -313,4 +318,103 @@ test("signing out ends the session", async ({ page }) => {
 
   await page.goto("/library");
   await expect(page).toHaveURL(/\/auth\/sign-in/, { timeout: 15000 });
+});
+
+test.describe("The next user of the same browser", () => {
+  /** Gives each user one playlist, and tells whose token asked for something. */
+  async function userApi(page: Page) {
+    const askedBy: string[] = [];
+    await page.context().route("**/api/v1/**", async (route) => {
+      const token = route.request().headers().authorization ?? "nobody";
+      askedBy.push(token);
+      const path = new URL(route.request().url()).pathname;
+      const name = token.endsWith(USER.id) ? "Mine" : "Of the next user";
+      await route.fulfill(
+        path === "/api/v1/playlists"
+          ? {
+              json: {
+                data: [{ ...PLAYLISTS[0], name }],
+                total: 1,
+                limit: 50,
+                offset: 0,
+              },
+            }
+          : { status: 404, json: { error: { code: "NOT_FOUND" } } },
+      );
+    });
+    return askedBy;
+  }
+
+  /** Marks what is in the page's memory. Only a page load clears it. */
+  const markMemory = (page: Page) =>
+    page.evaluate(() => Object.assign(window, { ofTheLastUser: true }));
+  const memoryIsClear = (page: Page) =>
+    expect
+      .poll(() => page.evaluate(() => "ofTheLastUser" in window))
+      .toBe(false);
+
+  for (const [how, leave] of [
+    [
+      "signed out",
+      (page: Page) => page.getByRole("button", { name: "Sign out" }).click(),
+    ],
+    [
+      "deleted the account",
+      async (page: Page) => {
+        await page.getByRole("button", { name: "Delete account" }).click();
+        await page.getByPlaceholder("DELETE").fill("DELETE");
+        await page
+          .getByRole("button", { name: "Delete account permanently" })
+          .click();
+      },
+    ],
+  ] as const) {
+    test(`gets nothing of the last one, who ${how}`, async ({ page }) => {
+      const askedBy = await userApi(page);
+      await authService(page, { signedIn: true });
+      await page.goto("/playlists");
+      await expect(page.getByText("Mine")).toBeVisible({ timeout: 15000 });
+      // By the menu: a page load would clear the memory itself.
+      await page.getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("link", { name: "Account" }).click();
+      await markMemory(page);
+      await leave(page);
+      await expect(page).toHaveURL(/\/auth\/sign-in$/, { timeout: 15000 });
+      await memoryIsClear(page);
+
+      askedBy.length = 0;
+      await signIn(page, PASSWORD, NEXT_USER);
+      await page.getByRole("link", { name: "Playlists" }).click();
+      await expect(page.getByText("Of the next user")).toBeVisible();
+      await expect(page.getByText("Mine")).toHaveCount(0);
+      expect(askedBy).not.toContain(`Bearer token-${USER.id}`);
+    });
+  }
+
+  test("gets nothing in a second tab of the last one", async ({
+    page,
+    context,
+  }) => {
+    const askedBy = await userApi(page);
+    await authService(page, { signedIn: true });
+    const other = await context.newPage();
+    await other.goto("/playlists");
+    await expect(other.getByText("Mine")).toBeVisible({ timeout: 15000 });
+    await markMemory(other);
+
+    await page.goto("/settings/account");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(other).toHaveURL(/\/auth\/sign-in$/, { timeout: 15000 });
+    await memoryIsClear(other);
+
+    askedBy.length = 0;
+    await signIn(page, PASSWORD, NEXT_USER);
+    await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible({
+      timeout: 15000,
+    });
+    await other.goto("/playlists");
+    await expect(other.getByText("Of the next user")).toBeVisible();
+    await expect(other.getByText("Mine")).toHaveCount(0);
+    expect(askedBy).not.toContain(`Bearer token-${USER.id}`);
+  });
 });

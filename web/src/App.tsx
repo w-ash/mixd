@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { authEnabled } from "./api/auth";
 import { AuthGuard } from "./components/auth/AuthGuard";
+import { SessionBoundary } from "./components/auth/SessionBoundary";
 import { PageLayout } from "./components/layout/PageLayout";
 import { Skeleton } from "./components/ui/skeleton";
 import { Toaster } from "./components/ui/sonner";
@@ -122,92 +123,106 @@ function AppProviders({ children }: { children: React.ReactNode }) {
 export function App() {
   return (
     <LucideProvider size={16} strokeWidth={2}>
-      <TooltipProvider>
-        <WorkflowExecutionProvider>
-          <BrowserRouter>
-            <AppProviders>
-              <Routes>
-                {authEnabled && (
-                  <>
-                    <Route
-                      path="login"
-                      element={<Navigate to="/auth/sign-in" replace />}
-                    />
-                    <Route path="auth/:pathname" element={page(Login)} />
-                  </>
-                )}
-                {/* OAuth consent (v0.9.5): auth-guarded but chrome-free —
-                      a focused decision card, not an app page. */}
-                <Route
-                  path="oauth/consent"
-                  element={
-                    authEnabled ? (
-                      <AuthGuard>{page(OAuthConsentPage)}</AuthGuard>
-                    ) : (
-                      page(OAuthConsentPage)
-                    )
-                  }
-                />
-                <Route
-                  element={
-                    authEnabled ? (
-                      <AuthGuard>
-                        <PageLayout />
-                      </AuthGuard>
-                    ) : (
-                      <PageLayout />
-                    )
-                  }
-                >
-                  <Route index element={page(Dashboard)} />
-                  <Route
-                    path="imports"
-                    element={<Navigate to="/settings/sync" replace />}
-                  />
-                  <Route path="playlists" element={page(Playlists)} />
-                  <Route path="playlists/:id" element={page(PlaylistDetail)} />
-                  <Route path="workflows" element={page(Workflows)} />
-                  <Route path="workflows/new" element={page(WorkflowEditor)} />
-                  <Route
-                    path="workflows/:id/edit"
-                    element={page(WorkflowEditor)}
-                  />
-                  <Route path="workflows/:id" element={page(WorkflowDetail)} />
-                  <Route
-                    path="workflows/:id/runs/:runId"
-                    element={page(WorkflowRunDetail)}
-                  />
-                  <Route path="library" element={page(Library)} />
-                  <Route path="library/plays" element={page(Plays)} />
-                  <Route path="library/:id" element={page(TrackDetail)} />
-                  <Route path="artists" element={page(Artists)} />
-                  <Route path="artists/:id" element={page(ArtistDetail)} />
-                  <Route path="albums" element={page(Albums)} />
-                  <Route path="albums/:id" element={page(AlbumDetail)} />
-                  <Route
-                    path="settings"
-                    element={<Navigate to="integrations" replace />}
-                  />
-                  <Route
-                    path="settings/integrations"
-                    element={page(Integrations)}
-                  />
-                  <Route path="settings/sync" element={page(Sync)} />
-                  <Route path="settings/tags" element={page(Tags)} />
-                  <Route path="settings/activity" element={page(Activity)} />
-                  <Route path="settings/assistant" element={page(Assistant)} />
+      <SessionBoundary>
+        <TooltipProvider>
+          <WorkflowExecutionProvider>
+            <BrowserRouter>
+              <AppProviders>
+                <Routes>
                   {authEnabled && (
-                    <Route path="settings/account" element={page(Account)} />
+                    <>
+                      <Route
+                        path="login"
+                        element={<Navigate to="/auth/sign-in" replace />}
+                      />
+                      <Route path="auth/:pathname" element={page(Login)} />
+                    </>
                   )}
-                  <Route path="chat" element={page(ChatPage)} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Route>
-              </Routes>
-            </AppProviders>
-            <Toaster />
-          </BrowserRouter>
-        </WorkflowExecutionProvider>
-      </TooltipProvider>
+                  {/* OAuth consent (v0.9.5): auth-guarded but chrome-free —
+                      a focused decision card, not an app page. */}
+                  <Route
+                    path="oauth/consent"
+                    element={
+                      authEnabled ? (
+                        <AuthGuard>{page(OAuthConsentPage)}</AuthGuard>
+                      ) : (
+                        page(OAuthConsentPage)
+                      )
+                    }
+                  />
+                  <Route
+                    element={
+                      authEnabled ? (
+                        <AuthGuard>
+                          <PageLayout />
+                        </AuthGuard>
+                      ) : (
+                        <PageLayout />
+                      )
+                    }
+                  >
+                    <Route index element={page(Dashboard)} />
+                    <Route
+                      path="imports"
+                      element={<Navigate to="/settings/sync" replace />}
+                    />
+                    <Route path="playlists" element={page(Playlists)} />
+                    <Route
+                      path="playlists/:id"
+                      element={page(PlaylistDetail)}
+                    />
+                    <Route path="workflows" element={page(Workflows)} />
+                    <Route
+                      path="workflows/new"
+                      element={page(WorkflowEditor)}
+                    />
+                    <Route
+                      path="workflows/:id/edit"
+                      element={page(WorkflowEditor)}
+                    />
+                    <Route
+                      path="workflows/:id"
+                      element={page(WorkflowDetail)}
+                    />
+                    <Route
+                      path="workflows/:id/runs/:runId"
+                      element={page(WorkflowRunDetail)}
+                    />
+                    <Route path="library" element={page(Library)} />
+                    <Route path="library/plays" element={page(Plays)} />
+                    <Route path="library/:id" element={page(TrackDetail)} />
+                    <Route path="artists" element={page(Artists)} />
+                    <Route path="artists/:id" element={page(ArtistDetail)} />
+                    <Route path="albums" element={page(Albums)} />
+                    <Route path="albums/:id" element={page(AlbumDetail)} />
+                    <Route
+                      path="settings"
+                      element={<Navigate to="integrations" replace />}
+                    />
+                    <Route
+                      path="settings/integrations"
+                      element={page(Integrations)}
+                    />
+                    <Route path="settings/sync" element={page(Sync)} />
+                    <Route path="settings/tags" element={page(Tags)} />
+                    <Route path="settings/activity" element={page(Activity)} />
+                    <Route
+                      path="settings/assistant"
+                      element={page(Assistant)}
+                    />
+                    {authEnabled && (
+                      <Route path="settings/account" element={page(Account)} />
+                    )}
+                    <Route path="chat" element={page(ChatPage)} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Route>
+                </Routes>
+              </AppProviders>
+              <Toaster />
+            </BrowserRouter>
+          </WorkflowExecutionProvider>
+        </TooltipProvider>
+      </SessionBoundary>
     </LucideProvider>
   );
 }

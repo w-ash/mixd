@@ -3,13 +3,16 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 
 import { ApiError } from "#/api/client";
-import { useGetSettingsApiV1SettingsGet } from "#/api/generated/settings/settings";
+import {
+  getGetSettingsApiV1SettingsGetQueryKey,
+  useGetSettingsApiV1SettingsGet,
+} from "#/api/generated/settings/settings";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { useSignOut } from "#/hooks/useSignOut";
 import { authErrorMessage } from "#/lib/auth-errors";
 import { authPath } from "#/lib/return-path";
+import { signOut } from "#/lib/sign-out";
 
 function GuardNotice({
   title,
@@ -34,21 +37,23 @@ function GuardNotice({
 
 /** Tells a user whom mixd's API refuses, because their address is not on its list. */
 function AllowedOnly({
-  email,
+  user,
   children,
 }: {
-  email: string;
+  user: { id: string; email: string };
   children: ReactNode;
 }) {
-  const signOut = useSignOut();
   const { error } = useGetSettingsApiV1SettingsGet({
-    query: { staleTime: Number.POSITIVE_INFINITY },
+    query: {
+      queryKey: [...getGetSettingsApiV1SettingsGetQueryKey(), user.id],
+      staleTime: Number.POSITIVE_INFINITY,
+    },
   });
   // Only the allowlist answers this read with a 403.
   if (!(error instanceof ApiError && error.status === 403)) return children;
 
   return (
-    <GuardNotice title={`mixd isn't open to ${email}`}>
+    <GuardNotice title={`mixd isn't open to ${user.email}`}>
       <p>
         If you have a mixd account, this isn't it. Sign out, sign in with that
         account's address and password, then choose Link Apple under Settings →
@@ -68,8 +73,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const { data, isPending, error } = useAuthSession();
   const { pathname, search } = useLocation();
 
-  if (data)
-    return <AllowedOnly email={data.user.email}>{children}</AllowedOnly>;
+  if (data) return <AllowedOnly user={data.user}>{children}</AllowedOnly>;
 
   if (isPending) {
     return (

@@ -11,11 +11,11 @@ import { appleErrorMessage } from "#/lib/auth-errors";
 import { AppleButton } from "./AppleButton";
 
 /** Lets a signed-in user open this same account with Apple from now on. */
-export function AppleLink() {
+export function AppleLink({ userId }: { userId: string }) {
   const [searchParams] = useSearchParams();
   const isAvailable = useAppleAvailable();
   const { data: isLinked } = useQuery({
-    queryKey: ["auth", "accounts"],
+    queryKey: ["auth", "accounts", userId],
     queryFn: async () => {
       const { data } = await authService().listAccounts();
       return Boolean(data?.some(({ providerId }) => providerId === "apple"));

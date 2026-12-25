@@ -1,6 +1,5 @@
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { authService } from "#/api/auth";
 import { AppleLink } from "#/components/auth/AppleLink";
 import { PageHeader } from "#/components/layout/PageHeader";
@@ -9,7 +8,8 @@ import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { useSignOut } from "#/hooks/useSignOut";
+import { loadPage } from "#/lib/page-load";
+import { signOut } from "#/lib/sign-out";
 import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
@@ -60,8 +60,6 @@ function UserAvatar({ name, image }: { name: string; image?: string | null }) {
 }
 
 export function Account() {
-  const navigate = useNavigate();
-  const signOut = useSignOut();
   const { data: session, isPending } = useAuthSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -74,12 +72,9 @@ export function Account() {
     setIsDeleting(true);
     try {
       await authService().deleteUser();
-      toasts.success("Account deleted");
-      setDeleteOpen(false);
-      navigate("/auth/sign-in", { replace: true });
+      loadPage("/auth/sign-in");
     } catch (error) {
       toasts.error("Failed to delete account", error);
-    } finally {
       setIsDeleting(false);
     }
   };
@@ -125,7 +120,7 @@ export function Account() {
             </div>
           </div>
 
-          <AppleLink />
+          <AppleLink userId={user.id} />
 
           {/* Danger Zone */}
           <div className="space-y-3">
