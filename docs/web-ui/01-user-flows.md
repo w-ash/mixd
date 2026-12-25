@@ -201,7 +201,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ### 1.5 Signing In with Apple (v0.13.0)
 
-> 🔜 Planned. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-sign-in-and-shared-seams). Signing in with an address and a password works today and stays.
+> Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-sign-in-and-shared-seams). The buttons appear once `APPLE_SIGN_IN` is set, after the auth service is set up for Apple. Signing in with an address and a password stays.
 
 **Trigger**: User opens mixd signed out, or opens Settings → Account to link their Apple ID.
 
@@ -215,8 +215,10 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 **Edge cases**:
 - The user cancels at Apple: back on the sign-in page, without an error.
-- "Hide My Email", or another address than the account's: a message says to sign in with the password first and to link Apple there.
-- The address isn't on the allowlist: a clear refusal, not an empty library.
+- The address has an account that Apple isn't linked to: a message says to sign in with the password first and to link Apple there.
+- "Hide My Email", or another address than the account's, while linking: nothing is linked, and a message says how to share the right address.
+- The address isn't on the allowlist, as a hidden one never is: a refusal that names the address and says what to do, not an empty library.
+- The browser drops the session after a sign-in: the sign-in page says so, and that Safari needs version 26.2.
 
 ---
 

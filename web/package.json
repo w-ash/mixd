@@ -53,7 +53,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@jalez/react-flow-smart-edge": "^4.0.0",
-    "@neondatabase/auth": "0.7.0-beta",
+    "@neon/auth": "^0.9.0",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
     "@xyflow/react": "^13.1.0",

@@ -19,6 +19,10 @@ so like ``deep`` it is for on-demand callers, never a probe on a timer. This
 endpoint is auth-exempt (``_EXEMPT_API_PATHS``), which is precisely what lets
 CI call it: the response is a boolean and two counts, no user data.
 
+``apple_sign_in`` tells the sign-in page whether to offer Apple. It is here
+because that page has no token yet, and the auth service has no list of its
+providers.
+
 **Do not point Fly's check at the deep form.** Beyond the cost, a DB-dependent
 *liveness* probe is actively harmful: Postgres is external, so during a Neon
 outage every machine fails its check at once and Fly restarts them in a loop
@@ -147,6 +151,7 @@ async def health_check(deep: bool = False, busy: bool = False) -> JSONResponse:
         "status": "ok",
         "version": __version__,
         "server_anthropic_key_configured": server_anthropic_key_configured,
+        "apple_sign_in": settings.server.apple_sign_in,
     }
 
     if busy:

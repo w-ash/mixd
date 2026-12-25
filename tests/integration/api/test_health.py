@@ -47,6 +47,20 @@ class TestHealthEndpoint:
         assert "chat_available" not in body
         assert body["server_anthropic_key_configured"] is configured
 
+    @pytest.mark.parametrize("is_on", [True, False])
+    async def test_health_tells_if_apple_sign_in_is_on(
+        self,
+        client: httpx2.AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+        is_on: bool,
+    ) -> None:
+        """The sign-in page reads this before anyone has a token."""
+        monkeypatch.setattr(settings.server, "apple_sign_in", is_on)
+
+        response = await client.get("/api/v1/health")
+
+        assert response.json()["apple_sign_in"] is is_on
+
     async def test_health_content_type_is_json(
         self, client: httpx2.AsyncClient
     ) -> None:

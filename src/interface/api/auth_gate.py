@@ -40,15 +40,14 @@ _JWKS_CACHE_TTL = 3600  # 1 hour
 
 
 def parse_allowed_emails(csv: str) -> frozenset[str] | None:
-    """Parse a comma-separated email allowlist into a frozenset.
+    """Parse a comma-separated email allowlist into lower-case addresses.
 
     Returns ``None`` when *csv* is empty, meaning "no restriction".
-    Used by both NeonAuthMiddleware (per-request gate) and the Neon Auth
-    webhook handler (signup validation).
+    Used by both NeonAuthMiddleware and the remote MCP server's token check.
     """
     if not csv:
         return None
-    return frozenset(e.strip() for e in csv.split(",") if e.strip())
+    return frozenset(e.strip().lower() for e in csv.split(",") if e.strip())
 
 
 async def get_jwk_set(jwks_url: str) -> jwt.PyJWKSet:
@@ -223,7 +222,7 @@ class NeonAuthMiddleware:
                     email = claims.get("email", "")
                     if not email:
                         logger.warning("jwt_missing_email_claim", sub=claims.get("sub"))
-                    if email not in self.allowed_emails:
+                    if email.lower() not in self.allowed_emails:
                         await _send_403(send)
                         return
                 scope["auth_user"] = claims

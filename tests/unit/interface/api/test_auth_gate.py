@@ -13,9 +13,10 @@ from unittest.mock import AsyncMock, patch
 
 import httpx2
 import jwt
+import pytest
 
 import src.interface.api.auth_gate as auth_gate_mod
-from src.interface.api.auth_gate import NeonAuthMiddleware
+from src.interface.api.auth_gate import NeonAuthMiddleware, parse_allowed_emails
 from tests.fixtures.auth_keys import TEST_JWK_SET, sign_test_jwt
 
 # ---------------------------------------------------------------------------
@@ -295,11 +296,22 @@ class TestBearerTokenAuth:
         assert inner.called is False
         assert send.status == 401
 
+    @pytest.mark.parametrize(
+        ("listed", "signed_in"),
+        [
+            ("me@mixd.app", "me@mixd.app"),
+            # The auth service keeps addresses in lower case; people don't.
+            ("other@mixd.app, Me@Mixd.app", "me@mixd.app"),
+            ("me@mixd.app", "Me@mixd.app"),
+        ],
+    )
     @patch.object(auth_gate_mod, "get_jwk_set", new_callable=AsyncMock)
-    async def test_email_in_allowlist_passes(self, mock_jwks: AsyncMock):
+    async def test_email_in_allowlist_passes(
+        self, mock_jwks: AsyncMock, listed: str, signed_in: str
+    ):
         mock_jwks.return_value = TEST_JWK_SET
-        token = sign_test_jwt(email="me@mixd.app")
-        mw, inner = _make_middleware(allowed_emails=frozenset({"me@mixd.app"}))
+        token = sign_test_jwt(email=signed_in)
+        mw, inner = _make_middleware(allowed_emails=parse_allowed_emails(listed))
         scope = _make_scope(headers=[_bearer_header(token)])
         send = _ResponseCapture()
 

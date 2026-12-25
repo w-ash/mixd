@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { authEnabled } from "./api/auth";
 import { AuthGuard } from "./components/auth/AuthGuard";
-import { AuthProvider } from "./components/auth/AuthProvider";
+import { SessionBoundary } from "./components/auth/SessionBoundary";
 import { PageLayout } from "./components/layout/PageLayout";
 import { Skeleton } from "./components/ui/skeleton";
 import { Toaster } from "./components/ui/sonner";
@@ -123,10 +123,10 @@ function AppProviders({ children }: { children: React.ReactNode }) {
 export function App() {
   return (
     <LucideProvider size={16} strokeWidth={2}>
-      <TooltipProvider>
-        <WorkflowExecutionProvider>
-          <BrowserRouter>
-            <AuthProvider>
+      <SessionBoundary>
+        <TooltipProvider>
+          <WorkflowExecutionProvider>
+            <BrowserRouter>
               <AppProviders>
                 <Routes>
                   {authEnabled && (
@@ -219,10 +219,10 @@ export function App() {
                 </Routes>
               </AppProviders>
               <Toaster />
-            </AuthProvider>
-          </BrowserRouter>
-        </WorkflowExecutionProvider>
-      </TooltipProvider>
+            </BrowserRouter>
+          </WorkflowExecutionProvider>
+        </TooltipProvider>
+      </SessionBoundary>
     </LucideProvider>
   );
 }

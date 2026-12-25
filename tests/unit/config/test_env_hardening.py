@@ -251,6 +251,11 @@ class TestTidalFlatEnvRoutes:
         assert creds.tidal_cli_redirect_uri == ""
 
 
+def test_apple_sign_in_is_switched_on_by_its_env_var():
+    with patch.dict("os.environ", {"APPLE_SIGN_IN": "true"}):
+        assert Settings(_env_file=None).server.apple_sign_in is True
+
+
 class TestServerConfig:
     """ServerConfig validates host/port with sensible defaults."""
 

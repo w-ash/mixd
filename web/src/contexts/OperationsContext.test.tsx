@@ -19,12 +19,6 @@ vi.mock("#/hooks/useActiveOperations", () => ({
   useActiveOperations: () => ({ data: mockActiveOps }),
 }));
 
-// Auth gate is bypassed in tests (truthy session → polling on); the build-time
-// `authEnabled` is false in the test env anyway, so this is belt-and-braces.
-vi.mock("@neondatabase/auth/react/ui", () => ({
-  useAuthenticate: () => ({ data: { user: { id: "u" } } }),
-}));
-
 // The toast call IS the watcher's output; sonner renders nothing into this
 // headless tree, so spy on the one toast the provider raises.
 const mockRunCompleted = vi.fn();

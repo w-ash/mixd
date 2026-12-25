@@ -1,24 +1,31 @@
 /**
- * Neon Auth client — opt-in via VITE_NEON_AUTH_URL env var.
+ * Neon Auth client, on when VITE_NEON_AUTH_URL is set.
  *
- * When the env var is empty (local dev), `authEnabled` is false and
- * no auth provider is mounted. The app behaves exactly as before.
+ * Without it (local dev) `authEnabled` is false, there are no sign-in routes,
+ * and nobody has to sign in.
  *
- * JWT retrieval uses `authClient.token()` (the Neon Auth JWT plugin)
- * to get Bearer tokens for API requests. Session cookies live on the
- * auth service domain and are never sent to our backend.
+ * The session cookie is on Neon's domain, so mixd's API never gets it. The API
+ * gets a JWT, which the client puts in `session.token`.
  * See: https://neon.com/docs/auth/guides/plugins/jwt
+ *
+ * A failed call throws, and the error's `error` is the server's answer.
  */
-import { createAuthClient } from "@neondatabase/auth";
+import { createAuthClient } from "@neon/auth";
+import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
-export const NEON_AUTH_URL = import.meta.env.VITE_NEON_AUTH_URL as
-  | string
-  | undefined;
+const NEON_AUTH_URL = import.meta.env.VITE_NEON_AUTH_URL as string | undefined;
 
-export const authEnabled = Boolean(NEON_AUTH_URL);
+export const authClient = NEON_AUTH_URL
+  ? createAuthClient(NEON_AUTH_URL, { adapter: BetterAuthReactAdapter() })
+  : null;
 
-// biome-ignore lint/style/noNonNullAssertion: guarded by authEnabled check
-export const authClient = authEnabled ? createAuthClient(NEON_AUTH_URL!) : null;
+export const authEnabled = authClient !== null;
+
+/** The client, for code that runs only in a build with sign-in. */
+export function authService() {
+  if (!authClient) throw new Error("This build has no sign-in service");
+  return authClient;
+}
 
 /** Resolve the current Bearer token, or undefined if auth is disabled / session expired. */
 export async function getAuthToken(): Promise<string | undefined> {

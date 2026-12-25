@@ -507,6 +507,10 @@ class ServerConfig(BaseModel):
         default="",
         description="Comma-separated email allowlist. Only these users can access the app. Empty = anyone with valid auth.",
     )
+    apple_sign_in: bool = Field(
+        default=False,
+        description="Whether Neon Auth is set up for Sign in with Apple. The web app shows its Apple buttons only then.",
+    )
 
 
 class FreshnessConfig(BaseModel):
@@ -875,6 +879,7 @@ class Settings(BaseSettings):
         "neon_auth_url": ("server", None),
         "neon_auth_jwks_url": ("server", None),
         "allowed_emails": ("server", None),
+        "apple_sign_in": ("server", None),
         # Security
         "token_encryption_key": ("security", None),
         # Remote MCP (v0.9.5)

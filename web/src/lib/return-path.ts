@@ -17,3 +17,28 @@ export function returnPath(redirectTo: string | null): string {
   }
   return url.pathname + url.search + url.hash;
 }
+
+/** The address of a sign-in view that keeps the page to open afterwards. */
+export function authPath(view: string, redirectTo: string | null): string {
+  const path = `/auth/${view}`;
+  return redirectTo ? `${path}?${new URLSearchParams({ redirectTo })}` : path;
+}
+
+/**
+ * An address on the sign-in page that the sign-in service sends the user back
+ * to. With a session, the page opens the one that the user came for. Without,
+ * `after` tells it what to say:
+ *
+ * - `signedIn`: a sign-in that worked, so the browser dropped the session.
+ * - `apple`: a sign-in that failed at Apple.
+ * - `confirmed`: the link in the email to a new user.
+ */
+export function landingUrl(
+  after: "signedIn" | "apple" | "confirmed",
+  redirectTo: string | null,
+): string {
+  const url = new URL("/auth/sign-in", window.location.origin);
+  url.searchParams.set(after, "1");
+  url.searchParams.set("redirectTo", returnPath(redirectTo));
+  return url.href;
+}

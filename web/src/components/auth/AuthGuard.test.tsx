@@ -1,19 +1,30 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-// vi.hoisted runs before vi.mock hoisting — safe to reference in factory
-const { mockUseAuthenticate } = vi.hoisted(() => ({
-  mockUseAuthenticate: vi.fn(),
-}));
-
-vi.mock("@neondatabase/auth/react/ui", () => ({
-  useAuthenticate: mockUseAuthenticate,
-}));
-
+import { delay, HttpResponse, http } from "msw";
+import { act } from "react";
 import { Route, Routes, useLocation } from "react-router";
+import { describe, expect, it, vi } from "vitest";
 
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { authClient } from "#/api/auth";
+import {
+  answerSession,
+  neverAnswers,
+  signedIn,
+  signedOut,
+} from "#/test/auth-service";
+import { server } from "#/test/setup";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "#/test/test-utils";
 
 import { AuthGuard } from "./AuthGuard";
+
+vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
+
+// jsdom can't load a page. That the page load comes is tested in the browser.
+const loadPage = vi.hoisted(() => vi.fn());
+vi.mock("#/lib/page-load", () => ({ loadPage }));
 
 function SignInPage() {
   return <div>Sign-in page{useLocation().search}</div>;
@@ -38,17 +49,8 @@ function renderGuardedApp(url = "/") {
 }
 
 describe("AuthGuard", () => {
-  afterEach(() => {
-    mockUseAuthenticate.mockReset();
-  });
-
-  it("renders skeleton while authentication is pending", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: undefined,
-      isPending: true,
-      error: null,
-    });
-
+  it("waits while the session is read", async () => {
+    await answerSession(neverAnswers);
     renderGuardedApp();
 
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
@@ -57,59 +59,115 @@ describe("AuthGuard", () => {
     expect(screen.queryByText(/Sign-in page/)).not.toBeInTheDocument();
   });
 
-  it("shows error alert when auth fails", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: null,
-      isPending: false,
-      error: new Error("Network timeout"),
-    });
+  it("offers a new try when the service has a problem", async () => {
+    await answerSession(() => HttpResponse.json({}, { status: 500 }));
+    renderGuardedApp();
 
-    renderWithProviders(
-      <AuthGuard>
-        <div>Protected content</div>
-      </AuthGuard>,
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The sign-in service had a problem. Try again in a moment.",
+      ),
     );
-
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByText("Authentication error")).toBeInTheDocument();
-    expect(screen.getByText("Network timeout")).toBeInTheDocument();
-    expect(screen.getByText("Try again")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
   });
 
   it.each([
-    ["has no session", null],
-    ["gets a 401", { status: 401, message: "Unauthorized" }],
-  ])("sends a user who %s to sign in and come back", (_name, error) => {
-    mockUseAuthenticate.mockReturnValue({
-      data: null,
-      isPending: false,
-      error,
-    });
-
+    ["has no session", signedOut],
+    ["gets a 401", () => HttpResponse.json({}, { status: 401 })],
+  ])("sends a user who %s to sign in and come back", async (_name, answer) => {
+    await answerSession(answer);
     renderGuardedApp("/?tab=plays");
 
     expect(
-      screen.getByText("Sign-in page?redirectTo=%2F%3Ftab%3Dplays"),
+      await screen.findByText("Sign-in page?redirectTo=%2F%3Ftab%3Dplays"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
-  it.each([
-    ["is signed in", null],
-    ["is signed in and the last session check failed", new Error("Timeout")],
-  ])("renders children when the user %s", (_name, error) => {
-    mockUseAuthenticate.mockReturnValue({
-      data: { sub: "user-123" },
-      isPending: false,
-      error,
+  it("shows the page to a signed-in user", async () => {
+    await answerSession(signedIn);
+    renderGuardedApp();
+
+    expect(await screen.findByText("Protected content")).toBeInTheDocument();
+  });
+
+  it("keeps the page when a later session check fails", async () => {
+    await answerSession(signedIn);
+    // The client answers from memory for a minute, so the fault goes in here.
+    const session = authClient?.$store.atoms.session;
+    session?.set({ ...session.get(), error: new Error("Timeout") });
+    renderGuardedApp();
+
+    expect(screen.getByText("Protected content")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tells a user who isn't on the list what to do, and signs them out", async () => {
+    server.use(
+      http.get("*/api/v1/settings", () =>
+        HttpResponse.json(
+          { error: { code: "FORBIDDEN", message: "Not authorized" } },
+          { status: 403 },
+        ),
+      ),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /mixd isn't open to ada@example\.com.*choose Link Apple/,
+    );
+    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
+  });
+
+  it("keeps that notice when the user comes back to the tab", async () => {
+    const onAsk = vi.fn();
+    server.use(
+      http.get("*/api/v1/settings", async () => {
+        onAsk();
+        if (onAsk.mock.calls.length > 1) await delay("infinite");
+        return HttpResponse.json(
+          { error: { code: "FORBIDDEN", message: "Not authorized" } },
+          { status: 403 },
+        );
+      }),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+    await screen.findByText(/mixd isn't open to/);
+
+    // A new read of the settings would bring the page back until it ends.
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await delay(0);
     });
 
-    renderWithProviders(
-      <AuthGuard>
-        <div>Protected content</div>
-      </AuthGuard>,
-    );
+    expect(screen.getByText(/mixd isn't open to/)).toBeInTheDocument();
+    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
+  });
 
+  it("keeps the page when mixd's API has a problem", async () => {
+    let asked = false;
+    server.use(
+      http.get("*/api/v1/settings", () => {
+        asked = true;
+        return HttpResponse.json(
+          { error: { code: "NOT_FOUND", message: "Gone" } },
+          { status: 404 },
+        );
+      }),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+
+    await waitFor(() => expect(asked).toBe(true));
     expect(screen.getByText("Protected content")).toBeInTheDocument();
   });
 });

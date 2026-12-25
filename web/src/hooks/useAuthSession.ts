@@ -1,12 +1,6 @@
-import { useAuthenticate } from "@neondatabase/auth/react/ui";
+import { authClient } from "#/api/auth";
 
-/**
- * The signed-in user's session, from the auth library.
- *
- * The library's own redirect to the sign-in page is off: it reads the URL after
- * `AuthGuard` changed it, and it would also leave the sign-up and password pages.
- * `AuthGuard` is the one place that sends a signed-out user to sign in.
- */
-export function useAuthSession() {
-  return useAuthenticate({ enabled: false });
-}
+const SIGNED_OUT = { data: null, isPending: false, error: null };
+
+/** The signed-in user's session. Always empty in a build without sign-in. */
+export const useAuthSession = authClient?.useSession ?? (() => SIGNED_OUT);

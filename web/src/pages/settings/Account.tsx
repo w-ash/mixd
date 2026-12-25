@@ -1,13 +1,15 @@
 import { LogOut, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { authClient } from "#/api/auth";
+import { authService } from "#/api/auth";
+import { AppleLink } from "#/components/auth/AppleLink";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { DeleteAccountDialog } from "#/components/shared/DeleteAccountDialog";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
+import { loadPage } from "#/lib/page-load";
+import { signOut } from "#/lib/sign-out";
 import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
@@ -58,38 +60,25 @@ function UserAvatar({ name, image }: { name: string; image?: string | null }) {
 }
 
 export function Account() {
-  const navigate = useNavigate();
   const { data: session, isPending } = useAuthSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const user = session?.user;
 
-  const handleSignOut = () => {
-    if (!authClient) return;
-    authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => navigate("/auth/sign-in", { replace: true }),
-        onError: () => {
-          toasts.message("Failed to sign out");
-        },
-      },
-    });
-  };
-
   // Neon Auth (Better Auth) must have deleteUser enabled server-side.
   // The endpoint is implied by Neon Auth shipping DeleteAccountCard UI.
   const handleDeleteAccount = async () => {
-    if (!authClient) return;
     setIsDeleting(true);
     try {
-      await authClient.deleteUser({ fetchOptions: { throw: true } });
-      toasts.success("Account deleted");
-      setDeleteOpen(false);
-      navigate("/auth/sign-in", { replace: true });
+      await authService().deleteUser();
+      // The session is gone, but only a sign-out tells the other tabs.
+      await authService()
+        .signOut()
+        .catch(() => undefined);
+      loadPage("/auth/sign-in");
     } catch (error) {
       toasts.error("Failed to delete account", error);
-    } finally {
       setIsDeleting(false);
     }
   };
@@ -125,7 +114,7 @@ export function Account() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleSignOut}
+                  onClick={signOut}
                   className="self-start lg:self-auto"
                 >
                   <LogOut className="mr-1.5 size-3.5" />
@@ -134,6 +123,8 @@ export function Account() {
               </div>
             </div>
           </div>
+
+          <AppleLink userId={user.id} />
 
           {/* Danger Zone */}
           <div className="space-y-3">
@@ -148,8 +139,8 @@ export function Account() {
                     Delete account
                   </h3>
                   <p className="mt-0.5 text-sm text-text-muted">
-                    Permanently delete your account and all associated data.
-                    This cannot be undone.
+                    Delete your sign-in for good. Your playlists and listening
+                    history are not deleted with it.
                   </p>
                 </div>
                 <Button

@@ -60,7 +60,6 @@ const RULES: readonly Rule[] = [
   { match: /^\/api\/v1\/oauth\// },
   { match: /^\/api\/v1\/operations\// },
   { match: /^\/\.well-known\// },
-  { match: /^\/webhooks\// },
   { match: /^\/auth\// },
   { match: /^\/api\/v1\/assistant\/key\/test/ },
   { match: /^\/api\/v1\/workflows\/(preview|validate)/ },

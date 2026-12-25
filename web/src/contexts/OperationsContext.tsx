@@ -16,10 +16,7 @@
  * context — it is purely the background announcer.
  *
  * Polling is gated on auth so it never runs on the login page (the provider
- * mounts above the route-level AuthGuard). `useAuthSession` only works inside
- * the Neon provider — which `AuthProvider` omits when auth is disabled — so we
- * branch on the build-time `authEnabled` constant (stable per build → no
- * rules-of-hooks violation).
+ * mounts above the route-level AuthGuard).
  */
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,31 +37,8 @@ import { runPath } from "#/lib/operation-types";
 import { toasts } from "#/lib/toasts";
 
 export function OperationsProvider({ children }: { children: ReactNode }) {
-  return authEnabled ? (
-    <AuthGatedWatcher>{children}</AuthGatedWatcher>
-  ) : (
-    <OperationsWatcher isAuthed>{children}</OperationsWatcher>
-  );
-}
-
-/** Reads Neon auth so polling pauses on the login page. Only mounted when
- *  `authEnabled` (so the Neon provider context exists). */
-function AuthGatedWatcher({ children }: { children: ReactNode }) {
   const { data: session } = useAuthSession();
-  return (
-    <OperationsWatcher isAuthed={Boolean(session)}>
-      {children}
-    </OperationsWatcher>
-  );
-}
-
-function OperationsWatcher({
-  isAuthed,
-  children,
-}: {
-  isAuthed: boolean;
-  children: ReactNode;
-}) {
+  const isAuthed = !authEnabled || session !== null;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: activeOperations } = useActiveOperations(isAuthed);

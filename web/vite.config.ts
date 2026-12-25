@@ -45,8 +45,8 @@ export default defineConfig({
       },
       // Backend-served OAuth callback routes (/auth/{spotify,tidal,lastfm}/
       // callback) — same-origin in prod, so dev must forward them to the API
-      // rather than the SPA.
-      "/auth": {
+      // rather than the SPA. The sign-in pages at /auth/… belong to the SPA.
+      "^/auth/[^/]+/callback": {
         target: "http://localhost:8000",
         changeOrigin: true,
       },
