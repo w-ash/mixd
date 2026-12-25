@@ -44,9 +44,9 @@ async def regroup(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
 
 @define(frozen=True, slots=True)
 class Namesakes:
-    """The artists that share a name in the artist list.
+    """The artists of the artist list that have the name of another artist.
 
-    ``others`` has an entry only for an artist whose name another one there has.
+    ``others`` has an entry only for an artist whose name one of the list has.
     ``profiles`` has every artist that was read, and ``favorited`` the favorites
     of them.
     """
@@ -79,7 +79,7 @@ async def read_namesakes(
         others={
             artist_id: others & listed
             for artist_id, others in found.items()
-            if artist_id in listed and others & listed
+            if others & listed
         },
         profiles=profiles,
         favorited=frozenset(favorited),
@@ -92,7 +92,10 @@ async def find_undecided(uow: UnitOfWorkProtocol, *, user_id: str) -> set[UUID]:
     Neither the user nor MusicBrainz said yet.
     """
     groups = uow.get_artist_group_repository()
-    namesakes = (await read_namesakes(uow, user_id=user_id)).others
+    others = (await read_namesakes(uow, user_id=user_id)).others
+    # An artist outside the library has others, but is none of theirs.
+    listed = frozenset[UUID]().union(*others.values())
+    namesakes = {i: others[i] for i in others if i in listed}
     group_of = await groups.get_groups(list(namesakes), user_id=user_id)
     answers = await groups.get_answers(
         [i for group in group_of.values() for i in group.ids], user_id=user_id

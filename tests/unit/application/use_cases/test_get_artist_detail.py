@@ -230,6 +230,28 @@ class TestTheArtistsBeside:
             (starred, None),
         ]
 
+    async def test_an_artist_without_a_library_song_shows_the_one_that_has_some(
+        self,
+    ) -> None:
+        """Its page is open from the credit of a song outside the library."""
+        stray, known = make_artist("Justice"), make_artist("Justice")
+        uow = make_mock_uow(
+            artist_repo=make_mock_artist_repo(
+                get_artist_by_id=stray,
+                find_namesakes={stray.id: frozenset({known.id})},
+                get_profiles={
+                    stray.id: make_artist_profile(stray),
+                    known.id: make_artist_profile(known, track_count=40),
+                },
+            )
+        )
+
+        result = await GetArtistDetailUseCase().execute(
+            GetArtistDetailCommand(user_id="test-user", artist_id=stray.id), uow
+        )
+
+        assert [other.profile.artist for other in result.others] == [known]
+
     async def test_a_group_shows_every_link_and_one_primary_for_each_service(
         self,
     ) -> None:

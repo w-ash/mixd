@@ -327,11 +327,20 @@ class TestAFavoriteOfAnyIsAFavoriteOfAll:
             user_id=TEST_USER_ID
         ) == {justice, stray}
 
-    async def test_a_second_favorite_in_the_group_is_none(self, joined: Joined):
-        favorites, justice = joined.library.favorites, joined.justice.id
-        _ = await favorites.favorite(joined.stray.id, user_id=TEST_USER_ID)
+    @pytest.mark.parametrize(
+        ("first", "second"), [("justice", "stray"), ("stray", "justice")]
+    )
+    async def test_a_second_favorite_in_the_group_is_none(
+        self, joined: Joined, first, second
+    ):
+        favorites = joined.library.favorites
+        ids = [getattr(joined, name).id for name in (first, second)]
+        _ = await favorites.favorite(ids[0], user_id=TEST_USER_ID)
 
-        assert not await favorites.favorite(justice, user_id=TEST_USER_ID)
+        assert not await favorites.favorite(ids[1], user_id=TEST_USER_ID)
+        assert await favorites.get_favorite_status_batch(
+            ids, user_id=TEST_USER_ID
+        ) == set(ids)
 
     async def test_taking_it_off_takes_it_off_all(self, joined: Joined, db_session):
         """Both were favorites before they were joined."""

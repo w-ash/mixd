@@ -217,15 +217,22 @@ class TestSharedNames:
         assert result.namesakes == {mono.id: profiles[mono.id]}
 
     async def test_the_same_name_filter_keeps_what_nobody_decided(self) -> None:
-        """MusicBrainz tells the first two apart, and says nothing about a favorite."""
+        """MusicBrainz tells the first two apart, and says nothing about a favorite.
+
+        One of the two named Burial has no library song, so it asks nothing.
+        """
         known, other_act, favorite = (make_artist("Mono") for _ in range(3))
+        burial, unheard = make_artist("Burial"), make_artist("Burial")
         ids = {known.id, other_act.id, favorite.id}
         repo = make_mock_artist_repo(
             list_artists=_page(),
-            find_namesakes={i: frozenset(ids - {i}) for i in ids},
+            find_namesakes={i: frozenset(ids - {i}) for i in ids}
+            | {burial.id: frozenset({unheard.id}), unheard.id: frozenset({burial.id})},
             get_profiles={
-                a.id: make_artist_profile(a, track_count=0 if a is favorite else 3)
-                for a in (known, other_act, favorite)
+                a.id: make_artist_profile(
+                    a, track_count=0 if a in (favorite, unheard) else 3
+                )
+                for a in (known, other_act, favorite, burial, unheard)
             },
         )
         favorites = make_mock_artist_favorite_repo()

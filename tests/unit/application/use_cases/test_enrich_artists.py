@@ -318,6 +318,7 @@ class TestWhereThePagesLead:
             lead,
             member,
             alone,
+            asked=[member, alone],
             groups=[ArtistGroup(lead.id, {lead.id: "mb-teed", member.id: "mb-teed"})],
             pages={
                 lead.id: [_mapped("sp-1")],
@@ -337,7 +338,8 @@ class TestWhereThePagesLead:
 
         assert batch.page_mbids == {alone.id: "mb-new"}
         assert batch.looked_at == {alone.id}
-        assert result.unanswered == {lead.id, member.id}
+        # Only of the artists that were asked about.
+        assert result.unanswered == {member.id}
 
 
 class TestByName:

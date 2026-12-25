@@ -348,6 +348,31 @@ class TestAlbums:
 
 
 class TestArtists:
+    @_EVERY_KIND
+    async def test_a_profile_counts_the_songs_with_any_evidence(
+        self, db_session, evidence: Evidence
+    ):
+        """A batch looks up the evidence of each song, and a listing reads it all."""
+        uow = get_unit_of_work(db_session)
+        repo = uow.get_artist_repository()
+        (artist,) = await repo.save_artists([
+            Artist(name="Portishead", user_id=TEST_USER_ID)
+        ])
+        songs = [
+            await _credited_track(uow, db_session, title, artist, plays=0)
+            for title in ("Roads", "Outside")
+        ]
+
+        async def counted() -> tuple[int, str | None]:
+            profiles = await repo.get_profiles([artist.id], user_id=TEST_USER_ID)
+            return profiles[artist.id].track_count, profiles[artist.id].example_title
+
+        assert await counted() == (0, None)
+
+        await evidence(db_session, songs[0], TEST_USER_ID)
+
+        assert await counted() == (1, "Roads")
+
     @pytest.mark.parametrize("sort_by", ["name_asc", "play_count_desc"])
     async def test_an_artist_is_listed_for_a_library_track_or_as_a_favorite(
         self, shelf, sort_by

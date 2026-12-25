@@ -186,11 +186,11 @@ class TestTheSame:
 
 class TestDifferent:
     async def test_the_artist_leaves_and_the_rest_stays(self):
-        """C was joined to B, and B then to A, so no answer names A and C."""
+        """C was joined last, and to B, so no answer names A and C."""
         store = MemoryGroups()
-        _ = await store.say(B, C, True)
-        _ = await store.say(B, D, True)
         _ = await store.say(A, B, True)
+        _ = await store.say(B, D, True)
+        _ = await store.say(B, C, True)
 
         _ = await store.say(A, C, False)
 
