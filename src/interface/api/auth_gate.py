@@ -43,8 +43,7 @@ def parse_allowed_emails(csv: str) -> frozenset[str] | None:
     """Parse a comma-separated email allowlist into a frozenset.
 
     Returns ``None`` when *csv* is empty, meaning "no restriction".
-    Used by both NeonAuthMiddleware (per-request gate) and the Neon Auth
-    webhook handler (signup validation).
+    Used by both NeonAuthMiddleware and the remote MCP server's token check.
     """
     if not csv:
         return None

@@ -286,26 +286,6 @@
         }
       }
     },
-    "/webhooks/neon-auth": {
-      "post": {
-        "tags": [
-          "webhooks"
-        ],
-        "summary": "Neon Auth Webhook",
-        "description": "Receive and process Neon Auth webhook events.",
-        "operationId": "neon_auth_webhook_webhooks_neon_auth_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/.well-known/jwks.json": {
       "get": {
         "tags": [

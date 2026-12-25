@@ -326,11 +326,6 @@ def create_app() -> FastAPI:
     # /api/v1/connectors/apple_music/* — same no-prefix convention
     app.include_router(apple_auth_router)
 
-    # Webhook routes: /webhooks/* — no prefix, bypasses NeonAuthMiddleware
-    from src.interface.api.routes.webhooks import router as webhooks_router
-
-    app.include_router(webhooks_router)
-
     # Remote MCP surface (v0.9.5). The APIRouters (JWKS, consent) register
     # unconditionally so the exported OpenAPI schema — and the Orval codegen
     # downstream of it — never depends on deployment config; their handlers

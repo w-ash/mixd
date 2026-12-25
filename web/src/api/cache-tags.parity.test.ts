@@ -31,7 +31,6 @@ const UNTAGGED_PATHS = new Set([
   "/auth/lastfm/callback",
   "/auth/spotify/callback",
   "/auth/tidal/callback",
-  "/webhooks/neon-auth",
   "/api/v1/assistant/key/test",
   "/api/v1/connectors/apple_music/musickit-config",
   "/api/v1/connectors/{service}/auth-url",

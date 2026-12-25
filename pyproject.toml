@@ -189,8 +189,8 @@ ignore = [
                               # idiom, not debt); scoped-per-file-ignore vs keep-off decision
                               # documented in fable-sweep spoke 26
     "too-many-positional-parameters", # 20, tracks too-many-parameters
-    "too-many-return-statements", # 5 left, all guard/classification chains (webhook
-                              # verification, error classifiers) where each return is a
+    "too-many-return-statements", # 8 left, all guard/classification chains (error
+                              # classifiers, matching verdicts) where each return is a
                               # distinct outcome: a log event name, HTTP status, or error
                               # category. Merging returns would collapse distinct observable
                               # outcomes — worse code to satisfy a count
