@@ -145,7 +145,8 @@ async def test_an_import_that_stored_everything_moves_the_mark(uow):
     began = datetime.now(UTC)
 
     with _ingest():
-        await _import(uow, _page(1), _page(2, last=True, total=10))
+        # Some services say only once how many likes there are.
+        await _import(uow, _page(1, total=10), _page(2, last=True))
 
     # A minute before it began, for a service whose clock is behind.
     behind = began - datetime.fromisoformat(_mark(uow))
@@ -167,7 +168,14 @@ async def test_one_bad_song_costs_only_itself(uow):
         ([_page(1), _page(2, last=True, unreadable=1)], {}),
         ([_page(1), _page(2, last=True)], {"max_imports": 5}),
         ([_page(1, total=11), _page(2, last=True, total=11)], {}),
-        ([_page(1, total=11), _page(2, liked_at=OLDER, total=10)], {}),
+        (
+            [
+                _page(1, total=16),
+                _page(2, total=15),
+                _page(3, liked_at=OLDER, total=15),
+            ],
+            {},
+        ),
         ([_page(1, songs=0, last=True)], {}),
     ],
     ids=[

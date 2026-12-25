@@ -145,9 +145,10 @@ class ImportLikesUseCase:
             await commit_batch(uow)
 
             seen += len(page.songs)
+            listed = total if page.total is None else page.total
             # A song moves up when one before it goes, maybe to a page that was read.
-            shrank = shrank or (page.total or 0) < total
-            total = page.total or 0
+            shrank = shrank or listed < total
+            total = listed
             cursor = page.cursor
             last_liked = page.songs[-1].liked_at if page.songs else None
             reached = (
