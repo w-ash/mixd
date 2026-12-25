@@ -28,6 +28,7 @@ import pytest
 from src.config import settings
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.interface.api.oauth.tokens import mint_access_token
+from src.interface.mcp.http import MixdTokenVerifier
 from src.interface.mcp.server import exposed_specs
 from tests.fixtures import seed_db_track
 
@@ -183,6 +184,17 @@ class TestAuthChallenges:
         async with _raw_client(mcp_app, token) as client:
             resp = await client.post("/mcp", json={"jsonrpc": "2.0"})
         assert resp.status_code == 401
+
+    async def test_allowlist_ignores_the_case_of_an_email(
+        self, mcp_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings.server, "allowed_emails", "Owner@Example.com")
+        token = _token(sub="owner", email="owner@example.com")
+
+        verified = await MixdTokenVerifier().verify_token(token)
+
+        assert verified is not None
+        assert verified.subject == "owner"
 
     async def test_wrong_host_rejected(self, mcp_app: FastAPI) -> None:
         async with _raw_client(mcp_app, _token(), host="evil.example") as client:

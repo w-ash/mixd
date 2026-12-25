@@ -57,7 +57,7 @@ class MixdTokenVerifier:
             return None
         allowed = parse_allowed_emails(settings.server.allowed_emails)
         email = claims.get("email", "")
-        if allowed is not None and email not in allowed:
+        if allowed is not None and email.lower() not in allowed:
             logger.warning("mcp_email_not_allowed", sub=claims.get("sub"))
             return None
         scope_claim = claims.get("scope", "")
