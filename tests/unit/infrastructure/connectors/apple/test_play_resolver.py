@@ -13,7 +13,7 @@ from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     TrackResolutionMetrics,
 )
-from src.infrastructure.connectors.apple_music.play_resolver import (
+from src.infrastructure.connectors.apple.play_resolver import (
     AppleMusicConnectorPlayResolver,
 )
 from tests.fixtures import make_track

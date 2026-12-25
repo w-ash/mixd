@@ -208,7 +208,7 @@ class TestAppleFlatEnvRoutes:
         "APPLE_TEAM_ID": "TEAM123456",
         "APPLE_KEY_ID": "KEYID12345",
         "APPLE_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\nfakekey\n-----END PRIVATE KEY-----",
-        "APPLE_MUSIC_ORIGIN": "https://mixd.example.com",
+        "APPLE_ORIGIN": "https://mixd.example.com",
     }
 
     def test_apple_vars_route_to_credentials(self):
@@ -220,7 +220,7 @@ class TestAppleFlatEnvRoutes:
             creds.apple_private_key.get_secret_value()
             == self.APPLE_ENV["APPLE_PRIVATE_KEY"]
         )
-        assert creds.apple_music_origin == self.APPLE_ENV["APPLE_MUSIC_ORIGIN"]
+        assert creds.apple_origin == self.APPLE_ENV["APPLE_ORIGIN"]
 
 
 class TestTidalFlatEnvRoutes:

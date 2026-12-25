@@ -15,8 +15,8 @@ import jwt
 import pytest
 
 from src.config.settings import CredentialsConfig, settings
-import src.infrastructure.connectors.apple_music.auth as auth_module
-from src.infrastructure.connectors.apple_music.auth import DeveloperTokenProvider
+import src.infrastructure.connectors.apple.auth as auth_module
+from src.infrastructure.connectors.apple.auth import DeveloperTokenProvider
 
 TEAM_ID = "TEAM123456"
 KEY_ID = "KEYID12345"
@@ -55,7 +55,7 @@ def _credentials(private_pem: str, *, origin: str = "") -> CredentialsConfig:
         apple_team_id=TEAM_ID,
         apple_key_id=KEY_ID,
         apple_private_key=private_pem,
-        apple_music_origin=origin,
+        apple_origin=origin,
     )
 
 

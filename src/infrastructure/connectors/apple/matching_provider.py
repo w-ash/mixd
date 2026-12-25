@@ -29,10 +29,10 @@ from src.infrastructure.connectors._shared.matching_provider import (
     IsrcOnly,
     MatchStrategy,
 )
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.conversions import apple_album_placement
-from src.infrastructure.connectors.apple_music.models import AppleMusicSong
-from src.infrastructure.connectors.apple_music.storefront import resolve_storefront
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.conversions import apple_album_placement
+from src.infrastructure.connectors.apple.models import AppleMusicSong
+from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 logger = get_logger(__name__)
 
@@ -49,15 +49,7 @@ class AppleMusicMatchingProvider(BaseMatchingProvider):
     @property
     @override
     def service_name(self) -> str:
-        """Data-plane service identifier.
-
-        ``"apple"`` deliberately, not the ``"apple_music"`` package key: this
-        name feeds only logging context and ``MatchFailure.service`` — the
-        rate limiter and settings lookups key off the *client package* name
-        (``service_name_for_client`` → ``settings.api.apple_music``) inside
-        ``BaseAPIClient``, below this provider. Mappings, plays, and the
-        resolver registry all say ``"apple"``.
-        """
+        """Service identifier."""
         return "apple"
 
     @override

@@ -23,8 +23,8 @@ from src.infrastructure.connectors._shared.connector_play_resolver import (
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     TrackResolutionMetrics,
 )
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.inward_resolver import (
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.inward_resolver import (
     AppleMusicInwardResolver,
 )
 

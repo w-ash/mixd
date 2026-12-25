@@ -166,7 +166,7 @@ class CredentialsConfig(BaseModel):
         description="MusicKit .p8 private key PEM content (not a file path). "
         "Required for Apple Music features.",
     )
-    apple_music_origin: str = Field(
+    apple_origin: str = Field(
         default="",
         description="Optional web origin embedded in the developer token's "
         "'origin' claim — restricts where the token is accepted from.",
@@ -250,10 +250,6 @@ class ConnectorAPIConfig(BaseModel):
     )
 
 
-# Connector names whose settings field differs from the connector name.
-_CONNECTOR_FIELD_ALIASES: Final[dict[str, str]] = {"apple": "apple_music"}
-
-
 class APIConfig(BaseModel):
     """External API configuration and rate limiting."""
 
@@ -293,7 +289,7 @@ class APIConfig(BaseModel):
         ),
         description="MusicBrainz API tuning. rate_limit=1.0 is MusicBrainz's documented 1 req/s policy, enforced process-wide by the shared ConnectorRateLimiter. It answers many requests with a 503 that says it is busy (23 of 32 in a probe of 2026-12-24), so it gets many tries a few seconds apart: 8 of them take about half a minute.",
     )
-    apple_music: ConnectorAPIConfig = Field(
+    apple: ConnectorAPIConfig = Field(
         default_factory=lambda: ConnectorAPIConfig(
             batch_size=25,
             concurrency=5,
@@ -368,14 +364,11 @@ class APIConfig(BaseModel):
     def for_connector(self, name: str) -> ConnectorAPIConfig:
         """Return the tuning block for a connector, by name.
 
-        ``name`` is the connector package name; ``_CONNECTOR_FIELD_ALIASES``
-        covers the cases where the data-plane service name differs. An
-        unknown or non-connector name falls back to ``ConnectorAPIConfig``
-        defaults, so a connector without a declared block still gets sane
-        batch sizes and retries.
+        ``name`` is the connector package name. An unknown or non-connector
+        name falls back to ``ConnectorAPIConfig`` defaults, so a connector
+        without a declared block still gets sane batch sizes and retries.
         """
-        field_name = _CONNECTOR_FIELD_ALIASES.get(name, name)
-        block = getattr(self, field_name, None)
+        block = getattr(self, name, None)
         if isinstance(block, ConnectorAPIConfig):
             return block
         return ConnectorAPIConfig()
@@ -873,7 +866,7 @@ class Settings(BaseSettings):
         "apple_team_id": ("credentials", None),
         "apple_key_id": ("credentials", None),
         "apple_private_key": ("credentials", None),
-        "apple_music_origin": ("credentials", None),
+        "apple_origin": ("credentials", None),
         "tidal_client_id": ("credentials", None),
         "tidal_redirect_uri": ("credentials", None),
         "tidal_cli_redirect_uri": ("credentials", None),

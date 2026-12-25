@@ -21,8 +21,8 @@ inward resolver fails its batch without writing backoff entries.
 from src.config import get_logger
 from src.domain.exceptions import AppleMusicAuthRequiredError
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
-from src.infrastructure.connectors.apple_music.client import (
-    APPLE_MUSIC_SERVICE,
+from src.infrastructure.connectors.apple.client import (
+    APPLE_SERVICE,
     AppleMusicAPIClient,
 )
 
@@ -58,7 +58,7 @@ async def resolve_storefront(
 
         user_id = get_current_user_id_from_context()
 
-    stored = await storage.load_token(APPLE_MUSIC_SERVICE, user_id)
+    stored = await storage.load_token(APPLE_SERVICE, user_id)
     extra_data = (stored.get("extra_data") if stored else None) or {}
     storefront = extra_data.get("storefront")
     if isinstance(storefront, str) and storefront:
@@ -94,7 +94,7 @@ async def _persist_storefront(
     """
     try:
         await storage.update_extra_data(
-            APPLE_MUSIC_SERVICE, user_id, {"storefront": storefront_id}
+            APPLE_SERVICE, user_id, {"storefront": storefront_id}
         )
     except Exception:
         logger.warning(

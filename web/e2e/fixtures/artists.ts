@@ -57,7 +57,7 @@ export const ARTISTS: ArtistSummarySchema[] = (
     ],
     [
       "Static Orchard",
-      { track_count: 4, play_count: 33, connectors: ["apple_music"] },
+      { track_count: 4, play_count: 33, connectors: ["apple"] },
     ],
     ["Dial Tone Romance", { track_count: 5, play_count: 20 }],
     [

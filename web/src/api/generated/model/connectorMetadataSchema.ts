@@ -9,6 +9,7 @@ import type { Capability } from './capability.ts';
 import type { ConnectorAuthError } from './connectorAuthError.ts';
 import type { ConnectorAuthMethod } from './connectorAuthMethod.ts';
 import type { ConnectorCategory } from './connectorCategory.ts';
+import type { ConnectorMetadataSchemaName } from './connectorMetadataSchemaName.ts';
 import type { ConnectorStatusState } from './connectorStatusState.ts';
 
 /**
@@ -21,7 +22,7 @@ import type { ConnectorStatusState } from './connectorStatusState.ts';
  * enum instead of recomputing the state client-side.
  */
 export interface ConnectorMetadataSchema {
-  name: string;
+  name: ConnectorMetadataSchemaName;
   display_name: string;
   category: ConnectorCategory;
   auth_method: ConnectorAuthMethod;

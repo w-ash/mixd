@@ -92,13 +92,9 @@ class SyncTargetSpec:
     # Names the same work a user-launched import does, so a scheduled run and a
     # hand-triggered one resolve to one entry in every operation-type-keyed table.
     operation_type: str
-    # Connector-registry key the target's credential lives under — ``apple_music``,
-    # not the ``apple`` half of the target id, because the data plane and the
-    # registry name that connector differently. Together with ``required_scopes``
-    # this states the target's preconditions once: the trigger route's 409 gate
-    # and the list endpoint's availability flag both read them, so a target can
-    # never advertise itself as runnable and then be refused.
-    service: str
+    # What the user's grant must carry. The trigger route's 409 gate and the list
+    # endpoint's availability flag both read it, so a target can never advertise
+    # itself as runnable and then be refused.
     required_scopes: frozenset[str] = frozenset()
     # False for targets whose cadence is managed for the user (see module docs).
     user_schedulable: bool = True
@@ -150,15 +146,11 @@ SYNC_TARGETS: Final[Mapping[str, SyncTargetSpec]] = {
         label="Last.fm plays",
         run=lambda user_id: run_import(user_id, "lastfm", "incremental"),
         operation_type="import_lastfm_history",
-        service="lastfm",
     ),
     "apple:plays": SyncTargetSpec(
         label="Apple Music plays",
         run=lambda user_id: run_import(user_id, "apple", "incremental"),
         operation_type="import_apple_recent",
-        # Registry key, not the target id's "apple": Apple's play rows key on
-        # "apple" while its credential and config live under "apple_music".
-        service="apple_music",
         # Plain schedulable, deliberately unlike spotify:plays: the adaptive
         # poll policy hardcodes spotify/lastfm, so this target has no poll
         # hooks and an ordinary user-managed cadence. Revisit when the policy
@@ -168,19 +160,16 @@ SYNC_TARGETS: Final[Mapping[str, SyncTargetSpec]] = {
         label="Spotify likes",
         run=partial(run_likes_import, connector="spotify"),
         operation_type="import_spotify_likes",
-        service="spotify",
     ),
     "lastfm:likes": SyncTargetSpec(
         label="Last.fm loves",
         run=partial(run_loves_export, connector="lastfm"),
         operation_type="export_lastfm_likes",
-        service="lastfm",
     ),
     "spotify:plays": SyncTargetSpec(
         label="Spotify recent plays",
         run=lambda user_id: run_import(user_id, "spotify", "incremental"),
         operation_type="import_spotify_recent",
-        service="spotify",
         # A grant minted before v0.10.1 still serves likes and playlists, so
         # token presence alone would let it through and fail inside the poll.
         required_scopes=frozenset({RECENTLY_PLAYED_SCOPE}),
@@ -195,6 +184,11 @@ SYNC_TARGETS: Final[Mapping[str, SyncTargetSpec]] = {
 USER_SCHEDULABLE_TARGETS: Final[tuple[str, ...]] = tuple(
     sorted(t for t, spec in SYNC_TARGETS.items() if spec.user_schedulable)
 )
+
+
+def sync_target_service(target: str) -> str:
+    """Registry key of the connector that a sync target runs on."""
+    return target.partition(":")[0]
 
 
 def sync_target_label(target: str) -> str:

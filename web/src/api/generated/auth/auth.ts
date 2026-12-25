@@ -768,24 +768,24 @@ export function useLastfmCallbackAuthLastfmCallbackGet<TData = Awaited<ReturnTyp
 
 
 
-export type getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponse200 = {
+export type getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponse200 = {
   data: MusicKitConfigResponse
   status: 200
 }
 
-export type getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseSuccess = (getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponse200) & {
+export type getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseSuccess = (getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponse200) & {
   headers: Headers;
 };
 ;
 
-export type getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponse = (getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseSuccess)
+export type getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponse = (getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseSuccess)
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetUrl = () => {
-
-
+export const getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetUrl = () => {
 
 
-  return `/api/v1/connectors/apple_music/musickit-config`
+
+
+  return `/api/v1/connectors/apple/musickit-config`
 }
 
 /**
@@ -795,9 +795,9 @@ export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetUrl =
  * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-export const getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet = async ( options?: Parameters<typeof customFetch>[1]): Promise<getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponse> => {
+export const getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet = async ( options?: Parameters<typeof customFetch>[1]): Promise<getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponse> => {
 
-  return customFetch<getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponse>(getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetUrl(),
+  return customFetch<getMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponse>(getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetUrl(),
   {
     ...options,
     method: 'GET'
@@ -810,34 +810,34 @@ export const getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet = async
 
 
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryKey = () => {
+export const getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryKey = () => {
     const queryKey = [
-    `/api/v1/connectors/apple_music/musickit-config`
+    `/api/v1/connectors/apple/musickit-config`
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, unknown>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, unknown>;
     }
 
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryOptions = <TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryOptions = <TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>> = ({ signal }) => getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>> = ({ signal }) => getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet({ signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> }
 }
 
-export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryResult = NonNullable<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>>
-export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryError = unknown
+export type GetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryResult = NonNullable<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>>
+export type GetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryError = unknown
 
 
 /**
@@ -847,16 +847,16 @@ export type GetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryErro
  * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>> & Pick<
+export function useGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>,
+          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>,
           TError,
-          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>
+          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -864,16 +864,16 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
  * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>> & Pick<
+export function useGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>,
+          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>,
           TError,
-          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>
+          Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -881,10 +881,10 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
  * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> }
 /**
  * Return the developer token the SPA feeds to ``MusicKit.configure()``.
  *
@@ -892,14 +892,14 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
  * MusicKit page on the web); the signing key never leaves the server.
  * @summary Get Musickit Config
  */
-export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGet<TData = Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> } {
 
-  const queryOptions = getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetQueryOptions(options)
+  const queryOptions = getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet>>, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -909,31 +909,31 @@ export function useGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet<T
 
 
 
-export type storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse204 = {
+export type storeAppleTokenApiV1ConnectorsAppleTokenPostResponse204 = {
   data: void
   status: 204
 }
 
-export type storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse422 = {
+export type storeAppleTokenApiV1ConnectorsAppleTokenPostResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponseSuccess = (storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse204) & {
+export type storeAppleTokenApiV1ConnectorsAppleTokenPostResponseSuccess = (storeAppleTokenApiV1ConnectorsAppleTokenPostResponse204) & {
   headers: Headers;
 };
-export type storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponseError = (storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse422) & {
+export type storeAppleTokenApiV1ConnectorsAppleTokenPostResponseError = (storeAppleTokenApiV1ConnectorsAppleTokenPostResponse422) & {
   headers: Headers;
 };
 
-export type storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse = (storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponseSuccess | storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponseError)
+export type storeAppleTokenApiV1ConnectorsAppleTokenPostResponse = (storeAppleTokenApiV1ConnectorsAppleTokenPostResponseSuccess | storeAppleTokenApiV1ConnectorsAppleTokenPostResponseError)
 
-export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl = () => {
-
-
+export const getStoreAppleTokenApiV1ConnectorsAppleTokenPostUrl = () => {
 
 
-  return `/api/v1/connectors/apple_music/token`
+
+
+  return `/api/v1/connectors/apple/token`
 }
 
 /**
@@ -941,11 +941,11 @@ export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl = () =
  *
  * The storefront lookup is best-effort: Apple being unreachable must not
  * fail the connect.
- * @summary Store Apple Music Token
+ * @summary Store Apple Token
  */
-export const storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost = async (appleMusicTokenRequest: AppleMusicTokenRequest, options?: Parameters<typeof customFetch>[1]): Promise<storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse> => {
+export const storeAppleTokenApiV1ConnectorsAppleTokenPost = async (appleMusicTokenRequest: AppleMusicTokenRequest, options?: Parameters<typeof customFetch>[1]): Promise<storeAppleTokenApiV1ConnectorsAppleTokenPostResponse> => {
 
-  return customFetch<storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostResponse>(getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostUrl(),
+  return customFetch<storeAppleTokenApiV1ConnectorsAppleTokenPostResponse>(getStoreAppleTokenApiV1ConnectorsAppleTokenPostUrl(),
   {
     ...options,
     method: 'POST',
@@ -958,13 +958,13 @@ export const storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost = async (app
 
 
 
-export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationKey = () => ['storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost'] as const;
+export const getStoreAppleTokenApiV1ConnectorsAppleTokenPostMutationKey = () => ['storeAppleTokenApiV1ConnectorsAppleTokenPost'] as const;
 
-export const useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>, TError,StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>, TError,StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables, TContext> => {
+export const useStoreAppleTokenApiV1ConnectorsAppleTokenPostMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>, TError,StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>, TError,StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables, TContext> => {
 
-const mutationKey = getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationKey();
+const mutationKey = getStoreAppleTokenApiV1ConnectorsAppleTokenPostMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -974,38 +974,38 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>, StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>, StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost(data,requestOptions)
+          return  storeAppleTokenApiV1ConnectorsAppleTokenPost(data,requestOptions)
         }
 
 
 
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/connectors/apple_music/token` });
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/connectors/apple/token` });
 
 
   return  customOptions}
 
-    export type StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationResult = NonNullable<Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>>
-    export type StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationBody = AppleMusicTokenRequest
-    export type StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationError = HTTPValidationError
-    export type StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables = {data: AppleMusicTokenRequest}
+    export type StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationResult = NonNullable<Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>>
+    export type StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationBody = AppleMusicTokenRequest
+    export type StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationError = HTTPValidationError
+    export type StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables = {data: AppleMusicTokenRequest}
 
     /**
  * Persist the Music User Token under the authenticated user.
  *
  * The storefront lookup is best-effort: Apple being unreachable must not
  * fail the connect.
- * @summary Store Apple Music Token
+ * @summary Store Apple Token
  */
-export const useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>, TError,StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useStoreAppleTokenApiV1ConnectorsAppleTokenPost = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>, TError,StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof storeAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost>>,
+        Awaited<ReturnType<typeof storeAppleTokenApiV1ConnectorsAppleTokenPost>>,
         TError,
-        StoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationVariables,
+        StoreAppleTokenApiV1ConnectorsAppleTokenPostMutationVariables,
         TContext
       > => {
-      return useMutation(useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMutationOptions(options), queryClient);
+      return useMutation(useStoreAppleTokenApiV1ConnectorsAppleTokenPostMutationOptions(options), queryClient);
     }

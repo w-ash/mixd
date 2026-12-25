@@ -20,11 +20,11 @@ import pytest
 
 from src.domain.entities.operations import SyncCheckpoint
 from src.domain.repositories.play import AppleRecentImportParams
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
 )
-from src.infrastructure.connectors.apple_music.recently_played_importer import (
+from src.infrastructure.connectors.apple.recently_played_importer import (
     AppleMusicRecentlyPlayedImporter,
 )
 from tests.fixtures import make_apple_song

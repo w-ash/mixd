@@ -84,7 +84,7 @@ class TestExternalUrl:
     async def test_connector_without_a_playlist_page_stores_none(self):
         with patch(_RESOLVE, return_value=_connector_returning("p.abc")):
             result = await CreateConnectorPlaylistUseCase().execute(
-                _command("apple_music"), make_mock_uow()
+                _command("apple"), make_mock_uow()
             )
 
         assert result.external_metadata["external_url"] is None

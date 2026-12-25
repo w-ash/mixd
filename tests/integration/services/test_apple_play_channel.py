@@ -23,8 +23,8 @@ import sqlalchemy as sa
 
 from src.application.services.sync_target_runner import run_sync_target
 from src.application.use_cases.sync_likes import get_all_checkpoint_statuses
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
     AppleMusicSongAttributes,

@@ -41,13 +41,6 @@ class TestDeclaredCombos:
 
         assert type(importer).__name__ == importer_class
 
-    async def test_apple_resolver_keys_on_data_plane_name(self) -> None:
-        # apple_music's config declares play_service_name="apple" — the name
-        # its play rows key on, not the package name.
-        resolver = await get_play_import_registry().create_play_resolver("apple")
-
-        assert type(resolver).__name__ == "AppleMusicConnectorPlayResolver"
-
 
 class TestUndeclaredCombos:
     """Lookups nothing declares fail exactly as the hand-maintained table did."""
@@ -71,11 +64,10 @@ class TestConfigDriven:
     async def test_declared_factory_is_used(self) -> None:
         importer = object()
         fake_config = {
-            "play_service_name": "faux",
             "play_importer_factories": {"api": lambda: importer},
         }
 
-        with patch(_DISCOVERY, return_value={"faux_svc": fake_config}):
+        with patch(_DISCOVERY, return_value={"faux": fake_config}):
             registry = PlayImportServiceRegistry()
             built = await registry.create_play_importer("faux", "api", make_mock_uow())
 

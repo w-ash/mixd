@@ -254,9 +254,9 @@ class TestValidateConnectorAvailability:
     def test_missing_connectors(self):
         """Missing connectors returned sorted."""
         result = validate_connector_availability(
-            {"tidal", "spotify", "apple_music"}, ["spotify", "lastfm"]
+            {"tidal", "spotify", "apple"}, ["spotify", "lastfm"]
         )
-        assert result == ["apple_music", "tidal"]
+        assert result == ["apple", "tidal"]
 
 
 class TestComputeParallelLevels:
@@ -313,9 +313,9 @@ class TestConnectorNotAvailableError:
 
     def test_carries_missing_list(self):
         """Error provides missing connector names."""
-        err = ConnectorNotAvailableError(["apple_music", "tidal"])
-        assert err.missing_connectors == ["apple_music", "tidal"]
-        assert "apple_music" in str(err)
+        err = ConnectorNotAvailableError(["apple", "tidal"])
+        assert err.missing_connectors == ["apple", "tidal"]
+        assert "apple" in str(err)
         assert "tidal" in str(err)
 
 

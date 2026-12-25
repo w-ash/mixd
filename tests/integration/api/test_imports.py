@@ -415,7 +415,7 @@ class TestConnectorConnectPreflight:
             response = await client.post("/api/v1/imports/apple/recent", json={})
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "CONNECTOR_NOT_CONNECTED"
-        assert response.json()["error"]["details"]["connector"] == "apple_music"
+        assert response.json()["error"]["details"]["connector"] == "apple"
 
     async def test_apple_recent_accepted_when_connected(
         self, client: httpx2.AsyncClient

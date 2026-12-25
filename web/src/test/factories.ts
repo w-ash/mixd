@@ -7,6 +7,7 @@
 
 import type {
   ConnectorMetadataSchema,
+  ConnectorMetadataSchemaName,
   ConnectorPlaylistBrowseSchema,
   LibraryTrackSchema,
   OperationRunSummarySchema,
@@ -50,7 +51,7 @@ export function makeConnectorPlaylistBrowse(
  *  don't have to hand-code common shapes. ``display_name`` is sourced from
  *  ``connectorBrand`` so tests share one source of truth with the UI. */
 const connectorDefaults: Record<
-  string,
+  ConnectorMetadataSchemaName,
   Pick<ConnectorMetadataSchema, "category" | "auth_method" | "capabilities">
 > = {
   spotify: {
@@ -75,7 +76,7 @@ const connectorDefaults: Record<
     auth_method: "none",
     capabilities: ["track_enrichment"],
   },
-  apple_music: {
+  apple: {
     category: "streaming",
     auth_method: "browser_bridge",
     capabilities: ["history_import_api"],
@@ -96,13 +97,10 @@ const connectorDefaults: Record<
 };
 
 export function makeConnectorMetadata(
-  overrides: Partial<ConnectorMetadataSchema> & { name: string },
+  overrides: Partial<ConnectorMetadataSchema> &
+    Pick<ConnectorMetadataSchema, "name">,
 ): ConnectorMetadataSchema {
-  const d = connectorDefaults[overrides.name] ?? {
-    category: "enrichment" as const,
-    auth_method: "none" as const,
-    capabilities: [],
-  };
+  const d = connectorDefaults[overrides.name];
   const display_name = connectorBrand[overrides.name]?.label ?? overrides.name;
   const connected = overrides.connected ?? false;
   // Read, not re-implemented: a test that omits ``status`` still has to land in

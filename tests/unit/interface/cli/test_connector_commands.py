@@ -38,9 +38,7 @@ class TestConnectorsStatusCommand:
                 account_name="lfmuser",
             ),
             ConnectorStatus(name="musicbrainz", auth_method="none", connected=True),
-            ConnectorStatus(
-                name="apple_music", auth_method="coming_soon", connected=False
-            ),
+            ConnectorStatus(name="apple", auth_method="coming_soon", connected=False),
         ]
 
         with patch(
@@ -103,12 +101,12 @@ class TestDisconnectCommand:
             "src.infrastructure.connectors._shared.token_storage.get_token_storage",
             return_value=storage,
         ):
-            result = runner.invoke(app, ["connectors", "disconnect", "apple_music"])
+            result = runner.invoke(app, ["connectors", "disconnect", "apple"])
 
         assert result.exit_code == 0
-        assert "Disconnected apple_music" in result.output
+        assert "Disconnected apple" in result.output
         storage.delete_token.assert_awaited_once()
-        assert storage.delete_token.await_args.args[0] == "apple_music"
+        assert storage.delete_token.await_args.args[0] == "apple"
 
     def test_device_code_connector_can_disconnect(self):
         """device_code stores a per-user credential (CREDENTIAL_AUTH_METHODS)

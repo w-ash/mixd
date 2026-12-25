@@ -92,7 +92,7 @@ class TestTrackIdentityResolution:
             connector_track_identifiers={
                 "spotify": "70LcF31zb1H0PyJoS1Sx1r",
                 "lastfm": "track_789012",
-                "apple_music": "am_345678",
+                "apple": "am_345678",
                 "youtube": "yt_901234",
             },
             user_id=TEST_USER_ID,

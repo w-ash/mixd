@@ -72,7 +72,7 @@ class TestRecordSubstitutions:
 
         await record_substitutions(
             recorder,
-            connector_name="apple_music",
+            connector_name="apple",
             assertions=[assertion],
             user_id="user-1",
         )
@@ -172,7 +172,7 @@ class TestStaleIdMappingSpec:
     def test_metadata_passes_through(self):
         spec = stale_id_mapping_spec(
             track=make_track(),
-            connector="apple_music",
+            connector="apple",
             requested_id="old",
             primary_method="direct_import",
             confidence=90,

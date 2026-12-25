@@ -344,7 +344,7 @@ describe("ConnectorCard", () => {
 
     it("renders a Connect button (not Coming soon) for disconnected Apple Music", () => {
       renderWithProviders(
-        <ConnectorCard connector={makeConnector({ name: "apple_music" })} />,
+        <ConnectorCard connector={makeConnector({ name: "apple" })} />,
       );
 
       expect(screen.getByText("Apple Music")).toBeInTheDocument();
@@ -358,24 +358,21 @@ describe("ConnectorCard", () => {
       let authUrlFetched = false;
       let postBody: unknown;
       server.use(
-        http.get("*/api/v1/connectors/apple_music/auth-url", () => {
+        http.get("*/api/v1/connectors/apple/auth-url", () => {
           authUrlFetched = true;
           return HttpResponse.json({ auth_url: "/legacy-bridge" });
         }),
-        http.get("*/api/v1/connectors/apple_music/musickit-config", () =>
+        http.get("*/api/v1/connectors/apple/musickit-config", () =>
           HttpResponse.json({ developer_token: "dev-jwt" }),
         ),
-        http.post(
-          "*/api/v1/connectors/apple_music/token",
-          async ({ request }) => {
-            postBody = await request.json();
-            return new HttpResponse(null, { status: 204 });
-          },
-        ),
+        http.post("*/api/v1/connectors/apple/token", async ({ request }) => {
+          postBody = await request.json();
+          return new HttpResponse(null, { status: 204 });
+        }),
       );
 
       renderWithProviders(
-        <ConnectorCard connector={makeConnector({ name: "apple_music" })} />,
+        <ConnectorCard connector={makeConnector({ name: "apple" })} />,
       );
 
       await user.click(screen.getByText("Connect Apple Music"));
@@ -400,11 +397,11 @@ describe("ConnectorCard", () => {
       const successSpy = vi.spyOn(toasts, "success");
       let connectorsRefetched = false;
       server.use(
-        http.get("*/api/v1/connectors/apple_music/musickit-config", () =>
+        http.get("*/api/v1/connectors/apple/musickit-config", () =>
           HttpResponse.json({ developer_token: "dev-jwt" }),
         ),
         http.post(
-          "*/api/v1/connectors/apple_music/token",
+          "*/api/v1/connectors/apple/token",
           () => new HttpResponse(null, { status: 204 }),
         ),
         // Delayed GET: the success toast must wait for this to land.
@@ -412,7 +409,7 @@ describe("ConnectorCard", () => {
           await delay(100);
           connectorsRefetched = true;
           return HttpResponse.json([
-            makeConnector({ name: "apple_music", connected: true }),
+            makeConnector({ name: "apple", connected: true }),
           ]);
         }),
       );
@@ -420,7 +417,7 @@ describe("ConnectorCard", () => {
       renderWithProviders(
         <>
           <ConnectorsProbe />
-          <ConnectorCard connector={makeConnector({ name: "apple_music" })} />
+          <ConnectorCard connector={makeConnector({ name: "apple" })} />
         </>,
       );
       // The mount fetch is not the one under test.
@@ -443,13 +440,13 @@ describe("ConnectorCard", () => {
       const errorSpy = vi.spyOn(toasts, "error");
       const messageSpy = vi.spyOn(toasts, "message");
       server.use(
-        http.get("*/api/v1/connectors/apple_music/musickit-config", () =>
+        http.get("*/api/v1/connectors/apple/musickit-config", () =>
           HttpResponse.json({ developer_token: "dev-jwt" }),
         ),
       );
 
       renderWithProviders(
-        <ConnectorCard connector={makeConnector({ name: "apple_music" })} />,
+        <ConnectorCard connector={makeConnector({ name: "apple" })} />,
       );
 
       const button = screen.getByRole("button", {
@@ -471,13 +468,13 @@ describe("ConnectorCard", () => {
       mockMusicKit(vi.fn().mockRejectedValue(new Error("AUTHORIZATION_ERROR")));
       const errorSpy = vi.spyOn(toasts, "error");
       server.use(
-        http.get("*/api/v1/connectors/apple_music/musickit-config", () =>
+        http.get("*/api/v1/connectors/apple/musickit-config", () =>
           HttpResponse.json({ developer_token: "dev-jwt" }),
         ),
       );
 
       renderWithProviders(
-        <ConnectorCard connector={makeConnector({ name: "apple_music" })} />,
+        <ConnectorCard connector={makeConnector({ name: "apple" })} />,
       );
 
       const button = screen.getByRole("button", {
@@ -507,17 +504,17 @@ describe("ConnectorCard", () => {
         ),
       );
       server.use(
-        http.get("*/api/v1/connectors/apple_music/musickit-config", () =>
+        http.get("*/api/v1/connectors/apple/musickit-config", () =>
           HttpResponse.json({ developer_token: "dev-jwt" }),
         ),
         http.post(
-          "*/api/v1/connectors/apple_music/token",
+          "*/api/v1/connectors/apple/token",
           () => new HttpResponse(null, { status: 204 }),
         ),
       );
 
       renderWithProviders(
-        <ConnectorCard connector={makeConnector({ name: "apple_music" })} />,
+        <ConnectorCard connector={makeConnector({ name: "apple" })} />,
       );
 
       const button = screen.getByRole("button", {
@@ -539,7 +536,7 @@ describe("ConnectorCard", () => {
       renderWithProviders(
         <ConnectorCard
           connector={makeConnector({
-            name: "apple_music",
+            name: "apple",
             connected: true,
             token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
@@ -560,7 +557,7 @@ describe("ConnectorCard", () => {
       renderWithProviders(
         <ConnectorCard
           connector={makeConnector({
-            name: "apple_music",
+            name: "apple",
             connected: true,
             status: "needs_reauth",
             auth_error: "reauth_required",

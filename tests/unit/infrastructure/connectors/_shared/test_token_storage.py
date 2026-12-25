@@ -76,11 +76,11 @@ class TestLoadRequiredAccessToken:
         storage = StubTokenStorage(StoredToken(access_token="the-token"))
 
         token = await load_required_access_token(
-            storage, "apple_music", "user-1", missing_error=_AuthNeededError
+            storage, "apple", "user-1", missing_error=_AuthNeededError
         )
 
         assert token == "the-token"
-        assert storage.calls == [("apple_music", "user-1")]
+        assert storage.calls == [("apple", "user-1")]
 
     async def test_no_stored_token_raises_the_missing_error(self) -> None:
         storage = StubTokenStorage(None)

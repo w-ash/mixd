@@ -74,13 +74,11 @@ test("a change of sync status moves nothing in the table", async ({ page }) => {
           {
             ...PLAYLISTS[0],
             description: null,
-            connector_links: ["spotify", "apple_music"].map(
-              (connector_name) => ({
-                connector_name,
-                sync_direction: "pull",
-                sync_status: status,
-              }),
-            ),
+            connector_links: ["spotify", "apple"].map((connector_name) => ({
+              connector_name,
+              sync_direction: "pull",
+              sync_status: status,
+            })),
           },
         ])(request),
     },

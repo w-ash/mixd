@@ -196,7 +196,7 @@ class TestAppleRoutesGated:
 
     async def test_token_post_requires_bearer(self):
         mw, inner = _make_middleware()
-        scope = _make_scope(path="/api/v1/connectors/apple_music/token", method="POST")
+        scope = _make_scope(path="/api/v1/connectors/apple/token", method="POST")
         send = _ResponseCapture()
 
         await mw(scope, _noop_receive, send)
@@ -207,7 +207,7 @@ class TestAppleRoutesGated:
     async def test_musickit_config_requires_bearer(self):
         mw, inner = _make_middleware()
         scope = _make_scope(
-            path="/api/v1/connectors/apple_music/musickit-config", method="GET"
+            path="/api/v1/connectors/apple/musickit-config", method="GET"
         )
         send = _ResponseCapture()
 

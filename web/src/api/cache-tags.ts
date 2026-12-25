@@ -66,7 +66,7 @@ const RULES: readonly Rule[] = [
   { match: /^\/api\/v1\/workflows\/(preview|validate)/ },
   { match: /^\/api\/v1\/workflows\/[^/]+\/preview/ },
   { match: /^\/api\/v1\/connectors\/[^/]+\/auth-url/ },
-  { match: /^\/api\/v1\/connectors\/apple_music\/musickit-config/ },
+  { match: /^\/api\/v1\/connectors\/apple\/musickit-config/ },
   { match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync\/preview/ },
 
   // ── long-operation starters ─────────────────────────────────────────────

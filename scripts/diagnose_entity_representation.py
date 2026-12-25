@@ -53,7 +53,7 @@ from src.infrastructure.connectors._shared.rate_limiting import (
     apply_rate_headers,
     connector_call_slot,
 )
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.discogs.client import DiscogsAPIClient
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
@@ -612,7 +612,7 @@ class AppleArm(Arm):
     """
 
     async def run(self) -> None:
-        from src.infrastructure.connectors.apple_music.auth import (
+        from src.infrastructure.connectors.apple.auth import (
             DeveloperTokenProvider,
         )
 
@@ -622,7 +622,7 @@ class AppleArm(Arm):
             self.note("no Apple developer key — using iTunes Search/Lookup")
             await self._run_itunes()
             return
-        await self._run_apple_music()
+        await self._run_apple()
 
     async def _run_itunes(self) -> None:
         cache, svc = self.cache, "apple"
@@ -722,7 +722,7 @@ class AppleArm(Arm):
         finally:
             await client.aclose()
 
-    async def _run_apple_music(self) -> None:
+    async def _run_apple(self) -> None:
         client = AppleMusicAPIClient()
         cache, svc = self.cache, "apple"
         try:

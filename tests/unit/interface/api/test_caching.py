@@ -390,12 +390,11 @@ class TestCachePolicies:
         longest-prefix-first sort, and sibling Apple routes keep revalidating.
         """
         assert (
-            _get_cache_policy("/api/v1/connectors/apple_music/musickit-config")
+            _get_cache_policy("/api/v1/connectors/apple/musickit-config")
             == "private, no-store"
         )
         assert (
-            _get_cache_policy("/api/v1/connectors/apple_music/token")
-            == "private, no-cache"
+            _get_cache_policy("/api/v1/connectors/apple/token") == "private, no-cache"
         )
 
     def test_health_is_no_cache_without_private(self) -> None:

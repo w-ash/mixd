@@ -46,7 +46,7 @@ export const PLAYLISTS: PlaylistSummarySchema[] = (
       "Ambient Staples",
       null,
       212,
-      [link("apple_music", "synced"), link("spotify", "never_synced")],
+      [link("apple", "synced"), link("spotify", "never_synced")],
     ],
     [
       "Starred, Not Played in a Year",
@@ -69,7 +69,7 @@ export const PLAYLISTS: PlaylistSummarySchema[] = (
       "Gym — No Skips",
       "Everything above 125 BPM.",
       74,
-      [link("spotify", "synced"), link("apple_music", "never_synced")],
+      [link("spotify", "synced"), link("apple", "never_synced")],
     ],
     ["Wedding Shortlist", null, 156, []],
     [

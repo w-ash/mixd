@@ -178,7 +178,7 @@ ignore = [
     "too-many-branches",      # 13 left (sync_likes, track/playlist repos, diff_engine)
     "too-many-statements",    # 9 left (sync_likes at 108, executor, play_dedup)
     "too-many-locals",        # 12 left (matching/algorithms at 29, sync_likes, executor)
-    "too-many-nested-blocks", # 2 left (apply_playlist_assignments; apple_music tree is user-protected)
+    "too-many-nested-blocks", # 2 left (apply_playlist_assignments; apple/)
     "unused-self",            # Method could be function — the DI pattern requires methods
     "import-outside-top-level", # Lazy imports for CLI startup performance
     "raise-exception-with-message",     # Long exception messages — clear errors are worth it
@@ -609,9 +609,9 @@ ignored_imports = [
     # Same carve-out, v0.11.x: the in-app Apple Music MusicKit flow — the SPA
     # fetches the developer token (musickit-config) and POSTs the Music User
     # Token its own authorize() call mints; the best-effort storefront
-    # backfill lives in `apple_music/auth.py` (`backfill_storefront`).
+    # backfill lives in `apple/auth.py` (`backfill_storefront`).
     "src.interface.api.routes.apple_auth -> src.infrastructure.connectors._shared.token_storage",
-    "src.interface.api.routes.apple_auth -> src.infrastructure.connectors.apple_music.auth",
+    "src.interface.api.routes.apple_auth -> src.infrastructure.connectors.apple.auth",
     "src.interface.api.routes.connectors -> src.infrastructure.connectors._shared.connector_status",
     "src.interface.api.routes.connectors -> src.infrastructure.connectors._shared.token_storage",
     "src.interface.api.routes.connectors -> src.infrastructure.connectors.discovery",

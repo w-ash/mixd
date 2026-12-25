@@ -2,7 +2,7 @@
 
 Apple Music connects in-app via MusicKit JS (``browser_bridge`` — browser-
 mediated, not OAuth): the SPA fetches the developer token from
-``GET /api/v1/connectors/apple_music/musickit-config``, runs
+``GET /api/v1/connectors/apple/musickit-config``, runs
 ``music.authorize()`` on the app page itself, and the resulting Music User
 Token is stored by ``interface/api/routes/apple_auth.py``. There is no
 redirect URL to build, so ``build_auth_url`` is ``None``.
@@ -15,7 +15,7 @@ that consumes them; declaring them now would be interface without behavior.
 
 from attrs import define, field
 
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
 
@@ -43,9 +43,9 @@ class AppleMusicConnector:
 
 def get_connector_config() -> ConnectorConfig:
     """Apple Music connector configuration."""
-    from src.infrastructure.connectors.apple_music import factory as play_factory
-    from src.infrastructure.connectors.apple_music.status import (
-        get_apple_music_status,
+    from src.infrastructure.connectors.apple import factory as play_factory
+    from src.infrastructure.connectors.apple.status import (
+        get_apple_status,
     )
 
     return {
@@ -56,11 +56,9 @@ def get_connector_config() -> ConnectorConfig:
         "category": "streaming",
         "auth_method": "browser_bridge",
         "capabilities": frozenset({"history_import_api"}),
-        "status_fn": get_apple_music_status,
+        "status_fn": get_apple_status,
         # In-app MusicKit connect — no redirect URL exists for this method.
         "build_auth_url": None,
-        # Data-plane rows (plays, mappings, checkpoints) key on "apple".
-        "play_service_name": "apple",
         "play_importer_factories": {
             "api": play_factory.create_recently_played_importer
         },

@@ -614,7 +614,7 @@ class TestBrakeSettings:
         # global bucket, not our per-IP headroom — wiring it would stall on
         # strangers' traffic (see the settings comment). Nobody else has a
         # success-path signal at all.
-        for service in ("musicbrainz", "spotify", "lastfm", "apple_music", "tidal"):
+        for service in ("musicbrainz", "spotify", "lastfm", "apple", "tidal"):
             config = getattr(settings.api, service)
             assert config.rate_remaining_header is None
             assert config.max_concurrent is None

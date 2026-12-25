@@ -171,7 +171,7 @@ describe("Library", () => {
       http.get("*/api/v1/connectors", () =>
         HttpResponse.json(
           [
-            makeConnectorMetadata({ name: "apple_music" }),
+            makeConnectorMetadata({ name: "apple" }),
             makeConnectorMetadata({ name: "musicbrainz" }),
           ],
           { status: 200 },

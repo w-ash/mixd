@@ -1,6 +1,6 @@
 """Factory functions for creating Apple Music services.
 
-Apple Music-specific factory logic isolated in the apple_music connector
+Apple Music-specific factory logic isolated in the apple connector
 directory, mirroring ``spotify/factory.py`` — creation functions for Apple
 Music services without exposing connector internals to other layers.
 """

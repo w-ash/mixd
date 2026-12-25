@@ -15,12 +15,12 @@ const STATS: DashboardStatsSchema = {
   tracks_by_connector: {
     spotify: 15_120,
     lastfm: 11_894,
-    apple_music: 2_306,
+    apple: 2_306,
     musicbrainz: 9_771,
   },
   plays_by_connector: { spotify: 41_038, lastfm: 55_212 },
   liked_by_connector: { spotify: 4_190, lastfm: 1_522 },
-  playlists_by_connector: { spotify: 9, apple_music: 2 },
+  playlists_by_connector: { spotify: 9, apple: 2 },
   preference_counts: { star: 212, yah: 840, hmm: 317, nah: 95 },
 };
 

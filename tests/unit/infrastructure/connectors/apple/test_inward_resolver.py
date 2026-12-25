@@ -10,8 +10,8 @@ base class.
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.domain.repositories.connector import ConnectorMappingSpec
-from src.infrastructure.connectors.apple_music.client import CatalogSongsLookup
-from src.infrastructure.connectors.apple_music.inward_resolver import (
+from src.infrastructure.connectors.apple.client import CatalogSongsLookup
+from src.infrastructure.connectors.apple.inward_resolver import (
     AppleMusicInwardResolver,
 )
 from tests.fixtures import (
@@ -23,7 +23,7 @@ from tests.fixtures import (
 )
 
 STOREFRONT_PATCH = (
-    "src.infrastructure.connectors.apple_music.inward_resolver.resolve_storefront"
+    "src.infrastructure.connectors.apple.inward_resolver.resolve_storefront"
 )
 
 

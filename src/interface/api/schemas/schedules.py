@@ -16,7 +16,11 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from src.application.use_cases._shared.schedule_validators import (
     validate_iana_timezone,
 )
-from src.application.use_cases._shared.sync_targets import SYNC_TARGETS, SyncTarget
+from src.application.use_cases._shared.sync_targets import (
+    SYNC_TARGETS,
+    SyncTarget,
+    sync_target_service,
+)
 from src.interface.api.connector_access import ConnectorAccess, ConnectorBlockedReason
 
 # Every cadence a schedule can HAVE. "interval" is read-only over the API: it
@@ -145,9 +149,7 @@ class SyncTargetSchema(BaseModel):
 
     id: SyncTarget
     label: str
-    # Connector-registry key, which is not always the target id's prefix
-    # (``apple:plays`` runs on ``apple_music``). The web keys its connect
-    # prompt on this rather than splitting the id.
+    # Registry key of the connector to connect when the target is blocked.
     service: str
     # True for targets whose cadence the server manages (the adaptive play
     # poller — see the sync_targets module docstring). The web renders these
@@ -169,7 +171,7 @@ class SyncTargetListResponse(BaseModel):
                     # Pinned by ``test_cache_tags``: literal and registry match.
                     id=cast(SyncTarget, target),
                     label=spec.label,
-                    service=spec.service,
+                    service=sync_target_service(target),
                     self_managed=not spec.user_schedulable,
                     available=access[target].available,
                     blocked_reason=access[target].blocked_reason,

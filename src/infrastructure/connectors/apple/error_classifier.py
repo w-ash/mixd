@@ -80,7 +80,7 @@ class AppleMusicErrorClassifier(HTTPErrorClassifier):
     @override
     def service_name(self) -> str:
         """Service name for logging."""
-        return "apple_music"
+        return "apple"
 
     @override
     def _classify_service_error(

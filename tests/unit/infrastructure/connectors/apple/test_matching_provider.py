@@ -10,14 +10,14 @@ from unittest.mock import AsyncMock, patch
 
 from src.domain.entities import ArtistCredit, Track
 from src.domain.matching.types import MatchFailureReason
-from src.infrastructure.connectors.apple_music.client import CatalogSongsLookup
-from src.infrastructure.connectors.apple_music.matching_provider import (
+from src.infrastructure.connectors.apple.client import CatalogSongsLookup
+from src.infrastructure.connectors.apple.matching_provider import (
     AppleMusicMatchingProvider,
 )
 from tests.fixtures import TEST_USER_ID, make_apple_song
 
 STOREFRONT_PATCH = (
-    "src.infrastructure.connectors.apple_music.matching_provider.resolve_storefront"
+    "src.infrastructure.connectors.apple.matching_provider.resolve_storefront"
 )
 
 

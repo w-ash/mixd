@@ -2,9 +2,9 @@
 
 The v0.11.x bridge page is gone: the SPA runs ``MusicKit.authorize()`` itself.
 The backend surface is two authenticated JSON routes — ``GET
-/api/v1/connectors/apple_music/musickit-config`` hands the browser-safe
+/api/v1/connectors/apple/musickit-config`` hands the browser-safe
 developer token to the app page, and ``POST
-/api/v1/connectors/apple_music/token`` persists the resulting Music User
+/api/v1/connectors/apple/token`` persists the resulting Music User
 Token under the authenticated user (``get_current_user_id``, like every other
 API route — no CSRF state). The developer token is minted with a throwaway EC
 P-256 key; no Apple network calls happen anywhere — the storefront fetch is
@@ -28,8 +28,8 @@ import pytest
 
 from src.config.settings import CredentialsConfig, settings
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.models import AppleMusicStorefront
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.models import AppleMusicStorefront
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
@@ -42,8 +42,8 @@ KEY_ID = "KEYID99999"
 TEST_USER = TEST_USER_ID
 MUT_TTL_SECONDS = timedelta(days=182).total_seconds()
 
-CONFIG_URL = "/api/v1/connectors/apple_music/musickit-config"
-TOKEN_URL = "/api/v1/connectors/apple_music/token"
+CONFIG_URL = "/api/v1/connectors/apple/musickit-config"
+TOKEN_URL = "/api/v1/connectors/apple/token"
 
 
 @pytest.fixture(scope="module")
@@ -92,11 +92,11 @@ def no_apple_creds() -> Generator[None]:
 
 
 async def load_apple_token() -> StoredToken | None:
-    return await DatabaseTokenStorage().load_token("apple_music", TEST_USER)
+    return await DatabaseTokenStorage().load_token("apple", TEST_USER)
 
 
 class TestAuthUrlGate:
-    """GET /api/v1/connectors/apple_music/auth-url — no longer served.
+    """GET /api/v1/connectors/apple/auth-url — no longer served.
 
     ``browser_bridge`` connects in-app now; the generic auth-url route is
     back to its pre-Apple gate (``oauth`` + a registered ``build_auth_url``).
@@ -105,7 +105,7 @@ class TestAuthUrlGate:
     async def test_auth_url_returns_400_for_browser_bridge(
         self, client: httpx2.AsyncClient
     ) -> None:
-        resp = await client.get("/api/v1/connectors/apple_music/auth-url")
+        resp = await client.get("/api/v1/connectors/apple/auth-url")
 
         assert resp.status_code == 400
 
@@ -122,7 +122,7 @@ class TestAuthUrlGate:
 
 
 class TestMusickitConfig:
-    """GET /api/v1/connectors/apple_music/musickit-config — developer token."""
+    """GET /api/v1/connectors/apple/musickit-config — developer token."""
 
     async def test_returns_verifiable_developer_token(
         self,
@@ -156,7 +156,7 @@ class TestMusickitConfig:
 
 
 class TestTokenPersistence:
-    """POST /api/v1/connectors/apple_music/token — MUT storage."""
+    """POST /api/v1/connectors/apple/token — MUT storage."""
 
     async def test_stores_mut_under_authenticated_user(
         self, client: httpx2.AsyncClient
@@ -217,9 +217,9 @@ class TestTokenPersistence:
 
 
 class TestDisconnect:
-    """DELETE /api/v1/connectors/apple_music/token — round-trip."""
+    """DELETE /api/v1/connectors/apple/token — round-trip."""
 
-    async def test_apple_music_can_disconnect(self, client: httpx2.AsyncClient) -> None:
+    async def test_apple_can_disconnect(self, client: httpx2.AsyncClient) -> None:
         with patch.object(
             AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
         ):

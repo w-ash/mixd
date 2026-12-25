@@ -61,7 +61,7 @@
       "tests/unit/infrastructure/connectors/_shared/test_oauth.py::TestDeleteGrantIfUnchanged::test_rotated_stored_token_is_spared",
       "tests/unit/infrastructure/connectors/_shared/test_retry_policies.py::TestBackoffHandlerBrakesTheLimiter::test_non_rate_limit_error_does_not_pause",
       "tests/unit/infrastructure/connectors/_shared/test_successor_resolution.py::TestRecordSubstitutions::test_empty_assertions_touch_nothing",
-      "tests/unit/infrastructure/connectors/apple_music/test_play_resolver.py::TestLifecycle::test_aclose_closes_the_client_pool",
+      "tests/unit/infrastructure/connectors/apple/test_play_resolver.py::TestLifecycle::test_aclose_closes_the_client_pool",
       "tests/unit/infrastructure/connectors/lastfm/test_factory.py::TestCreatePlayResolver::test_factory_built_resolver_owns_the_discovered_provider",
       "tests/unit/infrastructure/connectors/lastfm/test_lastfm_play_resolver.py::TestLifecycle::test_aclose_closes_owned_client_and_adopted_provider",
       "tests/unit/infrastructure/connectors/lastfm/test_lastfm_play_resolver.py::TestLifecycle::test_aclose_leaves_injected_client_open",

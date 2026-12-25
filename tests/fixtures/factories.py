@@ -42,7 +42,7 @@ from src.domain.entities.track import (
 from src.domain.entities.workflow import Workflow, WorkflowDef, WorkflowTaskDef
 from src.domain.repositories.artist import ArtistProfile
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.models import (
     AppleMusicPlayParams,
     AppleMusicSong,
     AppleMusicSongAttributes,

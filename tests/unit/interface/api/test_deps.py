@@ -137,7 +137,7 @@ class TestSyncTargetAccess:
         assert storage.single_calls == []
         assert len(storage.batch_calls) == 1
         services, user_id = storage.batch_calls[0]
-        assert set(services) == {spec.service for spec in SYNC_TARGETS.values()}
+        assert set(services) == {target.split(":")[0] for target in SYNC_TARGETS}
         assert user_id == "usr-1"
 
     async def test_every_target_is_blocked_without_a_token(
@@ -156,7 +156,7 @@ class TestSyncTargetAccess:
     ) -> None:
         # A connected token satisfies the targets that demand nothing extra and
         # still blocks one whose surface needs a scope the grant never carried.
-        services = {spec.service for spec in SYNC_TARGETS.values()}
+        services = {target.split(":")[0] for target in SYNC_TARGETS}
         recorder = _RecordingTokenStorage({
             service: StoredToken(access_token="at") for service in services
         })
@@ -184,7 +184,7 @@ async def _gate_verdict(target: str, user_id: str) -> str | None:
 class TestRequireSyncTargetAccess:
     """The trigger gate and the list's availability flag read the same row.
 
-    Both derive from ``SYNC_TARGETS[target].service`` + ``required_scopes``, so
+    Both derive from the target's own ``required_scopes``, so
     a target can never advertise itself as runnable and then be refused — which
     is what a route restating its own (service, scopes) pair could drift into.
     """
@@ -193,7 +193,7 @@ class TestRequireSyncTargetAccess:
     async def test_gate_verdict_matches_the_list_verdict_for_every_target(
         self, monkeypatch: pytest.MonkeyPatch, connected: bool
     ) -> None:
-        services = {spec.service for spec in SYNC_TARGETS.values()}
+        services = {target.split(":")[0] for target in SYNC_TARGETS}
         recorder = _RecordingTokenStorage(
             {service: StoredToken(access_token="at") for service in services}
             if connected
@@ -206,19 +206,17 @@ class TestRequireSyncTargetAccess:
         for target in SYNC_TARGETS:
             assert await _gate_verdict(target, "usr-1") == listed[target].blocked_reason
 
-    async def test_gate_reads_the_registry_service_not_the_target_id(
+    async def test_gate_names_the_connector_to_connect(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``apple:plays`` runs on the ``apple_music`` credential — the 409 has
-        to name the connector the user reconnects, not the target's prefix."""
         recorder = _RecordingTokenStorage()
         monkeypatch.setattr(deps_module, "get_token_storage", lambda: recorder)
 
         with pytest.raises(ConnectorNotConnectedError) as excinfo:
             await require_sync_target_access("apple:plays")("usr-1")
 
-        assert "apple_music" in str(excinfo.value).lower()
-        assert recorder.single_calls == [("apple_music", "usr-1")]
+        assert "apple" in str(excinfo.value).lower()
+        assert recorder.single_calls == [("apple", "usr-1")]
 
 
 class TestConnectorAccessDependencyDirection:

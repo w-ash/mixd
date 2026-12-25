@@ -22,5 +22,5 @@ export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetResponseMock 
         [faker.string.alphanumeric(5)]: faker.string.alpha({length: {min: 10, max: 20}})
       })
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseMock = (overrideResponse: Partial<Extract<MusicKitConfigResponse, object>> = {}): MusicKitConfigResponse => ({developer_token: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
+export const getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseMock = (overrideResponse: Partial<Extract<MusicKitConfigResponse, object>> = {}): MusicKitConfigResponse => ({developer_token: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
 

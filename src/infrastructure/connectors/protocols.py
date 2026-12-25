@@ -88,9 +88,7 @@ class ConnectorConfig(TypedDict):
     Play wiring is config-declared so a new connector's channels need no
     edits outside its package. ``play_importer_factories`` (keyed by
     ``ImportKind``) and ``play_resolver_factory`` feed the
-    ``PlayImportServiceRegistry`` lookup; ``play_service_name`` names the
-    data-plane service its play rows key on when that differs from the
-    package name (``apple_music`` → ``"apple"``). ``cross_discovery_factory``
+    ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
     marks the connector as a cross-discovery source other connectors resolve
     through discovery instead of a concrete import. ``on_disconnect`` is an
     optional connector-side cleanup hook the disconnect route awaits.
@@ -118,7 +116,6 @@ class ConnectorConfig(TypedDict):
         [str, TokenStorage | None], Coroutine[object, object, ConnectorStatus]
     ]
     build_auth_url: BuildAuthUrlFn | None
-    play_service_name: NotRequired[str]
     play_importer_factories: NotRequired[Mapping[ImportKind, PlayImporterFactory]]
     play_resolver_factory: NotRequired[PlayResolverFactory]
     cross_discovery_factory: NotRequired[CrossDiscoveryFactory]

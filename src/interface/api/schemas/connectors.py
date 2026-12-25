@@ -4,8 +4,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic.config import JsonDict
 
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.domain.entities.connector import (
     Capability,
     ConnectorAuthError,
@@ -14,6 +18,12 @@ from src.domain.entities.connector import (
     ConnectorStatusState,
 )
 from src.domain.entities.playlist_assignment import AssignmentActionType
+
+
+def _list_registered_names(schema: JsonDict) -> None:
+    """Make the registered connectors the enum of a name in the API schema."""
+    descriptors = default_connector_catalog().list_descriptors()
+    schema["enum"] = list[JsonValue](sorted(d.name for d in descriptors))
 
 
 class ConnectorMetadataSchema(BaseModel):
@@ -28,7 +38,7 @@ class ConnectorMetadataSchema(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    name: str
+    name: str = Field(json_schema_extra=_list_registered_names)
     display_name: str
     category: ConnectorCategory
     auth_method: ConnectorAuthMethod

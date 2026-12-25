@@ -21,7 +21,7 @@ import jwt
 from src.config import get_logger, settings
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
 
-logger = get_logger(__name__).bind(service="apple_music_auth")
+logger = get_logger(__name__).bind(service="apple_auth")
 
 # Token lifetime — starting point, revisit. Apple caps developer tokens at
 # 6 months; 90 days keeps comfortable headroom under that.
@@ -38,7 +38,7 @@ class DeveloperTokenProvider:
     Credentials come from ``settings.credentials`` (instance-level, not
     per-user): ``apple_team_id`` (iss claim), ``apple_key_id`` (kid header),
     and ``apple_private_key`` (the signing key). The optional
-    ``apple_music_origin`` restricts where the token is accepted from via
+    ``apple_origin`` restricts where the token is accepted from via
     the ``origin`` claim (an array, per Apple's format).
 
     Example:
@@ -95,8 +95,8 @@ class DeveloperTokenProvider:
             "iat": int(now.timestamp()),
             "exp": int(exp.timestamp()),
         }
-        if credentials.apple_music_origin:
-            claims["origin"] = [credentials.apple_music_origin]
+        if credentials.apple_origin:
+            claims["origin"] = [credentials.apple_origin]
 
         token = jwt.encode(
             claims,
@@ -155,9 +155,7 @@ async def backfill_storefront(storage: TokenStorage, user_id: str) -> None:
     """
     storefront = await _fetch_storefront(user_id)
     if storefront is not None:
-        await storage.update_extra_data(
-            "apple_music", user_id, {"storefront": storefront}
-        )
+        await storage.update_extra_data("apple", user_id, {"storefront": storefront})
 
 
 async def _fetch_storefront(user_id: str) -> str | None:
@@ -179,7 +177,7 @@ async def _fetch_storefront_impl(user_id: str) -> str | None:
     imports: ``client.py`` imports this module, so a top-level client
     import would be circular.
     """
-    from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+    from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
     from src.infrastructure.persistence.database.user_context import user_context
 
     with user_context(user_id):

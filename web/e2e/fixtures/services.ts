@@ -30,7 +30,7 @@ const CONNECTORS: ConnectorMetadataSchema[] = [
     last_synced_at: hoursAgo(9),
   }),
   makeConnectorMetadata({
-    name: "apple_music",
+    name: "apple",
     connected: true,
     auth_error: "reauth_required",
   }),
@@ -53,7 +53,7 @@ const SYNC_TARGETS: SyncTargetListResponse = {
     return {
       id,
       label,
-      service: service === "apple" ? "apple_music" : service,
+      service,
       self_managed: id === "spotify:plays",
       available: true,
       blocked_reason: null,
@@ -254,7 +254,7 @@ export const serviceMocks: ApiMocks = {
   "GET /assistant/status": json({ connected: true, source: "user" }),
   "GET /connectors": json(CONNECTORS),
   // Held: an answer makes the page run Apple's own script with a false token.
-  "GET /connectors/apple_music/musickit-config": pending(),
+  "GET /connectors/apple/musickit-config": pending(),
   "GET /connectors/{service}/play-polling": json({
     enabled: true,
     interval_minutes: 30,

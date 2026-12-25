@@ -12,9 +12,6 @@ import { describe, expect, it } from "vitest";
 import { makeConnectorMetadata } from "./factories";
 import { expiredAt, STATUS_MATRIX, statusStateFor } from "./status-matrix";
 
-/** A name absent from `connectorDefaults`, so the row's own auth method wins. */
-const UNKNOWN = "not-a-real-connector";
-
 describe("connector status matrix", () => {
   it("exports every row the factory can be asked for", () => {
     expect(STATUS_MATRIX.length).toBeGreaterThan(0);
@@ -77,10 +74,5 @@ describe("connector status matrix", () => {
       token_expires_at: Math.floor(Date.now() / 1000) - 60,
     });
     expect(metadata.status).toBe("expired");
-  });
-
-  it("leaves a connector with no registry row on its fallback auth method", () => {
-    const metadata = makeConnectorMetadata({ name: UNKNOWN });
-    expect(metadata.status).toBe("public_api");
   });
 });

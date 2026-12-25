@@ -9,7 +9,7 @@ Authentication is two-layered:
   ``DeveloperTokenProvider``) rides on EVERY request as a bearer, injected by
   ``AppleMusicDeveloperAuth`` on the pooled client. There is no refresh flow.
 - The per-user Music User Token (MUT) is loaded from token storage (service
-  key ``"apple_music"``, ``access_token`` field) and injected per-call as the
+  key ``"apple"``, ``access_token`` field) and injected per-call as the
   ``Music-User-Token`` header on ``/v1/me/*`` endpoints only. MUTs cannot be
   refreshed: when Apple rejects one — HTTP 403 on a ``/v1/me/*`` request,
   body ``{code: "40300", title: "Forbidden", detail: "Invalid
@@ -33,7 +33,7 @@ from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
 from src.domain.exceptions import AppleMusicAuthRequiredError
 from src.infrastructure.connectors._shared.http_client import (
-    make_apple_music_client,
+    make_apple_client,
     parse_json_response,
 )
 from src.infrastructure.connectors._shared.retry_policies import (
@@ -43,17 +43,17 @@ from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
     load_required_access_token,
 )
-from src.infrastructure.connectors.apple_music.auth import (
+from src.infrastructure.connectors.apple.auth import (
     AppleMusicDeveloperAuth,
     DeveloperTokenProvider,
 )
-from src.infrastructure.connectors.apple_music.error_classifier import (
+from src.infrastructure.connectors.apple.error_classifier import (
     AppleMusicErrorClassifier,
     first_json_api_error,
     indicates_user_token_rejection,
     is_music_user_token_request,
 )
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
     AppleMusicSongsResponse,
@@ -62,10 +62,10 @@ from src.infrastructure.connectors.apple_music.models import (
 )
 from src.infrastructure.connectors.base import BaseAPIClient
 
-logger = get_logger(__name__).bind(service="apple_music_client")
+logger = get_logger(__name__).bind(service="apple_client")
 
 # Token-storage service key for the per-user Music User Token.
-APPLE_MUSIC_SERVICE: Final = "apple_music"
+APPLE_SERVICE: Final = "apple"
 
 
 @define(frozen=True, slots=True)
@@ -135,13 +135,11 @@ class AppleMusicAPIClient(BaseAPIClient):
         self._token_provider = DeveloperTokenProvider()
 
         self._retry_policy = RetryPolicyFactory.for_service(
-            "apple_music",
+            "apple",
             AppleMusicErrorClassifier(),
-            settings.api.apple_music,
+            settings.api.apple,
         )
-        self._client = make_apple_music_client(
-            AppleMusicDeveloperAuth(self._token_provider)
-        )
+        self._client = make_apple_client(AppleMusicDeveloperAuth(self._token_provider))
 
     @override
     async def aclose(self) -> None:
@@ -164,7 +162,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         if token is None:
             token = await load_required_access_token(
                 self._storage,
-                APPLE_MUSIC_SERVICE,
+                APPLE_SERVICE,
                 self._user_id,
                 missing_error=AppleMusicAuthRequiredError,
             )
@@ -229,7 +227,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         columns from a stale load. No-op when no token row exists.
         """
         await self._storage.update_extra_data(
-            APPLE_MUSIC_SERVICE, self._user_id, {"reauth_required": True}
+            APPLE_SERVICE, self._user_id, {"reauth_required": True}
         )
 
     # -------------------------------------------------------------------------
@@ -251,9 +249,7 @@ class AppleMusicAPIClient(BaseAPIClient):
 
     async def get_storefront(self) -> AppleMusicStorefront | None:
         """Fetch the authorized user's storefront (requires Music-User-Token)."""
-        data = await self._api_call(
-            "get_apple_music_storefront", self._get_storefront_impl
-        )
+        data = await self._api_call("get_apple_storefront", self._get_storefront_impl)
         if data is None:
             return None
         parsed = AppleMusicStorefrontResponse.model_validate(data)
@@ -282,7 +278,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         whose chunk request failed come back in ``failed_values``.
         """
         return await self._get_catalog_songs(
-            "get_apple_music_songs_by_isrc",
+            "get_apple_songs_by_isrc",
             storefront,
             "filter[isrc]",
             isrcs,
@@ -294,7 +290,7 @@ class AppleMusicAPIClient(BaseAPIClient):
     ) -> CatalogSongsLookup:
         """Fetch catalog songs by id via ``?ids=``, chunked at 25 per request."""
         return await self._get_catalog_songs(
-            "get_apple_music_songs_by_ids",
+            "get_apple_songs_by_ids",
             storefront,
             "ids",
             ids,
@@ -306,7 +302,7 @@ class AppleMusicAPIClient(BaseAPIClient):
     ) -> CatalogSongsLookup:
         """Resolve cross-storefront equivalents via ``filter[equivalents]``."""
         return await self._get_catalog_songs(
-            "get_apple_music_song_equivalents",
+            "get_apple_song_equivalents",
             storefront,
             "filter[equivalents]",
             ids,
@@ -371,7 +367,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         ``offset`` and the response's ``next`` cursor.
         """
         data = await self._api_call(
-            "get_apple_music_recently_played",
+            "get_apple_recently_played",
             self._get_recently_played_impl,
             offset,
         )

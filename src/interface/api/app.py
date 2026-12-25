@@ -323,7 +323,7 @@ def create_app() -> FastAPI:
     # Mounted without prefix — routes define their own paths
     app.include_router(auth_router)
     # Apple Music in-app MusicKit routes: musickit-config + token under
-    # /api/v1/connectors/apple_music/* — same no-prefix convention
+    # /api/v1/connectors/apple/* — same no-prefix convention
     app.include_router(apple_auth_router)
 
     # Webhook routes: /webhooks/* — no prefix, bypasses NeonAuthMiddleware

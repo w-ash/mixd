@@ -506,7 +506,7 @@ function AppleRecentImport({
 
   return (
     <OperationCard
-      connector="apple_music"
+      connector="apple"
       title="Apple Music Recent Plays"
       description="Poll Apple Music's recently-played feed for new listens."
       // The API poll position, not an export's — this is the fingerprint the

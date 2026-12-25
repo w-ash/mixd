@@ -20,7 +20,7 @@ import httpx2
 import pytest
 
 from src.config.constants import BusinessLimits
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.persistence.database.user_context import (
     DefaultUserOnRemoteDatabaseError,
 )
@@ -115,29 +115,29 @@ class TestAuthUrlRoutesEndToEnd:
 
 
 class TestAppleTokenPostEndToEnd:
-    """POST /api/v1/connectors/apple_music/token stores the MUT under the
+    """POST /api/v1/connectors/apple/token stores the MUT under the
     authenticated user — several sessions deep, all of them guarded."""
 
     async def test_token_post_returns_204_and_binds_token_to_user(
         self, user_client: httpx2.AsyncClient, remote_mode: None
     ) -> None:
         storage = DatabaseTokenStorage()
-        await storage.delete_token("apple_music", REAL_USER)
+        await storage.delete_token("apple", REAL_USER)
         try:
             with patch.object(
                 AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
             ):
                 resp = await user_client.post(
-                    "/api/v1/connectors/apple_music/token",
+                    "/api/v1/connectors/apple/token",
                     json={"music_user_token": "fake-mut"},
                 )
 
             assert resp.status_code == 204, resp.text
-            stored = await storage.load_token("apple_music", REAL_USER)
+            stored = await storage.load_token("apple", REAL_USER)
             assert stored is not None
             assert stored["access_token"] == "fake-mut"
         finally:
-            await storage.delete_token("apple_music", REAL_USER)
+            await storage.delete_token("apple", REAL_USER)
 
 
 class TestOAuthASStorageRemoteMode:

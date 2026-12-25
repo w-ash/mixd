@@ -11,8 +11,8 @@ resolutions are never memoized, so the next call retries.
 
 from unittest.mock import AsyncMock, MagicMock
 
-from src.infrastructure.connectors.apple_music.models import AppleMusicStorefront
-from src.infrastructure.connectors.apple_music.storefront import resolve_storefront
+from src.infrastructure.connectors.apple.models import AppleMusicStorefront
+from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 _USER = "user-1"
 
@@ -92,7 +92,7 @@ class TestFallbackPersistence:
         assert result == "us"
         assert client.cached_storefront == "us"
         storage.update_extra_data.assert_awaited_once_with(
-            "apple_music", _USER, {"storefront": "us"}
+            "apple", _USER, {"storefront": "us"}
         )
         # The narrow write never rewrites token columns from a stale load.
         storage.save_token.assert_not_awaited()

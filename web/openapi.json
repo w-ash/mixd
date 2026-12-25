@@ -229,14 +229,14 @@
         }
       }
     },
-    "/api/v1/connectors/apple_music/musickit-config": {
+    "/api/v1/connectors/apple/musickit-config": {
       "get": {
         "tags": [
           "auth"
         ],
         "summary": "Get Musickit Config",
         "description": "Return the developer token the SPA feeds to ``MusicKit.configure()``.\n\nThe developer token is browser-safe by design (it is embedded in every\nMusicKit page on the web); the signing key never leaves the server.",
-        "operationId": "get_musickit_config_api_v1_connectors_apple_music_musickit_config_get",
+        "operationId": "get_musickit_config_api_v1_connectors_apple_musickit_config_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -251,14 +251,14 @@
         }
       }
     },
-    "/api/v1/connectors/apple_music/token": {
+    "/api/v1/connectors/apple/token": {
       "post": {
         "tags": [
           "auth"
         ],
-        "summary": "Store Apple Music Token",
+        "summary": "Store Apple Token",
         "description": "Persist the Music User Token under the authenticated user.\n\nThe storefront lookup is best-effort: Apple being unreachable must not\nfail the connect.",
-        "operationId": "store_apple_music_token_api_v1_connectors_apple_music_token_post",
+        "operationId": "store_apple_token_api_v1_connectors_apple_token_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -7675,6 +7675,14 @@
         "properties": {
           "name": {
             "type": "string",
+            "enum": [
+              "apple",
+              "discogs",
+              "lastfm",
+              "musicbrainz",
+              "spotify",
+              "tidal"
+            ],
             "title": "Name"
           },
           "display_name": {

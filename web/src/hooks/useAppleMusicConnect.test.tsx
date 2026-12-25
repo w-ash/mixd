@@ -40,17 +40,17 @@ function makeWrapper() {
 function stubConnectRoutes() {
   const counters = { configFetches: 0 };
   server.use(
-    http.get("*/api/v1/connectors/apple_music/musickit-config", () => {
+    http.get("*/api/v1/connectors/apple/musickit-config", () => {
       counters.configFetches += 1;
       return HttpResponse.json({ developer_token: "dev-jwt" });
     }),
     http.post(
-      "*/api/v1/connectors/apple_music/token",
+      "*/api/v1/connectors/apple/token",
       () => new HttpResponse(null, { status: 204 }),
     ),
     http.get("*/api/v1/connectors", () =>
       HttpResponse.json([
-        makeConnectorMetadata({ name: "apple_music", connected: true }),
+        makeConnectorMetadata({ name: "apple", connected: true }),
       ]),
     ),
   );
@@ -106,7 +106,7 @@ describe("useAppleMusicConnect prewarm", () => {
     const errorSpy = vi.spyOn(toasts, "error");
     const counters = { configFetches: 0 };
     server.use(
-      http.get("*/api/v1/connectors/apple_music/musickit-config", () => {
+      http.get("*/api/v1/connectors/apple/musickit-config", () => {
         counters.configFetches += 1;
         return HttpResponse.json(
           { error: { code: "NOT_CONFIGURED", message: "no MusicKit key" } },

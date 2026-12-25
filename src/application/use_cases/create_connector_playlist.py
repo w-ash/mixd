@@ -60,7 +60,7 @@ class CreateConnectorPlaylistCommand:
     user_id: str
     tracklist: TrackList = field(validator=validate_tracklist_has_tracks)
     playlist_name: str = field(validator=non_empty_string)
-    connector: str = field(validator=non_empty_string)  # "spotify", "apple_music", etc.
+    connector: str = field(validator=non_empty_string)  # "spotify", "apple", etc.
     playlist_description: str = "Created by Mixd"
     create_internal_playlist: bool = True  # Whether to also create internal playlist
     metadata: dict[str, JsonValue] = field(factory=dict)

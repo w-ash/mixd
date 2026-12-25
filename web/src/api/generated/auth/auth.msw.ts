@@ -29,10 +29,10 @@ import type {
 
 import {
   getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetResponseMock,
-  getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseMock
+  getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseMock
 } from './auth.faker.ts';
 
-export { getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetResponseMock, getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseMock } from './auth.faker.ts';
+export { getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetResponseMock, getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseMock } from './auth.faker.ts';
 
 
 export const getGetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGetMockHandler = (overrideResponse?: GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200 | ((info: Parameters<HttpResponseResolver<{ service: string }>>[0]) => Promise<GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200> | GetConnectorAuthUrlApiV1ConnectorsServiceAuthUrlGet200), options?: RequestHandlerOptions) => {
@@ -77,20 +77,20 @@ export const getLastfmCallbackAuthLastfmCallbackGetMockHandler = (overrideRespon
   }, options)
 }
 
-export const getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetMockHandler = (overrideResponse?: MusicKitConfigResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MusicKitConfigResponse> | MusicKitConfigResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/api/v1/connectors/apple_music/musickit-config', async (info: Parameters<HttpResponseResolver>[0]) => {
+export const getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetMockHandler = (overrideResponse?: MusicKitConfigResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MusicKitConfigResponse> | MusicKitConfigResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/connectors/apple/musickit-config', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetResponseMock(),
+    : getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetResponseMock(),
       { status: 200
       })
   }, options)
 }
 
-export const getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.post<PathParams, AppleMusicTokenRequest>('*/api/v1/connectors/apple_music/token', async (info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => {
+export const getStoreAppleTokenApiV1ConnectorsAppleTokenPostMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, AppleMusicTokenRequest>('*/api/v1/connectors/apple/token', async (info: Parameters<HttpResponseResolver<PathParams, AppleMusicTokenRequest>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -103,6 +103,6 @@ export const getAuthMock = () => [
   getSpotifyCallbackAuthSpotifyCallbackGetMockHandler(),
   getTidalCallbackAuthTidalCallbackGetMockHandler(),
   getLastfmCallbackAuthLastfmCallbackGetMockHandler(),
-  getGetMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGetMockHandler(),
-  getStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPostMockHandler()
+  getGetMusickitConfigApiV1ConnectorsAppleMusickitConfigGetMockHandler(),
+  getStoreAppleTokenApiV1ConnectorsAppleTokenPostMockHandler()
 ]

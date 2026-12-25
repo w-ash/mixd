@@ -2,7 +2,7 @@
 
 Transforms domain-facing Tidal values (``models.py`` — never the
 ``oas_models`` wire shapes) into domain models, mirroring
-``apple_music/conversions.py``. Stateless; usable across the Tidal connector
+``apple/conversions.py``. Stateless; usable across the Tidal connector
 architecture.
 
 Both planes are ``"tidal"`` here — unlike Apple, the data-plane service name

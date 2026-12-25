@@ -18,7 +18,7 @@ objects).
 import json
 from pathlib import Path
 
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
     AppleMusicSongsResponse,

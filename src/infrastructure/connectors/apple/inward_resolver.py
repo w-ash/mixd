@@ -54,14 +54,14 @@ from src.infrastructure.connectors._shared.inward_track_resolver import (
 from src.infrastructure.connectors._shared.successor_resolution import (
     SuccessorAssertion,
 )
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.conversions import (
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.conversions import (
     apple_album_placement,
     create_track_from_apple_song,
     normalized_apple_isrc,
 )
-from src.infrastructure.connectors.apple_music.models import AppleMusicSong
-from src.infrastructure.connectors.apple_music.storefront import resolve_storefront
+from src.infrastructure.connectors.apple.models import AppleMusicSong
+from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 logger = get_logger(__name__)
 
@@ -96,10 +96,6 @@ class AppleMusicInwardResolver(WritePlanningResolver[AppleMusicSong]):
     @property
     @override
     def connector_name(self) -> str:
-        # Data-plane service name — mappings, plays, recorder rows, and the
-        # play-import registry all key on "apple". The "apple_music" package
-        # key stays control-plane (settings, token storage, rate limiter via
-        # the client's own package-derived service name).
         return "apple"
 
     @override

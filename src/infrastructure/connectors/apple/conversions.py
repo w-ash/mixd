@@ -7,7 +7,7 @@ Stateless; usable across the Apple Music connector architecture.
 
 from src.domain.entities import ArtistCredit, ConnectorAlbumPlacement, Track
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
-from src.infrastructure.connectors.apple_music.models import AppleMusicSong
+from src.infrastructure.connectors.apple.models import AppleMusicSong
 
 
 def normalized_apple_isrc(song: AppleMusicSong) -> str | None:

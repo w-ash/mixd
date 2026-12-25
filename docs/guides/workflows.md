@@ -60,7 +60,7 @@ A workflow is defined in JSON as a directed acyclic graph (DAG) of tasks:
 
 | Node Type | Description | Configuration |
 |----------------|-------------|--------------|
-| `source.playlist` | **Universal playlist source with smart ID resolution** | `playlist_id`: Playlist identifier (required)<br>`connector`: Optional connector name ("spotify", "apple_music", etc.)<br><br>**Smart ID Resolution:**<br>• No connector: `playlist_id` is canonical ID, reads from database<br>• With connector: `playlist_id` is external ID, checks for existing mapping<br>  - If exists: updates existing canonical playlist<br>  - If not exists: creates new canonical playlist with connector mapping |
+| `source.playlist` | **Universal playlist source with smart ID resolution** | `playlist_id`: Playlist identifier (required)<br>`connector`: Optional connector name ("spotify", "apple", etc.)<br><br>**Smart ID Resolution:**<br>• No connector: `playlist_id` is canonical ID, reads from database<br>• With connector: `playlist_id` is external ID, checks for existing mapping<br>  - If exists: updates existing canonical playlist<br>  - If not exists: creates new canonical playlist with connector mapping |
 
 ### Enricher Nodes
 
@@ -122,7 +122,7 @@ Every non-source node also accepts `primary_input`: the id of the upstream task 
 
 | Node Type | Description | Configuration |
 |----------------|-------------|--------------|
-| `destination.create_playlist` | **Creates playlists with optional connector sync and template naming** | `name`: Playlist name (required) - supports templates<br>`description`: Optional playlist description - supports templates<br>`connector`: Optional connector name ("spotify", "apple_music", etc.) - auto-creates on connector if specified<br><br>**Template Support:**<br>Use `{template_param}` syntax for dynamic naming:<br>• `{track_count}`: Number of tracks in playlist<br>• `{date}`: Current date (YYYY-MM-DD)<br>• `{time}`: Current time (HH:MM)<br>• `{datetime}`: Combined date and time |
+| `destination.create_playlist` | **Creates playlists with optional connector sync and template naming** | `name`: Playlist name (required) - supports templates<br>`description`: Optional playlist description - supports templates<br>`connector`: Optional connector name ("spotify", "apple", etc.) - auto-creates on connector if specified<br><br>**Template Support:**<br>Use `{template_param}` syntax for dynamic naming:<br>• `{track_count}`: Number of tracks in playlist<br>• `{date}`: Current date (YYYY-MM-DD)<br>• `{time}`: Current time (HH:MM)<br>• `{datetime}`: Combined date and time |
 | `destination.update_playlist` | **Updates playlists with smart ID resolution, flexible options, and template naming** | `playlist_id`: Playlist ID (required) - canonical OR connector ID<br>`connector`: Optional connector name - determines ID interpretation and auto-syncs<br>`append`: Boolean - true=append tracks, false=overwrite with preservation (default: false)<br>`name`: Optional - update playlist name - supports templates<br>`description`: Optional - update playlist description - supports templates<br><br>**Template Support:**<br>Same template parameters as create_playlist |
 
 ## Workflow Patterns

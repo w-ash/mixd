@@ -9,16 +9,16 @@ Fixtures are PROVISIONAL pending the live-probe packet.
 import pytest
 
 from src.domain.entities import ConnectorAlbumPlacement
-from src.infrastructure.connectors.apple_music.conversions import (
+from src.infrastructure.connectors.apple.conversions import (
     apple_album_placement,
     create_track_from_apple_song,
 )
-from src.infrastructure.connectors.apple_music.models import (
+from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSongsResponse,
 )
 from tests.fixtures import make_apple_song
-from tests.unit.infrastructure.connectors.apple_music.test_models import load_fixture
+from tests.unit.infrastructure.connectors.apple.test_models import load_fixture
 
 
 class TestCreateTrackFromAppleSong:

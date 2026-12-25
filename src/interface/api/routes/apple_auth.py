@@ -5,12 +5,12 @@ Music User Token (MUT) that only MusicKit JS running in the user's browser
 can mint. The SPA runs the whole flow on the app page itself (the
 ``browser_bridge`` auth method — browser-mediated, still not OAuth):
 
-1. ``GET /api/v1/connectors/apple_music/musickit-config`` hands the SPA the
+1. ``GET /api/v1/connectors/apple/musickit-config`` hands the SPA the
    developer token — a browser-facing credential by design; the ``.p8``
    signing key never leaves the server.
 2. The SPA loads MusicKit JS, calls ``configure()`` + ``authorize()`` (Apple's
    own login sheet is the only popup the user sees), and
-3. POSTs the resulting MUT to ``POST /api/v1/connectors/apple_music/token``,
+3. POSTs the resulting MUT to ``POST /api/v1/connectors/apple/token``,
    which stores it under the authenticated user and best-effort records the
    user's storefront.
 
@@ -35,7 +35,7 @@ from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
 )
-from src.infrastructure.connectors.apple_music.auth import (
+from src.infrastructure.connectors.apple.auth import (
     DeveloperTokenProvider,
     backfill_storefront,
 )
@@ -61,7 +61,7 @@ class AppleMusicTokenRequest(BaseModel):
     music_user_token: str = Field(min_length=1)
 
 
-@router.get("/api/v1/connectors/apple_music/musickit-config")
+@router.get("/api/v1/connectors/apple/musickit-config")
 async def get_musickit_config(
     user_id: str = Depends(get_current_user_id),
 ) -> MusicKitConfigResponse:
@@ -85,8 +85,8 @@ async def get_musickit_config(
     return MusicKitConfigResponse(developer_token=developer_token)
 
 
-@router.post("/api/v1/connectors/apple_music/token", status_code=204)
-async def store_apple_music_token(
+@router.post("/api/v1/connectors/apple/token", status_code=204)
+async def store_apple_token(
     body: AppleMusicTokenRequest,
     user_id: str = Depends(get_current_user_id),
 ) -> Response:
@@ -103,7 +103,7 @@ async def store_apple_music_token(
         "extra_data": {"authorized_at": now},
     }
     storage = get_token_storage()
-    await storage.save_token("apple_music", user_id, token)
+    await storage.save_token("apple", user_id, token)
 
     await backfill_storefront(storage, user_id)
 

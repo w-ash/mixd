@@ -39,10 +39,10 @@ def make_client(storage: FakeTokenStorage):
     from src.infrastructure.connectors._shared.http_client import (
         APPLE_MUSIC_API_BASE,
     )
-    from src.infrastructure.connectors.apple_music.auth import (
+    from src.infrastructure.connectors.apple.auth import (
         AppleMusicDeveloperAuth,
     )
-    from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
+    from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 
     def _make(handler: Handler) -> AppleMusicAPIClient:
         client = AppleMusicAPIClient()

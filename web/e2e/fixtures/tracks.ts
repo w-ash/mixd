@@ -67,7 +67,7 @@ const SPOTIFY_LASTFM = ["spotify", "lastfm"];
 
 export const LIBRARY: LibraryTrackSchema[] = [
   row("Glass Harbour", "Mira Solene", "Tidal Rooms", 214, {
-    connector_names: ["spotify", "lastfm", "apple_music", "musicbrainz"],
+    connector_names: ["spotify", "lastfm", "apple", "musicbrainz"],
     is_liked: true,
     preference: "star",
     tags: ["mood:hypnotic", "energy:low", "context:late night", "autumn"],
@@ -126,7 +126,7 @@ export const LIBRARY: LibraryTrackSchema[] = [
     last_played: daysAgo(6),
   }),
   row("Copper Wire", "Static Orchard", "Copper Wire", 181, {
-    connector_names: ["apple_music"],
+    connector_names: ["apple"],
     preference: "nah",
     total_plays: 1,
     last_played: daysAgo(800),
@@ -238,7 +238,7 @@ const FACETS: TrackFacetsSchema = {
     false: count((t) => !t.is_liked),
   },
   connector: Object.fromEntries(
-    ["spotify", "lastfm", "apple_music", "tidal"].map((name) => [
+    ["spotify", "lastfm", "apple", "tidal"].map((name) => [
       name,
       count((t) => t.connector_names.includes(name)),
     ]),

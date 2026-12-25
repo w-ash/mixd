@@ -5,7 +5,7 @@ from src.infrastructure.connectors._shared.connector_status import stored_token_
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
 
 
-async def get_apple_music_status(
+async def get_apple_status(
     user_id: str,
     storage: TokenStorage | None = None,
 ) -> ConnectorStatus:
@@ -22,7 +22,7 @@ async def get_apple_music_status(
     endpoint, so no ``account_name`` is ever stored — the probe reports None.
     """
     return await stored_token_status(
-        "apple_music",
+        "apple",
         "browser_bridge",
         user_id,
         storage,

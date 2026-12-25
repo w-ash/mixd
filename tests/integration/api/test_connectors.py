@@ -21,6 +21,7 @@ import pytest
 
 from src.application.connector_protocols import UserPlaylistsConnector
 from src.domain.entities.connector import ConnectorStatus
+from src.domain.entities.operations import SyncCheckpoint
 from src.domain.exceptions import DiscogsInvalidTokenError
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
@@ -30,6 +31,7 @@ from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.database.models import DBUserConnectorPlaylist
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.database.user_context import user_context
+from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.interface.api.rate_limit import InMemoryRateLimiter
 import src.interface.api.routes.connectors as connectors_route
 from tests.fixtures.db_seeds import seed_db_connector_playlist
@@ -53,7 +55,7 @@ class TestGetConnectors:
             "spotify",
             "lastfm",
             "musicbrainz",
-            "apple_music",
+            "apple",
             "discogs",
             "tidal",
         }
@@ -82,14 +84,38 @@ class TestGetConnectors:
         # empty until a later epic adds one.
         assert tidal["capabilities"] == []
 
-    async def test_apple_music_registered_as_browser_bridge(
+    async def test_apple_registered_as_browser_bridge(
         self, client: httpx2.AsyncClient
     ) -> None:
         response = await client.get("/api/v1/connectors")
 
-        apple = next(c for c in response.json() if c["name"] == "apple_music")
+        apple = next(c for c in response.json() if c["name"] == "apple")
         assert apple["auth_method"] == "browser_bridge"
         assert apple["capabilities"] == ["history_import_api"]
+
+    async def test_apple_card_shows_the_time_of_its_last_sync(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        synced_at = datetime(2026, 12, 24, 8, 30, tzinfo=UTC)
+        with user_context(TEST_USER_ID):
+            async with get_system_session() as session:
+                await (
+                    get_unit_of_work(session)
+                    .get_checkpoint_repository()
+                    .save_sync_checkpoint(
+                        SyncCheckpoint(
+                            user_id=TEST_USER_ID,
+                            service="apple",
+                            entity_type="plays",
+                            last_timestamp=synced_at,
+                        )
+                    )
+                )
+
+        response = await client.get("/api/v1/connectors")
+
+        apple = next(c for c in response.json() if c["name"] == "apple")
+        assert datetime.fromisoformat(apple["last_synced_at"]) == synced_at
 
     async def test_musicbrainz_probe_serializes_end_to_end(
         self, client: httpx2.AsyncClient
@@ -400,14 +426,14 @@ class TestPlayPolling:
         )
         assert response.status_code == 400
 
-    async def test_apple_music_rejected_until_policy_generalizes(
+    async def test_apple_rejected_until_policy_generalizes(
         self, client: httpx2.AsyncClient
     ) -> None:
         # Apple declares history_import_api, but the poll policy still targets
         # spotify:plays — the supports_play_polling flag is the gate, not the
         # capability.
         response = await client.put(
-            "/api/v1/connectors/apple_music/play-polling", json={"enabled": True}
+            "/api/v1/connectors/apple/play-polling", json={"enabled": True}
         )
         assert response.status_code == 400
 

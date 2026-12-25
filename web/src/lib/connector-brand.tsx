@@ -89,7 +89,7 @@ export const connectorBrand: Record<string, ConnectorBrand> = {
       "bg-lastfm/15 text-lastfm-text border border-lastfm/30 hover:bg-lastfm/25",
     description: "Listening history, play counts, and loved tracks",
   },
-  apple_music: {
+  apple: {
     label: "Apple Music",
     logo: logoFromPath(APPLE_MUSIC_PATH),
     iconColor: "text-apple-music",

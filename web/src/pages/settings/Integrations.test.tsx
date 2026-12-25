@@ -29,7 +29,7 @@ const allConnectors = [
     status: "connected",
   }),
   makeConnectorMetadata({ name: "musicbrainz", connected: true }),
-  makeConnectorMetadata({ name: "apple_music" }),
+  makeConnectorMetadata({ name: "apple" }),
 ];
 
 describe("Integrations", () => {
@@ -103,7 +103,7 @@ describe("Integrations", () => {
 
   it("flips a connector card to connected after an auth callback redirect — and defers the success toast until the refetch settles", async () => {
     // The page mounts fresh off the OAuth redirect: `useGetConnectorsApiV1ConnectorsGet`
-    // fires its initial GET on mount, and the `?auth=apple_music&status=success`
+    // fires its initial GET on mount, and the `?auth=apple&status=success`
     // effect fires its refetch in the same tick. The backend is already
     // correct by the time of the redirect, but the *first* GET here simulates
     // a request that raced ahead of that correctness (matching the live repro:
@@ -123,7 +123,7 @@ describe("Integrations", () => {
         return HttpResponse.json(
           [
             makeConnectorMetadata({
-              name: "apple_music",
+              name: "apple",
               connected,
               status: connected ? "connected" : "disconnected",
             }),
@@ -135,9 +135,7 @@ describe("Integrations", () => {
 
     renderWithProviders(<Integrations />, {
       routerProps: {
-        initialEntries: [
-          "/settings/integrations?auth=apple_music&status=success",
-        ],
+        initialEntries: ["/settings/integrations?auth=apple&status=success"],
       },
     });
 

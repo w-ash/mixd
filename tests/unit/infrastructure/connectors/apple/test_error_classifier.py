@@ -26,7 +26,7 @@ import pytest
 
 from src.domain.exceptions import AppleMusicAuthRequiredError
 from src.infrastructure.connectors._shared.json_api import JsonApiError
-from src.infrastructure.connectors.apple_music.error_classifier import (
+from src.infrastructure.connectors.apple.error_classifier import (
     AppleMusicErrorClassifier,
     first_json_api_error,
     indicates_user_token_rejection,

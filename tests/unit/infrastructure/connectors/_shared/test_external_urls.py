@@ -1,4 +1,4 @@
-"""Registry-declared connector links resolve by registry name or service alias."""
+"""Registry-declared connector links resolve by registry name."""
 
 from src.infrastructure.connectors._shared.external_urls import (
     connector_artist_url,
@@ -36,10 +36,9 @@ class TestConnectorPlaylistUrl:
     def test_unknown_service_yields_none(self):
         assert connector_playlist_url("myspace", "123") is None
 
-    def test_apple_music_declares_no_playlist_page(self):
+    def test_apple_declares_no_playlist_page(self):
         # Library playlists are private to the signed-in member, so no public
-        # page exists to link to under either name the connector answers to.
-        assert connector_playlist_url("apple_music", "p.abc") is None
+        # page exists to link to.
         assert connector_playlist_url("apple", "p.abc") is None
 
 
@@ -54,14 +53,6 @@ class TestConnectorArtistUrl:
         assert (
             connector_artist_url("lastfm", "Sigur Rós")
             == "https://www.last.fm/music/Sigur%20R%C3%B3s"
-        )
-
-    def test_apple_resolves_through_the_data_plane_alias(self):
-        assert (
-            connector_artist_url("apple", "123") == "https://music.apple.com/artist/123"
-        )
-        assert connector_artist_url("apple_music", "123") == (
-            connector_artist_url("apple", "123")
         )
 
     def test_unknown_service_and_blank_identifier_yield_none(self):

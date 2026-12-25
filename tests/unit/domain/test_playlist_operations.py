@@ -31,7 +31,7 @@ class TestPlaylistEntity:
             description="Description",
             connector_playlist_identifiers={
                 "spotify": "spotify_123",
-                "apple_music": "am_456",
+                "apple": "am_456",
             },
             user_id=TEST_USER_ID,
         )
@@ -41,7 +41,7 @@ class TestPlaylistEntity:
         assert playlist.description == "Description"
         assert playlist.connector_playlist_identifiers == {
             "spotify": "spotify_123",
-            "apple_music": "am_456",
+            "apple": "am_456",
         }
 
     def test_playlist_with_entries(self):

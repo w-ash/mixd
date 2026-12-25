@@ -265,18 +265,18 @@ def make_spotify_auth_client() -> httpx2.AsyncClient:
     )
 
 
-def make_apple_music_client(auth: httpx2.Auth) -> httpx2.AsyncClient:
+def make_apple_client(auth: httpx2.Auth) -> httpx2.AsyncClient:
     """Return a configured AsyncClient for Apple Music API calls.
 
     Authentication (the developer-token bearer) is delegated to the provided
     httpx2.Auth instance; the per-user Music-User-Token header is injected
     per-call by the client on /v1/me/* requests. Caller owns lifecycle.
-    Timeouts sourced from settings.api.apple_music.request_timeout.
+    Timeouts sourced from settings.api.apple.request_timeout.
     """
     return _make_client(
         base_url=APPLE_MUSIC_API_BASE,
         auth=auth,
-        timeout=_read_timeout(float(settings.api.apple_music.request_timeout)),
+        timeout=_read_timeout(float(settings.api.apple.request_timeout)),
     )
 
 

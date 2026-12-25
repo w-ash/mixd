@@ -161,7 +161,7 @@ class Playlist:
     description: str | None = field(default=None)
     # The internal database ID - source of truth for our system
     id: UUID = field(factory=uuid7)
-    # External service IDs (spotify, apple_music, etc) - NOT for internal DB ID
+    # External service IDs (spotify, apple, etc) - NOT for internal DB ID
     connector_playlist_identifiers: dict[str, str] = field(factory=dict)
     # Additional metadata for playlist management (snapshot IDs, sync state, etc.)
     metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
@@ -209,7 +209,7 @@ class Playlist:
             user_id: Tenant the playlist belongs to
             added_at: Timestamp for all entries (defaults to now)
             description: Optional playlist description
-            connector_playlist_identifiers: Optional connector IDs (spotify, apple_music, etc)
+            connector_playlist_identifiers: Optional connector IDs (spotify, apple, etc)
 
         Returns:
             New Playlist with entries

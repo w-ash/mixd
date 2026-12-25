@@ -14,7 +14,7 @@ import pytest
 from src.config import settings
 from src.domain.exceptions import AppleMusicAuthRequiredError
 from tests.fixtures.connector_transport import FakeTokenStorage, recording
-from tests.integration.connectors.apple_music.conftest import (
+from tests.integration.connectors.apple.conftest import (
     DEV_TOKEN,
     MUSIC_USER_TOKEN,
     invalid_mut_error_body,
@@ -203,7 +203,7 @@ class TestRetryBehavior:
 
         assert result.songs == []
         assert result.failed_values == ["catalog-1"]
-        assert len(requests) == settings.api.apple_music.retry_count
+        assert len(requests) == settings.api.apple.retry_count
 
 
 class TestChunking:

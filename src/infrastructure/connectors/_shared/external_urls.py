@@ -4,11 +4,8 @@ Each connector declares ``track_url``, ``playlist_url``, ``artist_url`` and
 ``album_url`` in its config; this module is the single reader, so no surface
 grows a URL switch of its own.
 
-Lookups arrive keyed either by the registry name (``apple_music``) or by the
-service name stored on a data row (``apple``), so a connector is matched on its
-registry key first and then on ``play_service_name`` — the alias the play and
-mapping tables key on. An unknown service, or a connector with no hook for that
-entity, yields None rather than a guessed URL.
+An unknown service, or a connector with no hook for that entity, yields None
+rather than a guessed URL.
 """
 
 from src.domain.entities.album import ConnectorAlbum
@@ -16,20 +13,10 @@ from src.infrastructure.connectors.protocols import ConnectorConfig
 
 
 def _config_for(service: str) -> ConnectorConfig | None:
-    """Registry entry named ``service`` or carrying it as its data-plane alias."""
+    """Registry entry named ``service``."""
     from src.infrastructure.connectors.discovery import discover_connectors
 
-    configs = discover_connectors()
-    if (config := configs.get(service)) is not None:
-        return config
-    return next(
-        (
-            config
-            for name, config in configs.items()
-            if config.get("play_service_name", name) == service
-        ),
-        None,
-    )
+    return discover_connectors().get(service)
 
 
 def connector_track_url(service: str, connector_track_id: str) -> str | None:

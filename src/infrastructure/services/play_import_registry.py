@@ -14,17 +14,11 @@ from src.domain.repositories.play import (
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import (
-    ConnectorConfig,
     PlayImporterFactory,
     PlayResolverFactory,
 )
 
 __all__ = ["ImportKind", "PlayImportServiceRegistry", "get_play_import_registry"]
-
-
-def _play_service_name(name: str, config: ConnectorConfig) -> str:
-    """Data-plane service name a connector's play rows key on."""
-    return config.get("play_service_name", name)
 
 
 class PlayImportServiceRegistry:
@@ -39,7 +33,7 @@ class PlayImportServiceRegistry:
     def _importer_factories(self) -> dict[tuple[str, ImportKind], PlayImporterFactory]:
         """Declared ``(service, kind)`` → importer factory across all connectors."""
         return {
-            (_play_service_name(name, config), kind): factory
+            (name, kind): factory
             for name, config in discover_connectors().items()
             for kind, factory in config.get("play_importer_factories", {}).items()
         }
@@ -47,7 +41,7 @@ class PlayImportServiceRegistry:
     def _resolver_factories(self) -> dict[str, PlayResolverFactory]:
         """Declared service → resolver factory across all connectors."""
         return {
-            _play_service_name(name, config): factory
+            name: factory
             for name, config in discover_connectors().items()
             if (factory := config.get("play_resolver_factory")) is not None
         }

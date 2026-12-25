@@ -41,7 +41,7 @@ class TestDiscoverConnectors:
 
         # listenbrainz is a lookup client with no connector config of its own.
         assert set(registry) == {
-            "apple_music",
+            "apple",
             "discogs",
             "lastfm",
             "musicbrainz",

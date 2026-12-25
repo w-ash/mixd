@@ -382,10 +382,6 @@ class TestForConnector:
         config = APIConfig()
         assert config.for_connector("spotify") is config.spotify
 
-    def test_alias_maps_apple_to_apple_music(self):
-        config = APIConfig()
-        assert config.for_connector("apple") is config.apple_music
-
     def test_unknown_name_returns_defaults(self):
         config = APIConfig()
         result = config.for_connector("no_such_connector")

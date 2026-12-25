@@ -37,7 +37,7 @@ _CACHE_POLICIES: tuple[tuple[str, str], ...] = tuple(
             ),
             # The MusicKit developer token rides this response — never store it
             # in any cache, shared or private.
-            ("/api/v1/connectors/apple_music/musickit-config", "private, no-store"),
+            ("/api/v1/connectors/apple/musickit-config", "private, no-store"),
             # Liveness probe: not user-scoped, so it needs no `private`.
             ("/api/v1/health", "no-cache"),
         ],

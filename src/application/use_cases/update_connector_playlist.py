@@ -32,7 +32,7 @@ class UpdateConnectorPlaylistCommand:
         validator=min_len(1)
     )
     new_tracklist: TrackList = field(validator=validate_tracklist_has_tracks)
-    connector: str = field(validator=non_empty_string)  # "spotify", "apple_music", …
+    connector: str = field(validator=non_empty_string)  # "spotify", "apple", …
     append_mode: bool = False  # True=append new tracks, False=overwrite to match
     playlist_name: str | None = None  # optional name update
     playlist_description: str | None = None  # optional description update

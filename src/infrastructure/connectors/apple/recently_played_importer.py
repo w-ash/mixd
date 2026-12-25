@@ -60,8 +60,8 @@ from src.domain.repositories.play import (
     PlayImporterProtocol,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.connectors.apple_music.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple_music.models import AppleMusicSong
+from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.models import AppleMusicSong
 from src.infrastructure.services.base_play_importer import BasePlayImporter
 
 logger = get_logger(__name__).bind(service="apple_recently_played")

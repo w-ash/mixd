@@ -50,6 +50,7 @@ export * from './connectorMetadataSchema.ts';
 export * from './connectorMetadataSchemaAuthMethod.ts';
 export * from './connectorMetadataSchemaCapabilitiesItem.ts';
 export * from './connectorMetadataSchemaCategory.ts';
+export * from './connectorMetadataSchemaName.ts';
 export * from './connectorMetadataSchemaStatus.ts';
 export * from './connectorPlaylistBrowseResponse.ts';
 export * from './connectorPlaylistBrowseSchema.ts';

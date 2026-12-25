@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet,
-  useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost,
+  getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet,
+  useStoreAppleTokenApiV1ConnectorsAppleTokenPost,
 } from "#/api/generated/auth/auth";
 import { toasts } from "#/lib/toasts";
 
@@ -129,7 +129,7 @@ interface UseAppleMusicConnectOptions {
  *
  * Runs the whole flow from the app page — the only popup the user ever
  * sees is Apple's own login sheet. Setup (developer token from
- * `/connectors/apple_music/musickit-config`, MusicKit JS load,
+ * `/connectors/apple/musickit-config`, MusicKit JS load,
  * `configure()`) runs eagerly on card mount when `prewarm` is set, which
  * is Apple's documented configure-at-load integration shape. On connect:
  * await the (usually settled) setup, `authorize()`, POST the resulting
@@ -148,7 +148,7 @@ export function useAppleMusicConnect({
   loadMusicKitImpl = loadMusicKit,
 }: UseAppleMusicConnectOptions = {}) {
   const [isConnecting, setIsConnecting] = useState(false);
-  const storeToken = useStoreAppleMusicTokenApiV1ConnectorsAppleMusicTokenPost({
+  const storeToken = useStoreAppleTokenApiV1ConnectorsAppleTokenPost({
     // The single catch below owns error surfacing — no global toast on top.
     // `awaitInvalidation` holds the mutation open until the connectors refetch
     // lands, so the success toast never precedes the card it describes.
@@ -165,7 +165,7 @@ export function useAppleMusicConnect({
       // Independent prerequisites: the CDN load never waits on our config
       // round trip.
       const [config, musicKit] = await Promise.all([
-        getMusickitConfigApiV1ConnectorsAppleMusicMusickitConfigGet(),
+        getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet(),
         loadMusicKitImpl(),
       ]);
       await musicKit.configure({

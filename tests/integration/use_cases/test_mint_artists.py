@@ -283,7 +283,7 @@ class TestMintFromStoredCredits:
         _ = await uow.get_connector_repository().map_tracks_to_connectors([
             ConnectorMappingSpec(
                 track=saved[0],
-                connector="apple_music",
+                connector="apple",
                 connector_id=f"am-{user_id}",
                 match_method="direct",
                 confidence=95,

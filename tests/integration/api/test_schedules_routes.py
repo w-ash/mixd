@@ -215,12 +215,14 @@ class TestSyncTargetsList:
     async def test_service_names_the_connector_registry_key(
         self, client: httpx2.AsyncClient
     ) -> None:
-        # Not the target id's prefix: apple:plays runs on the "apple_music"
-        # connector, so a frontend splitting the id would prompt the wrong card.
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
 
         assert {r["id"]: r["service"] for r in rows} == {
-            target: spec.service for target, spec in SYNC_TARGETS.items()
+            "apple:plays": "apple",
+            "lastfm:likes": "lastfm",
+            "lastfm:plays": "lastfm",
+            "spotify:likes": "spotify",
+            "spotify:plays": "spotify",
         }
 
     async def test_connected_and_scoped_targets_are_available(
@@ -228,7 +230,7 @@ class TestSyncTargetsList:
     ) -> None:
         stub_tokens({
             "lastfm": StoredToken(session_key="sk"),
-            "apple_music": StoredToken(access_token="mut"),
+            "apple": StoredToken(access_token="mut"),
             "spotify": StoredToken(access_token="at", scope=RECENTLY_PLAYED_SCOPE),
         })
 

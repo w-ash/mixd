@@ -1,37 +1,34 @@
 import { describe, expect, it } from "vitest";
 
+import { ConnectorMetadataSchemaName } from "#/api/generated/model";
 import { renderWithProviders, screen } from "#/test/test-utils";
 
 import { ConnectorIcon } from "./ConnectorIcon";
 
 describe("ConnectorIcon", () => {
-  it("renders Spotify connector with SVG logo", () => {
-    renderWithProviders(<ConnectorIcon name="spotify" />);
+  it.each([
+    ["apple", "Apple Music"],
+    ["discogs", "Discogs"],
+    ["lastfm", "Last.fm"],
+    ["musicbrainz", "MusicBrainz"],
+    ["spotify", "Spotify"],
+    ["tidal", "TIDAL"],
+  ])("shows the name and logo of %s", (name, label) => {
+    renderWithProviders(<ConnectorIcon name={name} />);
 
-    expect(screen.getByText("Spotify")).toBeInTheDocument();
-    expect(screen.getByTitle("Spotify")).toBeInTheDocument();
-    // SVG logo is present as a child of the wrapper span
-    const wrapper = screen.getByTitle("Spotify");
-    expect(wrapper.querySelector("svg")).toBeInTheDocument();
+    const icon = screen.getByTitle(label);
+    expect(icon).toHaveTextContent(label);
+    expect(icon.querySelector("svg")).toBeInTheDocument();
   });
 
-  it("renders Last.fm connector", () => {
-    renderWithProviders(<ConnectorIcon name="lastfm" />);
-
-    expect(screen.getByText("Last.fm")).toBeInTheDocument();
-  });
-
-  it("renders Apple Music connector", () => {
-    renderWithProviders(<ConnectorIcon name="apple_music" />);
-
-    expect(screen.getByText("Apple Music")).toBeInTheDocument();
-  });
-
-  it("renders MusicBrainz connector", () => {
-    renderWithProviders(<ConnectorIcon name="musicbrainz" />);
-
-    expect(screen.getByText("MusicBrainz")).toBeInTheDocument();
-    expect(screen.getByTitle("MusicBrainz")).toBeInTheDocument();
+  it("has a brand for every service that the API can return", () => {
+    for (const name of Object.values(ConnectorMetadataSchemaName)) {
+      const { container, unmount } = renderWithProviders(
+        <ConnectorIcon name={name} />,
+      );
+      expect(container.querySelector("svg"), name).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("returns null for unknown connector", () => {
