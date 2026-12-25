@@ -6,6 +6,17 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.6] — 2026-12-25
+
+**An artist's page shows all of that artist's songs.** About 12,500 songs in the library lacked the link to an artist, so that artist's page left them out, and seven artists had another artist's name.
+
+- **Missing songs come back by themselves.** These songs came from an older import that stored the artist's name and not the service's artist id. At the end of each play or likes import, mixd now asks Spotify about them again and links them. The first import after this update does the most work. A song that Spotify no longer knows is asked about less and less often.
+- **Right names.** A song with two artists could give each of them the other's id, so an artist could be shown under the name of someone they worked with. This update corrects the names and removes the wrong links, and the next import links those songs to the artists that Spotify names now.
+
+An artist can still be there more than once under one name, when Spotify has more than one id for that name.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.5] — 2026-12-24
 
 **mixd no longer depends on a library with known security holes.** `orjson` has four open advisories, one of them critical, and no fixed version. Python's own `json` now does its work, and everything already stored reads the same.

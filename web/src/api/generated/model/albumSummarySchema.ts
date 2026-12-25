@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.12.2.5
+ * OpenAPI spec version: 0.12.2.6
  */
 import type { AlbumType } from './albumType.ts';
 import type { ArtistCreditSchema } from './artistCreditSchema.ts';
