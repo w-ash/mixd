@@ -6,8 +6,8 @@ import {
   answerAuth,
   answerSession,
   neverAnswers,
+  offerApple,
   sessionOf,
-  setUpApple,
   signedIn,
 } from "#/test/auth-service";
 import {
@@ -158,21 +158,18 @@ describe("Account", () => {
       );
     const button = { name: "Link Apple" };
 
-    it("offers nothing until the service is set up for Apple", async () => {
-      let asked = false;
-      answerAuth("/sign-in/social", () => {
-        asked = true;
-        return HttpResponse.json({}, { status: 404 });
-      });
+    it("offers nothing until mixd is set up for Apple", async () => {
+      const onAsk = vi.fn();
+      offerApple(false, onAsk);
       linkedTo("credential");
       renderAccount();
 
-      await waitFor(() => expect(asked).toBe(true));
+      await waitFor(() => expect(onAsk).toHaveBeenCalled());
       expect(screen.queryByText("Sign in with Apple")).not.toBeInTheDocument();
     });
 
     it("links Apple to this account and comes back here", async () => {
-      setUpApple(() => {});
+      offerApple(true);
       linkedTo("credential");
       let sent: unknown;
       answerAuth("/link-social", async ({ request }) => {
@@ -193,7 +190,7 @@ describe("Account", () => {
     });
 
     it("says that Apple is linked", async () => {
-      setUpApple(() => {});
+      offerApple(true);
       linkedTo("credential", "apple");
       renderAccount();
 
@@ -215,7 +212,7 @@ describe("Account", () => {
         "Something went wrong between Apple and mixd. Try again, or use your password.",
       ],
     ])("explains %s, and lets the user try again", async (code, message) => {
-      setUpApple(() => {});
+      offerApple(true);
       linkedTo("credential");
       renderAccount(`/settings/account?error=${code}`);
 
@@ -224,7 +221,7 @@ describe("Account", () => {
     });
 
     it("says nothing after the user cancelled", async () => {
-      setUpApple(() => {});
+      offerApple(true);
       linkedTo("credential");
       renderAccount("/settings/account?error=user_cancelled_authorize");
 

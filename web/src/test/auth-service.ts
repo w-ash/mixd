@@ -26,9 +26,6 @@ export async function answerSession(resolver: HttpResponseResolver) {
   if (!authClient) throw new Error("Set VITE_NEON_AUTH_URL first");
   const read = () => authClient?.$store.atoms.session.get();
   answerAuth("/sign-out", () => HttpResponse.json({ success: true }));
-  answerAuth("/sign-in/social", () =>
-    HttpResponse.json({ code: "PROVIDER_NOT_FOUND" }, { status: 404 }),
-  );
   answerAuth("/get-session", signedOut);
   await authClient.signOut();
   // The client reads again 10 ms after a sign-out. That read must not come later
@@ -48,22 +45,14 @@ export const neverAnswers: HttpResponseResolver = async () => {
   await delay("infinite");
 };
 
-/** Apple's page, as the service hands it out once Apple is set up. */
-const APPLE_PAGE = "https://appleid.apple.com/auth/authorize?client_id=mixd";
-
-/**
- * Sets Apple up at the service. `onAsk` gets what a click sends. The answer to
- * a click is an error, because jsdom can't leave the page.
- */
-export function setUpApple(onAsk: (body: Record<string, unknown>) => void) {
-  answerAuth("/sign-in/social", async ({ request }) => {
-    const body = (await request.json()) as Record<string, unknown>;
-    if (body.disableRedirect) {
-      return HttpResponse.json({ url: APPLE_PAGE, redirect: false });
-    }
-    onAsk(body);
-    return HttpResponse.json({}, { status: 500 });
-  });
+/** Says whether this mixd offers Apple. `onAsk` runs when the app asks. */
+export function offerApple(isOn: boolean, onAsk?: () => void) {
+  server.use(
+    http.get("*/api/v1/health", () => {
+      onAsk?.();
+      return HttpResponse.json({ status: "ok", apple_sign_in: isOn });
+    }),
+  );
 }
 
 export const signedOut: HttpResponseResolver = () => HttpResponse.json(null);

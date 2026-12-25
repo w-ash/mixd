@@ -202,7 +202,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ### 1.5 Signing In with Apple (v0.13.0)
 
-> Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-sign-in-and-shared-seams). The buttons appear once the auth service is set up for Apple. Signing in with an address and a password stays.
+> Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-sign-in-and-shared-seams). The buttons appear once `APPLE_SIGN_IN` is set, after the auth service is set up for Apple. Signing in with an address and a password stays.
 
 **Trigger**: User opens mixd signed out, or opens Settings → Account to link their Apple ID.
 

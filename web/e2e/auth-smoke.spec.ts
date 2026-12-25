@@ -54,8 +54,6 @@ type SessionRead = "session" | "empty" | "error";
 
 interface ServiceOptions {
   signedIn?: boolean;
-  /** Whether the service is set up for Apple. */
-  apple?: boolean;
   /** What a session read gives between a sign-in and the page load after it. */
   readInMemory?: SessionRead;
   /** A browser that drops the cookie never gives the session back. */
@@ -67,7 +65,6 @@ async function authService(
   page: Page,
   {
     signedIn = false,
-    apple = false,
     readInMemory = "session",
     keepsSession = true,
   }: ServiceOptions = {},
@@ -107,12 +104,11 @@ async function authService(
         signedInHere = true;
         return [200, { redirect: false, token: "token", user }];
       case "/sign-in/social":
-        if (!apple) return [404, { code: "PROVIDER_NOT_FOUND" }];
         return [
           200,
           {
             url: "https://appleid.apple.com/auth/authorize?client_id=mixd",
-            redirect: !posted[path].disableRedirect,
+            redirect: true,
           },
         ];
       case "/sign-up/email":
@@ -219,20 +215,26 @@ test.describe("Signing in", () => {
 });
 
 test.describe("With Apple", () => {
-  test("there is no button until the service is set up for it", async ({
-    page,
-  }) => {
+  /** mixd's server says whether it is set up for Apple. */
+  const offerApple = (page: Page, isOn: boolean) =>
+    page.route("**/api/v1/health", (route) =>
+      route.fulfill({ json: { status: "ok", apple_sign_in: isOn } }),
+    );
+
+  test("there is no button until mixd is set up for it", async ({ page }) => {
     await authService(page);
-    const asked = page.waitForResponse(/\/sign-in\/social$/);
+    await offerApple(page, false);
+    const asked = page.waitForResponse(/\/api\/v1\/health$/);
     await page.goto("/auth/sign-in");
-    expect((await asked).status()).toBe(404);
+    await asked;
     await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(1);
   });
 
   test("the way there and back opens the page the user came for", async ({
     page,
   }) => {
-    const posted = await authService(page, { apple: true });
+    const posted = await authService(page);
+    await offerApple(page, true);
     await page.route("https://appleid.apple.com/**", (route) =>
       route.fulfill({ contentType: "text/html", body: "<h1>Apple</h1>" }),
     );
@@ -241,13 +243,14 @@ test.describe("With Apple", () => {
     await expect(page.getByRole("heading", { name: "Apple" })).toBeVisible();
 
     // The service signs the user in and sends the browser back.
-    await authService(page, { apple: true, signedIn: true });
+    await authService(page, { signedIn: true });
     await page.goto(String(posted["/sign-in/social"].callbackURL));
     await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
   });
 
   test("cancelling there comes back without a message", async ({ page }) => {
-    await authService(page, { apple: true });
+    await authService(page);
+    await offerApple(page, true);
     await page.goto("/auth/sign-in?error=user_cancelled_authorize");
     await expect(
       page.getByRole("button", { name: "Sign in with Apple" }),

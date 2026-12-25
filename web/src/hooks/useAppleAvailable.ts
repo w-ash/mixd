@@ -1,26 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
-
-import { authService } from "#/api/auth";
+import { useHealthCheckApiV1HealthGet } from "#/api/generated/health/health";
 
 /**
- * Whether the sign-in service is set up for Apple.
+ * Whether this mixd is set up for Sign in with Apple: its `APPLE_SIGN_IN` setting.
  *
- * It has no list of its providers, so this asks for Apple's address and doesn't
- * go there. Anything but that address means no.
+ * The sign-in service has no list of its providers, and each question to it
+ * would start a sign-in, which ends one that waits at Apple in another tab.
  */
 export function useAppleAvailable(): boolean {
-  const { data } = useQuery({
-    queryKey: ["auth", "apple"],
-    queryFn: async () => {
-      const { data: answer } = await authService().signIn.social({
-        provider: "apple",
-        callbackURL: window.location.origin,
-        disableRedirect: true,
-      });
-      return Boolean(answer?.url?.startsWith("https://appleid.apple.com/"));
-    },
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
+  const { data } = useHealthCheckApiV1HealthGet(undefined, {
+    query: { staleTime: Number.POSITIVE_INFINITY },
   });
-  return data === true;
+  const health = data?.data as { apple_sign_in?: boolean } | undefined;
+  return health?.apple_sign_in === true;
 }

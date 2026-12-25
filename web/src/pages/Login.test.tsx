@@ -6,7 +6,7 @@ import {
   answerAuth,
   answerSession,
   neverAnswers,
-  setUpApple,
+  offerApple,
   signedIn,
   signedOut,
 } from "#/test/auth-service";
@@ -208,18 +208,12 @@ describe("Login", () => {
   describe("with Apple", () => {
     const button = { name: "Sign in with Apple" };
 
-    it("has no button until the service is set up for Apple", async () => {
-      let asked = false;
-      answerAuth("/sign-in/social", () => {
-        asked = true;
-        return HttpResponse.json(
-          { code: "PROVIDER_NOT_FOUND" },
-          { status: 404 },
-        );
-      });
+    it("has no button until mixd is set up for Apple", async () => {
+      const onAsk = vi.fn();
+      offerApple(false, onAsk);
       renderLogin("sign-in");
 
-      await waitFor(() => expect(asked).toBe(true));
+      await waitFor(() => expect(onAsk).toHaveBeenCalled());
       expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Sign in" }),
@@ -229,22 +223,27 @@ describe("Login", () => {
     it.each(["sign-in", "sign-up"])(
       "leaves the %s view for Apple, and comes back to the page asked for",
       async (view) => {
-        let sent: Record<string, unknown> = {};
-        setUpApple((body) => {
-          sent = body;
+        offerApple(true);
+        // Each call starts a sign-in and ends one that waits in another tab.
+        const calls: unknown[] = [];
+        answerAuth("/sign-in/social", async ({ request }) => {
+          calls.push(await request.json());
+          return HttpResponse.json({}, { status: 500 });
         });
         renderLogin(`${view}?redirectTo=%2Flibrary`);
 
         await userEvent.click(await screen.findByRole("button", button));
 
         await waitFor(() =>
-          expect(sent).toMatchObject({
-            provider: "apple",
-            callbackURL:
-              "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2Flibrary",
-            errorCallbackURL:
-              "http://localhost:3000/auth/sign-in?redirectTo=%2Flibrary",
-          }),
+          expect(calls).toEqual([
+            {
+              provider: "apple",
+              callbackURL:
+                "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2Flibrary",
+              errorCallbackURL:
+                "http://localhost:3000/auth/sign-in?redirectTo=%2Flibrary",
+            },
+          ]),
         );
         // It didn't get there, so the user can try again.
         expect(await screen.findByRole("alert")).toHaveTextContent(
