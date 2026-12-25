@@ -1,6 +1,6 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.12.2.6
+**Current Version**: 0.12.2.7
 
 **Next**: **v0.13.0 — Apple Music Integration**: likes, playlists and catalog search at parity with Spotify, and the Apple plays left unresolved in v0.11.0 resolved into the history. **v0.12.2** shipped 2026-12-22 with albums as a first-class entity. Open residue carried forward: joining the duplicate albums that a name can't prove ([Album Identity Resolution](v0.12.x.md#v0122-first-class-albums)); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `set_primary_mapping` (`track/connector.py`) catches, logs and returns False with no savepoint; `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
@@ -8,6 +8,7 @@
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.12.2.7** (2026-12-25) — An act with two Spotify pages is shown as one artist, by itself when MusicBrainz proves it and by your answer when it doesn't; different acts that share a name are told apart; every answer can be undone, and nothing is merged. [changelog](../../CHANGELOG.md#01227--2026-12-25)
 - **v0.12.2.6** (2026-12-25) — An artist's page shows all of that artist's songs: about 12,500 songs that only named their artists get linked at the end of the next import, and seven artists that had another artist's name get their own. [changelog](../../CHANGELOG.md#01226--2026-12-25)
 - **v0.12.2.5** (2026-12-24) — `orjson`, which has four open security advisories and no fixed version, is gone; Python's own `json` writes every JSON value that mixd stores. [changelog](../../CHANGELOG.md#01225--2026-12-24)
 - **v0.12.2.4** (2026-12-24) — Opening an album, an artist, or a list of them looks up what is missing and fills it in, in batches and without a reload; the Enrich runs, their cards and the assistant's tools for them are gone. [changelog](../../CHANGELOG.md#01224--2026-12-24)

@@ -1393,7 +1393,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Steps**:
 
 1. `/artists` list page renders: name, track count, play count, favorite status (heart), connectors. The most-played artist is first by default.
-2. User can search by artist name, sort by plays, name, track count or latest favorite, and toggle an "all / favorites only" filter.
+2. User can search by artist name, sort by plays, name, track count or latest favorite, and show all, the favorites, or the ones with the same name: artists that share a name with another one, while neither the user nor MusicBrainz said if they are the same act.
 3. Clicking a row navigates to the artist detail page (8.2).
 
 **Backend calls**:
@@ -1404,7 +1404,8 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Edge cases**:
 - Empty library (no artists yet): empty state pointing at Import Center.
 - An artist is listed with one library song (Flow 2.1), or as a favorite. Track counts are of library songs.
-- Same-name artists are distinct rows (names are non-unique by design) — connectors column disambiguates.
+- Artists that share a name are separate rows, and a line under the name tells them apart: MusicBrainz's description, or a song that credits the artist. Artists that are one act can be shown as one (flow 8.2).
+- Nothing left to decide under "Same name": an empty state says so and leads back to all artists.
 
 ### 8.2 Artist Detail & Favoriting
 
@@ -1415,6 +1416,9 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 1. `/artists/:id` shows artist info, track and play counts, connector links (Spotify/Last.fm profile URLs), and all library tracks by the artist (existing track table, pre-filtered).
 2. Heart toggle in the header favorites/unfavorites the artist; state reflects immediately.
 3. The Albums section shows the six newest albums credited to the artist, each linked to flow 8.4. With more than six, "View all N albums" opens flow 8.3 filtered to the artist.
+4. "Other artists named X" lists the artists that share the name, each with what tells it apart. "Same artist" shows both as one, with the songs, albums, plays and services of both. "Different artists" is remembered, and not asked again. The user can also leave it open.
+5. "Includes N other artists" lists the ones that are shown as part of this one, and who said so: the user, or MusicBrainz, when the Spotify pages lead to one MusicBrainz artist. "Separate" shows one on its own again.
+6. Each answer in steps 4 and 5 offers an Undo, which brings back what was shown before.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1422,6 +1426,8 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Detail | `GET /api/v1/artists/{id}` | `GetArtistDetailUseCase` | ✅ Implemented (v0.12.1) |
 | Favorite | `POST /api/v1/artists/{id}/favorite` | `FavoriteArtistUseCase` | ✅ Implemented (v0.12.1) |
 | Unfavorite | `DELETE /api/v1/artists/{id}/favorite` | `FavoriteArtistUseCase` | ✅ Implemented (v0.12.1) |
+| Same artist, different artists, separate | `PUT /api/v1/artists/{id}/answers/{other_id}` | `AnswerSameArtistUseCase` | ✅ Implemented (v0.12.2.7) |
+| Undo an answer | `PUT /api/v1/artists/answers` | `UndoSameArtistAnswerUseCase` | ✅ Implemented (v0.12.2.7) |
 | Tracks by artist | `GET /api/v1/tracks?artist_id=` | `ListTracksUseCase` | ✅ Implemented (v0.12.1) |
 | Albums by artist | `GET /api/v1/albums?artist_id=` | `ListAlbumsUseCase` | ✅ Implemented (v0.12.2) |
 
@@ -1430,6 +1436,8 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 - Kind or MusicBrainz id not known yet: opening the page or the list looks them up and fills them in, without a reload. Until then, and when MusicBrainz does not know the artist, the field is left out.
 - Artist with no connector mappings (backfilled from JSON only): sections render, connector links absent.
 - Favorite/unfavorite is idempotent — double-click doesn't error.
+- The address of an artist that is part of another one shows that one. A favorite on either counts for both.
+- Steps 4 and 5 show only when there is an artist to list.
 
 ### 8.3 Browsing Albums
 

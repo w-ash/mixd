@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.7] — 2026-12-25
+
+**An act with two Spotify pages is now one artist in mixd.** Its songs, albums, plays and favorite are counted together. Different acts that share a name stay apart, and a line under the name says which is which.
+
+- **What mixd joins by itself.** Only artists whose Spotify pages lead to one and the same artist on MusicBrainz, the open music encyclopedia. A shared name is not enough, because different acts share names. Two artists that a song credits together are not joined either. mixd checks when you open a page that shows the artist.
+- **You decide the rest.** An artist's page lists the other artists with its name. "Same artist" shows them as one, "Different artists" is remembered, and you can leave the question open. **Same name** on the Artists page shows the names that still have one.
+- **Everything can be undone.** Each answer has an Undo, and "Separate" takes an artist out again at any time, also one that mixd joined. Nothing is merged: each artist keeps its own songs and links underneath.
+- **The same everywhere.** The artist list, search, favorites, the dashboard, the workflow filter by artist, the assistant and `mixd artists` count these artists as one.
+- **Fixed:** a new song by two artists with one name is linked to both. It was linked to the first one twice. Songs that are already stored keep the old links.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.6] — 2026-12-25
 
 **An artist's page shows all of that artist's songs.** About 12,500 songs in the library lacked the link to an artist, so that artist's page left them out, and seven artists had another artist's name.
