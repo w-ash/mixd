@@ -97,8 +97,7 @@ class AppleMusicInwardResolver(WritePlanningResolver):
         """
         storefront = await resolve_storefront(self._client)
         if storefront is None:
-            # Our problem (missing authorization / Apple unreachable), not the
-            # ids' — no backoff is recorded, the next import retries in full.
+            # Our problem (Apple unreachable), not the ids' — no backoff is recorded, the next import retries in full.
             logger.warning(
                 f"No Apple Music storefront available — "
                 f"{len(missing_ids)} ids left unresolved"

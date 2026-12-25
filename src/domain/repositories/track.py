@@ -20,7 +20,7 @@ from src.domain.matching.artist_equivalence import (
 from src.domain.matching.types import (
     MatchResultsById,
     ProgressCallback,
-    RawProviderMatch,
+    ProviderMatchResult,
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.resolution import SupersessionEdge
@@ -456,7 +456,7 @@ class TrackIdentityServiceProtocol(Protocol):
         connector_instance: object,
         progress_callback: ProgressCallback | None = None,
         **additional_options: object,
-    ) -> Awaitable[dict[UUID, RawProviderMatch]]:
+    ) -> Awaitable[ProviderMatchResult]:
         """Get raw matches from external providers without business logic.
 
         Args:
@@ -468,7 +468,11 @@ class TrackIdentityServiceProtocol(Protocol):
             **additional_options: Options forwarded to providers.
 
         Returns:
-            Track IDs mapped to raw provider match data.
+            The raw match data by track ID, and the failures with their reasons.
+
+        Raises:
+            ValueError: If the connector finds no songs.
+            ConnectorActionRequiredError: If the user has to act first.
         """
         ...
 
@@ -488,12 +492,16 @@ class TrackIdentityServiceProtocol(Protocol):
 
     def persist_identity_mappings(
         self, matches: MatchResultsById, connector: str
-    ) -> Awaitable[None]:
+    ) -> Awaitable[MatchResultsById]:
         """Save identity mappings to database.
 
         Args:
             matches: Track IDs mapped to MatchResult objects.
             connector: Target connector name.
+
+        Returns:
+            The matches that are stored now. A pair that the user refused, or an
+            id that they gave to another track, is not.
         """
         ...
 

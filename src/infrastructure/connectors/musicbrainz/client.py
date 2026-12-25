@@ -112,7 +112,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     async def get_recording_by_isrc(self, isrc: str) -> MusicBrainzRecording | None:
         """Get the full recording (MBID, title, credits, length) by ISRC."""
-        return await self._api_call(
+        return await self._answered(
             "musicbrainz_get_recording_by_isrc",
             self._get_recording_by_isrc_impl,
             isrc,
@@ -153,7 +153,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
         self, artist: str, title: str
     ) -> MusicBrainzRecording | None:
         """Search for recording by artist and title."""
-        return await self._api_call(
+        return await self._answered(
             "musicbrainz_search_recording",
             self._search_recording_impl,
             artist,

@@ -13,7 +13,12 @@ from attrs import define
 
 from src.application.connector_protocols import LikesWriter
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import resolve_likes_writer
+from src.application.use_cases._shared.service_ids import (
+    SongsOnService,
+    with_service_ids,
+)
 from src.config import get_logger, settings
 from src.domain.entities import OperationResult, Track
 from src.domain.entities.likes import LikeResult
@@ -49,7 +54,8 @@ class ExportLikesUseCase:
     A like that came from the service, or that was sent before, is on record there
     and is not sent. One that fails has no such record, so the next export sends it
     again. So does one that the service can't be told about: it never gets there, and
-    is counted apart, because the user can do nothing about it.
+    is counted apart, because the user can do nothing about it. For a service that
+    wants its own id of a song, the export looks that id up first.
 
     Only a like that got there counts for the limit. The export ends early when the
     service takes none any more.
@@ -70,6 +76,7 @@ class ExportLikesUseCase:
         emitter = progress_emitter or NullProgressEmitter()
         async with uow:
             service = uow.get_service_connector_provider().describe(command.connector)
+            traits = service.likes
             async with tracked_operation(
                 emitter, f"Exporting Likes to {service.display_name}"
             ) as operation_id:
@@ -79,6 +86,7 @@ class ExportLikesUseCase:
                     emitter,
                     operation_id,
                     f"{service.display_name} Likes Export",
+                    by_id=traits is not None and traits.by_id,
                 )
 
     async def _export(
@@ -88,6 +96,8 @@ class ExportLikesUseCase:
         emitter: ProgressEmitter,
         operation_id: str,
         name: str,
+        *,
+        by_id: bool,
     ) -> OperationResult:
         service, user_id = command.connector, command.user_id
         writer = resolve_likes_writer(service, uow)
@@ -117,8 +127,13 @@ class ExportLikesUseCase:
             )
             batch = waiting[tried : tried + min(batch_size, goal - exported)]
             tried += len(batch)
-            songs = await uow.get_track_repository().find_tracks_by_ids(batch)
-            answers = await _send(writer, list(songs.values()))
+            stored = await uow.get_track_repository().find_tracks_by_ids(batch)
+            there = SongsOnService(list(stored.values()), {})
+            if by_id:
+                there = await with_service_ids(
+                    there.songs, service, writer, uow, user_id=user_id
+                )
+            answers = await _send(writer, there)
             taken = [song for song, result in answers if result.outcome == "liked"]
             failed = [r.error for _, r in answers if r.outcome == "failed"]
             unsendable += len(answers) - len(taken) - len(failed)
@@ -159,19 +174,46 @@ class ExportLikesUseCase:
         )
 
 
+async def count_likes_to_send(
+    services: Sequence[str], uow: UnitOfWorkProtocol, *, user_id: str
+) -> dict[str, int]:
+    """How many likes an export to each service would send now, as far as mixd knows."""
+    return await uow.get_like_repository().count_likes_to_send(
+        "mixd",
+        services,
+        by_id={
+            taker.name
+            for taker in descriptors_with("likes_export")
+            if taker.likes is not None and taker.likes.by_id
+        },
+        user_id=user_id,
+    )
+
+
 async def _send(
-    writer: LikesWriter, songs: Sequence[Track]
+    writer: LikesWriter, batch: SongsOnService
 ) -> list[tuple[Track, LikeResult]]:
-    """Send one batch. If it fails as a whole, each of its songs has failed."""
+    """Send one batch. If it fails as a whole, each of its songs has failed.
+
+    So has a song whose id the service gave no answer for.
+    """
+    answers = [
+        (song, LikeResult("failed", batch.unanswered[song.id]))
+        for song in batch.songs
+        if song.id in batch.unanswered
+    ]
+    songs = [song for song in batch.songs if song.id not in batch.unanswered]
+    if not songs:
+        return answers
     try:
-        return list(zip(songs, await writer.add_likes(songs), strict=True))
+        return answers + list(zip(songs, await writer.add_likes(songs), strict=True))
     except ConnectorActionRequiredError:
         # The service refuses every other batch too, and the user has to act.
         raise
     except Exception as e:
         logger.exception("Sending a batch of likes failed")
         failed = LikeResult("failed", str(e) or type(e).__name__)
-        return [(song, failed) for song in songs]
+        return answers + [(song, failed) for song in songs]
 
 
 def _summary(

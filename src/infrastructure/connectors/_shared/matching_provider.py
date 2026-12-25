@@ -25,6 +25,7 @@ from uuid import UUID
 from src.config import get_logger
 from src.config.logging import logging_context
 from src.domain.entities import Track
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.types import (
     MatchFailure,
     MatchFailureReason,
@@ -328,7 +329,8 @@ class SingleBatch:
 
     A batch API answers every track at once (Last.fm), so there are no
     phases: the hook runs once, a hook exception fails every id-bearing
-    track, and one progress report closes the workflow.
+    track, and one progress report closes the workflow. A service that waits
+    for the user to act ends the run instead.
     """
 
     _match_batch: MatchPhase
@@ -351,6 +353,8 @@ class SingleBatch:
         failures: list[MatchFailure] = []
         try:
             matches, failures = await self._match_batch(tracks)
+        except ConnectorActionRequiredError:
+            raise
         except Exception as e:
             # Batch API failed - all tracks failed
             failures = [
@@ -562,6 +566,9 @@ class BaseMatchingProvider(ABC):
                 continue
             try:
                 match, failure = await matcher(track)
+            except ConnectorActionRequiredError:
+                # The service refuses every other song too, and somebody has to act.
+                raise
             except Exception as e:
                 failures.append(
                     handle_track_processing_failure(

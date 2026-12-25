@@ -26,6 +26,7 @@ from src.domain.entities import Track
 from src.domain.entities.likes import LikeResult
 from src.domain.entities.track import UNKNOWN_ARTIST
 from src.domain.exceptions import ConnectorActionRequiredError
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.conversions import (
@@ -45,11 +46,11 @@ class TrackProcessingResult:
     """Result from processing a track with Last.fm metadata.
 
     Contains the track ID and typed LastFMTrackInfo from Last.fm API calls.
-    Used to maintain type safety in batch processing operations.
+    ``info`` is None when Last.fm did not answer.
     """
 
     track_id: UUID
-    info: LastFMTrackInfo
+    info: LastFMTrackInfo | None
 
 
 @define(slots=True)
@@ -125,6 +126,9 @@ class LastFMOperations:
 
         Uses the comprehensive API call that gets all metadata in one request,
         avoiding multiple API calls that cause performance bottlenecks.
+
+        Empty info means that Last.fm doesn't have the song. An error that says
+        anything else is raised.
         """
         if not artist or not title:
             return LastFMTrackInfo.empty()
@@ -162,25 +166,20 @@ class LastFMOperations:
                     error_code=error_code,
                     reason="api_returned_not_found",
                 )
-            elif error_type in ("temporary", "rate_limit"):
-                # Temporary errors are warnings (will be retried)
-                logger.warning(
-                    f"Temporary Last.FM error (will retry): {e}",
-                    artist=artist,
-                    title=title,
-                    classified_as=error_type,
-                    error_code=error_code,
-                )
-            else:
-                # Permanent errors or unknown errors are real errors
-                logger.error(
-                    f"Last.FM error: {e}",
-                    artist=artist,
-                    title=title,
-                    classified_as=error_type,
-                    error_code=error_code,
-                )
-            return LastFMTrackInfo.empty()
+                return LastFMTrackInfo.empty()
+
+            # A temporary one may be gone at the next run.
+            log = logger.warning
+            if error_type not in {"temporary", "rate_limit"}:
+                log = logger.error
+            log(
+                f"Last.fm did not answer: {e}",
+                artist=artist,
+                title=title,
+                classified_as=error_type,
+                error_code=error_code,
+            )
+            raise
 
     async def get_track_info_intelligent(self, track: Track) -> LastFMTrackInfo:
         """Get track info using intelligent matching (MBID first, then artist/title).
@@ -189,7 +188,8 @@ class LastFMOperations:
         1. MBID lookup (if available)
         2. Artist/title lookup for each artist (multi-artist support)
 
-        Logs each attempt for observability and debugging.
+        Logs each attempt for observability and debugging. If no artist is found
+        and a request failed, that error is raised: Last.fm may have the song.
         """
         # Try MBID first if available (check lastfm or musicbrainz metadata)
         mbid = track.get_connector_attribute(
@@ -220,6 +220,7 @@ class LastFMOperations:
 
         # Fallback to artist/title matching - try all artists in order
         if track.artists and track.title:
+            failure: Exception | None = None
             for idx, artist in enumerate(track.artists):
                 artist_name = artist.credited_name
                 logger.debug(
@@ -231,7 +232,13 @@ class LastFMOperations:
                     fallback_from_mbid=bool(mbid),
                     track_id=track.id,
                 )
-                result = await self.get_track_info(artist_name, track.title)
+                try:
+                    result = await self.get_track_info(artist_name, track.title)
+                except ConnectorActionRequiredError:
+                    raise
+                except Exception as e:
+                    failure = e
+                    continue
                 if result and result.lastfm_title:
                     logger.debug(
                         "Last.FM artist/title lookup successful",
@@ -249,7 +256,8 @@ class LastFMOperations:
                     track_id=track.id,
                 )
 
-            # All artists failed
+            if failure is not None:
+                raise failure
             logger.warning(
                 "Last.FM lookup failed with all artists",
                 tried_artists=[a.credited_name for a in track.artists],
@@ -271,14 +279,16 @@ class LastFMOperations:
         tracks: list[Track],
         progress_callback: Callable[[int, int, str], Awaitable[None]] | None = None,
         **_options: object,
-    ) -> dict[UUID, LastFMTrackInfo]:
+    ) -> BatchAnswers[UUID, LastFMTrackInfo]:
         """Fetch track information for multiple tracks with bounded concurrency.
 
         Request pacing stays with the shared ConnectorRateLimiter inside each
         API call; this method only caps how many lookups run at once.
         """
         if not tracks:
-            return {}
+            return BatchAnswers()
+        if not self.client.is_configured:
+            return BatchAnswers(unanswered=frozenset(track.id for track in tracks))
 
         logger.info(
             f"Starting LastFM batch processing for {len(tracks)} tracks",
@@ -290,7 +300,12 @@ class LastFMOperations:
 
         async def process_track(track: Track) -> TrackProcessingResult:
             nonlocal completed
-            lastfm_info = await self.get_track_info_intelligent(track)
+            try:
+                lastfm_info = await self.get_track_info_intelligent(track)
+            except ConnectorActionRequiredError:
+                raise
+            except Exception:
+                lastfm_info = None
             completed += 1
             if progress_callback is not None:
                 await progress_callback(
@@ -302,10 +317,13 @@ class LastFMOperations:
             tracks,
             process_track,
             concurrency=settings.api.lastfm.concurrency,
+            unwrap=(ConnectorActionRequiredError,),
         )
 
         results: dict[UUID, LastFMTrackInfo] = {
-            item.track_id: item.info for item in processed if item.info.lastfm_title
+            item.track_id: item.info
+            for item in processed
+            if item.info is not None and item.info.lastfm_title
         }
 
         logger.info(
@@ -315,7 +333,12 @@ class LastFMOperations:
             success_rate=f"{len(results)}/{len(tracks)}",
         )
 
-        return results
+        return BatchAnswers(
+            found=results,
+            unanswered=frozenset(
+                item.track_id for item in processed if item.info is None
+            ),
+        )
 
     # User Library Operations
 

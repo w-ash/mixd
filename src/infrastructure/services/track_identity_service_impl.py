@@ -15,7 +15,6 @@ from src.domain.matching.types import (
     MatchResultsById,
     ProgressCallback,
     ProviderMatchResult,
-    RawProviderMatch,
 )
 from src.domain.repositories.connector import (
     ConnectorMappingSpec,
@@ -65,22 +64,21 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
         connector_instance: object,
         progress_callback: ProgressCallback | None = None,
         **additional_options: object,
-    ) -> dict[UUID, RawProviderMatch]:
+    ) -> ProviderMatchResult:
         """Get raw matches from external providers.
 
         Uses the matching provider that the connector declares.
         """
         if not tracks:
-            return {}
+            return ProviderMatchResult()
 
         config = discover_connectors().get(connector)
         if config is None or "matching_provider_factory" not in config:
-            logger.warning(f"No provider available for connector: {connector}")
-            return {}
+            raise ValueError(f"{connector} can't look for a song")
         provider = config["matching_provider_factory"](connector_instance)
 
         # Fetch raw matches with structured failure handling
-        result: ProviderMatchResult = await provider.fetch_raw_matches_for_tracks(
+        result = await provider.fetch_raw_matches_for_tracks(
             tracks, progress_callback=progress_callback, **additional_options
         )
 
@@ -92,7 +90,7 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
             )
             # Individual failures are already logged by providers via log_match_failure()
 
-        return result.matches
+        return result
 
     @override
     async def get_existing_identity_mappings(
@@ -131,7 +129,7 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
     @override
     async def persist_identity_mappings(
         self, matches: MatchResultsById, connector: str
-    ) -> None:
+    ) -> MatchResultsById:
         """Persist accepted mappings, minus any pair the user already refused.
 
         The negative cache is consulted *before* writing, not after: a pair
@@ -143,7 +141,7 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
         """
         accepted = await self._drop_rejected_pairs(matches, connector)
         if not accepted:
-            return
+            return {}
         mappings = [
             ConnectorMappingSpec(
                 track=mr.track,
@@ -157,6 +155,10 @@ class TrackIdentityServiceImpl(TrackIdentityServiceProtocol):
             for mr in accepted
         ]
         await self.connector_repo.map_tracks_to_connectors(mappings)
+        stored = await self.connector_repo.get_primary_mapping_details(
+            [mr.track.id for mr in accepted], connector
+        )
+        return {mr.track.id: mr for mr in accepted if mr.track.id in stored}
 
     async def _drop_rejected_pairs(
         self, matches: MatchResultsById, connector: str

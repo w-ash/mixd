@@ -11,6 +11,9 @@ resolutions are never memoized, so the next call retries.
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors.apple.models import AppleMusicStorefront
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
@@ -67,6 +70,14 @@ class TestClientMemo:
 
         assert result is None
         assert client.cached_storefront is None
+
+    async def test_a_refused_sign_in_is_no_unreachable_service(self):
+        """Without a storefront an export would call every song missing."""
+        client = _client(None)
+        client.get_storefront.side_effect = ConnectorAuthRequiredError("apple")
+
+        with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
+            await resolve_storefront(client, storage=_storage(None), user_id=_USER)
 
 
 class TestStoredFastPath:

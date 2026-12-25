@@ -15,13 +15,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.use_cases.export_likes import (
     ExportLikesCommand,
     ExportLikesUseCase,
+    count_likes_to_send,
 )
 from src.application.use_cases.import_likes import (
     ImportLikesCommand,
     ImportLikesUseCase,
 )
-from src.domain.entities import OperationResult
+from src.application.use_cases.match_and_identify_tracks import (
+    MatchAndIdentifyTracksCommand,
+    MatchAndIdentifyTracksUseCase,
+)
+from src.domain.entities import OperationResult, TrackList
 from src.domain.entities.likes import LikedSong
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.discovery import discover_connectors
@@ -48,8 +54,10 @@ type Install = Callable[..., FakeLikesService]
 def new_fm(monkeypatch: pytest.MonkeyPatch) -> Install:
     """Adds the service "newfm" to the registry."""
 
-    def install(*, newest_first: bool = True, page_size: int = 50) -> FakeLikesService:
-        service = FakeLikesService(page_size)
+    def install(
+        *, newest_first: bool = True, page_size: int = 50, by_id: bool = False
+    ) -> FakeLikesService:
+        service = FakeLikesService(page_size, by_id=by_id)
         config = fake_likes_config(service, newest_first=newest_first)
         registry = discover_connectors() | {"newfm": config}
         monkeypatch.setattr(discovery, "_connectors_cache", registry)
@@ -78,7 +86,12 @@ async def _like_here(session: AsyncSession, *titles: str) -> None:
     """Songs that the user liked in mixd long ago."""
     uow = get_unit_of_work(session)
     songs = await uow.get_track_repository().save_tracks([
-        make_track(title=title, isrc=isrc_of(title), connector_track_identifiers={})
+        make_track(
+            title=title,
+            isrc=isrc_of(title),
+            duration_ms=200_000,
+            connector_track_identifiers={},
+        )
         for title in titles
     ])
     await uow.get_like_repository().save_track_likes_batch(
@@ -307,3 +320,155 @@ async def test_a_song_without_an_artist_is_not_sent_by_name(
     assert remote.liked == {}
     assert not result.is_failure
     assert result.summary_metrics.get("unsendable") == 1
+
+
+async def _clocks(session: AsyncSession) -> set[tuple[str, str]]:
+    """The songs that a service had no id for."""
+    rows = await session.execute(
+        text(
+            "SELECT t.title, n.connector_name FROM resolution_negatives n"
+            " JOIN tracks t ON t.id = n.candidate_track_id"
+            " WHERE n.kind = 'not_on_service'"
+        )
+    )
+    return {(row[0], row[1]) for row in rows}
+
+
+async def _workflow_looks_up(session: AsyncSession, service: FakeLikesService) -> None:
+    """What the enrichment of a workflow does for the songs of the library."""
+    uow = get_unit_of_work(session)
+    ids = (await session.scalars(text("SELECT id FROM tracks"))).all()
+    songs = await uow.get_track_repository().find_tracks_by_ids(ids)
+    await MatchAndIdentifyTracksUseCase().execute(
+        MatchAndIdentifyTracksCommand(
+            user_id=TEST_USER_ID,
+            tracklist=TrackList(tracks=list(songs.values())),
+            connector="newfm",
+            connector_instance=service,
+        ),
+        uow,
+    )
+
+
+async def _to_send(session: AsyncSession, service: str = "newfm") -> int:
+    counts = await count_likes_to_send(
+        [service], get_unit_of_work(session), user_id=TEST_USER_ID
+    )
+    return counts[service]
+
+
+class TestAServiceThatWantsItsOwnId:
+    """It takes a like by its id of the song, which the export looks up first."""
+
+    async def test_a_song_that_it_does_not_have_is_not_asked_for_at_each_run(
+        self, db_session: AsyncSession, new_fm: Install
+    ):
+        service = new_fm(by_id=True)
+        service.lacks = frozenset({"Not there"})
+        await _like_here(db_session, "Not there", "There")
+        assert await _to_send(db_session) == 2
+
+        first = await _export(db_session)
+
+        assert sorted(service.looked_for) == ["Not there", "There"]
+        assert service.sent == ["There"]
+        assert first.summary_metrics.get("exported") == 1
+        assert first.summary_metrics.get("unsendable") == 1
+        assert not first.is_failure
+        assert await _to_send(db_session) == 0
+
+        service.looked_for.clear()
+        await _export(db_session)
+        await _workflow_looks_up(db_session, service)
+        assert service.looked_for == []
+
+        # Its clock is due, and the song came to the service since.
+        service.lacks = frozenset()
+        await db_session.execute(
+            text(
+                "UPDATE resolution_negatives"
+                " SET check_again = now() - interval '1 minute'"
+            )
+        )
+        await _export(db_session)
+
+        assert service.looked_for == ["Not there"]
+        assert await _liked_on(db_session, "newfm") == {"Not there", "There"}
+        assert await _clocks(db_session) == set()
+
+    async def test_a_workflow_that_did_not_find_a_song_spares_the_export_the_search(
+        self, db_session: AsyncSession, new_fm: Install
+    ):
+        service = new_fm(by_id=True)
+        service.lacks = frozenset({"Not there"})
+        await _like_here(db_session, "Not there")
+        await _workflow_looks_up(db_session, service)
+        service.looked_for.clear()
+
+        await _export(db_session)
+
+        assert service.looked_for == []
+
+    async def test_a_song_that_was_found_keeps_its_id(
+        self, db_session: AsyncSession, new_fm: Install
+    ):
+        service = new_fm(by_id=True)
+        service.refuses = frozenset({"Refused"})
+        await _like_here(db_session, "Refused")
+        await _export(db_session)
+        service.looked_for.clear()
+
+        await _export(db_session)
+
+        assert service.sent == ["Refused", "Refused"]
+        assert service.looked_for == []
+
+    async def test_a_search_that_fails_says_nothing_about_the_song(
+        self, db_session: AsyncSession, new_fm: Install
+    ):
+        service = new_fm(by_id=True)
+        service.search_error = RuntimeError("New FM is down")
+        await _like_here(db_session, "Song")
+
+        result = await _export(db_session)
+
+        assert result.is_failure
+        assert "New FM is down" in (result.failure_message or "")
+        assert result.summary_metrics.get("unsendable") == 0
+        assert await _clocks(db_session) == set()
+        assert await _to_send(db_session) == 1
+
+        service.search_error = None
+        await _export(db_session)
+
+        assert await _liked_on(db_session, "newfm") == {"Song"}
+
+    async def test_a_refused_sign_in_ends_the_export_and_stores_nothing(
+        self, db_session: AsyncSession, new_fm: Install
+    ):
+        service = new_fm(by_id=True)
+        service.search_error = ConnectorAuthRequiredError("newfm", label="New FM")
+        await _like_here(db_session, "Song")
+
+        with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
+            await _export(db_session)
+
+        assert service.sent == []
+        assert await _liked_on(db_session, "newfm") == set()
+        assert await _clocks(db_session) == set()
+
+
+async def test_a_search_that_missed_holds_back_no_like_that_goes_by_name(
+    db_session: AsyncSession, new_fm: Install
+):
+    """Else a daily workflow would renew the clock, and the like would never go."""
+    service = new_fm()
+    service.lacks = frozenset({"Song"})
+    await _like_here(db_session, "Song")
+    await _workflow_looks_up(db_session, service)
+    assert await _clocks(db_session) == {("Song", "newfm")}
+    assert await _to_send(db_session) == 1
+
+    await _export(db_session)
+
+    assert service.sent == ["Song"]

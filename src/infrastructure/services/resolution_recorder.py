@@ -442,6 +442,36 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
             if ct_id in pending
         )
 
+    @override
+    async def remember_not_on_service(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> int:
+        """Start or extend the clock of songs that a service has no id for."""
+        return await self._negatives.upsert_not_on_service(
+            user_id=user_id,
+            connector_name=connector_name,
+            track_ids=track_ids,
+            matcher_version=self.matcher_version,
+        )
+
+    @override
+    async def forget_not_on_service(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> int:
+        """Drop the clocks of songs that have an id there now."""
+        return await self._negatives.clear_not_on_service(
+            user_id=user_id, connector_name=connector_name, track_ids=track_ids
+        )
+
+    @override
+    async def not_to_ask_for(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> set[UUID]:
+        """The songs whose clock is not due: the service had no id for them."""
+        return await self._negatives.pending_not_on_service(
+            user_id=user_id, connector_name=connector_name, track_ids=track_ids
+        )
+
     # ── connector-track plumbing ─────────────────────────────────────
 
     @override

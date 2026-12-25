@@ -11,6 +11,7 @@ import pytest
 
 from scripts import debug_track_matching
 from src.config.settings import settings
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors.lastfm import LastFMConnector
 from src.infrastructure.connectors.lastfm.conversions import LastFMTrackInfo
 from src.infrastructure.persistence.database.db_connection import reset_engine_cache
@@ -64,15 +65,15 @@ class TestDebugTrackMatching:
 
         async def _exact_match(
             _self: LastFMConnector, **_: object
-        ) -> dict[UUID, LastFMTrackInfo]:
-            return {
+        ) -> BatchAnswers[UUID, LastFMTrackInfo]:
+            return BatchAnswers({
                 track_id: LastFMTrackInfo(
                     lastfm_title="Song",
                     lastfm_artist_name="Artist",
                     lastfm_url="https://www.last.fm/music/Artist/_/Song",
                     lastfm_duration=200000,
                 )
-            }
+            })
 
         monkeypatch.setattr(LastFMConnector, "get_track_info_batch", _exact_match)
         return track_id

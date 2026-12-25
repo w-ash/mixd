@@ -20,6 +20,7 @@ from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorInstanceError,
     ConnectorQuotaExhaustedError,
+    ServiceUnavailableError,
 )
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 
@@ -56,7 +57,7 @@ class TestClientRaisesOnQuota429:
             pytest.param({"reason": "SOMETHING_ELSE"}, id="other-reason"),
         ],
     )
-    async def test_non_quota_429_stays_suppressed_to_empty_result(
+    async def test_another_429_is_no_answer_and_asks_nothing_of_the_user(
         self,
         spotify_client: SpotifyAPIClient,
         monkeypatch: pytest.MonkeyPatch,
@@ -67,7 +68,8 @@ class TestClientRaisesOnQuota429:
 
         monkeypatch.setattr(SpotifyAPIClient, "_request_json", _impl)
 
-        assert await spotify_client.search_track("artist:x track:y") == []
+        with pytest.raises(ServiceUnavailableError):
+            await spotify_client.search_track("artist:x track:y")
 
 
 class TestBatchAborts:

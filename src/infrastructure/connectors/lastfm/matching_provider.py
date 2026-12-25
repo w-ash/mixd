@@ -69,7 +69,8 @@ class LastFMProvider(BaseMatchingProvider):
         # Get batch track info from LastFM
         logger.info(f"Fetching LastFM metadata for {len(tracks)} tracks")
 
-        track_infos = await self.connector_instance.get_track_info_batch(tracks=tracks)
+        answers = await self.connector_instance.get_track_info_batch(tracks=tracks)
+        track_infos = answers.found
         logger.info(
             f"LastFM API completed: retrieved {len(track_infos)} track metadata results"
         )
@@ -110,6 +111,14 @@ class LastFMProvider(BaseMatchingProvider):
         # Handle tracks that weren't returned by LastFM API
         failures.extend(
             create_and_log_failure(
+                track.id,
+                MatchFailureReason.API_ERROR,
+                self.service_name,
+                "batch_lookup",
+                "Last.fm did not answer",
+            )
+            if track.id in answers.unanswered
+            else create_and_log_failure(
                 track.id,
                 MatchFailureReason.NO_RESULTS,
                 self.service_name,

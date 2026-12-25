@@ -46,6 +46,12 @@ class MatchFailureReason(Enum):
     INVALID_RESPONSE = "invalid_response"  # Service returned malformed data
 
 
+_NO_ANSWER: Final = frozenset({
+    MatchFailureReason.API_ERROR,
+    MatchFailureReason.INVALID_RESPONSE,
+})
+
+
 @define(frozen=True, slots=True)
 class MatchFailure:
     """Details of a track match failure.
@@ -270,6 +276,18 @@ class ProviderMatchResult:
 
     matches: dict[UUID, RawProviderMatch] = field(factory=dict)  # Successful matches
     failures: list[MatchFailure] = field(factory=list)  # Failed match attempts
+
+    @property
+    def unanswered(self) -> dict[UUID, str]:
+        """The songs that the service gave no usable answer for, each with the reason.
+
+        It may have them, so this is no miss.
+        """
+        return {
+            failure.track_id: failure.details or failure.exception_type
+            for failure in self.failures
+            if failure.track_id is not None and failure.reason in _NO_ANSWER
+        }
 
     @property
     def total_attempts(self) -> int:

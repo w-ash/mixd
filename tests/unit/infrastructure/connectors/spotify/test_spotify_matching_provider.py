@@ -6,8 +6,11 @@ and ISRC-to-artist/title fallback behavior.
 
 from unittest.mock import AsyncMock, MagicMock, call
 
+import pytest
+
 from src.config import create_evaluation_service
 from src.config.constants import SpotifyConstants
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.spotify.client import (
     field_filtered_search_query,
@@ -73,6 +76,14 @@ class TestSpotifyProviderMatchByISRC:
         assert len(failures) == 1
         assert failures[0].reason == MatchFailureReason.API_ERROR
         assert failures[0].exception_type == "RuntimeError"
+
+    async def test_a_refused_sign_in_ends_the_search(self):
+        """Every other song would fail the same way until the user signs in."""
+        provider, connector = _make_provider()
+        connector.search_by_isrc.side_effect = ConnectorAuthRequiredError("spotify")
+
+        with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
+            await provider.fetch_raw_matches_for_tracks([make_track(isrc="US0000")])
 
     async def test_track_without_isrc_routed_to_artist_title(self):
         """A track lacking ISRC is routed to artist/title matching, not rejected.

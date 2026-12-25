@@ -81,8 +81,7 @@ class AppleMusicMatchingProvider(BaseMatchingProvider):
                     reason=MatchFailureReason.API_ERROR,
                     service=self.service_name,
                     method="isrc",
-                    details="No Apple Music storefront available "
-                    "(user authorization missing or Apple unreachable)",
+                    details="No Apple Music storefront available: Apple unreachable",
                 )
                 for track in tracks
                 if track.id

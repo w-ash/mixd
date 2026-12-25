@@ -31,7 +31,12 @@ from src.domain.entities.track import (
     ConnectorTrack,
     TrackList,
 )
-from src.domain.matching.types import ConfidenceEvidence, EvaluationResult, MatchResult
+from src.domain.matching.types import (
+    ConfidenceEvidence,
+    EvaluationResult,
+    MatchResult,
+    ProviderMatchResult,
+)
 from tests.fixtures import TEST_USER_ID, make_track
 from tests.fixtures.mocks import make_mock_uow
 
@@ -60,7 +65,7 @@ def uow():
     mock = make_mock_uow()
     identity_service = AsyncMock()
     identity_service.get_existing_identity_mappings.return_value = {}
-    identity_service.get_raw_external_matches.return_value = {}
+    identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
     mock.get_track_identity_service = MagicMock(return_value=identity_service)
     return mock
 

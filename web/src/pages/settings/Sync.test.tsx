@@ -200,6 +200,28 @@ describe("sync cards", () => {
     ).toBeInTheDocument();
   });
 
+  it("claims no more than that there is nothing to send", async () => {
+    // Some likes can never get there, so "every like is there" can be untrue.
+    renderSync(LIKES_EXPORT);
+    server.use(
+      http.get("*/api/v1/imports/checkpoints", () =>
+        HttpResponse.json([
+          {
+            target: "lastfm:likes_export",
+            has_previous_sync: true,
+            last_sync_timestamp: "2026-12-02T10:00:00Z",
+            unsent_count: 0,
+          },
+        ]),
+      ),
+    );
+
+    const card = await findCard("Likes to Last.fm");
+    expect(
+      await within(card).findByText("No likes to send"),
+    ).toBeInTheDocument();
+  });
+
   it("starts with the first mode and imports in the one the user picks", async () => {
     const started = renderSync(LASTFM_PLAYS);
     const card = await findCard("Last.fm plays");

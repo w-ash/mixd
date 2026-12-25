@@ -244,17 +244,29 @@ class TestErrorHandling:
         assert lastfm_operations.client.get_track_info_comprehensive_by_mbid.called
         assert lastfm_operations.client.get_track_info_comprehensive.called
 
-    async def test_connection_error_on_artist_title_yields_empty_info(
+    async def test_a_service_error_on_the_last_lookup_is_no_miss(
         self, lastfm_operations, sample_track
     ):
-        """A service error on the last lookup degrades to empty info, not a raise."""
         lastfm_operations.client.get_track_info_comprehensive = AsyncMock(
             side_effect=LastFMAPIError(11, "Service Offline - Try again later")
         )
 
-        result = await lastfm_operations.get_track_info_intelligent(sample_track)
+        with pytest.raises(LastFMAPIError):
+            await lastfm_operations.get_track_info_intelligent(sample_track)
 
-        assert result == LastFMTrackInfo.empty()
+    async def test_an_error_on_one_artist_is_no_miss_when_the_others_are_not_found(
+        self, lastfm_operations, multi_artist_track
+    ):
+        lastfm_operations.client.get_track_info_comprehensive = AsyncMock(
+            side_effect=[
+                LastFMAPIError(11, "Service Offline - Try again later"),
+                None,
+                None,
+            ]
+        )
+
+        with pytest.raises(LastFMAPIError):
+            await lastfm_operations.get_track_info_intelligent(multi_artist_track)
 
     async def test_not_found_error_tries_next_artist(
         self, lastfm_operations, multi_artist_track

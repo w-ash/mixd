@@ -751,8 +751,8 @@ def make_tracking_emitter(uow: MagicMock) -> tuple[AsyncMock, list[str]]:
 def make_mock_resolution_recorder() -> NonCallableMagicMock:
     """Recorder mock that records everything and suppresses nothing.
 
-    ``active_rejections`` and ``backoff_suppressed`` return empty on purpose:
-    the failure that matters is a real match silently withheld, so the default
+    ``active_rejections``, ``backoff_suppressed`` and ``not_to_ask_for`` return
+    empty on purpose: the failure that matters is a real match silently withheld, so the default
     has to be the permissive one.
 
     ``matcher_version`` is set when the mock is built rather than assigned
@@ -768,6 +768,9 @@ def make_mock_resolution_recorder() -> NonCallableMagicMock:
     recorder.remember_no_match.return_value = 0
     recorder.clear_negatives.return_value = 0
     recorder.backoff_suppressed.return_value = frozenset()
+    recorder.remember_not_on_service.return_value = 0
+    recorder.forget_not_on_service.return_value = 0
+    recorder.not_to_ask_for.return_value = set()
     # A real mapping that knows every id asked about: the substitution seam
     # calls .get() on the result, and the collision-review step needs a row
     # id per deferred creation. An unconfigured AsyncMock child there sheds

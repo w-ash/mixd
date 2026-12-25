@@ -188,7 +188,7 @@ class ResolutionEventRepositoryProtocol(Protocol):
 
 
 class ResolutionNegativeRepositoryProtocol(Protocol):
-    """Storage for the two negative-cache mechanisms."""
+    """Storage for the negative-cache mechanisms."""
 
     def upsert_no_match(
         self,
@@ -227,6 +227,29 @@ class ResolutionNegativeRepositoryProtocol(Protocol):
         connector_track_ids: Sequence[UUID],
     ) -> Awaitable[set[UUID]]:
         """Which of these connector tracks are still inside their backoff window."""
+        ...
+
+    def upsert_not_on_service(
+        self,
+        *,
+        user_id: str,
+        connector_name: str,
+        track_ids: Sequence[UUID],
+        matcher_version: str,
+    ) -> Awaitable[int]:
+        """Start or extend the clock of songs that a service has no id for."""
+        ...
+
+    def clear_not_on_service(
+        self, *, user_id: str, connector_name: str, track_ids: Sequence[UUID]
+    ) -> Awaitable[int]:
+        """Drop the clocks of songs that have an id there now."""
+        ...
+
+    def pending_not_on_service(
+        self, *, user_id: str, connector_name: str, track_ids: Sequence[UUID]
+    ) -> Awaitable[set[UUID]]:
+        """Which of these songs the service is not to be asked for yet."""
         ...
 
     def record_rejected_pairs(
@@ -446,6 +469,24 @@ class ResolutionRecorderProtocol(Protocol):
         spending a provider request on them; an id with no stored no-match row,
         or one whose clock has passed, is never in the result.
         """
+        ...
+
+    def remember_not_on_service(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> Awaitable[int]:
+        """Start or extend the clock of songs that a service has no id for."""
+        ...
+
+    def forget_not_on_service(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> Awaitable[int]:
+        """Drop the clocks of songs that have an id there now."""
+        ...
+
+    def not_to_ask_for(
+        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+    ) -> Awaitable[set[UUID]]:
+        """The songs whose clock is not due: the service had no id for them."""
         ...
 
     def connector_track_ids(

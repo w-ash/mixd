@@ -81,6 +81,9 @@ class LikeTraits:
 
     # What the user says about a song when they like it there.
     worth: PreferenceState
+    # It takes a like by its own id of the song, not by the names. A song that it
+    # has no id for can't be sent.
+    by_id: bool = False
     # Its list begins with the like that was set last, and dates each one.
     newest_first: bool = False
 

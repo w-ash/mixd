@@ -7,6 +7,7 @@ business logic to the domain layer and all infrastructure concerns to the infras
 This replaces MatchTracksUseCase and will become the single way to resolve track identities.
 """
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from attrs import define, field
@@ -17,11 +18,13 @@ from src.config import create_evaluation_service, get_logger
 from src.config.logging import logging_context
 from src.domain.entities.match_review import MatchReview
 from src.domain.entities.track import Track, TrackList
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.types import (
     ISRC_GRADE_METHODS,
     EvaluationResult,
     MatchResultsById,
+    ProviderMatchResult,
     RawProviderMatch,
 )
 from src.domain.repositories.resolution import (
@@ -96,6 +99,8 @@ class MatchAndIdentifyTracksResult:
         identity_mappings: Map of track database ID to match results.
         track_count: Total number of tracks processed.
         resolved_count: Number of tracks successfully matched and identified.
+        unanswered: The tracks that the service gave no answer for, with the reason.
+            It may have them. A track in no field is not there, as far as mixd knows.
         execution_time_ms: Time taken to complete the operation.
         errors: List of error messages if any tracks failed to resolve.
     """
@@ -103,6 +108,7 @@ class MatchAndIdentifyTracksResult:
     identity_mappings: MatchResultsById
     track_count: int
     resolved_count: int
+    unanswered: Mapping[UUID, str] = field(factory=dict[UUID, str])
     execution_time_ms: int = 0
     errors: list[str] = field(factory=list)
 
@@ -116,7 +122,9 @@ class MatchAndIdentifyTracksUseCase:
     2. Getting raw matches from infrastructure providers (no business logic)
     3. Delegating ALL business decisions to domain MatchEvaluationService
     4. Persisting successful identity mappings back to database
-    5. Controlling transaction boundaries based on business outcomes
+    5. Remembering the tracks that still have no id at the service, which are not
+       asked for again before their clock is due
+    6. Controlling transaction boundaries based on business outcomes
 
     Key Principles:
     - **Single Responsibility**: ONLY handles Identity Resolution workflow
@@ -150,8 +158,8 @@ class MatchAndIdentifyTracksUseCase:
             Comprehensive resolution results with success counts, timing, and errors.
 
         Raises:
-            ValueError: Invalid business inputs.
-            Exception: Unrecoverable infrastructure errors.
+            ConnectorActionRequiredError: If the user has to act first, for example
+                to sign in to the service again.
         """
         timer = ExecutionTimer()
 
@@ -179,6 +187,8 @@ class MatchAndIdentifyTracksUseCase:
             try:
                 return await self._resolve_identities(command, uow, tracks, timer)
 
+            except ConnectorActionRequiredError:
+                raise
             except Exception as e:
                 error_msg = f"Track identity resolution failed: {e}"
                 logger.error(error_msg)
@@ -187,6 +197,7 @@ class MatchAndIdentifyTracksUseCase:
                     identity_mappings={},
                     track_count=len(command.tracklist.tracks),
                     resolved_count=0,
+                    unanswered=dict.fromkeys((t.id for t in tracks), error_msg),
                     execution_time_ms=timer.stop(),
                     errors=[error_msg],
                 )
@@ -212,7 +223,15 @@ class MatchAndIdentifyTracksUseCase:
         )
 
         # STEP 2: Find tracks that need new identity resolution
-        tracks_needing_resolution = [t for t in tracks if t.id not in existing_mappings]
+        unmapped = [t for t in tracks if t.id not in existing_mappings]
+        recorder = uow.get_resolution_recorder()
+        too_early = await recorder.not_to_ask_for(
+            [t.id for t in unmapped],
+            user_id=command.user_id,
+            connector_name=command.connector,
+        )
+        tracks_needing_resolution = [t for t in unmapped if t.id not in too_early]
+        unanswered: dict[UUID, str] = {}
 
         if tracks_needing_resolution:
             logger.info(
@@ -220,11 +239,12 @@ class MatchAndIdentifyTracksUseCase:
             )
 
             # STEP 3: Get raw matches from infrastructure (no business logic)
-            raw_matches = await self._fetch_raw_matches_with_progress(
+            answers = await self._fetch_raw_matches_with_progress(
                 track_identity_service=track_identity_service,
                 tracks=tracks_needing_resolution,
                 command=command,
             )
+            raw_matches, unanswered = answers.matches, answers.unanswered
 
             # STEP 3b: Compile the batch's alias groups. A service that
             # states "TEED" where the library says "Totally Enormous Extinct
@@ -238,20 +258,23 @@ class MatchAndIdentifyTracksUseCase:
 
             # STEP 4: Apply ALL business logic through domain service
             evaluation = self._evaluation_service.evaluate_raw_matches(
-                tracks=tracks_needing_resolution,
+                tracks=[
+                    t
+                    for t in tracks_needing_resolution
+                    if t.id in raw_matches or t.id not in unanswered
+                ],
                 raw_matches=raw_matches,
                 connector=command.connector,
                 artist_equivalence=artist_equivalence,
             )
 
             # STEP 5: Persist auto-accepted identity mappings
+            stored: MatchResultsById = {}
             if evaluation.accepted:
-                await track_identity_service.persist_identity_mappings(
+                stored = await track_identity_service.persist_identity_mappings(
                     evaluation.accepted, command.connector
                 )
-                logger.info(
-                    f"Persisted {len(evaluation.accepted)} new identity mappings"
-                )
+                logger.info(f"Persisted {len(stored)} new identity mappings")
 
             # STEP 5b: Persist review candidates to match_reviews table
             if evaluation.review_candidates:
@@ -269,10 +292,24 @@ class MatchAndIdentifyTracksUseCase:
             # provider was asked a question mixd had already answered.
             await self._record_negative_outcomes(evaluation, command, uow)
 
+            # STEP 6: A track without an id waits, unless its request failed.
+            _ = await recorder.forget_not_on_service(
+                list(stored), user_id=command.user_id, connector_name=command.connector
+            )
+            _ = await recorder.remember_not_on_service(
+                [
+                    t.id
+                    for t in tracks_needing_resolution
+                    if t.id not in stored and t.id not in unanswered
+                ],
+                user_id=command.user_id,
+                connector_name=command.connector,
+            )
+
             # Combine existing and newly accepted mappings
-            identity_mappings = {**existing_mappings, **evaluation.accepted}
+            identity_mappings = {**existing_mappings, **stored}
         else:
-            logger.info("All tracks already have identity mappings")
+            logger.info("No track to look for", waiting=len(too_early))
             identity_mappings = existing_mappings
 
         resolved_count = len(identity_mappings)
@@ -285,6 +322,11 @@ class MatchAndIdentifyTracksUseCase:
             identity_mappings=identity_mappings,
             track_count=len(command.tracklist.tracks),
             resolved_count=resolved_count,
+            unanswered={
+                track_id: reason
+                for track_id, reason in unanswered.items()
+                if track_id not in identity_mappings
+            },
             execution_time_ms=timer.stop(),
             errors=[],
         )
@@ -294,7 +336,7 @@ class MatchAndIdentifyTracksUseCase:
         track_identity_service: TrackIdentityServiceProtocol,
         tracks: list[Track],
         command: MatchAndIdentifyTracksCommand,
-    ) -> dict[UUID, RawProviderMatch]:
+    ) -> ProviderMatchResult:
         """Fetch raw matches with optional progress sub-operation tracking.
 
         Creates a sub-operation on the progress manager when available, threads
@@ -307,7 +349,7 @@ class MatchAndIdentifyTracksUseCase:
             command: The command containing connector and progress configuration.
 
         Returns:
-            Raw matches dict from the provider.
+            The provider's raw matches and failures.
         """
         from src.application.services.sub_operation_progress import (
             complete_sub_operation,
@@ -356,11 +398,7 @@ class MatchAndIdentifyTracksUseCase:
         """Log and cache the two outcomes the pipeline used to discard.
 
         Rejections by identifier become sticky cannot-link constraints; a refused
-        name search and a no-match become events only. A no-match names no candidate *and* no connector track —
-        the provider returned nothing at all — so there is no row for the
-        backoff clock to hang on, and the event is the whole record. The
-        backoff half of the cache is driven by the inward resolvers, where a
-        connector id genuinely exists and can go missing.
+        name search and a no-match become events only.
         """
         if not evaluation.rejected and not evaluation.no_match_track_ids:
             return

@@ -20,6 +20,7 @@ from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, StoredSignIn
 from src.domain.entities.likes import LikeResult
 from src.domain.entities.shared import JsonValue
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors.base import BaseAPIConnector
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.conversions import (
@@ -89,7 +90,7 @@ class LastFMConnector(BaseAPIConnector):
 
     async def get_track_info_batch(
         self, tracks: list[Track]
-    ) -> dict[UUID, LastFMTrackInfo]:
+    ) -> BatchAnswers[UUID, LastFMTrackInfo]:
         """Typed batch track info retrieval returning LastFMTrackInfo models."""
         return await self._operations.batch_get_track_info(tracks)
 
@@ -108,7 +109,7 @@ class LastFMConnector(BaseAPIConnector):
             tracks, progress_callback=progress_callback
         )
         result: dict[UUID, Mapping[str, JsonValue]] = {}
-        for track_id, info in typed_results.items():
+        for track_id, info in typed_results.found.items():
             raw: dict[str, JsonValue] = cast("dict[str, JsonValue]", attrs.asdict(info))
             result[track_id] = {k: v for k, v in raw.items() if v is not None}
         return result

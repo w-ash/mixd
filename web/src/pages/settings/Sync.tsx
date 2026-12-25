@@ -357,7 +357,7 @@ function SyncTargetCard({
       {checkpoint?.unsent_count != null && (
         <p className="mt-2 font-mono text-xs text-text-muted">
           {checkpoint.unsent_count === 0
-            ? "Every like is there already"
+            ? "No likes to send"
             : `${formatCount(checkpoint.unsent_count)} like${pluralSuffix(checkpoint.unsent_count)} to send`}
         </p>
       )}

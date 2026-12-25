@@ -14,6 +14,7 @@ from src.application.use_cases.match_and_identify_tracks import (
     MatchAndIdentifyTracksUseCase,
 )
 from src.domain.entities.track import ArtistCredit, Track, TrackList
+from src.domain.matching.types import ProviderMatchResult
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import FULL_NAME, TEED, seed_aliases
 
@@ -28,14 +29,14 @@ async def resolve_scrobble(uow, user_id: str) -> bool:
     )
     identity_service = AsyncMock()
     identity_service.get_existing_identity_mappings.return_value = {}
-    identity_service.get_raw_external_matches.return_value = {
+    identity_service.get_raw_external_matches.return_value = ProviderMatchResult({
         track.id: {
             "connector_id": "lastfm-garden",
             "match_method": "artist_title",
             "service_data": {"title": "Garden", "artist": TEED},
         }
-    }
-    identity_service.persist_identity_mappings.return_value = None
+    })
+    identity_service.persist_identity_mappings.side_effect = lambda matches, _: matches
     uow.get_track_identity_service = MagicMock(return_value=identity_service)
 
     result = await MatchAndIdentifyTracksUseCase().execute(
