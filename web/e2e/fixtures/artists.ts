@@ -4,6 +4,7 @@ import type {
   ArtistSummarySchema,
 } from "../../src/api/generated/model";
 import type { ComparedArtistSchema } from "../../src/api/generated/model/comparedArtistSchema";
+import type { ReplacedAnswersSchema } from "../../src/api/generated/model/replacedAnswersSchema";
 import { makeArtistSummary } from "../../src/test/factories";
 import { fixtureId } from "./atoms";
 import { type ApiMocks, json, paged } from "./route-mock";
@@ -220,7 +221,7 @@ export const namesakePage =
             ...(same ? [] : answered),
           ].sort(bySongs),
         };
-        return json(undefined, 204);
+        return json({ replaced: [] } satisfies ReplacedAnswersSchema);
       },
     };
   };

@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { ArtistDetailSchema } from "#/api/generated/model/artistDetailSchema";
 import type { ComparedArtistSchema } from "#/api/generated/model/comparedArtistSchema";
@@ -40,18 +41,35 @@ function renderSection(lists: Pick<ArtistDetailSchema, "includes" | "others">) {
   );
 }
 
-/** Take every answer, and return what was sent. */
-function captureAnswers() {
-  const sent: string[] = [];
-  const path = "*/api/v1/artists/:id/answers/:otherId";
+/** What the server gives back for an answer: also a pair that nobody clicked. */
+const REPLACED = {
+  replaced: [
+    { artist_id: "duo", other_id: "stray", said: null },
+    {
+      artist_id: "duo",
+      other_id: "trio",
+      said: { same: true, answered_at: "2026-12-01T08:00:00Z" },
+    },
+  ],
+};
+
+/**
+ * Take every answer and Undo, and return what was sent. `gate` holds back the
+ * response to an answer.
+ */
+function captureWrites(gate?: Promise<unknown>) {
+  const sent: unknown[] = [];
   server.use(
-    http.put(path, async ({ params, request }) => {
-      const { same } = (await request.json()) as { same: boolean };
-      sent.push(`${params.id}/${params.otherId} same: ${same}`);
-      return new HttpResponse(null, { status: 204 });
-    }),
-    http.delete(path, ({ params }) => {
-      sent.push(`${params.id}/${params.otherId} forget`);
+    http.put(
+      "*/api/v1/artists/:id/answers/:otherId",
+      async ({ params, request }) => {
+        sent.push([params.id, params.otherId, await request.json()]);
+        await gate;
+        return HttpResponse.json(REPLACED);
+      },
+    ),
+    http.put("*/api/v1/artists/answers", async ({ request }) => {
+      sent.push(await request.json());
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -60,6 +78,11 @@ function captureAnswers() {
 
 const headings = () =>
   screen.queryAllByRole("heading").map((heading) => heading.textContent);
+
+// Toasts outlive a test.
+afterEach(() => {
+  toast.dismiss();
+});
 
 describe("SameNameArtists", () => {
   it("shows nothing for an artist that shares its name with nobody", () => {
@@ -128,28 +151,66 @@ describe("SameNameArtists", () => {
   });
 
   it.each([
-    ["Same artist", "others", null, "same: true", "forget"],
-    ["Same artist", "others", "musicbrainz", "same: true", "forget"],
-    ["Same artist", "others", "user", "same: true", "same: false"],
-    ["Different artists", "others", null, "same: false", "forget"],
-    ["Separate", "includes", "musicbrainz", "same: false", "forget"],
-    ["Separate", "includes", "user", "same: false", "same: true"],
+    ["Same artist", "others", true, "Meridian is now shown as one artist"],
+    ["Different artists", "others", false, "Saved as different artists"],
+    ["Separate", "includes", false, "Meridian is now shown on its own"],
   ] as const)(
-    "%s in %s, decided by %s: Undo restores what the user had said",
-    async (button, list, decided_by, answer, undone) => {
-      const sent = captureAnswers();
-      renderSection({ [list]: [{ ...STRAY, decided_by }] });
+    "%s: says so, and Undo sends back all that the answer replaced",
+    async (button, list, same, message) => {
+      const sent = captureWrites();
+      renderSection({ [list]: [STRAY] });
 
       await userEvent.click(screen.getByRole("button", { name: button }));
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Undo" }),
-      );
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Undo" }));
 
       await waitFor(() =>
-        expect(sent).toEqual([`duo/stray ${answer}`, `duo/stray ${undone}`]),
+        expect(sent).toEqual([["duo", "stray", { same }], REPLACED]),
       );
     },
   );
+
+  it("takes no second answer, in any row, until the first is saved", async () => {
+    const saved = Promise.withResolvers<void>();
+    captureWrites(saved.promise);
+    renderSection({
+      includes: [{ ...STRAY, id: "part", decided_by: "user" }],
+      others: [STRAY],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Same artist" }));
+
+    for (const name of ["Separate", "Different artists", "Same artist"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    saved.resolve();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Separate" })).toBeEnabled(),
+    );
+  });
+
+  it("sends an Undo after the answer that was clicked before it", async () => {
+    const saved = Promise.withResolvers<void>();
+    const sent = captureWrites();
+    renderSection({ others: [STRAY, { ...STRAY, id: "trio" }] });
+    const [first, second] = screen.getAllByRole("button", {
+      name: "Same artist",
+    });
+    await userEvent.click(first as HTMLElement);
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    const later = captureWrites(saved.promise);
+
+    await userEvent.click(second as HTMLElement);
+    await userEvent.click(undo);
+    await screen.findByText("Undoing…");
+
+    expect(later).toEqual([["duo", "trio", { same: true }]]);
+    saved.resolve();
+    await waitFor(() =>
+      expect(later).toEqual([["duo", "trio", { same: true }], REPLACED]),
+    );
+    expect(sent).toEqual([["duo", "stray", { same: true }]]);
+  });
 
   it("says when an answer was not saved, and lets the user try again", async () => {
     server.use(

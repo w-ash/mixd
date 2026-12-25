@@ -157,13 +157,18 @@ export async function showPendingWrite<T extends Entity>(
       .findAll({ predicate: holds })
       .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
 
+  const found = new Map<string, Entity>();
   for (const { state } of cachedCopies()) {
     mapEntities(state.data, (entity) => {
       if (changes.has(entity.id) && !known.has(entity.id)) {
-        known.set(entity.id, { copies, confirmed: entity, pending: [] });
+        // A copy inside another resource can lack a field that the write changes.
+        found.set(entity.id, { ...entity, ...found.get(entity.id) });
       }
       return entity;
     });
+  }
+  for (const [id, confirmed] of found) {
+    known.set(id, { copies, confirmed, pending: [] });
   }
   // An entity that no page holds has nothing to show.
   const writes = [...changes].flatMap(([id, change]) => {

@@ -36,17 +36,22 @@ import type {
 } from '../model/paginatedArtistsResponse.ts';
 
 import type {
+  ReplacedAnswersSchema
+} from '../model/replacedAnswersSchema.ts';
+
+import type {
   SameArtistRequest
 } from '../model/sameArtistRequest.ts';
 
 import {
+  getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseMock,
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock,
   getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock,
   getListArtistsApiV1ArtistsGetResponseMock,
   getMintArtistsApiV1ArtistsMintPostResponseMock
 } from './artists.faker.ts';
 
-export { getListArtistsApiV1ArtistsGetResponseMock, getMintArtistsApiV1ArtistsMintPostResponseMock, getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock, getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock } from './artists.faker.ts';
+export { getListArtistsApiV1ArtistsGetResponseMock, getMintArtistsApiV1ArtistsMintPostResponseMock, getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock, getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseMock, getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock } from './artists.faker.ts';
 
 
 export const getListArtistsApiV1ArtistsGetMockHandler = (overrideResponse?: PaginatedArtistsResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedArtistsResponse> | PaginatedArtistsResponse), options?: RequestHandlerOptions) => {
@@ -85,18 +90,20 @@ export const getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler = (overrideRes
   }, options)
 }
 
-export const getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }, SameArtistRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+export const getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMockHandler = (overrideResponse?: ReplacedAnswersSchema | ((info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }, SameArtistRequest>>[0]) => Promise<ReplacedAnswersSchema> | ReplacedAnswersSchema), options?: RequestHandlerOptions) => {
   return http.put<{ artistId: string; otherId: string }, SameArtistRequest>('*/api/v1/artists/:artistId/answers/:otherId', async (info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }, SameArtistRequest>>[0]) => {
-  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
-    return new HttpResponse(null,
-      { status: 204
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseMock(),
+      { status: 200
       })
   }, options)
 }
 
-export const getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete<{ artistId: string; otherId: string }>('*/api/v1/artists/:artistId/answers/:otherId', async (info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }>>[0]) => {
+export const getUndoSameArtistAnswerApiV1ArtistsAnswersPutMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, ReplacedAnswersSchema>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.put<PathParams, ReplacedAnswersSchema>('*/api/v1/artists/answers', async (info: Parameters<HttpResponseResolver<PathParams, ReplacedAnswersSchema>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,
@@ -131,7 +138,7 @@ export const getArtistsMock = () => [
   getMintArtistsApiV1ArtistsMintPostMockHandler(),
   getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler(),
   getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMockHandler(),
-  getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMockHandler(),
+  getUndoSameArtistAnswerApiV1ArtistsAnswersPutMockHandler(),
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler(),
   getUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMockHandler()
 ]

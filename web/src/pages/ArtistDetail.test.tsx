@@ -127,6 +127,17 @@ function renderArtistDetail(search = "") {
   );
 }
 
+/** Another artist with the name of `mockArtist`. */
+const NAMESAKE = {
+  id: "stray",
+  name: "Radiohead",
+  disambiguation: null,
+  example_title: "Lift",
+  track_count: 1,
+  play_count: 0,
+  decided_by: null,
+};
+
 describe("ArtistDetail", () => {
   it("renders identity fields from the detail response", async () => {
     overrideArtist(mockArtist);
@@ -227,7 +238,7 @@ describe("ArtistDetail", () => {
 
   it("flips the heart at the address of an artist that is part of another", async () => {
     overrideTracks();
-    overrideArtist({ ...mockArtist, id: "lead" });
+    overrideArtist({ ...mockArtist, id: "lead", others: [NAMESAKE] });
     const calls: unknown[] = [];
     server.use(
       http.post("*/api/v1/artists/:artistId/favorite", ({ params }) => {
@@ -245,6 +256,8 @@ describe("ArtistDetail", () => {
       await screen.findByRole("button", { name: "Unfavorite Radiohead" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(calls).toEqual(["lead"]);
+    // The favorite is still out, and holds up no answer about the artists.
+    expect(screen.getByRole("button", { name: "Same artist" })).toBeEnabled();
   });
 
   it("says which of the artists with its name it is", async () => {
@@ -259,15 +272,6 @@ describe("ArtistDetail", () => {
   });
 
   it("shows two artists as one, with their music, before it says so", async () => {
-    const other = {
-      id: "stray",
-      name: "Radiohead",
-      disambiguation: null,
-      example_title: "Lift",
-      track_count: 1,
-      play_count: 0,
-      decided_by: null,
-    };
     let joined = false;
     const answers: unknown[] = [];
     const listed = (rows: unknown[]) =>
@@ -288,8 +292,8 @@ describe("ArtistDetail", () => {
           id: "lead",
           track_count: joined ? 43 : 42,
           ...(joined
-            ? { includes: [{ ...other, decided_by: "user" }] }
-            : { others: [other] }),
+            ? { includes: [{ ...NAMESAKE, decided_by: "user" }] }
+            : { others: [NAMESAKE] }),
         });
       }),
       http.get("*/api/v1/tracks", async () => {
@@ -305,10 +309,10 @@ describe("ArtistDetail", () => {
         async ({ params, request }) => {
           answers.push([params.artistId, params.otherId, await request.json()]);
           joined = true;
-          return new HttpResponse(null, { status: 204 });
+          return HttpResponse.json({ replaced: [] });
         },
       ),
-      http.delete("*/api/v1/artists/:artistId/answers/:otherId", () => {
+      http.put("*/api/v1/artists/answers", () => {
         joined = false;
         return new HttpResponse(null, { status: 204 });
       }),

@@ -119,6 +119,26 @@ describe("showPendingWrite", () => {
     expect(await refetch).toEqual({ status: 200, data: "new" });
   });
 
+  it("restores a field that the newest copy does not have", async () => {
+    const client = seededClient();
+    const credit = { id: "a", title: "Track a" };
+    client.setQueryData(
+      ["/albums/x"],
+      { status: 200, data: { id: "x", tracks: [credit] } },
+      { updatedAt: Date.now() + 1_000 },
+    );
+
+    const write = await showPendingWrite<Track>(
+      client,
+      { ...COPIES, isOtherPage: ([path]) => path === "/albums/x" },
+      new Map([["a", set("nah")]]),
+    );
+    expect(shownIn(client, 0)).toBe("nah");
+    write.rollBack();
+
+    expect(shownIn(client, 0)).toBe("star");
+  });
+
   it("restores a field that holds an array", async () => {
     const client = new QueryClient();
     const tagged = (...tags: string[]) => ({
