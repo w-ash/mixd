@@ -68,9 +68,9 @@ def ingest():
 
 
 @pytest.fixture(autouse=True)
-def placement():
-    """The album step has commits of its own, which are not a page's."""
-    with patch("src.application.use_cases.sync_likes.place_after_import") as fake:
+def last_step():
+    """The last step has commits of its own, which are not a page's."""
+    with patch("src.application.use_cases.sync_likes.complete_after_import") as fake:
         yield fake
 
 

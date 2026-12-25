@@ -15,7 +15,7 @@ from attrs import Factory, define
 
 from src.application.connector_protocols import LoveTrackConnector
 from src.application.services.track_resolution import TrackResolutionService
-from src.application.use_cases._shared.album_placement import place_after_import
+from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import (
     resolve_liked_track_connector,
@@ -421,7 +421,7 @@ class ImportLikesUseCase:
         )
 
         await uow.commit()  # commit checkpoint before "complete" SSE fires
-        await place_after_import(uow, user_id=command.user_id)
+        await complete_after_import(uow, user_id=command.user_id)
         result = OperationResult(operation_name=f"{display_name} Likes Import")
         total = imported + already_synced
 

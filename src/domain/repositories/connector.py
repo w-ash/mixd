@@ -241,6 +241,17 @@ class ConnectorRepositoryProtocol(Protocol):
         """
         ...
 
+    def list_unidentified_records(
+        self, connector: str, *, user_id: str
+    ) -> Awaitable[list[str]]:
+        """The service's ids of the songs whose artists it can still identify.
+
+        A song has a credit with no ``artist_id``, and its live primary record
+        on this service states no artist id. One that waits after a read that
+        found none is left out.
+        """
+        ...
+
     def count_unlinked_credit_sources(self, *, user_id: str) -> Awaitable[int]:
         """How many tracks :meth:`list_unlinked_credit_sources` would hand back."""
         ...

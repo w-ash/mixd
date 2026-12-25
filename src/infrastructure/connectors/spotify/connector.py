@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import cast, override
 from uuid import UUID
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from src.config import get_logger, settings
 from src.config.constants import SpotifyConstants
@@ -31,7 +31,10 @@ from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
 )
-from src.infrastructure.connectors.spotify.conversions import spotify_album_payload
+from src.infrastructure.connectors.spotify.conversions import (
+    convert_spotify_track_to_connector,
+    spotify_album_payload,
+)
 from src.infrastructure.connectors.spotify.error_classifier import (
     SpotifyErrorClassifier,
 )
@@ -154,6 +157,23 @@ class SpotifyConnector(BaseAPIConnector):
         separately — see :class:`SpotifyTracksFetch`.
         """
         return await self._operations.get_tracks_by_ids(track_ids)
+
+    async def get_track_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, ConnectorTrack]:
+        """Read tracks, 50 ids a request, under the ids they were asked for by."""
+        fetch = await self.get_tracks_by_ids(list(identifiers))
+        return BatchAnswers(
+            found={
+                identifier: evolve(
+                    convert_spotify_track_to_connector(track),
+                    connector_track_identifier=identifier,
+                )
+                for identifier, track in fetch.tracks.items()
+                if track.name
+            },
+            unanswered=fetch.unanswered,
+        )
 
     async def get_album_payloads(
         self, identifiers: Sequence[str]
@@ -290,8 +310,6 @@ class SpotifyConnector(BaseAPIConnector):
         self, track_data: Mapping[str, JsonValue]
     ) -> ConnectorTrack:
         """Convert Spotify track data to ConnectorTrack domain model."""
-        from .conversions import convert_spotify_track_to_connector
-
         return convert_spotify_track_to_connector(track_data)
 
 

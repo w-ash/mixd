@@ -12,7 +12,7 @@ from typing import Literal
 
 from attrs import define, field
 
-from src.application.use_cases._shared.album_placement import place_after_import
+from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.utilities.timing import ExecutionTimer
 from src.config import get_logger
@@ -423,7 +423,7 @@ class ImportTracksUseCase:
                 params=params,
             )
             await commit_batch(uow)
-            await place_after_import(uow, user_id=command.user_id)
+            await complete_after_import(uow, user_id=command.user_id)
 
             logger.info(
                 "Two-phase import completed",

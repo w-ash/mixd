@@ -178,6 +178,21 @@ class AlbumPayloadConnector(Protocol):
 
 
 @runtime_checkable
+class TrackPayloadConnector(Protocol):
+    """Connector that can read its service's tracks by id."""
+
+    async def get_track_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, ConnectorTrack]:
+        """Read a batch of tracks. A failed request costs only its own ids.
+
+        Each payload carries the id it was asked for by, also when the service
+        now has the track under another one.
+        """
+        ...
+
+
+@runtime_checkable
 class LoveTrackConnector(Protocol):
     """Connector that can love/like tracks on behalf of a user."""
 

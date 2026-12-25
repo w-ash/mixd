@@ -15,10 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.services.connector_playlist_processing_service import (
     ConnectorPlaylistProcessingService,
 )
-from src.application.use_cases._shared.album_placement import (
-    place_after_import,
-    place_library_tracks,
-)
+from src.application.use_cases._shared.after_import import complete_after_import
+from src.application.use_cases._shared.album_placement import place_library_tracks
 from src.application.use_cases.import_play_history import (
     ImportTracksCommand,
     ImportTracksUseCase,
@@ -310,7 +308,7 @@ class TestAnImportPlacesTheTracks:
         _ = await _track(real_unit_of_work, "Lucky")
         _ = await _track(real_unit_of_work, "Idioteque", album="Kid A")
 
-        await place_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+        await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
 
         assert await read_album_placements(db_session) == {
             "Airbag": "OK Computer",

@@ -222,11 +222,11 @@ class TestImportTracksUseCase:
         assert result.service == "apple"
         assert runner.call_args.kwargs["params"] == AppleRecentImportParams(force=False)
 
-    async def test_a_failed_album_step_does_not_fail_the_import(self):
-        """The plays are committed first, and only the album step is undone."""
+    async def test_a_failed_last_step_does_not_fail_the_import(self):
+        """The plays are committed first, and the steps after it still run."""
         uow = _uow()
-        uow.get_album_placement_repository().list_unplaced_tracks.side_effect = (
-            RuntimeError("no albums today")
+        uow.get_connector_repository().list_unidentified_records.side_effect = (
+            RuntimeError("no artists today")
         )
         cmd = ImportTracksCommand(user_id="test-user", service="lastfm", mode="recent")
         imported = OperationResult(operation_name="test")

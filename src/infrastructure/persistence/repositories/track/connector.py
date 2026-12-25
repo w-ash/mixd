@@ -89,6 +89,7 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorArtist,
     DBConnectorTrack,
     DBConnectorTrackArtist,
+    DBResolutionNegative,
     DBTrack,
     DBTrackArtist,
     DBTrackMapping,
@@ -124,6 +125,7 @@ from src.infrastructure.persistence.repositories.mappers import (
     vocabulary_match_method,
 )
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.resolution import pending_no_match
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.mapper import (
     CREDIT_LOADER,
@@ -1579,6 +1581,42 @@ class TrackConnectorRepository:
                 canonicals[db_track.id] = canonical
             pairs.append((canonical, await ConnectorTrackMapper.to_domain(db_payload)))
         return pairs
+
+    @db_operation("list_unidentified_records")
+    async def list_unidentified_records(
+        self, connector: str, *, user_id: str
+    ) -> list[str]:
+        """The service's ids of the songs whose artists it can still identify."""
+        waits = (
+            select(1)
+            .where(
+                DBResolutionNegative.connector_track_id == DBConnectorTrack.id,
+                DBResolutionNegative.user_id == user_id,
+                pending_no_match(),
+            )
+            .exists()
+        )
+        stmt = (
+            select(DBConnectorTrack.connector_track_identifier)
+            .distinct()
+            .join(
+                DBTrackMapping,
+                DBTrackMapping.connector_track_id == DBConnectorTrack.id,
+            )
+            .join(DBTrack, DBTrack.id == DBTrackMapping.track_id)
+            .where(
+                DBTrack.user_id == user_id,
+                _has_unminted_credit(user_id),
+                DBTrackMapping.user_id == user_id,
+                DBTrackMapping.is_primary.is_(True),
+                live_only(DBTrackMapping),
+                DBConnectorTrack.connector_name == connector,
+                ~_payload_has_identified_credit(),
+                ~waits,
+            )
+            .order_by(DBConnectorTrack.connector_track_identifier)
+        )
+        return list((await self.session.execute(stmt)).scalars())
 
     @db_operation("count_unlinked_credit_sources")
     async def count_unlinked_credit_sources(self, *, user_id: str) -> int:

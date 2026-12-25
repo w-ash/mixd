@@ -28,21 +28,6 @@ logger = get_logger(__name__)
 _BATCH_TRACKS: Final = 500
 
 
-async def place_after_import(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
-    """Leave no track of the user off an album that one of its services names.
-
-    The last step of an import, which has committed its own work. A failure here
-    is logged and does not change the import's result: the next import tries
-    again.
-    """
-    try:
-        _ = await place_library_tracks(uow, user_id=user_id)
-        _ = await place_library_tracks_by_name(uow, user_id=user_id)
-    except Exception:
-        logger.exception("Tracks not placed on albums after an import")
-        await uow.rollback()
-
-
 async def place_library_tracks(uow: UnitOfWorkProtocol, *, user_id: str) -> int:
     """Place every track of the user that is on no album, and count them.
 

@@ -239,6 +239,9 @@ def make_mock_connector_repo(**overrides) -> NonCallableMagicMock:
         "upsert_connector_tracks", {}
     )
     repo.touch_last_seen.return_value = overrides.pop("touch_last_seen", None)
+    repo.list_unidentified_records.return_value = overrides.pop(
+        "list_unidentified_records", []
+    )
     repo.store_album_payloads.return_value = overrides.pop("store_album_payloads", 0)
     repo.map_track_to_connector.return_value = overrides.pop(
         "map_track_to_connector", None
