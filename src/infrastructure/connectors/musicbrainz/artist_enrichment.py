@@ -109,8 +109,9 @@ class MusicBrainzArtistEnrichmentProvider:
     ) -> BatchAnswers[str, ArtistLookup]:
         """Each artist, with its aliases.
 
-        A hit with an id that nobody asked for is what a lost one was merged into.
-        Which one shows when each lost id is asked for by itself.
+        A hit can be what a lost id was merged into, also when the batch asks for
+        the hit's own id. So the lost ones are asked for again without the others,
+        and one by one when several were merged.
         """
 
         async def ask(batch: Sequence[str]) -> dict[str, ArtistLookup]:
@@ -120,9 +121,10 @@ class MusicBrainzArtistEnrichmentProvider:
             newer = [lookup for mbid, lookup in found.items() if mbid not in batch]
             if len(newer) == 1 and len(lost) == 1:
                 found[lost[0]] = newer[0]
-            elif newer and len(lost) > 1:
-                for mbid in lost:
-                    found |= await ask([mbid])
+            elif found and lost and len(batch) > 1:
+                all_lost = len(lost) == len(batch)
+                for again in [[mbid] for mbid in lost] if all_lost else [lost]:
+                    found |= await ask(again)
             return {mbid: found[mbid] for mbid in batch if mbid in found}
 
         return await ask_in_batches(mbids, IDS_PER_REQUEST, ask)

@@ -26,6 +26,7 @@ from tests.fixtures.tenants import PREDICATE
 
 AIRBAG = "airbag".ljust(22, "0")
 LUCKY = "lucky".ljust(22, "0")
+STUPID_CAR = "stupidcar".ljust(22, "0")
 
 
 class _Spotify:
@@ -177,6 +178,55 @@ async def test_a_song_does_not_go_on_the_album_of_its_newer_id(
     assert await _linked(db_session) == [("Airbag", "Radiohead")]
     on_an_album = sa.text("SELECT count(*) FROM tracks WHERE album_id IS NOT NULL")
     assert await db_session.scalar(on_an_album) == 0
+
+
+async def test_a_song_keeps_the_album_that_its_record_named(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, spotify: _Spotify
+):
+    """The newer id's album is another one, so the answer names none."""
+    await _song(real_unit_of_work, "Airbag", AIRBAG)
+    named = sa.text("UPDATE connector_tracks SET album = 'OK Computer'")
+    _ = await db_session.execute(named)
+    spotify.tracks[AIRBAG] = _answer("Airbag")
+
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+
+    stored = await db_session.scalar(sa.text("SELECT album FROM connector_tracks"))
+    assert stored == "OK Computer"
+
+
+async def test_a_song_that_credits_two_of_a_group_parts_them(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, spotify: _Spotify
+):
+    """MusicBrainz says that the two are one act. A song that has both says no."""
+    both = [
+        SpotifyArtist(id="radiohead", name="Radiohead"),
+        SpotifyArtist(id="on-a-friday", name="On a Friday"),
+    ]
+    for title, identifier, artist in (
+        ("Airbag", AIRBAG, both[0]),
+        ("Lucky", LUCKY, both[1]),
+    ):
+        await _song(
+            real_unit_of_work,
+            title,
+            identifier,
+            credits=(ConnectorArtistCredit(artist.name),),
+        )
+        spotify.tracks[identifier] = _answer(title, artists=[artist])
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+    _ = await db_session.execute(sa.text("UPDATE artists SET page_mbid = 'mb-1'"))
+    members = sa.text("SELECT count(*) FROM artists WHERE lead_id IS NOT NULL")
+
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+    assert await db_session.scalar(members) == 1
+
+    names = tuple(ConnectorArtistCredit(artist.name) for artist in both)
+    await _song(real_unit_of_work, "Stupid Car", STUPID_CAR, credits=names)
+    spotify.tracks[STUPID_CAR] = _answer("Stupid Car", artists=both)
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+
+    assert await db_session.scalar(members) == 0
 
 
 @pytest.mark.parametrize(

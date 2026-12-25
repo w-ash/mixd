@@ -1,8 +1,8 @@
 """Keep the artists that are shown as one in step with what decides them.
 
 :mod:`src.domain.matching.artist_groups` has the rules. A group changes when the
-user answers, and when MusicBrainz says which artist a Spotify page belongs to.
-An import changes none: nobody asked for the pages of a new artist yet.
+user answers, when MusicBrainz says which artist a Spotify page belongs to, and
+when songs come in: one can credit two of a group, or give it another lead.
 """
 
 from collections.abc import Collection, Mapping

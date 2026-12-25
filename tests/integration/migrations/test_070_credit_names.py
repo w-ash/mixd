@@ -17,7 +17,10 @@ _PRE = "069_artist_enriched_at"
 _HEAD = "070_repair_credit_names"
 _IDS = {
     name: f"sp-{name}"
-    for name in ("Disclosure", "Flume", "Ye", "Jagwar Ma", "Tom Vek", "Anna Prior")
+    for name in (
+        *("Disclosure", "Flume", "Ye", "Jagwar Ma", "Tom Vek", "Anna Prior"),
+        "Lum",
+    )
 }
 
 
@@ -193,6 +196,9 @@ def test_wrong_links_go_and_right_ones_stay(migration_db):
         # The name is of two acts, and no service credits it.
         jagwar = _service_artist(conn, "Jagwar Ma", canonical="Jagwar Ma With Dreems")
         _song(conn, "Uncertainty", ["Jagwar Ma"], [("Jagwar Ma With Dreems", jagwar)])
+        # The name contains the other artist's, and the dump has an id for it.
+        lum = _service_artist(conn, "Lum", canonical="Lum")
+        _song(conn, "Slow", ["Lum", "Flume"], [("Flume", lum), ("Lum", flume)])
         # The albums copied their links from the songs.
         _album(conn, "Remixes", "Disclosure", flume[1])
         _album(conn, "Skin", "Flume", flume[1])
@@ -216,6 +222,8 @@ def test_wrong_links_go_and_right_ones_stay(migration_db):
             ("Swapped", "Flume"): ("Flume", None),
             ("Sleepless", "Flume"): ("Flume", "Flume"),
             ("Latch", "Disclosure"): ("Disclosure", "Disclosure"),
+            ("Slow", "Flume"): ("Flume", None),
+            ("Slow", "Lum"): ("Lum", None),
             ("Stronger", "Kanye West"): ("Ye", "Kanye West"),
             ("Uncertainty", "Jagwar Ma With Dreems"): ("Jagwar Ma", "Jagwar Ma"),
         }

@@ -187,7 +187,7 @@ def _key_of(track: ConnectorTrack) -> tuple[str, str]:
 
 # The album facts on a ``connector_tracks`` row. A payload that does not state
 # one keeps what an earlier payload stated.
-_PLACEMENT_COLUMNS: Final = ("connector_album_id", "disc_number", "track_number")
+_ALBUM_COLUMNS: Final = ("album", "connector_album_id", "disc_number", "track_number")
 
 
 def _placement_columns(
@@ -892,7 +892,7 @@ class TrackConnectorRepository:
                     for key in sorted(writes)
                 ],
                 lookup_keys=["connector_name", "connector_track_identifier"],
-                keep_when_null=_PLACEMENT_COLUMNS,
+                keep_when_null=_ALBUM_COLUMNS,
             )
         ]
         await write_connector_credits(

@@ -145,15 +145,24 @@ class TestSearch:
         assert hit.name == "Starfucker"
 
     async def test_artists_are_read_by_id(self, serve: Serve):
-        client, requests = serve({"artists": [STRFKR]})
+        """The lost ones are asked for again, together: each can be a merged one."""
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            known = STRFKR["id"] in request.url.params["query"]
+            return httpx2.Response(200, json={"artists": [STRFKR] if known else []})
+
+        client, requests = serve(answer)
 
         answers = await MusicBrainzArtistEnrichmentProvider(client).get_artists([
             STRFKR["id"],
             "mb-gone",
+            "mb-lost",
         ])
 
-        (request,) = requests
-        assert request.url.params["query"] == f"arid:({STRFKR['id']} OR mb-gone)"
+        assert [request.url.params["query"] for request in requests] == [
+            f"arid:({STRFKR['id']} OR mb-gone OR mb-lost)",
+            "arid:(mb-gone OR mb-lost)",
+        ]
         assert list(answers.found) == [STRFKR["id"]]
 
     async def test_a_merged_artist_stands_under_the_id_that_was_asked_for(
@@ -164,8 +173,8 @@ class TestSearch:
 
         def answer(request: httpx2.Request) -> httpx2.Response:
             query = request.url.params["query"]
-            hits = [new for old, new in newer.items() if old in query]
-            hits += ["mb-c"] if "mb-c" in query else []
+            hits = {new for old, new in newer.items() if old in query}
+            hits |= {i for i in ("mb-1", "mb-c") if i in query}
             return httpx2.Response(
                 200, json={"artists": [{"id": hit, "name": hit} for hit in hits]}
             )
@@ -175,6 +184,8 @@ class TestSearch:
 
         one = await provider.get_artists(["mb-a", "mb-c"])
         two = await provider.get_artists(["mb-a", "mb-b", "mb-c", "mb-gone"])
+        # The artist's own id is the old one, and its page leads to the newer one.
+        both = await provider.get_artists(["mb-a", "mb-1"])
 
         assert {i: a.mbid for i, a in one.found.items()} == {
             "mb-a": "mb-1",
@@ -184,4 +195,8 @@ class TestSearch:
             "mb-a": "mb-1",
             "mb-b": "mb-2",
             "mb-c": "mb-c",
+        }
+        assert {i: a.mbid for i, a in both.found.items()} == {
+            "mb-a": "mb-1",
+            "mb-1": "mb-1",
         }

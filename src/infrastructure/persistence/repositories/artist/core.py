@@ -334,7 +334,7 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
                 *leads, DBArtist.name_key.in_(shared)
             )
         )
-        named: dict[str, set[UUID]] = {}
+        named: dict[str | None, set[UUID]] = {}
         for name_key, artist_id in rows:
             named.setdefault(name_key, set()).add(artist_id)
         wanted = None if artist_ids is None else set(artist_ids)

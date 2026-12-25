@@ -177,6 +177,25 @@ class TestMintFromStoredCredits:
             await unlinked_credits(db_session, user_id),
         )
 
+    async def test_a_song_that_credits_two_of_a_group_parts_them(self, db_session):
+        """Their pages lead to one artist, so MusicBrainz had joined them."""
+        user_id = TEST_USER_ID
+        _ = await seed_library(db_session, user_id, size=2)
+        uow = get_unit_of_work(db_session)
+        _ = await MintArtistsUseCase().execute(
+            MintArtistsCommand(user_id=user_id, limit=1), uow
+        )
+        lead, member = await db_session.scalars(select(DBArtist.id))
+        artists, groups = uow.get_artist_repository(), uow.get_artist_group_repository()
+        await artists.set_page_mbids({lead: "mb-1", member: "mb-1"}, user_id=user_id)
+        await groups.set_leads({member: lead}, user_id=user_id)
+
+        _ = await MintArtistsUseCase().execute(MintArtistsCommand(user_id=user_id), uow)
+
+        found = await groups.get_groups([lead, member], user_id=user_id)
+        assert found[lead].ids == {lead}
+        assert found[member].ids == {member}
+
     async def test_a_track_on_two_services_mints_its_artist_once(self, db_session):
         """The first service's pass links the credit the second one also names."""
         user_id = TEST_USER_ID

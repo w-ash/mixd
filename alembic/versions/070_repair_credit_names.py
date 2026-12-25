@@ -14,7 +14,8 @@ id under another name. For each of them:
 - the stored credit takes the id that the dump gives its name, or none.
 
 A name that contains the linked artist's own, such as "Jagwar Ma With Dreems",
-keeps its link: no service credits that name, so nothing would link it again.
+keeps its link when the dump has no id for it: no service credits that name, so
+nothing would link it again.
 
 The last step of the next import links each credit whose record has an id, and
 reads the records that lack one again.
@@ -39,18 +40,22 @@ depends_on: str | Sequence[str] | None = None
 _FIND = """
     CREATE TEMPORARY TABLE wrong_credits ON COMMIT DROP AS
     SELECT c.id, c.connector_track_id, c.credited_name,
-           c.connector_artist_id, ca.name AS real_name,
-           strpos(lower(c.credited_name), lower(ca.name)) > 0 AS keeps_link,
-           (SELECT named.id
-              FROM jsonb_array_elements(ct.raw_metadata->'artists') AS item
-              JOIN connector_artists named
-                ON named.connector_name = ct.connector_name
-               AND named.connector_artist_identifier = item->>'id'
-             WHERE lower(item->>'name') = lower(c.credited_name)
-             LIMIT 1) AS right_artist_id
+           c.connector_artist_id, ca.name AS real_name, own.id AS right_artist_id,
+           own.identifier IS NULL
+             AND strpos(lower(c.credited_name), lower(ca.name)) > 0 AS keeps_link
     FROM connector_track_artists c
     JOIN connector_artists ca ON ca.id = c.connector_artist_id
     JOIN connector_tracks ct ON ct.id = c.connector_track_id
+    LEFT JOIN LATERAL (
+        SELECT item->>'id' AS identifier, named.id
+        FROM jsonb_array_elements(ct.raw_metadata->'artists') AS item
+        LEFT JOIN connector_artists named
+          ON named.connector_name = ct.connector_name
+         AND named.connector_artist_identifier = item->>'id'
+        WHERE lower(item->>'name') = lower(c.credited_name)
+          AND item->>'id' IS NOT NULL
+        LIMIT 1
+    ) AS own ON TRUE
     WHERE jsonb_typeof(ct.raw_metadata->'artists') = 'array'
       AND ct.raw_metadata->'artists'->c.position->>'id'
           = ca.connector_artist_identifier

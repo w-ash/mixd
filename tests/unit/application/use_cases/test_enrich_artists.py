@@ -66,11 +66,12 @@ class _Batch:
         self.artists = make_mock_artist_repo(get_owned=list(artists))
         self.aliases = make_mock_artist_alias_repo()
         self.records = _records_repo(get_full_mappings=dict(pages or {}))
+        self.groups = make_mock_artist_group_repo(*groups)
         self.uow = make_mock_uow(
             artist_repo=self.artists,
             artist_connector_repo=self.records,
             artist_alias_repo=self.aliases,
-            artist_group_repo=make_mock_artist_group_repo(*groups),
+            artist_group_repo=self.groups,
             artist_enrichment_provider=self.provider,
         )
 
@@ -341,6 +342,27 @@ class TestWhereThePagesLead:
         # Only of the artists that were asked about.
         assert result.unanswered == {member.id}
 
+    async def test_an_artist_that_the_search_lacks_holds_up_nobody_else(self):
+        """An editor made it a short time ago. The link alone says that the two
+        are one act, and only the artist without an id of its own waits."""
+        lead = make_artist("TEED", mbid="mb-teed")
+        member = make_artist("T.E.E.D.", lead_id=lead.id)
+        batch = _Batch(
+            lead,
+            member,
+            groups=[ArtistGroup(lead.id, {lead.id: None, member.id: None})],
+            pages={lead.id: [_mapped("sp-1")], member.id: [_mapped("sp-2")]},
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-new"], "sp-2": ["mb-new"]}),
+            get_artists=BatchAnswers({"mb-teed": TEED}),
+        )
+
+        result = await batch.enrich()
+
+        assert batch.page_mbids == {lead.id: "mb-new", member.id: "mb-new"}
+        assert batch.identities == [(lead.id, "mb-teed", "person")]
+        assert batch.looked_at == {lead.id}
+        assert result.unanswered == {member.id}
+
 
 class TestByName:
     async def test_a_name_that_two_artists_have_identifies_neither(self):
@@ -418,12 +440,15 @@ class TestOutage:
         assert result.unanswered == {artist.id}
 
     @pytest.mark.parametrize(
-        "known",
-        [BatchAnswers(unanswered=frozenset({"mb-teed"})), BatchAnswers()],
+        ("known", "pages"),
+        [
+            (BatchAnswers(unanswered=frozenset({"mb-teed"})), []),
+            (BatchAnswers(), ["mb-teed"]),
+        ],
         ids=["no-answer", "not-in-the-search-yet"],
     )
     async def test_a_linked_artist_that_cannot_be_read_keeps_its_stored_aliases(
-        self, known: BatchAnswers[str, ArtistLookup]
+        self, known: BatchAnswers[str, ArtistLookup], pages: list[str]
     ):
         artist = make_artist("TEED")
         batch = _Batch(
@@ -437,6 +462,19 @@ class TestOutage:
 
         batch.aliases.replace_aliases.assert_not_awaited()
         assert (batch.identities, batch.looked_at) == ([], set())
+        # Without an answer the id can be an old one of a merged artist.
+        assert list(batch.page_mbids.values()) == pages
+        assert result.unanswered == {artist.id}
+
+    async def test_an_identified_artist_without_an_answer_stays_due(self):
+        artist = make_artist("TEED", mbid="mb-teed")
+        batch = _Batch(
+            artist, get_artists=BatchAnswers(unanswered=frozenset({"mb-teed"}))
+        )
+
+        result = await batch.enrich()
+
+        assert batch.looked_at == set()
         assert result.unanswered == {artist.id}
 
     async def test_a_search_left_open_costs_only_its_own_artists(self):
@@ -455,7 +493,7 @@ class TestOutage:
 
 
 async def test_what_the_pages_found_is_saved_before_the_names_are_asked():
-    """So a lookup that is cut off keeps what it has."""
+    """So a lookup that is cut off keeps what it has, and shows two pages as one."""
     linked, nameless = make_artist("TEED"), make_artist("Caribou")
     batch = _Batch(
         linked,
@@ -467,12 +505,13 @@ async def test_what_the_pages_found_is_saved_before_the_names_are_asked():
     batch.provider.search_artists.side_effect = TimeoutError
     timeline: list[str] = []
     record_calls(timeline, "write", batch.artists.set_identity)
+    record_calls(timeline, "group", batch.groups.list_joinable)
     record_calls(timeline, "commit", batch.uow.commit_batch)
 
     with pytest.raises(TimeoutError):
         _ = await batch.enrich()
 
-    assert timeline == ["commit", "write", "commit"]
+    assert timeline == ["commit", "write", "commit", "group", "commit"]
     assert batch.looked_at == {linked.id}
 
 

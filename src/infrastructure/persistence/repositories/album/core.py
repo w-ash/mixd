@@ -22,6 +22,7 @@ from sqlalchemy import (
     and_,
     cast as sa_cast,
     column as sa_column,
+    distinct,
     exists,
     false,
     func,
@@ -60,6 +61,7 @@ from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
     DBAlbumMapping,
+    DBArtist,
     DBArtistMapping,
     DBConnectorAlbum,
     DBConnectorAlbumArtist,
@@ -70,6 +72,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackMapping,
 )
 from src.infrastructure.persistence.repositories._shared.artist_groups import (
+    shown_as,
     shown_with,
 )
 from src.infrastructure.persistence.repositories._shared.canonical import (
@@ -119,7 +122,7 @@ def _library_tracks(
 
 
 def _evidenced_artists(
-    user_id: str, album_ids: Sequence[UUID] | None = None
+    user_id: str, album_ids: Sequence[UUID] | None = None, *, shown: bool = False
 ) -> Subquery:
     """The artist of each unlinked album credit, one row per credit.
 
@@ -129,6 +132,9 @@ def _evidenced_artists(
     album's tracks, or on a service edition mapped to the album. A credit
     whose evidence names two artists has no row, and neither has one whose
     name the album credits twice, because the evidence is only a name.
+
+    ``shown`` is for a read that shows the user artists: it gives the artist that
+    the evidence is shown as, so two artists of a group are one.
     """
     namesake = aliased(DBAlbumArtist)
     unlinked = [
@@ -147,7 +153,6 @@ def _evidenced_artists(
         DBAlbumArtist.album_id,
         DBAlbumArtist.position,
     )
-    # ``UNION`` drops duplicates, so a group's rows are its distinct artists.
     stated = union(
         select(*credit, DBTrackArtist.artist_id)
         .join(
@@ -192,17 +197,18 @@ def _evidenced_artists(
         .where(*unlinked),
     ).subquery()
     keys = (stated.c.credit_id, stated.c.album_id, stated.c.position)
-    return (
+    artist_id = shown_as() if shown else stated.c.artist_id
+    agreed = (
         select(
             *keys,
-            func.any_value(stated.c.artist_id, type_=PGUUID(as_uuid=True)).label(
-                "artist_id"
-            ),
+            func.any_value(artist_id, type_=PGUUID(as_uuid=True)).label("artist_id"),
         )
         .group_by(*keys)
-        .having(func.count() == 1)
-        .subquery()
+        .having(func.count(distinct(artist_id)) == 1)
     )
+    if shown:
+        agreed = agreed.join(DBArtist, DBArtist.id == stated.c.artist_id)
+    return agreed.subquery()
 
 
 class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
@@ -243,7 +249,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         ]
         if not unlinked:
             return list(albums)
-        evidence = _evidenced_artists(user_id, unlinked)
+        evidence = _evidenced_artists(user_id, unlinked, shown=True)
         rows = await self.session.execute(
             select(
                 cast("ColumnElement[UUID]", evidence.c.album_id),
@@ -561,7 +567,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 )
             )
         if artist_id:
-            evidence = _evidenced_artists(user_id)
+            evidence = _evidenced_artists(user_id, shown=True)
             group = shown_with([artist_id], user_id=user_id)
             conditions.append(
                 or_(

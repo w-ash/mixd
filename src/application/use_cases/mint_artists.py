@@ -28,6 +28,7 @@ from uuid import UUID
 from attrs import define
 
 from src.application.use_cases._shared.artist_credits import mint_credit_page
+from src.application.use_cases._shared.artist_groups import regroup
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.config import create_matching_config, get_logger
 from src.config.constants import BusinessLimits
@@ -154,6 +155,9 @@ class MintArtistsUseCase:
                             message=f"Minted artists for {tally.tracks} track(s)",
                         )
                     )
+                if tally.linked:
+                    await regroup(uow, user_id=command.user_id)
+                    await commit_batch(uow)
 
         logger.info(
             "Artist minting complete",

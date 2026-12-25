@@ -64,6 +64,17 @@ def test_the_chain_fills_drops_and_refills_the_name_keys(migration_db: str) -> N
     }
     assert _artists(engine) == filled
 
+    # The release before this one still runs when the migration ends.
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO artists (id, user_id, name, created_at, updated_at) "
+                "VALUES (:id, 'u1', 'Mono', now(), now())"
+            ),
+            {"id": uuid.uuid7()},
+        )
+    assert _artists(engine)["Mono"] == (None, None, None, True)
+
     # A group and an answer do not stop the way down.
     with engine.begin() as conn:
         conn.execute(
@@ -89,5 +100,5 @@ def test_the_chain_fills_drops_and_refills_the_name_keys(migration_db: str) -> N
 
     command.upgrade(cfg, _HEAD)
 
-    assert _artists(engine) == filled
+    assert _artists(engine) == filled | {"Mono": ("mono", None, None, True)}
     engine.dispose()

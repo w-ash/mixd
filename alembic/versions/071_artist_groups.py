@@ -9,7 +9,8 @@ from two things, so that each join can be taken back:
   an artist lead to. ``mbid`` can come from the name alone, so it proves nothing.
 
 ``artists.name_key`` finds the artists that share a name. It is filled in here
-with the code that writes it for a new artist.
+with the code that writes it for a new artist. It can be NULL: the release before
+this one still stores artists while this migration is deployed.
 
 An identified artist was never asked for its page. Clearing its mark lets the
 next page that shows it ask.
@@ -71,7 +72,6 @@ def _fill_name_keys() -> None:
             "keys": [comparison_key(name) for _, name in artists],
         },
     )
-    op.alter_column("artists", "name_key", nullable=False)
 
 
 def _create_artist_answers() -> None:
