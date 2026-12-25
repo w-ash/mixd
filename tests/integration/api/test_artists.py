@@ -387,7 +387,11 @@ class TestTwoArtistsWithOneName:
         listed = (await client.get("/api/v1/artists")).json()
         page = (await client.get(f"/api/v1/artists/{second}")).json()
 
-        assert (joined.status_code, joined.content) == (204, b"")
+        assert joined.status_code == 200
+        assert [
+            ({row["artist_id"], row["other_id"]}, row["said"])
+            for row in joined.json()["replaced"]
+        ] == [({str(first), str(second)}, None)]
         assert [(a["id"], a["track_count"]) for a in listed["data"]] == [
             (str(first), 3)
         ]
@@ -400,7 +404,7 @@ class TestTwoArtistsWithOneName:
         parted = await client.put(answer, json={"same": False})
         page = (await client.get(f"/api/v1/artists/{second}")).json()
 
-        assert parted.status_code == 204
+        assert [row["said"]["same"] for row in parted.json()["replaced"]] == [True]
         assert page["id"] == str(second)
         assert [(a["id"], a["decided_by"]) for a in page["others"]] == [
             (str(first), "user")
@@ -420,13 +424,28 @@ class TestTwoArtistsWithOneName:
 
         assert await _undecided() == {str(first), str(second)}
         for same in (True, False):
-            _ = await client.put(answer, json={"same": same})
+            said = await client.put(answer, json={"same": same})
             assert await _undecided() == set()
 
-        taken_back = await client.delete(answer)
-        assert taken_back.status_code == 204
-        assert await _undecided() == {str(first), str(second)}
-        assert (await client.delete(answer)).status_code == 204
+            undone = await client.put("/api/v1/artists/answers", json=said.json())
+            assert (undone.status_code, undone.content) == (204, b"")
+            assert await _undecided() == {str(first), str(second)}
+
+    async def test_an_undo_brings_back_the_answer_before(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        first, second = await self._two()
+        answer = f"/api/v1/artists/{first}/answers/{second}"
+        _ = await client.put(answer, json={"same": True})
+
+        parted = await client.put(answer, json={"same": False})
+        for _ in range(2):
+            _ = await client.put("/api/v1/artists/answers", json=parted.json())
+
+        page = (await client.get(f"/api/v1/artists/{second}")).json()
+        assert [(a["id"], a["decided_by"]) for a in page["includes"]] == [
+            (str(second), "user")
+        ]
 
     async def test_a_parted_artist_with_another_name_can_be_brought_back(
         self, client: httpx2.AsyncClient
@@ -461,6 +480,9 @@ class TestTwoArtistsWithOneName:
         for url in (f"{artist}/answers/{uuid7()}", f"{uuid7()}/answers/{artist}"):
             response = await client.put(f"/api/v1/artists/{url}", json={"same": True})
             assert response.status_code == 404
+        gone = {"artist_id": str(artist), "other_id": str(uuid7()), "said": None}
+        undone = await client.put("/api/v1/artists/answers", json={"replaced": [gone]})
+        assert undone.status_code == 404
 
     async def test_one_artist_twice_is_a_400(self, client: httpx2.AsyncClient) -> None:
         artist = await _create_artist("Mono")

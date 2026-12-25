@@ -268,11 +268,14 @@ class ArtistGroupRepositoryProtocol(Protocol):
         """
         ...
 
-    def list_joinable(self, *, user_id: str) -> Awaitable[list[JoinableArtist]]:
+    def list_joinable(
+        self, *, user_id: str, also: Collection[UUID] = ()
+    ) -> Awaitable[list[JoinableArtist]]:
         """Every artist that is in a group, or that an answer or a page can join.
 
         That is a lead and the artists shown with it, the ones that an answer
-        names, and the ones whose ``page_mbid`` another artist has too.
+        names, and the ones whose ``page_mbid`` another artist has too. ``also``
+        are artists to give in any case, when the user has them.
         """
         ...
 
@@ -288,8 +291,10 @@ class ArtistGroupRepositoryProtocol(Protocol):
         """The user's answers that name any of these artists."""
         ...
 
-    def save_answer(self, answer: ArtistAnswer, *, user_id: str) -> Awaitable[None]:
-        """Store an answer in the place of an older one about the same two."""
+    def save_answers(
+        self, answers: Sequence[ArtistAnswer], *, user_id: str
+    ) -> Awaitable[None]:
+        """Store each answer in the place of an older one about the same two."""
         ...
 
     def forget_answers(

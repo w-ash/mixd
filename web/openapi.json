@@ -2921,7 +2921,7 @@
           "artists"
         ],
         "summary": "Answer Same Artist",
-        "description": "Say that two artists are the same act, or that they are two.\n\n\"Two\" about an artist that is shown as part of the first one takes it out.",
+        "description": "Say that two artists are the same act, or that they are two.\n\n\"Two\" about an artist that is shown as part of the first one takes it out.\nSend the response to ``PUT /artists/answers`` to undo it.",
         "operationId": "answer_same_artist_api_v1_artists__artist_id__answers__other_id__put",
         "parameters": [
           {
@@ -2956,8 +2956,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplacedAnswersSchema"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2970,36 +2977,26 @@
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/api/v1/artists/answers": {
+      "put": {
         "tags": [
           "artists"
         ],
-        "summary": "Forget Same Artist Answer",
-        "description": "Take back what the user said about two artists. MusicBrainz alone decides then.\n\nIdempotent \u2014 204 also when there was no answer.",
-        "operationId": "forget_same_artist_answer_api_v1_artists__artist_id__answers__other_id__delete",
-        "parameters": [
-          {
-            "name": "artist_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Artist Id"
+        "summary": "Undo Same Artist Answer",
+        "description": "Undo an answer about two artists: put back what it replaced.",
+        "operationId": "undo_same_artist_answer_api_v1_artists_answers_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacedAnswersSchema"
+              }
             }
           },
-          {
-            "name": "other_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Other Id"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -10964,6 +10961,55 @@
         "title": "RepairUnresolvedResponse",
         "description": "Result of re-resolving a playlist's unresolved entries."
       },
+      "ReplacedAnswerSchema": {
+        "properties": {
+          "artist_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Artist Id"
+          },
+          "other_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Other Id"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SaidSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "artist_id",
+          "other_id",
+          "said"
+        ],
+        "title": "ReplacedAnswerSchema",
+        "description": "What two artists had before an answer; ``said`` is null for no answer."
+      },
+      "ReplacedAnswersSchema": {
+        "properties": {
+          "replaced": {
+            "items": {
+              "$ref": "#/components/schemas/ReplacedAnswerSchema"
+            },
+            "type": "array",
+            "title": "Replaced"
+          }
+        },
+        "type": "object",
+        "required": [
+          "replaced"
+        ],
+        "title": "ReplacedAnswersSchema",
+        "description": "What an answer about two artists replaced, which undoes it.\n\nA client sends it back as it is: an answer is about whole groups, so it can\nreplace answers about artists that the client did not name."
+      },
       "ResolveReviewRequest": {
         "properties": {
           "action": {
@@ -10999,6 +11045,26 @@
         ],
         "title": "ResolveReviewResponse",
         "description": "Response after resolving a review."
+      },
+      "SaidSchema": {
+        "properties": {
+          "same": {
+            "type": "boolean",
+            "title": "Same"
+          },
+          "answered_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Answered At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "same",
+          "answered_at"
+        ],
+        "title": "SaidSchema",
+        "description": "What the user said about two artists, and when."
       },
       "SameArtistRequest": {
         "properties": {

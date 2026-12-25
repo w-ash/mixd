@@ -6,6 +6,7 @@ library songs than the one before.
 """
 
 from collections.abc import Collection, Mapping
+from itertools import combinations, permutations
 from uuid import UUID, uuid7
 
 from attrs import evolve
@@ -16,9 +17,12 @@ from src.application.use_cases._shared.artist_groups import regroup
 from src.application.use_cases.answer_same_artist import (
     AnswerSameArtistCommand,
     AnswerSameArtistUseCase,
+    UndoSameArtistAnswerCommand,
+    UndoSameArtistAnswerUseCase,
 )
 from src.domain.exceptions import NotFoundError
 from src.domain.matching.artist_groups import (
+    AnswerChanges,
     ArtistAnswer,
     ArtistGroup,
     JoinableArtist,
@@ -37,9 +41,11 @@ _UOW = make_mock_uow()
 class MemoryGroups:
     """The tables behind the artist groups, for one user."""
 
-    def __init__(self) -> None:
+    def __init__(self, songs: Collection[Pair] = ()) -> None:
         self.artists = {i: JoinableArtist(i, None, 9 - n) for n, i in enumerate(IDS)}
         self.answers: dict[Pair, ArtistAnswer] = {}
+        # The pairs that one song credits both of.
+        self.songs = set(songs)
         _UOW.get_artist_group_repository.return_value = self
 
     async def lock(self, *, user_id: str) -> None: ...
@@ -59,21 +65,25 @@ class MemoryGroups:
             if i in artist_ids
         }
 
-    async def list_joinable(self, *, user_id: str) -> list[JoinableArtist]:
+    async def list_joinable(
+        self, *, user_id: str, also: Collection[UUID] = ()
+    ) -> list[JoinableArtist]:
         return list(self.artists.values())
 
     async def find_credited_together(
         self, artist_ids: Collection[UUID], *, user_id: str
     ) -> set[Pair]:
-        return set()
+        return self.songs
 
     async def get_answers(
         self, artist_ids: Collection[UUID], *, user_id: str
     ) -> list[ArtistAnswer]:
         return [a for p, a in self.answers.items() if set(p) & set(artist_ids)]
 
-    async def save_answer(self, answer: ArtistAnswer, *, user_id: str) -> None:
-        self.answers[answer.pair] = answer
+    async def save_answers(
+        self, answers: Collection[ArtistAnswer], *, user_id: str
+    ) -> None:
+        self.answers |= {answer.pair: answer for answer in answers}
 
     async def forget_answers(self, pairs: Collection[Pair], *, user_id: str) -> None:
         for pair in pairs:
@@ -91,12 +101,17 @@ class MemoryGroups:
             self.artists[artist_id] = evolve(self.artists[artist_id], page_mbid=mbid)
         await regroup(_UOW, user_id=TEST_USER_ID)
 
-    async def say(self, artist_id: UUID, other_id: UUID, same: bool | None) -> UUID:
-        """Answer as the artist page does, and give the lead of the first one."""
+    async def say(self, artist_id: UUID, other_id: UUID, same: bool) -> AnswerChanges:
+        """Answer as the artist page does, and give what undoes it."""
         result = await AnswerSameArtistUseCase().execute(
             AnswerSameArtistCommand(TEST_USER_ID, artist_id, other_id, same), _UOW
         )
-        return result.lead_id
+        return result.replaced
+
+    async def undo(self, replaced: AnswerChanges) -> None:
+        _ = await UndoSameArtistAnswerUseCase().execute(
+            UndoSameArtistAnswerCommand(TEST_USER_ID, replaced), _UOW
+        )
 
     @property
     def groups(self) -> list[set[UUID]]:
@@ -114,16 +129,17 @@ _histories = st.lists(
     max_size=6,
 )
 _pages = st.dictionaries(st.sampled_from(IDS), st.sampled_from(["mb-1", "mb-2"]))
+_songs = st.sets(st.sampled_from(list(combinations(IDS, 2))), max_size=3)
 
 
 class TestAfterAnyHistory:
-    @given(_pages, _histories, st.permutations(IDS))
+    @given(_pages, _songs, _histories, st.permutations(IDS))
     async def test_the_last_answer_holds_and_costs_nobody_else(
-        self, pages, history, two
+        self, pages, songs, history, two
     ):
         """ "The same" shows both groups whole. "Different" parts the two, and
         nobody is left behind."""
-        store = MemoryGroups()
+        store = MemoryGroups(songs)
         await store.learn(pages)
         for answer in history:
             _ = await store.say(*answer)
@@ -142,26 +158,20 @@ class TestAfterAnyHistory:
         assert not apart[one].ids & apart[other].ids
         assert apart[one].ids | apart[other].ids >= after[one].ids
 
-    @given(_pages, _histories, st.permutations(IDS))
-    async def test_a_join_that_is_taken_back_leaves_the_groups_as_they_were(
-        self, pages, history, two
+    @given(_pages, _songs, _histories, st.permutations(IDS), st.booleans())
+    async def test_an_undo_brings_back_every_group_and_every_answer(
+        self, pages, songs, history, two, same
     ):
-        store = MemoryGroups()
+        store = MemoryGroups(songs)
         await store.learn(pages)
         for answer in history:
             _ = await store.say(*answer)
-        one, other = two[:2]
-        before = store.groups
-        found = await store.get_groups([one, other], user_id=TEST_USER_ID)
-        across = {pair_of(a, b) for a in found[one].ids for b in found[other].ids}
+        artists, answers = dict(store.artists), dict(store.answers)
 
-        # An answer between the two groups is the user's to give again.
-        if found[one] == found[other] or across & store.answers.keys():
-            return
-        _ = await store.say(one, other, True)
-        _ = await store.say(one, other, None)
+        await store.undo(await store.say(*two[:2], same))
 
-        assert store.groups == before
+        assert store.artists == artists
+        assert store.answers == answers
 
 
 class TestTheSame:
@@ -169,9 +179,10 @@ class TestTheSame:
         store = MemoryGroups()
         _ = await store.say(C, D, True)
 
-        assert await store.say(D, B, True) == B
+        _ = await store.say(D, B, True)
 
         assert store.groups == [{B, C, D}]
+        assert store.artists[B].lead_id is None
 
     async def test_it_overrules_each_different_between_the_two_groups(self):
         """A is B, and D is not B. Now D is A, and B stays."""
@@ -182,9 +193,39 @@ class TestTheSame:
         _ = await store.say(A, D, True)
 
         assert store.groups == [{A, B, D}]
+        assert store.answers.keys() == {(A, B), (A, D)}
+
+    async def test_a_song_that_credits_both_costs_nobody_the_group(self):
+        """MusicBrainz joined C to A. A song has C and B, and the user says that B
+        is the same act as the two."""
+        store = MemoryGroups(songs=[(B, C)])
+        await store.learn({A: "mb-1", C: "mb-1"})
+
+        _ = await store.say(A, B, True)
+
+        assert store.groups == [{A, B, C}]
 
 
 class TestDifferent:
+    @pytest.mark.parametrize(("one", "other"), permutations((A, B, C), 2))
+    async def test_only_the_other_leaves_whoever_has_more_songs(self, one, other):
+        store = MemoryGroups()
+        await store.learn({A: "mb-1", B: "mb-1", C: "mb-1"})
+
+        _ = await store.say(one, other, False)
+
+        assert store.groups == [{A, B, C} - {other}]
+
+    async def test_it_holds_for_the_whole_group_when_a_proof_comes_later(self):
+        """The user said it on the page of A and C, by the address of C."""
+        store = MemoryGroups()
+        await store.learn({A: "mb-1", C: "mb-1"})
+        _ = await store.say(C, B, False)
+
+        await store.learn({B: "mb-1"})
+
+        assert store.groups == [{A, C}]
+
     async def test_the_artist_leaves_and_the_rest_stays(self):
         """C was joined last, and to B, so no answer names A and C."""
         store = MemoryGroups()
@@ -195,6 +236,19 @@ class TestDifferent:
         _ = await store.say(A, C, False)
 
         assert store.groups == [{A, B, D}]
+
+    async def test_one_that_came_with_the_artist_leaves_with_it_for_good(self):
+        """D is C, and only so was it A. Later C and D part, and a proof comes."""
+        store = MemoryGroups()
+        _ = await store.say(A, C, True)
+        _ = await store.say(C, D, True)
+
+        _ = await store.say(A, C, False)
+        assert store.groups == [{C, D}]
+
+        _ = await store.say(C, D, False)
+        await store.learn({A: "mb-1", D: "mb-1"})
+        assert store.groups == []
 
     async def test_mixds_own_join_stays_undone(self):
         store = MemoryGroups()
@@ -208,28 +262,29 @@ class TestDifferent:
         assert store.groups == [{A, C}, {D, E}]
 
 
-class TestNoAnswer:
+class TestUndo:
     async def test_mixds_own_join_comes_back(self):
         store = MemoryGroups()
         await store.learn({A: "mb-1", B: "mb-1"})
-        _ = await store.say(A, B, False)
 
-        _ = await store.say(A, B, None)
+        await store.undo(await store.say(A, B, False))
 
         assert store.groups == [{A, B}]
         assert store.answers == {}
 
-    async def test_it_forgets_each_different_between_the_two_groups(self):
-        """The user said it about A and D. The page of A shows the lead of D, C."""
-        store = MemoryGroups()
-        _ = await store.say(C, D, True)
-        _ = await store.say(A, D, False)
-        await store.learn({A: "mb-1", C: "mb-1"})
-        assert store.groups == [{C, D}]
+    async def test_an_answer_that_names_another_one_of_the_group_comes_back(self):
+        """The page of A lists C, which the user joined to B. A song has both B and
+        C, so the page that they share does not join them again."""
+        store = MemoryGroups(songs=[(B, C)])
+        _ = await store.say(A, B, True)
+        _ = await store.say(B, C, True)
+        await store.learn({B: "mb-1", C: "mb-1"})
 
-        _ = await store.say(A, C, None)
+        separated = await store.say(A, C, False)
+        assert store.groups == [{A, B}]
+        await store.undo(separated)
 
-        assert store.groups == [{A, C, D}]
+        assert store.groups == [{A, B, C}]
 
 
 class TestRefused:
@@ -239,6 +294,9 @@ class TestRefused:
         for two in ((A, uuid7()), (uuid7(), A)):
             with pytest.raises(NotFoundError):
                 _ = await store.say(*two, True)
+
+        with pytest.raises(NotFoundError):
+            await store.undo({pair_of(A, uuid7()): None})
 
         assert store.answers == {}
 

@@ -13,7 +13,7 @@ from uuid import UUID, uuid7
 
 from attrs import define
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.use_cases._shared.artist_groups import regroup
@@ -27,6 +27,7 @@ from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBArtistFavorite,
     DBTrack,
+    DBTrackArtist,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import put_in_library
@@ -299,6 +300,51 @@ class TestTheArtistPageShowsTheGroup:
 
         assert {album.title for album in page["albums"]} == {"Hyperdrama", "Cross"}
 
+    async def test_two_pages_of_one_act_are_one_piece_of_evidence(
+        self, joined: Joined, db_session
+    ):
+        """The album names Justice. One of its songs credits that name to the lead,
+        and another one to the stray. No single artist can own the credit."""
+        library = joined.library
+        album = DBAlbum(user_id=TEST_USER_ID, title="Cross", is_various=False)
+        db_session.add(album)
+        await db_session.flush()
+        await db_session.execute(
+            update(DBTrack)
+            .where(DBTrack.id.in_([joined.songs[t] for t in ("Genesis", "Neverender")]))
+            .values(album_id=album.id)
+        )
+        await db_session.execute(
+            update(DBTrackArtist)
+            .where(DBTrackArtist.artist_id == joined.stray.id)
+            .values(credited_name="Justice")
+        )
+        db_session.add(
+            DBAlbumArtist(
+                user_id=TEST_USER_ID,
+                album_id=album.id,
+                position=0,
+                credited_name="Justice",
+            )
+        )
+        await db_session.flush()
+        albums = library.uow.get_album_repository()
+
+        for asked in (joined.justice, joined.stray):
+            page = await albums.list_albums(user_id=TEST_USER_ID, artist_id=asked.id)
+            (listed,) = page["albums"]
+            assert [credit.artist_id for credit in listed.artists] == [
+                joined.justice.id
+            ]
+        assert await albums.link_credit_artists([album.id], user_id=TEST_USER_ID) == 0
+
+        await library.groups.set_leads({joined.stray.id: None}, user_id=TEST_USER_ID)
+
+        page = await albums.list_albums(
+            user_id=TEST_USER_ID, artist_id=joined.justice.id
+        )
+        assert page["albums"] == []
+
 
 class TestAFavoriteOfAnyIsAFavoriteOfAll:
     @pytest.mark.parametrize("favorited", ["justice", "stray"])
@@ -396,6 +442,24 @@ class TestNamesakes:
             same_symbols.id: {symbols.id},
         }
 
+    async def test_an_artist_without_a_key_is_nobodys_namesake(
+        self, library: Library, db_session
+    ):
+        """The release before the key can store one while a new one is deployed."""
+        for _ in range(2):
+            await db_session.execute(
+                text(
+                    "INSERT INTO artists (id, user_id, name, created_at, updated_at) "
+                    "VALUES (gen_random_uuid(), :user, 'Mono', now(), now())"
+                ),
+                {"user": TEST_USER_ID},
+            )
+        one, other = [await library.artist("Mono") for _ in range(2)]
+
+        found = await library.artists.find_namesakes(user_id=TEST_USER_ID)
+
+        assert found == {one.id: {other.id}, other.id: {one.id}}
+
     async def test_a_member_is_nobodys_namesake(self, library: Library):
         lead, member, other = [await library.artist("Mono") for _ in range(3)]
         await library.join(member, lead)
@@ -453,8 +517,9 @@ class TestWhatDecides:
         await library.song("One", 1, page)
         await library.song("Both", 1, page, page)
         await library.join(member, lead)
-        await library.groups.save_answer(
-            ArtistAnswer(pair_of(said.id, asked.id), False, _SAID), user_id=TEST_USER_ID
+        await library.groups.save_answers(
+            [ArtistAnswer(pair_of(said.id, asked.id), False, _SAID)],
+            user_id=TEST_USER_ID,
         )
         await library.artists.set_page_mbids(
             {page.id: "mb-1", same_page.id: "mb-1", own_page.id: "mb-2"},
@@ -474,7 +539,10 @@ class TestWhatDecides:
                 JoinableArtist(same_page.id, "mb-1", 0),
             )
         }
-        assert plain.id not in {a.id for a in found}
+        with_plain = await library.groups.list_joinable(
+            user_id=TEST_USER_ID, also=[plain.id, lead.id, uuid7()]
+        )
+        assert {a.id for a in with_plain} == {a.id for a in found} | {plain.id}
 
     async def test_a_song_that_credits_two_of_them(self, joined: Joined):
         ids = [joined.justice.id, joined.stray.id, joined.jungle.id]
@@ -495,12 +563,11 @@ class TestWhatDecides:
             pair_of(joined.jungle.id, joined.stray.id),
         )
         later = ArtistAnswer(two, False, _SAID + timedelta(days=1))
-        for answer in (
-            ArtistAnswer(two, True, _SAID),
-            ArtistAnswer(others, False, _SAID),
-            later,
-        ):
-            await groups.save_answer(answer, user_id=TEST_USER_ID)
+        await groups.save_answers(
+            [ArtistAnswer(two, True, _SAID), ArtistAnswer(others, False, _SAID)],
+            user_id=TEST_USER_ID,
+        )
+        await groups.save_answers([later], user_id=TEST_USER_ID)
 
         assert await groups.get_answers([joined.justice.id], user_id=TEST_USER_ID) == [
             later
@@ -549,8 +616,8 @@ async def test_another_users_groups_and_answers_do_nothing(db_session):
         await theirs.artist("Mono"),
     )
     pair = pair_of(their_artist.id, their_member.id)
-    await theirs.groups.save_answer(
-        ArtistAnswer(pair, True, _SAID), user_id=theirs.user_id
+    await theirs.groups.save_answers(
+        [ArtistAnswer(pair, True, _SAID)], user_id=theirs.user_id
     )
     await theirs.join(their_member, their_artist)
     await theirs.artists.set_page_mbids(
@@ -559,8 +626,8 @@ async def test_another_users_groups_and_answers_do_nothing(db_session):
     everyone = [my_artist.id, their_artist.id, their_member.id]
 
     # The intruder writes to rows that it can name, and reads what it can.
-    await mine.groups.save_answer(
-        ArtistAnswer(pair, False, _SAID), user_id=mine.user_id
+    await mine.groups.save_answers(
+        [ArtistAnswer(pair, False, _SAID)], user_id=mine.user_id
     )
     await mine.groups.forget_answers([pair], user_id=mine.user_id)
     await mine.groups.set_leads({their_member.id: None}, user_id=mine.user_id)
@@ -592,8 +659,8 @@ async def test_two_answers_at_one_time_both_count(postgres_url, empty_database):
         uow = get_unit_of_work(session)
         groups = uow.get_artist_group_repository()
         await groups.lock(user_id=TEST_USER_ID)
-        await groups.save_answer(
-            ArtistAnswer(pair_of(one, other), True, datetime.now(UTC)),
+        await groups.save_answers(
+            [ArtistAnswer(pair_of(one, other), True, datetime.now(UTC))],
             user_id=TEST_USER_ID,
         )
         await regroup(uow, user_id=TEST_USER_ID)

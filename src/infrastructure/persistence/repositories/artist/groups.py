@@ -4,7 +4,7 @@
 the expressions in ``_shared/artist_groups.py``.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from itertools import starmap
 from uuid import UUID
 
@@ -100,7 +100,9 @@ class ArtistGroupRepository:
         return {i: group_of[i] for i in artist_ids if i in group_of}
 
     @db_operation("list_joinable_artists")
-    async def list_joinable(self, *, user_id: str) -> list[JoinableArtist]:
+    async def list_joinable(
+        self, *, user_id: str, also: Collection[UUID] = ()
+    ) -> list[JoinableArtist]:
         """Every artist that is in a group, or that an answer or a page can join."""
         leads = select(DBArtist.lead_id).where(
             DBArtist.user_id == user_id, DBArtist.lead_id.is_not(None)
@@ -125,6 +127,7 @@ class ArtistGroupRepository:
                     shown_as().in_(leads.correlate(None)),
                     DBArtist.page_mbid.in_(shared_pages.correlate(None)),
                     DBArtist.id.in_(answered),
+                    *([DBArtist.id.in_(also)] if also else []),
                 ),
             )
             .cte("joinable")
@@ -206,17 +209,30 @@ class ArtistGroupRepository:
             for artist_id, other_id, same, answered_at in rows
         ]
 
-    @db_operation("save_artist_answer")
-    async def save_answer(self, answer: ArtistAnswer, *, user_id: str) -> None:
-        """Store an answer in the place of an older one about the same two."""
-        artist_id, other_id = answer.pair
-        said = {"same": answer.same, "answered_at": answer.answered_at}
+    @db_operation("save_artist_answers")
+    async def save_answers(
+        self, answers: Sequence[ArtistAnswer], *, user_id: str
+    ) -> None:
+        """Store each answer in the place of an older one about the same two."""
+        if not answers:
+            return
+        insert = pg_insert(DBArtistAnswer).values([
+            {
+                "user_id": user_id,
+                "artist_id": answer.pair[0],
+                "other_id": answer.pair[1],
+                "same": answer.same,
+                "answered_at": answer.answered_at,
+            }
+            for answer in answers
+        ])
         _ = await self.session.execute(
-            pg_insert(DBArtistAnswer)
-            .values(user_id=user_id, artist_id=artist_id, other_id=other_id, **said)
-            .on_conflict_do_update(
+            insert.on_conflict_do_update(
                 index_elements=["artist_id", "other_id"],
-                set_=said,
+                set_={
+                    "same": insert.excluded.same,
+                    "answered_at": insert.excluded.answered_at,
+                },
                 where=DBArtistAnswer.user_id == user_id,
             )
         )

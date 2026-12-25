@@ -8,7 +8,7 @@ canonical artist rows this module serves are ``ArtistSummarySchema`` and
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from src.application.use_cases.get_artist_detail import (
     ComparedArtist,
@@ -16,7 +16,12 @@ from src.application.use_cases.get_artist_detail import (
 )
 from src.application.use_cases.list_artists import ListArtistsResult
 from src.domain.entities.artist import Artist, ArtistKind
-from src.domain.matching.artist_groups import DecidedBy
+from src.domain.matching.artist_groups import (
+    AnswerChanges,
+    ArtistAnswer,
+    DecidedBy,
+    pair_of,
+)
 from src.domain.repositories.artist import ArtistProfile
 from src.interface.api.schemas.common import PaginatedResponse
 
@@ -130,6 +135,41 @@ class SameArtistRequest(BaseModel):
     )
 
 
+class SaidSchema(BaseModel):
+    """What the user said about two artists, and when."""
+
+    same: bool
+    answered_at: AwareDatetime
+
+
+class ReplacedAnswerSchema(BaseModel):
+    """What two artists had before an answer; ``said`` is null for no answer."""
+
+    artist_id: UUID
+    other_id: UUID
+    said: SaidSchema | None
+
+
+class ReplacedAnswersSchema(BaseModel):
+    """What an answer about two artists replaced, which undoes it.
+
+    A client sends it back as it is: an answer is about whole groups, so it can
+    replace answers about artists that the client did not name.
+    """
+
+    replaced: list[ReplacedAnswerSchema]
+
+    def to_changes(self) -> AnswerChanges:
+        """The answers to write."""
+        pairs = ((pair_of(row.artist_id, row.other_id), row) for row in self.replaced)
+        return {
+            pair: None
+            if row.said is None
+            else ArtistAnswer(pair, row.said.same, row.said.answered_at)
+            for pair, row in pairs
+        }
+
+
 class FavoriteArtistResponse(BaseModel):
     """Result of a favorite write — ``changed`` is False on a repeat.
 
@@ -170,6 +210,22 @@ def _to_compared_artist(compared: ComparedArtist) -> ComparedArtistSchema:
         play_count=profile.play_count,
         example_title=profile.example_title,
         decided_by=compared.decided_by,
+    )
+
+
+def to_replaced_answers(replaced: AnswerChanges) -> ReplacedAnswersSchema:
+    """Project what an answer replaced."""
+    return ReplacedAnswersSchema(
+        replaced=[
+            ReplacedAnswerSchema(
+                artist_id=artist_id,
+                other_id=other_id,
+                said=None
+                if answer is None
+                else SaidSchema(same=answer.same, answered_at=answer.answered_at),
+            )
+            for (artist_id, other_id), answer in replaced.items()
+        ]
     )
 
 

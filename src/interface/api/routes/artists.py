@@ -2,8 +2,8 @@
 
 ``GET /artists`` is the merged list+search the artists page loads; the favorite
 pair mirrors the track preference pair (POST reports whether anything changed,
-DELETE is idempotent and answers 204 either way). The answer pair stores or takes
-back what the user says about two artists, and with it which are shown as one.
+DELETE is idempotent and answers 204 either way). The answer pair stores what the
+user says about two artists, and with it which are shown as one, and undoes it.
 The list and the detail start the lookup of what their artists lack, and do not
 wait for it. Minting reads
 canonical artists out of the credits already stored: a long operation, which
@@ -19,6 +19,8 @@ from src.application.runner import execute_use_case
 from src.application.use_cases.answer_same_artist import (
     AnswerSameArtistCommand,
     AnswerSameArtistUseCase,
+    UndoSameArtistAnswerCommand,
+    UndoSameArtistAnswerUseCase,
 )
 from src.application.use_cases.favorite_artist import (
     FavoriteArtistCommand,
@@ -39,9 +41,11 @@ from src.interface.api.schemas.artists import (
     FavoriteArtistResponse,
     MintArtistsRequest,
     PaginatedArtistsResponse,
+    ReplacedAnswersSchema,
     SameArtistRequest,
     to_artist_detail,
     to_artist_summary,
+    to_replaced_answers,
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
 from src.interface.api.services.artist_minting import launch_artist_minting
@@ -131,41 +135,37 @@ async def get_artist_detail(
     )
 
 
-@router.put("/{artist_id}/answers/{other_id}", status_code=204)
+@router.put("/{artist_id}/answers/{other_id}")
 async def answer_same_artist(
     artist_id: UUID,
     other_id: UUID,
     body: SameArtistRequest,
     user_id: str = Depends(get_current_user_id),
-) -> Response:
+) -> ReplacedAnswersSchema:
     """Say that two artists are the same act, or that they are two.
 
     "Two" about an artist that is shown as part of the first one takes it out.
+    Send the response to ``PUT /artists/answers`` to undo it.
     """
-    return await _answer(artist_id, other_id, same=body.same, user_id=user_id)
+    command = AnswerSameArtistCommand(
+        user_id=user_id, artist_id=artist_id, other_id=other_id, same=body.same
+    )
+    result = await execute_use_case(
+        lambda uow: AnswerSameArtistUseCase().execute(command, uow), user_id=user_id
+    )
+    return to_replaced_answers(result.replaced)
 
 
-@router.delete("/{artist_id}/answers/{other_id}", status_code=204)
-async def forget_same_artist_answer(
-    artist_id: UUID,
-    other_id: UUID,
+@router.put("/answers", status_code=204)
+async def undo_same_artist_answer(
+    body: ReplacedAnswersSchema,
     user_id: str = Depends(get_current_user_id),
 ) -> Response:
-    """Take back what the user said about two artists. MusicBrainz alone decides then.
-
-    Idempotent — 204 also when there was no answer.
-    """
-    return await _answer(artist_id, other_id, same=None, user_id=user_id)
-
-
-async def _answer(
-    artist_id: UUID, other_id: UUID, *, same: bool | None, user_id: str
-) -> Response:
-    command = AnswerSameArtistCommand(
-        user_id=user_id, artist_id=artist_id, other_id=other_id, same=same
-    )
-    await execute_use_case(
-        lambda uow: AnswerSameArtistUseCase().execute(command, uow), user_id=user_id
+    """Undo an answer about two artists: put back what it replaced."""
+    command = UndoSameArtistAnswerCommand(user_id=user_id, replaced=body.to_changes())
+    _ = await execute_use_case(
+        lambda uow: UndoSameArtistAnswerUseCase().execute(command, uow),
+        user_id=user_id,
     )
     return Response(status_code=204)
 

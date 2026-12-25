@@ -6,8 +6,8 @@ each artist is shown with one artist of the group, its lead.
 
 A group is computed, never edited. It follows from what the user answered about
 two artists, and from the MusicBrainz artist that their Spotify pages lead to. To
-take back a join, one answer changes and the groups are computed again. Nothing
-else has to be put back.
+undo an answer, the user's answers become what they were and the groups are
+computed again. Nothing else has to be put back.
 """
 
 from collections import defaultdict
@@ -37,6 +37,10 @@ class ArtistAnswer:
     pair: Pair
     same: bool
     answered_at: datetime
+
+
+# The answer that each pair gets. None for a pair that has no answer then.
+type AnswerChanges = Mapping[Pair, ArtistAnswer | None]
 
 
 @define(frozen=True, slots=True)
@@ -123,9 +127,7 @@ def group_without(
 ) -> set[UUID]:
     """Who is still shown with ``lead`` when ``leaver`` is not there.
 
-    When the user takes an artist out of a group, its "same" answers with these
-    must go: one of them would take that artist along. An artist that is in the
-    group only through the one that leaves goes with it.
+    An artist that is in the group only through the one that leaves goes with it.
     """
     lead_of = group_artists(
         [artist for artist in artists if artist.id != leaver],
@@ -133,6 +135,58 @@ def group_without(
         credited_together,
     )
     return {i for i, its_lead in lead_of.items() if its_lead == lead_of[lead]}
+
+
+def answer_changes(
+    one: UUID,
+    other: UUID,
+    same: bool,
+    *,
+    at: datetime,
+    artists: Collection[JoinableArtist],
+    answers: Iterable[ArtistAnswer],
+    credited_together: Collection[Pair],
+) -> AnswerChanges:
+    """What a new answer about two of ``artists`` changes in the user's answers.
+
+    An answer is about the whole groups that the two are shown in. ``other`` joins
+    the group of ``one`` or leaves it, and everybody else stays with the one that
+    they are with. So it takes the place of each older answer between the two sides:
+
+    - "Different" is stored for every pair between them. One pair alone lets a
+      proof join the rest of the group to ``other``, and leave ``one`` behind.
+    - "The same" needs one pair.
+
+    A song that credits two artists can keep a proof from joining a side again.
+    Then the user's answer holds the side: "the same" as the one that it is with.
+    """
+    before = {answer.pair: answer for answer in answers}
+    lead_of = group_artists(artists, before.values(), credited_together)
+    with_one, with_other = (
+        {i for i, lead in lead_of.items() if lead == lead_of[asked]}
+        for asked in (one, other)
+    )
+    if other in with_one:
+        with_one &= group_without(
+            other, one, artists, before.values(), credited_together
+        )
+        with_other -= with_one
+    between = {pair_of(a, b) for a in with_one for b in with_other}
+    changes: dict[Pair, ArtistAnswer | None] = dict.fromkeys(between & before.keys())
+
+    def say(pairs: Iterable[Pair], *, same: bool) -> None:
+        changes.update({pair: ArtistAnswer(pair, same, at) for pair in pairs})
+
+    say([pair_of(one, other)] if same else between, same=same)
+    lead_of = group_artists(
+        artists,
+        [answer for answer in (before | changes).values() if answer is not None],
+        credited_together,
+    )
+    sides = [(one, i) for i in with_one] + [(other, i) for i in with_other]
+    if any(lead_of[asked] != lead_of[i] for asked, i in sides):
+        say((pair_of(asked, i) for asked, i in sides if asked != i), same=True)
+    return changes
 
 
 def joined_by(
@@ -203,11 +257,13 @@ def undecided(
 
 
 __all__ = [
+    "AnswerChanges",
     "ArtistAnswer",
     "ArtistGroup",
     "DecidedBy",
     "JoinableArtist",
     "Pair",
+    "answer_changes",
     "called_different",
     "group_artists",
     "group_without",

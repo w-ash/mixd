@@ -14,7 +14,10 @@ from sqlalchemy import select
 
 from src.application.use_cases.answer_same_artist import (
     AnswerSameArtistCommand,
+    AnswerSameArtistResult,
     AnswerSameArtistUseCase,
+    UndoSameArtistAnswerCommand,
+    UndoSameArtistAnswerUseCase,
 )
 from src.application.use_cases.enrich_artists import (
     EnrichArtistsCommand,
@@ -123,11 +126,14 @@ class Shelf:
         self.session.expire_all()
         return result
 
-    async def say(self, one: Artist, other: Artist, same: bool | None) -> None:
-        _ = await AnswerSameArtistUseCase().execute(
+    async def say(
+        self, one: Artist, other: Artist, same: bool
+    ) -> AnswerSameArtistResult:
+        result = await AnswerSameArtistUseCase().execute(
             AnswerSameArtistCommand(TEST_USER_ID, one.id, other.id, same), self.uow
         )
         self.session.expire_all()
+        return result
 
     async def are_one(self, one: Artist, other: Artist) -> bool:
         groups = await self.uow.get_artist_group_repository().get_groups(
@@ -258,22 +264,24 @@ class TestTwoPagesOfOneAct:
     async def test_the_users_join_outlives_the_proof(self, shelf: Shelf, twins):
         shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
         _ = await shelf.enrich()
-        await shelf.say(*twins, same=True)
+        _ = await shelf.say(*twins, same=True)
 
         shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-2"]}
         _ = await shelf.enrich(*twins)
 
         assert await shelf.are_one(*twins)
 
-    async def test_what_the_user_parted_stays_parted_until_it_is_taken_back(
+    async def test_what_the_user_parted_stays_parted_until_it_is_undone(
         self, shelf: Shelf, twins
     ):
         shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
         _ = await shelf.enrich()
 
-        await shelf.say(*twins, same=False)
+        answer = await shelf.say(*twins, same=False)
         _ = await shelf.enrich(*twins)
         assert not await shelf.are_one(*twins)
 
-        await shelf.say(*twins, same=None)
+        _ = await UndoSameArtistAnswerUseCase().execute(
+            UndoSameArtistAnswerCommand(TEST_USER_ID, answer.replaced), shelf.uow
+        )
         assert await shelf.are_one(*twins)

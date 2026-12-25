@@ -938,12 +938,13 @@ GET    /artists/{id}
 ```
 PUT    /artists/{id}/answers/{other_id}
        { same: bool }
-       → 204 No Content
-DELETE /artists/{id}/answers/{other_id}
+       → { replaced: [{ artist_id, other_id, said: { same, answered_at } | null }] }
+PUT    /artists/answers
+       { replaced: [...] }
        → 204 No Content
 ```
-- **Use case**: `AnswerSameArtistUseCase` (all three answers)
-- **Note**: `same: true` shows the two as one. `same: false` remembers that they are two acts, and takes `other_id` out when it is shown as part of `id`. DELETE takes the user's answer back, and MusicBrainz alone decides again; it is idempotent. An answer is about the whole groups that the two are in. 404 when either artist is unknown, 400 when both ids are one artist.
+- **Use case**: `AnswerSameArtistUseCase`, `UndoSameArtistAnswerUseCase`
+- **Note**: `same: true` shows the two as one. `same: false` remembers that they are two acts, and takes `other_id` out when it is shown as part of `id`. An answer is about the whole groups that the two are in: everybody else stays with the one that they are with. So it can replace several older answers, and the response has them. To undo it, send the response back unchanged to `PUT /artists/answers`. 404 when either artist is unknown, 400 when both ids are one artist.
 
 ```
 POST   /artists/{id}/favorite

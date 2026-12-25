@@ -10,7 +10,7 @@ internal plumbing). This table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**102 capabilities: 87 covered, 15 excluded.**
+**103 capabilities: 87 covered, 16 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -22,6 +22,7 @@ internal plumbing). This table is generated from
 | RecordChatFeedbackUseCase | — | blacklisted | Feedback about the assistant comes from the human thumbs UI only — the agent must never file feedback on itself. |
 | RepairMissingPrimariesUseCase | — | blacklisted | Human-only by product decision (D4). |
 | ResetDatabaseUseCase | — | blacklisted | ``mixd admin reset`` truncates every data table for every user — irreversible and unscoped, so it stays a deliberate human action. |
+| UndoSameArtistAnswerUseCase | — | blacklisted | Human-only by product decision (D4). |
 | AddPlaylistTracksUseCase | manage_playlist_entries | covered | — |
 | ApplyPlaylistAssignmentsUseCase | apply_playlist_assignments | covered | — |
 | BatchTagTracksUseCase | manage_tags | covered | — |

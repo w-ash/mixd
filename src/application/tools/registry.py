@@ -736,6 +736,7 @@ BLACKLISTED_USE_CASES: frozenset[str] = frozenset({
     # The user answers beside the songs of both, on the artist page. The agent
     # reads the open questions and the answers with ``query_library``.
     "AnswerSameArtistUseCase",
+    "UndoSameArtistAnswerUseCase",
 })
 
 # Excluded because chat has no file input/output channel, not by policy.
