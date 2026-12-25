@@ -605,8 +605,8 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 label="Artist IDs",
                 field_type="string",
                 description=(
-                    "Comma-separated artist ids to match (id-based, stable across "
-                    "renames — the editor resolves artist names to ids on save)"
+                    "Comma-separated artist ids to match. An artist's id is the "
+                    "last part of the address of its page"
                 ),
                 placeholder="3fa85f64-5717-4562-b3fc-2c963f66afa6",
             ),
