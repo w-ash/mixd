@@ -49,10 +49,34 @@ overrides:
   # vulnerable serve-static path is Windows-only and never invoked — we consume
   # shadcn's stylesheet and `shadcn add`, never the SDK's HTTP transport.
   '@hono/node-server': '>=2.0.5'
-  # NOTE: there is deliberately no `better-auth` floor here. @neondatabase/auth
-  # exact-pins it (0.5.0-beta → better-auth 1.6.23, via @neondatabase/auth-ui
-  # 0.3.0-beta + @daveyplate/better-auth-ui 3.4.0), so the line moves when the
-  # Neon package moves and an override would only fight that cascade. The
-  # 0.4.2-beta → 1.4.18 pin that carried 10 Dependabot alerts (all auth-SERVER
-  # flaws; we run no better-auth server) was lifted by the v0.12.0.3 sweep when
-  # neondatabase/neon-js#198 finally published.
+  # @neondatabase/auth 0.7.0-beta pins better-auth 1.7.6. The faults of its open
+  # advisories are in the auth server, which Neon runs; the browser gets only the
+  # client files. Neon's own server is on 1.7.16, and so is the next release of
+  # the package (neondatabase/neon-js#299, merged but not on npm). These are the
+  # versions that #299 was tested with. They move together: each one pins or
+  # peers the others exactly.
+  # Remove the block when a later @neondatabase/auth is on npm, or when @neon/auth
+  # takes its place.
+  better-auth: 1.7.16
+  '@better-auth/api-key': 1.7.16
+  '@better-auth/core': 1.7.16
+  '@better-auth/oauth-provider': 1.7.16
+  '@better-auth/passkey': 1.7.16
+  '@better-auth/utils': 0.5.1
+  '@better-fetch/fetch': 1.3.3
+  better-call: 1.4.5
+  # zod reaches the browser in the sign-in forms. @neondatabase/auth pins 4.5.4;
+  # its next release takes 4.6.6 (neondatabase/neon-js#296). Remove it with the
+  # block above.
+  zod: '>=4.6.6 <5'
+  # Only `@daveyplate/better-auth-ui/server` imports the e-mail templates, and an
+  # auth server is the only user of that entry. They bring in domutils 3, which
+  # has no fixed release, and no release of html-to-text takes domutils 4. "-"
+  # leaves the package out. Remove it when nothing below it needs domutils < 4.1.
+  '@daveyplate/better-auth-ui>@react-email/components': '-'
+  # Stryker (development only) allows minimatch ~10.2.4 and, through
+  # typed-rest-client, pins qs 6.15.1. minimatch 11 dropped makeRe, AST and
+  # matchOne; Stryker calls match and hasMagic only. Remove each when Stryker's
+  # own range allows the fixed version.
+  '@stryker-mutator/core>minimatch': '>=11.0.8 <12'
+  'typed-rest-client>qs': '>=6.16.1 <7'
