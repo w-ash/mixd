@@ -17,7 +17,7 @@ Run both again at any time. The import reads back to the last run that read ever
 
 | Option | On | What it does |
 |---|---|---|
-| `--limit 100` | both | Moves 100 songs at most, for example for a first try |
+| `--limit 100` | both | Stops after 100 songs, for example for a first try. The import finishes its page of 50 |
 | `--force` | the import | Reads the whole list again |
 
 Every sync also has a card in the web app under Settings → Sync, where you can put it on a schedule. From the shell: `mixd sync schedule spotify:likes --daily --at 03:30`.
