@@ -49,6 +49,9 @@ _IMPORT_WINDOW_DAYS: Final = 7
 # the mixd user — see _checkpoint_matches_account.
 _CURSOR_ACCOUNT_SEPARATOR = "@"
 
+# Last.fm gives the time of a scrobble in whole seconds.
+_SCROBBLE_RESOLUTION: Final = timedelta(seconds=1)
+
 
 def _encode_cursor(completed_date: date, account: str) -> str:
     """Build a cursor from the completed day and the account it was fetched for."""
@@ -70,6 +73,13 @@ def _synced_to(checkpoint: SyncCheckpoint | None) -> date | None:
     except ValueError as e:
         logger.warning(f"Invalid checkpoint cursor '{checkpoint.cursor}': {e}")
         return None
+
+
+def _in_utc(moment: datetime) -> datetime:
+    """The same moment in UTC. One without an offset is in UTC already."""
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
 
 
 class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProtocol):
@@ -244,6 +254,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         """Smart boundary-respecting date range logic.
 
         Handles both explicit ranges and checkpoint-bounded incremental imports.
+        Both ends are in UTC, because the windows are made of UTC days.
         """
         now = datetime.now(UTC)
 
@@ -255,15 +266,12 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             from_date = requested_from
         elif checkpoint and checkpoint.last_timestamp:
             # Incremental: start from last checkpoint
-            # Ensure timezone consistency - convert naive to UTC if needed
             from_date = checkpoint.last_timestamp
-            if from_date.tzinfo is None:
-                from_date = from_date.replace(tzinfo=UTC)
         else:
             # No checkpoint and no explicit date: start from 30 days ago (reasonable default)
             from_date = now - timedelta(days=30)
 
-        return from_date, to_date
+        return _in_utc(from_date), _in_utc(to_date)
 
     async def _fetch_date_range_strategy(
         self,
@@ -333,10 +341,14 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             )
             return []
 
-        # The next import goes on from the cursor. If this range begins after it, the
-        # days between them are still to be read, so the cursor stays.
-        synced_to = _synced_to(checkpoint)
-        leaves_a_gap = synced_to is not None and start_date > synced_to
+        # The next import goes on from the checkpoint. It stays if this range begins
+        # after it, because the time between them is still to be read, and if the
+        # range ends before it, because the time after it would be read again.
+        synced_to = checkpoint.last_timestamp if checkpoint else None
+        moves_on = synced_to is None or (
+            from_date <= _in_utc(synced_to) + _SCROBBLE_RESOLUTION
+            and to_date >= _in_utc(synced_to)
+        )
 
         all_connector_plays: list[ConnectorTrackPlay] = []
         windows_processed = 0
@@ -413,7 +425,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             # ``uow`` is required precisely so that the rows are always written:
             # the base class skips the run-end save.
             _ = await self._persist_fetched_chunk(window_plays, uow, user_id=user_id)
-            if not leaves_a_gap:
+            if moves_on:
                 await self._save_window_checkpoint(
                     user_id=user_id,
                     account=username,

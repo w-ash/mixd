@@ -260,14 +260,14 @@ class TrackResolutionService:
         *,
         user_id: str,
         describe: str = "tracks",
-    ) -> tuple[list[Track], int]:
+    ) -> tuple[list[Track], list[ConnectorTrack]]:
         """``ingest`` the batch; isolate a bad row rather than lose the batch.
 
         The bulk attempt runs under a savepoint; when it throws for one row's
         sake — an identity key the planner's probes did not see, a bad
         value — every payload is retried alone under its own savepoint, so
-        the batch keeps every track it can and the failure count says what
-        it could not. The savepoints are what make "continue" meaningful:
+        the batch keeps every track it can and the failed payloads come back
+        beside them. The savepoints are what make "continue" meaningful:
         without one a failed statement leaves the transaction aborted and
         every later retry fails for a reason that has nothing to do with the
         row it names.
@@ -278,14 +278,13 @@ class TrackResolutionService:
         per-user ingest lock, so contention surviving to here means a holder
         outlived ``lock_timeout`` — worth a visible failure, where splitting
         the batch would queue each retry on the same held key in turn and
-        still resolve nothing. Returns the ingested tracks and how many
-        payloads failed.
+        still resolve nothing.
         """
         try:
             async with uow.savepoint():
                 return (
                     await self.ingest(connector, tracks, uow, user_id=user_id),
-                    0,
+                    [],
                 )
         except Exception as bulk_error:
             if is_transient_contention(bulk_error):
@@ -309,7 +308,7 @@ class TrackResolutionService:
             )
 
         ingested: list[Track] = []
-        failed = 0
+        failed: list[ConnectorTrack] = []
         for ct in tracks:
             try:
                 async with uow.savepoint():
@@ -319,7 +318,7 @@ class TrackResolutionService:
             except Exception as individual_error:
                 if is_transient_contention(individual_error):
                     raise
-                failed += 1
+                failed.append(ct)
                 logger.warning(
                     f"Failed to ingest {connector}:{ct.connector_track_identifier}",
                     error=str(individual_error),
@@ -328,10 +327,10 @@ class TrackResolutionService:
                 )
         if failed:
             logger.error(
-                f"{failed} of {len(tracks)} {connector} {describe} could not be "
+                f"{len(failed)} of {len(tracks)} {connector} {describe} could not be "
                 f"ingested individually either",
                 connector=connector,
-                failed=failed,
+                failed=len(failed),
             )
         return ingested, failed
 

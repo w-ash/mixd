@@ -634,6 +634,7 @@ class TestResolutionMetricTable:
             "fallback_resolved",
             "redirect_resolved",
             "dead_ids_unresolved",
+            "write_failed",
             "isrc_suspect_deferred",
         ]
 
@@ -645,7 +646,7 @@ class TestResolutionMetricTable:
         )
 
         counts = result.to_counts()
-        for key in ("write_failed", "suppressed", "reused_tracks", "degraded_persists"):
+        for key in ("suppressed", "reused_tracks", "degraded_persists"):
             assert key not in counts
 
 

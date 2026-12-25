@@ -4,6 +4,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
+from rich.markup import escape
 from rich.table import Table
 import typer
 
@@ -85,7 +86,7 @@ def display_sync_result(result: OperationResult) -> None:
     display_operation_result(result)
     if result.is_failure:
         reason = result.failure_message or "Not everything could be synced"
-        err_console.print(f"[red]Error: {reason}[/red]")
+        err_console.print(f"[red]Error: {escape(reason)}[/red]")
         raise typer.Exit(1)
 
 

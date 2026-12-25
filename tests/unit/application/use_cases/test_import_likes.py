@@ -76,16 +76,24 @@ def uow():
     uow = make_mock_uow(connector_provider=provider)
     uow.get_connector_repository().find_tracks_by_connectors.return_value = {}
     uow.get_like_repository().get_liked_status_batch.return_value = {}
-    checkpoints = uow.get_checkpoint_repository()
-    checkpoints.get_or_create_sync_checkpoint = AsyncMock(
-        return_value=SyncCheckpoint(
+    stored = [
+        SyncCheckpoint(
             user_id=TEST_USER_ID,
             service="spotify",
             entity_type="likes",
             cursor=LAST_COMPLETE.isoformat(),
         )
+    ]
+
+    async def save(checkpoint: SyncCheckpoint) -> SyncCheckpoint:
+        stored.append(checkpoint)
+        return checkpoint
+
+    checkpoints = uow.get_checkpoint_repository()
+    checkpoints.get_or_create_sync_checkpoint = AsyncMock(
+        side_effect=lambda **_: stored[-1]
     )
-    checkpoints.save_sync_checkpoint.side_effect = lambda checkpoint: checkpoint
+    checkpoints.save_sync_checkpoint.side_effect = save
     return uow
 
 
@@ -98,10 +106,10 @@ async def _import(uow, *answers: object) -> OperationResult:
         )
 
 
-def _marks(uow) -> list[str | None]:
+def _marks(uow) -> list[str]:
     """The time of the last complete import, as each save left it."""
     calls = uow.get_checkpoint_repository().save_sync_checkpoint.await_args_list
-    return [call.args[0].cursor for call in calls]
+    return [call.args[0].cursor.partition("|")[0] for call in calls]
 
 
 @pytest.mark.parametrize(
@@ -136,6 +144,22 @@ async def test_one_bad_song_costs_itself_and_keeps_the_mark(uow):
     assert result.summary_metrics.get("failed") == 1
     # The next import reads this far back again, and tries the song once more.
     assert set(_marks(uow)) == {LAST_COMPLETE.isoformat()}
+
+
+@pytest.mark.parametrize(
+    ("then_refuses", "moves"),
+    [("sp-1-2", True), ("sp-2-4", False)],
+    ids=["the same song", "another song"],
+)
+async def test_a_song_that_fails_again_no_longer_keeps_the_mark(
+    uow, then_refuses: str, moves: bool
+):
+    """Else one song that can't be stored makes every import read the whole list."""
+    for refuses in ("sp-1-2", then_refuses):
+        with _ingest(refuses=refuses):
+            await _import(uow, _page(1), _page(2, cursor=None))
+
+    assert (_marks(uow)[-1] != LAST_COMPLETE.isoformat()) is moves
 
 
 @pytest.mark.parametrize("fails", ["ingest", "like"])

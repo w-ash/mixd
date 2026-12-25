@@ -5,6 +5,7 @@ archiving and error aggregation. Follows hexagonal architecture by keeping file
 operations in the application layer and delegating actual import to use cases.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -53,14 +54,16 @@ class BatchImportResult:
         total_files: Total number of files found
         successful: Number of successfully imported files
         failed: Number of failed imports
-        failed_files: List of file names that failed
+        failed_files: Why a file failed, by file name. These files stay
+        incomplete_files: What a file lost for good, by file name. These are archived
         archived_files: List of successfully archived file paths
     """
 
     total_files: int
     successful: int
     failed: int
-    failed_files: list[str] = field(factory=list)
+    failed_files: Mapping[str, str] = field(factory=dict[str, str])
+    incomplete_files: Mapping[str, str] = field(factory=dict[str, str])
     archived_files: list[Path] = field(factory=list)
 
 
@@ -129,44 +132,38 @@ class BatchFileImportService:
 
         if not pending_files:
             logger.info(f"No files found matching pattern: {pattern}")
-            return BatchImportResult(
-                total_files=0,
-                successful=0,
-                failed=0,
-                failed_files=[],
-                archived_files=[],
-            )
+            return BatchImportResult(total_files=0, successful=0, failed=0)
 
         logger.info(f"Found {len(pending_files)} files to import")
 
         # Process each file
-        successful = 0
-        failed = 0
-        failed_files: list[str] = []
+        failed_files: dict[str, str] = {}
+        incomplete_files: dict[str, str] = {}
         archived_files: list[Path] = []
 
         for file_path in pending_files:
             try:
-                destination = self._import_and_archive_file(
+                destination, lost = self._import_and_archive_file(
                     service=service,
                     file_path=file_path,
                     imported_dir=imported_dir,
                     progress_emitter=progress_emitter,
                 )
                 archived_files.append(destination)
-                successful += 1
+                if lost is not None:
+                    incomplete_files[file_path.name] = lost
 
             except Exception as e:
                 logger.error(f"Failed to import {file_path.name}: {e}")
-                failed_files.append(file_path.name)
-                failed += 1
+                failed_files[file_path.name] = str(e)
                 # Continue with next file instead of failing entire batch
 
         return BatchImportResult(
             total_files=len(pending_files),
-            successful=successful,
-            failed=failed,
+            successful=len(archived_files),
+            failed=len(failed_files),
             failed_files=failed_files,
+            incomplete_files=incomplete_files,
             archived_files=archived_files,
         )
 
@@ -177,8 +174,8 @@ class BatchFileImportService:
         file_path: Path,
         imported_dir: Path,
         progress_emitter: ProgressEmitter,
-    ) -> Path:
-        """Import a single file, then archive it, returning the archive path.
+    ) -> tuple[Path, str | None]:
+        """Import a single file, then archive it. Gives the new path, and what was lost.
 
         Extracted from the per-file loop so the protective ``try`` clause stays
         small; the same statements remain guarded by the caller's broad
@@ -192,14 +189,17 @@ class BatchFileImportService:
             PlayImportRequest(mode="file", file=file_path),
             progress_emitter=progress_emitter,
         )
-        if result.is_failure and not result.is_partial_failure:
+        reason = result.failure_message or "the import failed"
+        another_import_helps = result.summary_metrics.get("write_failed") > 0
+        failed = result.is_failure and not result.is_partial_failure
+        if failed or another_import_helps:
             # A failed import returns its failure. Its file has to stay. One that
-            # only lost some plays would lose the same ones again.
-            raise RuntimeError(result.failure_message or "the import failed")
+            # only lost plays that can't be resolved would lose the same ones again.
+            raise RuntimeError(reason)
 
         # Archive file after successful import
         destination = imported_dir / file_path.name
         _ = file_path.rename(destination)
 
         logger.info(f"Successfully imported and archived: {file_path.name}")
-        return destination
+        return destination, reason if result.is_failure else None

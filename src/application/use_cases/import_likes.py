@@ -4,9 +4,12 @@ Works for any connector that declares ``likes_import``. Likes are only added: a
 song that the user no longer likes there keeps its like here.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from typing import Self
 
-from attrs import Factory, define
+from attrs import Factory, define, evolve
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.after_import import complete_after_import
@@ -49,21 +52,49 @@ class _PageOutcome:
 
     imported: int
     already_liked: int
-    failed: int
+    # The service's ids of the songs that could not be stored.
+    failed: frozenset[str]
     # The limit left some of its songs out.
     cut: bool
 
 
-def _last_complete_import(checkpoint: SyncCheckpoint) -> datetime | None:
-    """When the last import began that read every like. None: there was none.
+@define(frozen=True, slots=True)
+class _Mark:
+    """How far the imports have read.
 
     The checkpoint's cursor holds it, because ``last_timestamp`` is also set by an
     import that failed half-way.
     """
-    try:
-        return datetime.fromisoformat(checkpoint.cursor or "")
-    except ValueError:
-        return None
+
+    # When the last import began that read every like. None: there was none.
+    read_until: datetime | None = None
+    # Which songs the import after it could not store, as a digest.
+    failed: str = ""
+
+    @classmethod
+    def of(cls, checkpoint: SyncCheckpoint) -> Self:
+        moment, _, failed = (checkpoint.cursor or "").partition("|")
+        try:
+            return cls(datetime.fromisoformat(moment), failed)
+        except ValueError:
+            return cls(None, failed)
+
+    def after(self, began_at: datetime, failed: Collection[str]) -> Self:
+        """The mark after an import that read as far as this one asks.
+
+        A song that failed is tried once more: the next import reads as far back
+        again. If the same songs fail then, waiting for them would make every
+        import read the whole list.
+        """
+        digest = sha256("\n".join(sorted(failed)).encode()).hexdigest()[:16]
+        if not failed or digest == self.failed:
+            return evolve(self, read_until=began_at, failed="")
+        return evolve(self, failed=digest)
+
+    @property
+    def cursor(self) -> str:
+        moment = self.read_until.isoformat() if self.read_until else ""
+        return f"{moment}|{self.failed}"
 
 
 def _reaches_back_to(moment: datetime, page: LikesPage) -> bool:
@@ -113,7 +144,7 @@ class ImportLikesUseCase:
                     f"{service.display_name} Likes Import",
                     imported=imported,
                     already_liked=already_liked,
-                    failed=failed,
+                    failed=len(failed),
                 )
 
     async def _read_all(
@@ -124,21 +155,19 @@ class ImportLikesUseCase:
         operation_id: str,
         *,
         newest_first: bool,
-    ) -> tuple[int, int, int]:
-        """Read page after page; count the imported, already liked and failed songs."""
+    ) -> tuple[int, int, set[str]]:
+        """Read page after page; count the imported and already liked, name the failed."""
         reader = resolve_likes_reader(command.connector, uow)
         checkpoints = uow.get_checkpoint_repository()
         checkpoint = await checkpoints.get_or_create_sync_checkpoint(
             user_id=command.user_id, service=command.connector, entity_type="likes"
         )
         began_at = datetime.now(UTC) - _CLOCK_MARGIN
-        read_until = (
-            None
-            if command.force or not newest_first
-            else _last_complete_import(checkpoint)
-        )
+        mark = _Mark.of(checkpoint)
+        read_until = None if command.force or not newest_first else mark.read_until
 
-        imported = already_liked = failed = pages = 0
+        imported = already_liked = pages = 0
+        failed: set[str] = set()
         remote_total: int | None = None
         cursor: str | None = None
         while True:
@@ -161,16 +190,16 @@ class ImportLikesUseCase:
             )
             imported += outcome.imported
             already_liked += outcome.already_liked
-            failed += outcome.failed
+            failed |= outcome.failed
 
             at_the_end = page.cursor is None or (
                 read_until is not None and _reaches_back_to(read_until, page)
             )
-            complete = at_the_end and not outcome.cut and not failed
+            read_all = at_the_end and not outcome.cut
             checkpoint = await checkpoints.save_sync_checkpoint(
                 checkpoint.with_update(
                     timestamp=datetime.now(UTC),
-                    cursor=began_at.isoformat() if complete else UNSET,
+                    cursor=mark.after(began_at, failed).cursor if read_all else UNSET,
                     remote_total=UNSET if remote_total is None else remote_total,
                 )
             )
@@ -185,7 +214,7 @@ class ImportLikesUseCase:
             pages=pages,
             imported=imported,
             already_liked=already_liked,
-            failed=failed,
+            failed=len(failed),
         )
         return imported, already_liked, failed
 
@@ -233,11 +262,12 @@ class ImportLikesUseCase:
             for identifier in taken
             if identifier in known
         }
-        failed = 0
+        failed: frozenset[str] = frozenset()
         if new := [likes[i].song for i in taken if i not in known]:
-            ingested, failed = await self.resolution.ingest_isolating(
+            ingested, refused = await self.resolution.ingest_isolating(
                 service, new, uow, user_id=user_id, describe="likes"
             )
+            failed = frozenset(song.connector_track_identifier for song in refused)
             tracks |= {
                 track.connector_track_identifiers[service]: track.id
                 for track in ingested

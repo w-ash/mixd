@@ -127,15 +127,16 @@ async def finalize_run_despite_cancellation(
     status: OperationStatus,
     counts: JsonDict | None = None,
     issues: Sequence[JsonDict] | None = None,
-) -> None:
-    """``finalize_run`` for a task that is being cancelled. Never raises.
+) -> bool:
+    """``finalize_run`` for a task that can be cancelled meanwhile. Never raises.
 
     An ``await`` in a cancelled task can be cancelled again at its first suspension,
     and the row would then stay ``running`` for ever. The write is shielded: it runs
     as a task of its own and lands even as this one dies.
 
-    It also absorbs a cancellation that arrives while it waits, so the caller raises
-    its own ``CancelledError`` again afterwards.
+    Returns:
+        Whether a cancellation arrived while it waited. It is absorbed here, so the
+        caller has to raise it when its own cleanup is done.
     """
     write = asyncio.ensure_future(
         finalize_run(
@@ -148,6 +149,7 @@ async def finalize_run_despite_cancellation(
         # The write lives on. Give it a moment to land before the process goes away.
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await asyncio.wait_for(asyncio.shield(write), _WRITE_GRACE_SECONDS)
+        return True
     except Exception:
         logger.error(
             "Failed to finalize OperationRun row",
@@ -155,6 +157,7 @@ async def finalize_run_despite_cancellation(
             status=status,
             exc_info=True,
         )
+    return False
 
 
 async def append_run_issues(

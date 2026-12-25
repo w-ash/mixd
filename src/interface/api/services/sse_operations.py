@@ -277,7 +277,7 @@ async def run_sse_operation(
             issues = failure_issues(result)
     finally:
         if run_id is not None and user_id is not None:
-            await finalize_run_despite_cancellation(
+            _ = await finalize_run_despite_cancellation(
                 run_id,
                 user_id=user_id,
                 status=status,

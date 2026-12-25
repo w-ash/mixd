@@ -25,7 +25,6 @@ from attrs import define
 
 from src.application.services.operation_outcome import audit_outcome, failure_issues
 from src.application.services.operation_run_recorder import (
-    finalize_run,
     finalize_run_despite_cancellation,
     start_run,
 )
@@ -233,7 +232,7 @@ async def _run_and_record(
     try:
         result = await spec.run(user_id, options, emitter)
     except asyncio.CancelledError:
-        await finalize_run_despite_cancellation(
+        _ = await finalize_run_despite_cancellation(
             run_id,
             user_id=user_id,
             status="error",
@@ -255,15 +254,13 @@ async def _run_and_record(
         # str(exc) is empty for argument-less exceptions, where the type name
         # is the only reason left and a blank issue is worse than none.
         reason = str(exc)[:500] or type(exc).__name__
-        # finalize is best-effort: a transient audit-write error must not
-        # turn a known-failed sync into an unknown one.
-        with contextlib.suppress(Exception):
-            await finalize_run(
-                run_id,
-                user_id=user_id,
-                status="error",
-                issues=[{"message": reason}],
-            )
+        if await finalize_run_despite_cancellation(
+            run_id,
+            user_id=user_id,
+            status="error",
+            issues=[{"message": reason}],
+        ):
+            raise asyncio.CancelledError from exc
         return SyncTargetRunOutcome(
             status="failed",
             run_id=run_id,
@@ -279,17 +276,17 @@ async def _run_and_record(
     # the SSE seam so a scheduled run and the manual run of the same import
     # can never be recorded differently.
     status, counts = audit_outcome(result)
-    with contextlib.suppress(Exception):
-        # One call, so status + counts + issues land in a single transaction:
-        # an unattended run that finalized its status and then crashed before
-        # its issues is the "errors: N with no message" symptom made durable.
-        await finalize_run(
-            run_id,
-            user_id=user_id,
-            status=status,
-            counts=counts,
-            issues=failure_issues(result) if status in FAILED_STATUSES else None,
-        )
+    # One call, so status + counts + issues land in a single transaction:
+    # an unattended run that finalized its status and then crashed before
+    # its issues is the "errors: N with no message" symptom made durable.
+    if await finalize_run_despite_cancellation(
+        run_id,
+        user_id=user_id,
+        status=status,
+        counts=counts,
+        issues=failure_issues(result) if status in FAILED_STATUSES else None,
+    ):
+        raise asyncio.CancelledError
     return SyncTargetRunOutcome(
         status="failed" if result.is_failure else "completed",
         run_id=run_id,

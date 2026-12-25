@@ -98,7 +98,7 @@ class TestBatchImportSuccess:
         assert result.total_files == 3
         assert result.successful == 3
         assert result.failed == 0
-        assert result.failed_files == []
+        assert result.failed_files == {}
         assert result.archived_files == [imported_dir / name for name in names]
         assert all(not (imports_dir / name).exists() for name in names)
         assert all((imported_dir / name).exists() for name in names)
@@ -149,7 +149,7 @@ class TestBatchImportErrors:
         assert result.total_files == 3
         assert result.successful == 2  # files 1 and 3
         assert result.failed == 1  # file 2
-        assert result.failed_files == ["file_2.json"]
+        assert result.failed_files == {"file_2.json": "Second file failed"}
         assert result.archived_files == [
             imported_dir / "file_1.json",
             imported_dir / "file_3.json",
@@ -159,13 +159,20 @@ class TestBatchImportErrors:
         assert (imports_dir / "file_2.json").exists()
         assert not (imported_dir / "file_2.json").exists()
 
-    def test_a_file_that_lost_one_play_is_archived(self, tmp_path):
-        """It would fail on that play again each time, after all the others."""
+    @pytest.mark.parametrize(
+        ("rolled_back", "stays"),
+        [(0, False), (1, True)],
+        ids=["it would fail again", "the next import can store it"],
+    )
+    def test_a_file_that_lost_one_play(self, tmp_path, rolled_back, stays):
+        """It stays only if another import can bring the play. Either way it is said."""
 
         def executor(service, request, **kwargs):
             result = OperationResult(operation_name="Import")
             result.summary_metrics.add("track_plays", 14_999, "Plays")
             result.summary_metrics.add("errors", 1, "Errors")
+            result.summary_metrics.add("write_failed", rolled_back, "Rolled Back")
+            result.metadata["error"] = "1 of 15000 plays failed import"
             return result
 
         (tmp_path / "file.json").write_text("{}")
@@ -178,8 +185,12 @@ class TestBatchImportErrors:
             progress_emitter=NullProgressEmitter(),
         )
 
-        assert result.failed == 0
-        assert (tmp_path / "imported" / "file.json").exists()
+        assert (tmp_path / "file.json").exists() is stays
+        assert (tmp_path / "imported" / "file.json").exists() is not stays
+        said = {"file.json": "1 of 15000 plays failed import"}
+        assert (result.failed_files, result.incomplete_files) == (
+            (said, {}) if stays else ({}, said)
+        )
 
 
 class TestBatchImportEdgeCases:
@@ -203,7 +214,7 @@ class TestBatchImportEdgeCases:
         assert result.total_files == 0
         assert result.successful == 0
         assert result.failed == 0
-        assert result.failed_files == []
+        assert result.failed_files == {}
         assert result.archived_files == []
 
     def test_import_executor_receives_correct_parameters(self, tmp_path):

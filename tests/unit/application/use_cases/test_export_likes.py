@@ -89,6 +89,20 @@ async def test_a_limit_smaller_than_a_batch_sends_no_more():
     assert result.summary_metrics.get("candidates") == 120
 
 
+@pytest.mark.parametrize(
+    "refusal", [LikeResult("failed", "No such track"), LikeResult("unsendable")]
+)
+async def test_a_song_that_is_not_sent_takes_no_place_in_the_limit(refusal):
+    """The same songs come first at each export, so a limit would never pass them."""
+    answers = iter([[refusal] * 5, [LIKED] * 3 + [refusal] * 2, [LIKED] * 2])
+    writer = _Writer(lambda _: next(answers))
+
+    _, uow = await _export(writer, likes=120, limit=5)
+
+    assert [len(batch) for batch in writer.batches] == [5, 5, 2]
+    assert len(_stored(uow)) == 5
+
+
 async def test_each_result_belongs_to_its_song():
     writer = _Writer(lambda _: [LIKED, LikeResult("failed", "No such track"), LIKED])
 

@@ -57,8 +57,6 @@ def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
         patch.object(
             sync_target_runner, "start_run", AsyncMock(return_value=run_id)
         ) as m_start,
-        patch.object(sync_target_runner, "finalize_run", m_finalize),
-        # A run that is cancelled is finalized from there.
         patch.object(operation_run_recorder, "finalize_run", m_finalize),
     ):
         yield run_id, m_start, m_finalize
@@ -132,6 +130,38 @@ class TestCancelledRun:
         assert m_finalize.await_args.kwargs["status"] == "error"
         [issue] = m_finalize.await_args.kwargs["issues"]
         assert "before it finished" in issue["message"]
+
+    @pytest.mark.parametrize(
+        ("run", "status"),
+        [
+            (
+                AsyncMock(return_value=OperationResult(operation_name="done")),
+                "complete",
+            ),
+            (AsyncMock(side_effect=RuntimeError("Last.fm is down")), "error"),
+        ],
+        ids=["it finished", "it failed"],
+    )
+    async def test_a_stop_while_the_row_is_written_loses_neither(
+        self, run: AsyncMock, status: str
+    ) -> None:
+        """The row gets its status, and the caller learns that it was stopped."""
+        writing = asyncio.Event()
+        written: list[object] = []
+
+        async def slowly(*_: object, **row: object) -> None:
+            writing.set()
+            await asyncio.sleep(0.01)
+            written.append(row["status"])
+
+        with _env(_spec(run), finalize=AsyncMock(side_effect=slowly)):
+            task = asyncio.create_task(run_sync_by_hand("u1", _TARGET, SyncOptions()))
+            await writing.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        assert written == [status]
 
 
 class TestAuditRowContent:

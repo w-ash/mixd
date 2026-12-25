@@ -53,3 +53,28 @@ def test_a_folder_with_a_file_that_fails_exits_1(
 
     assert result.exit_code == 1
     assert "Streaming_History_Audio_1.json" in plain(result.output)
+
+
+def test_a_folder_says_which_file_lost_plays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """As for a single file: the reason, and exit code 1."""
+    monkeypatch.setattr(settings.import_settings, "imports_dir", tmp_path)
+    monkeypatch.setattr(settings.import_settings, "imported_dir", tmp_path / "done")
+    (tmp_path / "Streaming_History_Audio_1.json").write_text("{}")
+    lost = OperationResult(operation_name="Spotify Play Import")
+    lost.summary_metrics.add("track_plays", 6_000, "Plays")
+    lost.summary_metrics.add("errors", 4_000, "Errors")
+    lost.metadata["error"] = "4000 of 10000 plays failed (e.g. Foo [feat. Baz])"
+
+    with patch(
+        "src.interface.cli.history_commands.run_import_with_progress",
+        return_value=lost,
+    ):
+        result = runner.invoke(app, ["history", "import-spotify"])
+
+    said = " ".join(plain(result.output).split())
+    assert result.exit_code == 1
+    assert "Streaming_History_Audio_1.json" in said
+    assert "4000 of 10000 plays failed (e.g. Foo [feat. Baz])" in said
+    assert "Batch import completed" not in said

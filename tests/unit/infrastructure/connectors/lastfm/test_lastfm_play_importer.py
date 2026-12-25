@@ -7,7 +7,7 @@ invariant, now at window granularity: a crash loses at most one window and
 zero persisted rows.
 """
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import ClassVar
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -226,6 +226,19 @@ class TestDateRangeCalculation:
 
         assert start == recent_start
         assert end.date() == datetime.now(UTC).date()
+
+    def test_the_days_of_a_range_are_utc_days(self, importer):
+        """The windows are, so the evening of another zone can be the day after."""
+        new_york = timezone(timedelta(hours=-5))
+
+        start, end = importer._determine_date_range(
+            datetime(2025, 3, 9, 22, tzinfo=new_york),
+            datetime(2025, 3, 10, 23, tzinfo=new_york),
+            None,
+        )
+
+        assert start.isoformat() == "2025-03-10T03:00:00+00:00"
+        assert end.isoformat() == "2025-03-11T04:00:00+00:00"
 
 
 class TestWindowedFetching:
@@ -702,11 +715,23 @@ class TestCheckpointDurabilityInvariant:
 
     @pytest.mark.parametrize(
         ("synced_to", "moves"),
-        [("2023-11-30", False), ("2024-01-01", True), ("2024-03-01", True)],
-        ids=["a gap before the range", "no gap", "the range is read again"],
+        [
+            (datetime(2023, 11, 30, 12, tzinfo=UTC), False),
+            (datetime(2024, 1, 1, 8, tzinfo=UTC), False),
+            (datetime(2024, 1, 1, 19, 59, 59, 999999, tzinfo=UTC), True),
+            (datetime(2024, 1, 10, tzinfo=UTC), True),
+            (datetime(2024, 3, 1, tzinfo=UTC), False),
+        ],
+        ids=[
+            "a gap of days before the range",
+            "a gap of hours",
+            "no gap",
+            "the range goes further",
+            "all of it was read before",
+        ],
     )
-    async def test_a_range_moves_the_cursor_only_if_it_leaves_no_gap(
-        self, importer, journalling_uow, synced_to: str, moves: bool
+    async def test_a_range_moves_the_cursor_only_onward_and_without_a_gap(
+        self, importer, journalling_uow, synced_to: datetime, moves: bool
     ):
         """The next import goes on from the cursor, so nothing reads a gap again."""
         uow, journal = journalling_uow
@@ -718,10 +743,11 @@ class TestCheckpointDurabilityInvariant:
                 user_id="mixd-user-1",
                 service="lastfm",
                 entity_type="plays",
-                cursor=f"{synced_to}@test_user",
+                last_timestamp=synced_to,
+                cursor=f"{synced_to.date()}@test_user",
             ),
             explicit_range=True,
-            **self._SPAN,
+            **self._SPAN | {"from_date": datetime(2024, 1, 1, 20, tzinfo=UTC)},
         )
 
         saved = [day for kind, day in journal if kind == "checkpoint"]

@@ -90,13 +90,14 @@ class TestSyncRun:
         """A sync returns a failure that it handled; it doesn't raise it."""
         failed = OperationResult(operation_name="Last.fm Play Import")
         failed.summary_metrics.add("errors", 1, "Errors")
-        failed.metadata["error"] = "Last.fm gave no answer for page 3"
+        failed.metadata["error"] = "1 of 9 plays failed (e.g. Foo [feat. Baz] [/b])"
         ran.return_value = SyncTargetRunOutcome(status="failed", result=failed)
 
         result = runner.invoke(app, ["sync", "run", "lastfm:plays"])
 
         assert result.exit_code == 1
-        assert "Last.fm gave no answer for page 3" in plain(result.output)
+        said = " ".join(plain(result.output).split())
+        assert "1 of 9 plays failed (e.g. Foo [feat. Baz] [/b])" in said
 
 
 class TestSyncSchedule:

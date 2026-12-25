@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Annotated
 
+from rich.markup import escape
 import typer
 
 from src.config import settings
@@ -129,9 +130,15 @@ def _import_all_spotify_files() -> None:
     console.print(f"  [green]✓ Successful:[/green] {result.successful}")
     if result.failed > 0:
         console.print(f"  [red]✗ Failed:[/red] {result.failed}")
-        console.print("\n[bold]Failed Files:[/bold]")
-        for failed_file in result.failed_files:
-            console.print(f"  [red]• {failed_file}[/red]")
+    for heading, files in (
+        ("Failed, and still in the folder", result.failed_files),
+        ("Imported, but not every play", result.incomplete_files),
+    ):
+        if files:
+            console.print(f"\n[bold]{heading}:[/bold]")
+        for name, reason in files.items():
+            console.print(f"  [red]• {name}[/red]: {escape(reason)}")
+    if result.failed_files or result.incomplete_files:
         raise typer.Exit(1)
     console.print("[bold green]✓ Batch import completed![/bold green]")
 

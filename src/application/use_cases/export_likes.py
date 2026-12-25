@@ -33,7 +33,7 @@ class ExportLikesCommand:
 
     user_id: str
     connector: str
-    # The most likes to send. None: all that are not there yet.
+    # The most likes to bring there. None: all that are not there yet.
     max_exports: int | None = None
 
 
@@ -86,23 +86,26 @@ class ExportLikesUseCase:
         like_repo = uow.get_like_repository()
         unsent = await like_repo.get_unsynced_likes("mixd", service, user_id=user_id)
         liked = await like_repo.count_liked_tracks(service="mixd", user_id=user_id)
-        to_send = [like.track_id for like in unsent[: command.max_exports]]
+        waiting = [like.track_id for like in unsent]
+        goal = min(len(waiting), command.max_exports or len(waiting))
 
-        exported = unsendable = 0
+        exported = unsendable = tried = 0
         errors: list[str] = []
         batch_size = settings.api.for_connector(service).batch_size
-        for start in range(0, len(to_send), batch_size):
+        # Only a like that got there counts for the goal. A song that is refused comes
+        # first again at the next export, and would keep the rest waiting for ever.
+        while exported < goal and tried < len(waiting):
             await emitter.emit_progress(
                 create_progress_event(
                     operation_id,
-                    current=start,
-                    total=len(to_send),
-                    message=f"Sending like {start + 1} of {len(to_send)}...",
+                    current=min(tried, goal),
+                    total=goal,
+                    message=f"Sending likes, {exported} of {goal} are there...",
                 )
             )
-            songs = await uow.get_track_repository().find_tracks_by_ids(
-                to_send[start : start + batch_size]
-            )
+            batch = waiting[tried : tried + min(batch_size, goal - exported)]
+            tried += len(batch)
+            songs = await uow.get_track_repository().find_tracks_by_ids(batch)
             sent = list(songs.values())
             results = await _send(writer, sent)
             taken = [
