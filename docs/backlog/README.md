@@ -2,7 +2,7 @@
 
 **Current Version**: 0.12.2.7
 
-**Next**: **v0.13.0 — Apple Music Integration**: likes, playlists and catalog search at parity with Spotify, and the Apple plays left unresolved in v0.11.0 resolved into the history. **v0.12.2** shipped 2026-12-22 with albums as a first-class entity. Open residue carried forward: joining the duplicate albums that a name can't prove ([Album Identity Resolution](v0.12.x.md#v0122-first-class-albums)); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `set_primary_mapping` (`track/connector.py`) catches, logs and returns False with no savepoint; `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **[v0.13.0 — Apple Music Likes](v0.13.x.md#v0130-apple-music-likes)**. It starts with a check whether Apple's feed loses plays, then gives every service the same seams (one name, one conversion, one credential rule, declared syncs, one port for likes) and brings Apple hearts in and out. Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.1); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
@@ -197,11 +197,12 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.12.0** | Entity representation spike — artists/albums across six services, real data (docs-only) | 🚀 Shipped | [details](v0.12.x.md#v0120-entity-representation-spike) |
 | **v0.12.1** | First-class artists | 🚀 Shipped | [details](v0.12.x.md#v0121-first-class-artists) |
 | **v0.12.2** | First-class albums | 🚀 Shipped | [details](v0.12.x.md#v0122-first-class-albums) |
-| **v0.13.0** | Apple Music integration — library, likes sync, deferred-play re-resolution | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-integration) |
-| **v0.13.1** | Physical media & Discogs | 🔜 Not Started | [details](v0.13.x.md#v0131-physical-media--discogs) |
-| **v0.13.2** | Manual listens | 🔜 Not Started | [details](v0.13.x.md#v0132-manual-listens) |
-| **v0.13.3** | Now Playing — see, control, and tag/rate/like the track you're hearing (Spotify polled + remote-controlled, Apple played in-tab via MusicKit JS) | 🔜 Not Started | [details](v0.13.x.md#v0133-now-playing) |
-| **v0.13.4** | Tidal integration — favorites/likes sync, full playlist CRUD, workflow support (no play channel: Tidal has no listening-history endpoint) | 🔜 Not Started | [details](v0.13.x.md#v0134-tidal-integration) |
+| **v0.13.0** | Apple Music likes — hearts both ways, on seams that every service shares; plays that found no song retried | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-likes) |
+| **v0.13.1** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔜 Not Started | [details](v0.13.x.md#v0131-apple-music-playlists-and-albums) |
+| **v0.13.2** | Now Playing — see, steer, tag and rate what Spotify plays | 🔜 Not Started | [details](v0.13.x.md#v0132-now-playing) |
+| **v0.13.3** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0133-manual-listens) |
+| **v0.13.4** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0134-the-record-collection) |
+| **v0.13.5** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0135-tidal-likes-and-playlists) |
 | **v0.14.0** | Data quality tools | 🔜 Not Started | [details](v0.14.x.md#v0140-data-quality) |
 | **v0.14.1** | Rekordbox connector + audio quality enrichment | 🔜 Not Started | [details](v0.14.x.md#v0141-rekordbox-connector) |
 | **v0.15.0** | Data sovereignty — continuous archive & exit rights (direction-neutral under PDR-001) | 🔜 Not Started | [details](v0.15.x.md#v0150-data-sovereignty--archive--exit-rights) |
@@ -237,7 +238,7 @@ See [docs/personas.md](../personas.md) for full persona definitions.
 | v0.10.x | Play history & mapping integrity | Play counts finally trustworthy and live (poll + export + Last.fm converge) | Observation ledger, rebuild command, append-only mapping history to script against | History "just works" no matter what they connect or re-import |
 | v0.11.x | Connector foundations (Apple, Discogs, Tidal) + Spotify currency | Apple listening joins the canonical history; the Discogs and Tidal on-ramps; a Spotify connection that asks to reconnect instead of failing silently | Three new connector auth models to inspect; the shared substrate (token shapes, re-auth states) widened in the open | Groundwork for "connect Apple Music" and "connect Tidal" being first-class buttons |
 | v0.12.x | First-class artists & albums | Favorites and artist-driven playlists on identity measured across six services | Entity design in the open (spike findings doc); rich relational model | Browse-by-artist/album navigation every music app is expected to have |
-| v0.13.x | Completing the collection | Full reclamation — streaming (Apple and Tidal at parity), physical, and manual history unified; tags land in the listening moment, not from memory | Re-resolution machinery, collection import, and Tidal playlist CRUD to script; an in-tab Apple player and polled Spotify state | Apple Music and Tidal at parity with Spotify; a now-playing bar as the most legible surface in the app |
+| v0.13.x | Completing the collection | A like counts on every service, records and the plays on them are in the history, and a song is tagged while it plays | One package per service, one contract suite to script and extend against; `mixd listen log`, `mixd collection list` | Apple Music likes and playlists beside Spotify's; a bar that shows what is playing |
 | v0.14.x | Data quality + Rekordbox | Fixes mappings, finds gaps, trusts automated results | Rekordbox: purchased music + BPM/key/lossless workflow filters | Fewer wrong-song moments |
 | v0.15.x | Sovereignty & gate readiness | Disaster insurance for years of curation | Data sovereignty made tangible | Ownership without self-hosting |
 | v1.0.x | The gate | Confidence the data model is stable before guests arrive | An instance they can invite friends to | They can finally get an account |

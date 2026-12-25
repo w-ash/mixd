@@ -167,6 +167,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 **Edge cases**:
 - The status probe that detects expiry renders **Reconnect**; once the dead token is deleted, later probes render **Not Connected** with a **Connect** button — same remedy, one click either way.
+- **After v0.13.0**, for every service: the card keeps the account's name and **Reconnect** until the user reconnects, says "Reconnect by *date*" in the last 14 days where the end is known, and a sync with a dead sign-in is refused before it starts.
 - A non-grant refresh failure (network error, 500) is not expiry: the card keeps the `refresh_failed` error state instead of the reconnect affordance.
 - In-flight operations fail permanently (no retry loop) with the reconnect message — an expired grant cannot succeed on retry.
 - Local dev: `SPOTIFY_REDIRECT_URI` must point at the web callback (`http://localhost:5173/auth/spotify/callback`, registered in the Spotify app dashboard; the Vite `/auth` proxy forwards it) — the CLI flow's one-shot `127.0.0.1:8888` listener dead-ends the web Connect button after approval.
@@ -370,6 +371,34 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 - No plays at all: empty state "No plays yet. Import listening history or connect a service to start the feed."
 - No plays in a selected range: "No plays in this period. Clear the range to see everything."
 - A day spanning a DST shift can bin an edge hour differently between chart and headers (server bins in the user's IANA `tz`; accepted, revisit with the tz note in the backlog spec).
+
+---
+
+### 2.5 Now Playing (v0.13.2)
+
+> 🔜 Planned. Backlog: [v0.13.2](../backlog/v0.13.x.md#v0132-now-playing).
+
+**Trigger**: Spotify plays on any of the user's devices while mixd is open.
+
+**Steps**:
+
+1. A bar at the bottom shows the cover, title, artists and position, with a link to the song on Spotify. It follows a change of song within about 10 seconds.
+2. The user pauses, resumes, skips or seeks. The bar shows Spotify's own answer, not a guess.
+3. The user rates or tags the song. A song that mixd has never seen joins the library with that first mark. Undo works as in the Library.
+
+**Backend calls**:
+| Action | Endpoint | Use Case | Status |
+|--------|----------|----------|--------|
+| Read what plays | `GET /api/v1/now-playing` | capability `playback` | 🔜 Planned (v0.13.2) |
+| Steer | `POST /api/v1/now-playing/{action}` | capability `playback` | 🔜 Planned (v0.13.2) |
+| Rate, tag | existing track routes | existing use cases | ✅ Implemented (v0.7.x) |
+
+**Edge cases**:
+- Nothing plays: no bar.
+- No active device, or a device that Spotify can't control: the buttons stay in place, disabled, with the reason.
+- The Spotify sign-in lacks the new permissions: the bar asks to reconnect. Likes and plays go on syncing.
+- Spotify's quota is used up: the bar says so and stops asking until Spotify allows it again.
+- Apple Music and other services aren't shown.
 
 ---
 
@@ -765,6 +794,32 @@ With one operation running, the badge leads straight to that run.
 
 ---
 
+### 4.7 The Same Likes on Every Service (v0.13.0)
+
+> 🔜 Planned for Apple Music (v0.13.0) and Tidal (v0.13.5). Last.fm works today as Flow 4.4. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-apple-music-likes).
+
+**Trigger**: User opens Settings → Sync with a service connected that can take or give likes.
+
+**Steps**:
+
+1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
+2. "Likes to Apple Music" is off at first and says how many likes it will send. The user turns it on, or runs it once.
+3. "Likes from Apple Music" brings hearts in. Each becomes a like in mixd, rated `yah`, and goes on to the other services that are turned on.
+4. The result names the songs that the service doesn't have.
+
+**Backend calls**:
+| Action | Endpoint | Use Case | Status |
+|--------|----------|----------|--------|
+| List what can sync | `GET /sync/targets` | Derived from the services' capabilities | 🔜 Planned (v0.13.0; today a fixed list) |
+| Run one | `POST /sync/targets/{target}/run` | Likes import or export | 🔜 Planned (v0.13.0) |
+
+**Edge cases**:
+- A song saved in the Apple library without a heart isn't a like and isn't imported.
+- Taking a like back on one service doesn't take it back on the others.
+- A song the service doesn't have is looked for again later, less often each time.
+
+---
+
 ## 5. Managing Connector Links
 
 > **Available starting v0.4.4.** Requires connector playlist linking use cases and playlist links API routes.
@@ -852,9 +907,7 @@ With one operation running, the badge leads straight to that run.
    - Calls `PATCH /playlists/{id}/links/{link_id}` with `{ sync_direction }`.
 3. Updated direction reflected in the table.
 
-**Apple Music warning**: When user sets sync direction to **Mixd Master** for an Apple Music link:
-- Warning banner: "Apple Music doesn't support individual track reorder or removal. Mixd Master mode will replace the entire playlist on each sync."
-- User must acknowledge before saving.
+**After v0.13.1**: a service that can't remove or reorder songs (Apple Music) is offered for **PULL** only, with the line "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one." A workflow can still create an Apple playlist or add to one.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1468,7 +1521,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 1. `/albums/:id` shows the album header (cover art when a connector mapping provides one, title, artist), its type, release year and MusicBrainz link, how many of its tracks are in the library and how long they last, those tracks in disc and track order, and each service's edition with its own title.
 2. Track rows are the Library's: preference, tags, add to playlist, bulk selection and Undo work the same way.
-3. After v0.13.1: "You own this" badge with pressing details. After v0.13.2: "Log a listen" button (flow 9.3) and "Recent listens".
+3. After v0.13.3: "Log a listen" button (flow 9.3) and "Recent listens". After v0.13.4: "You own this" with the pressing's details.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1489,70 +1542,74 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 9. Collection & Physical Listens
 
-> **Planned for v0.11.1 (Discogs client), v0.13.1 (collection import), and v0.13.2 (manual listens).** Backlog: [v0.11.x](../backlog/v0.11.x.md), [v0.13.x](../backlog/v0.13.x.md). All endpoints below are 🔜 Planned.
+> Connecting Discogs is implemented (v0.11.1). The rest is 🔜 Planned: manual listens in [v0.13.3](../backlog/v0.13.x.md#v0133-manual-listens), the collection in [v0.13.4](../backlog/v0.13.x.md#v0134-the-record-collection).
 
 ### 9.1 Importing a Discogs Collection
 
-**Trigger**: User connects Discogs (BYO personal access token in Settings) and clicks "Import collection" — in Settings or the Import Center.
+**Trigger**: User connects Discogs in Settings with their own personal access token, or runs the "Discogs collection" card in Settings → Sync.
 
 **Steps**:
 
-1. User pastes their Discogs personal access token; mixd validates it live and stores it encrypted.
-2. "Import collection" starts a long operation; SSE progress shows releases processed / matched / unmatched.
-3. Summary: "N releases imported, M matched to albums, K unmatched" — unmatched releases are listed, not hidden.
-4. Re-import is incremental (instance-id diff): additions appear, removals mark items inactive.
+1. User pastes the token; mixd checks it live and stores it encrypted.
+2. The import runs like any other sync, with live progress and a line in Activity.
+3. Summary: "N records, M on albums you already had, K new albums".
+4. Later imports add new records and mark the ones that left the collection.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Save/validate token | connector settings (Anthropic-key pattern) | token storage | 🔜 Planned (v0.11.1) |
-| Import collection | `POST /api/v1/connectors/discogs/collection/import` | `ImportDiscogsCollectionUseCase` | 🔜 Planned (v0.13.1) |
+| Save token | `PUT /connectors/discogs/token` | Token storage | ✅ Implemented (v0.11.1) |
+| Import collection | `POST /sync/targets/discogs:collection/run` | Collection import | 🔜 Planned (v0.13.4) |
 
 **Edge cases**:
-- Invalid/revoked token: 401 surfaces as an actionable "reconnect Discogs" error, not a silent failure.
-- Rate limit (60 req/min): import throttles and continues; progress keeps updating.
-- Release matches no album: surfaced in the unmatched list for later resolution — never silently dropped.
+- Token refused: the card says "Reconnect".
+- Discogs allows 60 requests a minute: the import slows down and goes on.
+- The listing breaks off: nothing is marked as gone.
+- A record whose album mixd doesn't know: the album is added, without adding a song to the library.
 
 ### 9.2 Browsing the Collection
 
-**Trigger**: User clicks "Collection" in the sidebar navigation.
+**Trigger**: User clicks "Collection" in the sidebar.
 
 **Steps**:
 
-1. `/collection` shows owned albums grouped by format (Vinyl / CD / Digital …), sortable by artist, title, acquired date.
-2. Format filter chips; each item links to its album detail page, which shows the "You own this" badge with pressing details (label, catalog number, year).
-3. Dashboard gains an "X albums owned across Y formats" stat.
+1. `/collection` lists the owned records with format, year, country, label and catalogue number. Sort by artist, title or date added; filter by format.
+2. A record opens its album page (8.4), which says "You own this".
+3. Discogs data is credited with a link to its page there. If it is older than 6 hours, opening the page refreshes it.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| List collection | `GET /api/v1/collection` | `ListCollectionUseCase` | 🔜 Planned (v0.13.1) |
+| List collection | `GET /api/v1/collection` | `ListCollectionUseCase` | 🔜 Planned (v0.13.4) |
 
 **Edge cases**:
-- Items removed on Discogs since last import: shown as inactive (or hidden behind a filter), never deleted.
-- Manual entries (no Discogs source) mix seamlessly with imported ones.
+- Records that left the collection are hidden unless the user asks for them.
+- Two copies of one pressing are two records.
 
 ### 9.3 Logging a Manual Listen
 
-**Trigger**: User finishes a record, opens the album detail page, clicks "Log a listen".
+**Trigger**: User finishes a record, opens the album page, clicks "Log a listen".
 
 **Steps**:
 
-1. Modal/drawer opens with a date-time picker defaulting to "now" (= listen end; local timezone, stored as UTC).
-2. Preview renders the calculated track-by-track timeline ("Track 1 at 15:00, Track 2 at 15:04:30, …") before anything is written.
-3. "Also scrobble to Last.fm" toggle (default on).
-4. Submit → plays persist to canonical history; success toast reports track count and per-track Last.fm status.
-5. "Recent listens" section on the album page shows logged physical plays.
+1. The form asks when the record ended (default: now) or when it started, in local time.
+2. It shows each song of the record with its time, also songs that aren't in mixd yet, before anything is written.
+3. "Also send to Last.fm" is on if Last.fm is connected.
+4. Saving stores the plays. The confirmation gives the number of songs and has Undo.
+5. "Recent listens" on the album page lists logged listens, each with Undo.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.2) |
+| Preview | `POST /api/v1/albums/{id}/listens/preview` | Same calculation, no write | 🔜 Planned (v0.13.3) |
+| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.3) |
+| Take back | `DELETE /api/v1/albums/{id}/listens/{listen_id}` | Marks the plays as withdrawn | 🔜 Planned (v0.13.3) |
 
 **Edge cases**:
-- Track with no known duration: skipped in the Last.fm scrobble (needs duration) but kept as a mixd play; preview flags it.
-- Last.fm scrobble partially fails: mixd plays are already persisted; failures reported per track, retryable.
-- The scrobble returning via a later Last.fm import merges into the existing play (round-trip dedup) — play counts don't inflate.
+- A song without a known length counts as a play and isn't sent to Last.fm; the preview says so.
+- Last.fm refuses a song or is down: the plays are stored, the reason is shown per song, and what can be sent later is sent by the next run.
+- The scrobble comes back with a later Last.fm import: it joins the existing play, and no count grows.
+- Taken back after it was sent: the scrobble stays on Last.fm, and the user is told.
 
 ---
 

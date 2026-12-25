@@ -43,6 +43,11 @@ This is a deliberate hybrid of three industry practices: **Architecture Decision
 
 - [PDR-001: Data ownership model](PDR-001-data-ownership-model.md) — sovereign server + exit rights vs local-first authority
 - [PDR-002: Multi-user scale posture](PDR-002-multi-user-scale-posture.md) — which ring of multi-user machinery activates at which evidence threshold
-- [PDR-003: Spotify dev-mode batch-endpoint exposure](PDR-003-spotify-dev-mode-batch-endpoints.md) — what happens to the batched import fast path if the postponed Feb-2026 restrictions land
+- [PDR-004: Is mixd a player?](PDR-004-is-mixd-a-player.md) — whether mixd ever produces sound, or only shows, steers and records what other apps play
+- [PDR-005: What the assistant may read and do on a service](PDR-005-assistant-reach-per-service.md) — the limit to "anything the app can do, the assistant can do", with a date: 7 January 2027
+
+## Decided dossiers
+
+- [PDR-003: Spotify dev-mode batch-endpoint exposure](PDR-003-spotify-dev-mode-batch-endpoints.md) — do nothing: the batch endpoints are back since December 2026
 
 Decided upstream of these (recorded in backlog specs, 2026-07-02): links-first sharing sequencing (v1.1.x), no public vanity metrics, invite-only as permanent trust primitive, external-anchor public resolution (v1.2.0), v1.1.0 trust machinery parked. Rationale in [identity-governance-design-space.md](../backlog/identity-governance-design-space.md).

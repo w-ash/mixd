@@ -1,6 +1,6 @@
 # PDR-003: Spotify Dev-Mode Batch-Endpoint Exposure
 
-**Status**: Open — watching (2026-08-08); no action while the Feb-2026 endpoint restrictions stay postponed
+**Status**: Decided (2026-12-25) — do nothing. Spotify gave the batch endpoints back in December 2026, so the restriction this record waited for won't come. Reopen if `QUOTA_EXCEEDED` appears in production logs during an import.
 
 **Question**: What does mixd do if Spotify's postponed Feb-2026 Development-Mode endpoint restrictions take effect — removing the batch fetch endpoints (`GET /v1/tracks?ids=`, `/artists?ids=`, `/albums?ids=`) the import fast path depends on?
 
@@ -30,6 +30,9 @@
 | 2026-08-20 | [S] | developer.spotify.com blog 2025-04-15 (extended-access criteria) | Extended quota is granted only to organizations with ≥250k MAU — the "apply for extended quota" option in this PDR is closed for mixd | Official; criteria could change — `re-verify` |
 | 2026-09-14 | [D] | v0.12.0 census probe ([entity-representation findings §1](../backlog/entity-representation-findings.md)) | `GET /v1/artists?ids=` with 50 ids returns 200 and 50/50 populated objects for this app; `/search?type=artist&limit=10` and `/artists/{id}/albums?limit=50` served the full 50 | Direct measurement; today's truth only |
 | 2026-09-15 | [S] | developer.spotify.com Feb-2026 migration guide, re-read for the v0.12.x plan review | Beyond batch fetches, dev mode drops artist `followers`/`popularity` and album `label`/`popularity`/`album_group`; `external_ids` (UPC/ISRC) were restored 2026-03. v0.12.1/v0.12.2 therefore keep artist and album ingest off Spotify's artist/album endpoints entirely (ids from track payloads, url-rel seeding from MusicBrainz; `GET /albums/{id}` only in the enrichment operation) — the blast radius of enforcement shrinks to import throughput, unchanged from the row above | Official; mitigation recorded in [v0.12.x](../backlog/v0.12.x.md#v0121-first-class-artists) |
+| 2026-12-25 | [S] | [Web API changes, December 2026](https://developer.spotify.com/personal/documentation/web-api/references/changes/december-2026) | The seven batch endpoints that were removed in February, `GET /tracks`, `/albums` and `/artists` among them, are back for the Personal tier, the new name of Development Mode | Official; closes the question |
+| 2026-12-25 | [S] | [Quotas and rate limits](https://developer.spotify.com/personal/documentation/web-api/concepts/rate-limits-personal) | A batch request costs one unit of quota per item, and the quota is shared by all apps of the developer account; its size is not published. So batching still saves requests and time, but no quota | Official; `re-verify`. A song or album should be read once and stored |
+| 2026-12-25 | [S] | [Access tiers](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) | The Business tier no longer needs 250,000 monthly users, but a registered business and an approved integration | Official; the option stays closed for a personal instance. Corrects the row of 2026-08-20 |
 
 All Spotify program-terms rows are perishable — `re-verify` on read.
 
@@ -47,3 +50,4 @@ All Spotify program-terms rows are perishable — `re-verify` on read.
 - 2026-08-08 — Opened during v0.10.2.4 (batched-lookup fast path shipped; live probe confirmed availability; audit flagged the postponement as the only architectural threat to batch-first).
 - 2026-08-08 — v0.10.2.8: trigger (b) instrumentation is live — the batch client (`spotify/client.py`, `_get_tracks_batch_impl`) now logs a distinct error naming this PDR on any 403 from `GET /tracks?ids=`, so the trigger is observable in prod logs rather than folded into the anonymous `unanswered` bucket.
 - 2026-08-20 — Evidence appended from the 2026-08 provider research pass; the extended-quota option marked closed (orgs ≥250k MAU); v0.11.2 schedules the QUOTA_EXCEEDED 429 discriminator, sharpening trigger (b)'s observability.
+- 2026-12-25 — Decided: do nothing. The December 2026 changes returned the batch endpoints. The distinct log line for a 403 on them stays.
