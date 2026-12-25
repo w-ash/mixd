@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router";
 
 import { authService } from "#/api/auth";
 import { useAppleAvailable } from "#/hooks/useAppleAvailable";
-import { authPath, signedInUrl } from "#/lib/return-path";
+import { landingUrl } from "#/lib/return-path";
 
 import { AppleButton } from "./AppleButton";
 
@@ -20,9 +20,8 @@ export function AppleSignIn() {
         onGo={() =>
           authService().signIn.social({
             provider: "apple",
-            callbackURL: signedInUrl(redirectTo),
-            errorCallbackURL:
-              window.location.origin + authPath("sign-in", redirectTo),
+            callbackURL: landingUrl("signedIn", redirectTo),
+            errorCallbackURL: landingUrl("apple", redirectTo),
           })
         }
       />

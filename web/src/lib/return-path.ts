@@ -25,14 +25,20 @@ export function authPath(view: string, redirectTo: string | null): string {
 }
 
 /**
- * The address where a finished sign-in lands: the sign-in page, which reads the
- * new session and opens the page the user came for.
+ * An address on the sign-in page that the sign-in service sends the user back
+ * to. With a session, the page opens the one that the user came for. Without,
+ * `after` tells it what to say:
  *
- * `signedIn` lets it tell a browser that dropped the session from a new visitor.
+ * - `signedIn`: a sign-in that worked, so the browser dropped the session.
+ * - `apple`: a sign-in that failed at Apple.
+ * - `confirmed`: the link in the email to a new user.
  */
-export function signedInUrl(redirectTo: string | null): string {
+export function landingUrl(
+  after: "signedIn" | "apple" | "confirmed",
+  redirectTo: string | null,
+): string {
   const url = new URL("/auth/sign-in", window.location.origin);
-  url.searchParams.set("signedIn", "1");
+  url.searchParams.set(after, "1");
   url.searchParams.set("redirectTo", returnPath(redirectTo));
   return url.href;
 }

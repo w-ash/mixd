@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { authPath, returnPath, signedInUrl } from "./return-path";
+import { authPath, landingUrl, returnPath } from "./return-path";
 
 describe("returnPath", () => {
   it("keeps a page of this app with its query", () => {
@@ -36,15 +36,15 @@ describe("authPath", () => {
   });
 });
 
-describe("signedInUrl", () => {
+describe("landingUrl", () => {
   it("lands on the sign-in page of this app, on the way to the page asked for", () => {
-    expect(signedInUrl("/library?q=eno")).toBe(
+    expect(landingUrl("signedIn", "/library?q=eno")).toBe(
       "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2Flibrary%3Fq%3Deno",
     );
   });
 
   it("takes no address outside this app", () => {
-    expect(signedInUrl("https://evil.example/")).toBe(
+    expect(landingUrl("signedIn", "https://evil.example/")).toBe(
       "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2F",
     );
   });

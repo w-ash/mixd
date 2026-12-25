@@ -2,8 +2,9 @@ import type { ComponentType, ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { authService } from "#/api/auth";
+import { authAnswer } from "#/lib/auth-errors";
 import { loadPage } from "#/lib/page-load";
-import { authPath, signedInUrl } from "#/lib/return-path";
+import { authPath, landingUrl } from "#/lib/return-path";
 
 import { AppleSignIn } from "./AppleSignIn";
 import { AuthField, AuthForm, FormMistake } from "./AuthForm";
@@ -60,7 +61,7 @@ function ViewLink({ view, children }: { view: string; children: ReactNode }) {
 function leave(redirectTo: string | null) {
   // The sign-in page can see the session first, and has then left already.
   if (window.location.pathname.startsWith("/auth/")) {
-    loadPage(signedInUrl(redirectTo));
+    loadPage(landingUrl("signedIn", redirectTo));
   }
 }
 
@@ -71,11 +72,22 @@ function SignIn() {
       <AuthForm
         submitLabel="Sign in"
         onSubmit={async (fields) => {
-          await authService().signIn.email({
-            email: text(fields, "email"),
-            password: text(fields, "password"),
-          });
-          leave(searchParams.get("redirectTo"));
+          const redirectTo = searchParams.get("redirectTo");
+          const email = text(fields, "email");
+          try {
+            await authService().signIn.email({
+              email,
+              password: text(fields, "password"),
+            });
+          } catch (error) {
+            if (authAnswer(error)?.code !== "EMAIL_NOT_VERIFIED") throw error;
+            await authService().sendVerificationEmail({
+              email,
+              callbackURL: landingUrl("confirmed", redirectTo),
+            });
+            return `Your address isn't confirmed yet. Open the link in the email we just sent to ${email}, then sign in.`;
+          }
+          leave(redirectTo);
           return undefined;
         }}
       >
@@ -109,7 +121,7 @@ function SignUp() {
             name: text(fields, "name"),
             email,
             password: newPassword(fields),
-            callbackURL: signedInUrl(redirectTo),
+            callbackURL: landingUrl("confirmed", redirectTo),
           });
           if (!data?.token) {
             return `Almost there: open the link in the email we sent to ${email}, then sign in.`;
@@ -154,7 +166,7 @@ function ForgotPassword() {
 }
 
 function ResetPassword() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const token = searchParams.get("token");
 
   if (!token) {
@@ -173,10 +185,17 @@ function ResetPassword() {
       <AuthForm
         submitLabel="Save password"
         onSubmit={async (fields) => {
-          await authService().resetPassword({
-            newPassword: newPassword(fields),
-            token,
-          });
+          try {
+            await authService().resetPassword({
+              newPassword: newPassword(fields),
+              token,
+            });
+          } catch (error) {
+            if (authAnswer(error)?.code !== "INVALID_TOKEN") throw error;
+            // The token has expired since the link was opened.
+            setSearchParams({}, { replace: true });
+            return undefined;
+          }
           return "Your new password is saved.";
         }}
       >

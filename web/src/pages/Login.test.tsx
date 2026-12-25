@@ -65,11 +65,6 @@ describe("Login", () => {
       "That email and password don't match an account. Check both, or reset your password.",
     ],
     [
-      403,
-      { code: "EMAIL_NOT_VERIFIED" },
-      "Confirm your address first: open the link in the email we sent you.",
-    ],
-    [
       429,
       { message: "Too many requests. Please try again later." },
       "That was too many tries. Wait a minute, then try again.",
@@ -125,10 +120,12 @@ describe("Login", () => {
   });
 
   it("sends a new user without a session to their email", async () => {
-    answerAuth("/sign-up/email", () =>
-      HttpResponse.json({ token: null, user: { id: "u" } }),
-    );
-    renderLogin("sign-up");
+    let sent: unknown;
+    answerAuth("/sign-up/email", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json({ token: null, user: { id: "u" } });
+    });
+    renderLogin("sign-up?redirectTo=%2Flibrary");
 
     await type("Name", "Ada");
     await type("Email", "ada@example.com");
@@ -139,6 +136,63 @@ describe("Login", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Almost there: open the link in the email we sent to ada@example.com, then sign in.",
     );
+    expect(sent).toMatchObject({
+      callbackURL:
+        "http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2Flibrary",
+    });
+  });
+
+  it("sends a new link to a user whose address isn't confirmed", async () => {
+    answerAuth("/sign-in/email", () =>
+      HttpResponse.json({ code: "EMAIL_NOT_VERIFIED" }, { status: 403 }),
+    );
+    let sent: unknown;
+    answerAuth("/send-verification-email", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json({ status: true });
+    });
+    renderLogin("sign-in?redirectTo=%2Flibrary");
+
+    await type("Email", "ada@example.com");
+    await type("Password", "a-password-1");
+    await submit("Sign in");
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Your address isn't confirmed yet. Open the link in the email we just sent to ada@example.com, then sign in.",
+    );
+    expect(sent).toEqual({
+      email: "ada@example.com",
+      callbackURL:
+        "http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2Flibrary",
+    });
+  });
+
+  describe("after the link in the email to a new user", () => {
+    it("asks for the first sign-in", async () => {
+      renderLogin("sign-in?confirmed=1&redirectTo=%2Flibrary");
+
+      expect(
+        await screen.findByText(
+          "Your address is confirmed. Sign in to continue.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Sign in" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says how to get a new link when that one has expired", async () => {
+      renderLogin(
+        "sign-in?confirmed=1&redirectTo=%2Flibrary&error=TOKEN_EXPIRED",
+      );
+
+      // One alert: it says nothing of Apple or of the browser.
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The link in that email no longer works. Sign in, and we'll send you a new one if you still need it.",
+      );
+      expect(screen.queryByText(/is confirmed/)).not.toBeInTheDocument();
+    });
   });
 
   it("offers a new link when a password link has no token", () => {
@@ -150,6 +204,33 @@ describe("Login", () => {
     expect(
       screen.getByRole("link", { name: "Send me a new one" }),
     ).toHaveAttribute("href", "/auth/forgot-password");
+  });
+
+  it("offers a new link when the service refuses the one in use", async () => {
+    answerAuth("/reset-password", () =>
+      HttpResponse.json({ code: "INVALID_TOKEN" }, { status: 400 }),
+    );
+    renderLogin("reset-password?token=t1");
+
+    await type("New password", "a-password-1");
+    await type("Confirm password", "a-password-1");
+    await submit("Save password");
+
+    expect(
+      await screen.findByRole("link", { name: "Send me a new one" }),
+    ).toHaveAttribute("href", "/auth/forgot-password");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This link no longer works.",
+    );
+  });
+
+  it("lets a signed-in user ask for a new password link", async () => {
+    await answerSession(signedIn);
+    renderLogin("forgot-password");
+
+    expect(
+      await screen.findByRole("button", { name: "Email me a link" }),
+    ).toBeInTheDocument();
   });
 
   it("lets a signed-in user set a new password", async () => {
@@ -191,6 +272,25 @@ describe("Login", () => {
       expect(
         screen.getByRole("button", { name: "Sign in" }),
       ).toBeInTheDocument();
+    });
+
+    it("keeps the message and what was typed when the user comes back to the tab", async () => {
+      renderLogin("sign-in?signedIn=1");
+      await screen.findByText(/this browser did not keep the sign-in/);
+      await type("Email", "ada@example.com");
+
+      const onRead = vi.fn();
+      answerAuth("/get-session", (info) => {
+        onRead();
+        return neverAnswers(info);
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(onRead).toHaveBeenCalled());
+
+      expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /this browser did not keep the sign-in/,
+      );
     });
 
     it("blames the service, not the browser, when the read fails", async () => {
@@ -241,7 +341,7 @@ describe("Login", () => {
               callbackURL:
                 "http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2Flibrary",
               errorCallbackURL:
-                "http://localhost:3000/auth/sign-in?redirectTo=%2Flibrary",
+                "http://localhost:3000/auth/sign-in?apple=1&redirectTo=%2Flibrary",
             },
           ]),
         );
@@ -264,7 +364,7 @@ describe("Login", () => {
         "Something went wrong between Apple and mixd. Try again, or use your password.",
       ],
     ])("explains %s", async (code, message) => {
-      renderLogin(`sign-in?redirectTo=%2Flibrary&error=${code}`);
+      renderLogin(`sign-in?apple=1&redirectTo=%2Flibrary&error=${code}`);
 
       expect(await screen.findByRole("alert")).toHaveTextContent(message);
       expect(
@@ -273,7 +373,7 @@ describe("Login", () => {
     });
 
     it("says nothing after the user cancelled", async () => {
-      renderLogin("sign-in?error=user_cancelled_authorize");
+      renderLogin("sign-in?apple=1&error=user_cancelled_authorize");
 
       expect(
         await screen.findByRole("button", { name: "Sign in" }),
