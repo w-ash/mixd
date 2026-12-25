@@ -80,7 +80,6 @@ class TestResolveEmptyInput:
             "resolution_failures": [],
             "new_tracks_count": 0,
             "updated_tracks_count": 0,
-            "spotify_enhanced_count": 0,
         }
         inward.resolve_to_canonical_tracks.assert_not_awaited()
 
@@ -128,7 +127,6 @@ class TestResolveHappyPath:
         assert metrics["accepted_plays"] == 1
         assert metrics["updated_tracks_count"] == 1
         assert metrics["new_tracks_count"] == 0
-        assert metrics["spotify_enhanced_count"] == 0
 
     async def test_multiple_plays_preserve_input_order(self):
         t1 = make_track(title="Creep", artist="Radiohead")
@@ -224,8 +222,6 @@ class TestResolveMetricsMapping:
 
         assert metrics["updated_tracks_count"] == 7  # inward "existing"
         assert metrics["new_tracks_count"] == 3  # inward "created"
-        # spotify_enhanced_count is intentionally always 0 — inward tracks it internally
-        assert metrics["spotify_enhanced_count"] == 0
 
 
 class TestResolveContextKeys:

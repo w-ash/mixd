@@ -124,7 +124,7 @@ _RESOLUTION_METRIC_TABLE: Final[tuple[tuple[str, str, int, int | None], ...]] = 
     ("duration_excluded", "Skipped — Too Short to Count", 3, 4),
     ("incognito_excluded", "Skipped — Private Session", 3, 4),
     ("fallback_resolved", "Resolved via Search Fallback", 5, 7),
-    ("redirect_resolved", "Resolved via Spotify Redirect", 6, 8),
+    ("redirect_resolved", "Resolved via Service Redirect", 6, 8),
     ("dead_ids_unresolved", "Dead IDs Unresolved", 7, 9),
     ("write_failed", "Writes Rolled Back — Retry Next Import", 8, None),
     ("isrc_suspect_deferred", "ISRC Suspect — Deferred to Review", 9, 10),

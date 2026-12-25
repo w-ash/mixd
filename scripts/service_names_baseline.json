@@ -1,0 +1,133 @@
+{
+  "src/application/chat/dispatchers/connectors_read.py": {
+    "count": 25,
+    "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
+  },
+  "src/application/chat/dispatchers/long_ops.py": {
+    "count": 3,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/application/connector_protocols.py": {
+    "count": 2,
+    "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
+  },
+  "src/application/services/connector_playlist_sync_service.py": {
+    "count": 1,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/application/services/play_freshness.py": {
+    "count": 1,
+    "until": "Apple plays polled while you listen (v0.13.1)"
+  },
+  "src/application/services/play_poll_policy.py": {
+    "count": 9,
+    "until": "Apple plays polled while you listen (v0.13.1)"
+  },
+  "src/application/use_cases/_shared/artist_credits.py": {
+    "count": 7,
+    "until": "Albums and artists from every service (v0.13.2)"
+  },
+  "src/application/use_cases/_shared/connector_resolver.py": {
+    "count": 12,
+    "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
+  },
+  "src/application/use_cases/_shared/playlist_resolver.py": {
+    "count": 2,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/application/use_cases/apply_playlist_assignments.py": {
+    "count": 3,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/application/use_cases/enrich_albums.py": {
+    "count": 15,
+    "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects.",
+    "until": "Albums and artists from every service (v0.13.2)"
+  },
+  "src/application/use_cases/enrich_artists.py": {
+    "count": 15,
+    "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects.",
+    "until": "Albums and artists from every service (v0.13.2)"
+  },
+  "src/application/use_cases/get_discogs_snapshot.py": {
+    "count": 22,
+    "until": "Your Discogs collection, on your albums (v0.13.5)"
+  },
+  "src/application/use_cases/get_tidal_snapshot.py": {
+    "count": 26,
+    "until": "Tidal likes, both ways (v0.13.6)"
+  },
+  "src/application/use_cases/read_canonical_playlist.py": {
+    "count": 2,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/application/use_cases/sync_checkpoints.py": {
+    "count": 8,
+    "until": "Apple plays polled while you listen (v0.13.1)"
+  },
+  "src/application/workflows/nodes/config_fields.py": {
+    "count": 3,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/domain/entities/album.py": {
+    "count": 1,
+    "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects."
+  },
+  "src/domain/entities/playlist.py": {
+    "count": 4,
+    "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects.",
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/domain/entities/track_mapping.py": {
+    "count": 27,
+    "stays": "match_method records how a stored link was made. That is history."
+  },
+  "src/domain/matching/artist_enrichment.py": {
+    "count": 1,
+    "until": "Albums and artists from every service (v0.13.2)"
+  },
+  "src/domain/matching/artist_groups.py": {
+    "count": 3,
+    "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects."
+  },
+  "src/domain/matching/levelled_confidence.py": {
+    "count": 15,
+    "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
+  },
+  "src/domain/matching/minting.py": {
+    "count": 1,
+    "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
+  },
+  "src/domain/matching/play_projection.py": {
+    "count": 77,
+    "stays": "How far each observer's clock is trusted is a ranking across services, so no one package can hold it. The context builders read rows that were stored years ago."
+  },
+  "src/domain/matching/probabilistic.py": {
+    "count": 2,
+    "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
+  },
+  "src/domain/matching/types.py": {
+    "count": 3,
+    "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
+  },
+  "src/domain/matching/version.py": {
+    "count": 2,
+    "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
+  },
+  "src/domain/playlist/__init__.py": {
+    "count": 2,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/domain/playlist/diff_engine.py": {
+    "count": 5,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/domain/playlist/execution_strategies.py": {
+    "count": 4,
+    "until": "Playlists: read, add to, edit (v0.13.2)"
+  },
+  "src/domain/services/play_poll_decision.py": {
+    "count": 5,
+    "until": "Apple plays polled while you listen (v0.13.1)"
+  }
+}

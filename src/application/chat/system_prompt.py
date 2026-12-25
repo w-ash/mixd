@@ -21,6 +21,9 @@ import json
 
 from src.application.chat.voices import get_voice
 from src.application.chat.workflow_schema import workflow_def_to_dict
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases.get_dashboard_stats import DashboardStatsResult
 from src.application.workflows.nodes.config_fields import (
     ConfigFieldDef,
@@ -137,20 +140,20 @@ connected services and unifies it into one library the user owns. The core \
 objects:
 
 - Track: the unit of the library. Each track is one canonical entity mapped \
-to its representations on connected services — Spotify, Last.fm, MusicBrainz \
-— via connector mappings. Metadata and metrics from every service attach to \
-the one canonical track, so a Spotify like, a Last.fm play count, and \
-MusicBrainz release data all describe the same track.
+to its representations on connected services via connector mappings. Metadata \
+and metrics from every service attach to the one canonical track, so a like on \
+one service, a play count from another, and release data from a third all \
+describe the same track.
 - Outside the library: a track with no counted play, like, rating, tag, or \
 playlist entry. Mixd keeps it, but the library and its counts leave it out. \
 Say "it's not in your library", not "you don't have it". Most such tracks were \
 skipped or came from a removed playlist, but never say that the user skipped a \
 given one.
 - Playlist: canonical playlists live in mixd. A canonical playlist may be \
-linked to a connector playlist (for example on Spotify); a linked playlist \
+linked to a connector playlist, its twin on a service; a linked playlist \
 can sync in either direction, and syncs always preview their adds and \
 removes before changing anything.
-- Play history: timestamped plays (for example Last.fm scrobbles) imported \
+- Play history: timestamped plays (streams and scrobbles) imported \
 with their original timestamps — a 2019 play is recorded as 2019, so \
 questions like "unplayed in six months" have precise answers.
 - Preference: the user's per-track verdict, one of four states — "star" \
@@ -342,6 +345,12 @@ Keep outputs reasonably concise.
 </tone_preference>"""
 
 
+def _services() -> str:
+    """The services by name. The prose about them names none."""
+    names = (d.display_name for d in default_connector_catalog().list_descriptors())
+    return f"The services that mixd works with: {', '.join(names)}."
+
+
 @functools.cache
 def _primer() -> str:
     """Block A: the stable, cacheable domain primer."""
@@ -352,7 +361,7 @@ def _primer() -> str:
         f"{_xml_list_block('voice_rules', voice['rules'])}"
     )
     domain_model = (
-        f"<domain_model>\n{_DOMAIN_MODEL_PROSE}\n</domain_model>\n\n"
+        f"<domain_model>\n{_DOMAIN_MODEL_PROSE}\n\n{_services()}\n</domain_model>\n\n"
         f"<node_catalog>\n{_node_catalog()}\n</node_catalog>"
     )
     return (

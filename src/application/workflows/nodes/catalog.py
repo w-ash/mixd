@@ -5,13 +5,16 @@ import, enrichment, filtering, sorting, and export stages. Each node handles
 specific music data operations like fetching playlists from Spotify, adding
 Last.fm play counts, filtering by release date, or creating new playlists.
 
-Source, enricher, and destination nodes are registered explicitly (each has
-unique factory logic). Transform and combiner nodes are auto-registered from
+Source and destination nodes are registered explicitly (each has unique factory
+logic). A service has the enricher nodes that its capabilities ask for. Transform and combiner nodes are auto-registered from
 their registries — adding a new filter/sorter/selector/combiner only requires
 touching transform_definitions.py.
 """
 
-from .config_fields import descriptors_with, liked_status_node_id
+from src.application.use_cases._shared.connector_catalog import descriptors_with
+from src.application.use_cases._shared.metric_config import default_metric_config
+
+from .config_fields import enricher_node_id, liked_status_node_id
 from .destination import create_playlist, update_playlist
 from .enricher import make_liked_status_enricher
 from .factories import (
@@ -57,31 +60,27 @@ _ = node(
 )(source_preferred_tracks)
 
 # === ENRICHER NODES ===
-_ = node(
-    "enricher.lastfm",
-    description="Resolves tracks to Last.fm and fetches play counts",
-    input_type="tracklist",
-    output_type="tracklist",
-    required_connectors=["lastfm"],
-)(
-    create_enricher_node(
-        build_external_enrichment_config("lastfm"),
-        enricher_label="lastfm",
-    ),
-)
-
-_ = node(
-    "enricher.spotify",
-    description="Enriches tracks with Spotify explicit flags",
-    input_type="tracklist",
-    output_type="tracklist",
-    required_connectors=["spotify"],
-)(
-    create_enricher_node(
-        build_external_enrichment_config("spotify"),
-        enricher_label="spotify",
-    ),
-)
+for _service in descriptors_with("track_enrichment"):
+    _metrics = default_metric_config()
+    _labels = [
+        _metrics.get_metric_label(metric)
+        for metric in _metrics.get_connector_metrics(_service.name)
+    ]
+    _ = node(
+        enricher_node_id(_service),
+        description=(
+            f"Finds the tracks on {_service.display_name} and adds what it knows: "
+            f"{', '.join(_labels)}"
+        ),
+        input_type="tracklist",
+        output_type="tracklist",
+        required_connectors=[_service.name],
+    )(
+        create_enricher_node(
+            build_external_enrichment_config(_service.name),
+            enricher_label=_service.name,
+        ),
+    )
 
 _ = node(
     "enricher.play_history",

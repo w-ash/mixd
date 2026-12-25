@@ -11,6 +11,7 @@ import pytest
 
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.models import LastFMAPIError
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 _MINIMAL_TRACK_DATA = {
     "track": {"name": "Test Track", "artist": {"name": "Test Artist"}}
@@ -38,7 +39,9 @@ class TestLastFMRetryBehavior:
             mock_settings.api.lastfm.retry_count = 8
             mock_settings.api.lastfm.retry_base_delay = 1.0
             mock_settings.api.lastfm.retry_max_delay = 60.0
-            yield LastFMAPIClient()
+            client = LastFMAPIClient()
+            client._storage = FakeTokenStorage()
+            yield client
 
     @pytest.fixture
     def fast_retry_client(self, lastfm_client):

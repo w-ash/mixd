@@ -24,6 +24,7 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 from collections.abc import Mapping
 
 from src.application.chat.dispatchers._common import (
+    connector_names,
     opt_bool,
     opt_choice,
     opt_int,
@@ -99,7 +100,7 @@ IMPORT_CONNECTOR_PLAYLISTS_INPUT_SCHEMA: JsonDict = {
     "properties": {
         "connector": {
             "type": "string",
-            "description": "Connector name, e.g. 'spotify'.",
+            "description": f"Connector name: {connector_names('playlist_import')}.",
         },
         "identifiers": {
             "type": "array",
@@ -445,7 +446,7 @@ SPECS: list[dict[str, object]] = [
     {
         "name": "import_connector_playlists",
         "description": (
-            "Call this to import external connector playlists (e.g. Spotify) into "
+            "Call this to import playlists from a connected service into "
             "Mixd as canonical playlists — pass the connector and the playlist "
             "identifiers from query_playlists. It runs in the background with "
             "progress."

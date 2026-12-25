@@ -95,7 +95,7 @@ class LastfmConnectorPlayResolver:
         if not connector_plays:
             return PlayResolutionOutcome(
                 track_plays=[],
-                metrics=empty_play_metrics({"spotify_enhanced_count": 0}),
+                metrics=empty_play_metrics(),
                 resolutions=(),
             )
 
@@ -115,8 +115,6 @@ class LastfmConnectorPlayResolver:
             user_id=user_id,
             default_import_source="lastfm_api",
             resolution_metrics=resolution_metrics,
-            # Tracked internally by the inward resolver.
-            extra_metrics={"spotify_enhanced_count": 0},
         )
 
     async def _resolve_plays_to_canonical_tracks(

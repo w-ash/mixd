@@ -144,12 +144,6 @@ class TrackContextFields:
     ARTIST_NAME: Final[str] = "artist_name"
     ALBUM_NAME: Final[str] = "album_name"
 
-    # Service-specific identifiers
-    SPOTIFY_TRACK_URI: Final[str] = "spotify_track_uri"
-    LASTFM_TRACK_URL: Final[str] = "lastfm_track_url"
-    LASTFM_ARTIST_URL: Final[str] = "lastfm_artist_url"
-    LASTFM_ALBUM_URL: Final[str] = "lastfm_album_url"
-
     # Behavioral metadata
     PLATFORM: Final[str] = "platform"
     COUNTRY: Final[str] = "country"

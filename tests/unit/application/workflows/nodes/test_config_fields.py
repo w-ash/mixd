@@ -291,6 +291,7 @@ def test_required_select_with_no_options_fails_the_build() -> None:
 
     import attrs
 
+    from src.application.use_cases._shared import connector_catalog
     from src.application.use_cases._shared.connector_catalog import (
         default_connector_catalog,
     )
@@ -304,7 +305,9 @@ def test_required_select_with_no_options_fails_the_build() -> None:
     ]
 
     with (
-        patch.object(config_fields, "default_connector_catalog", return_value=catalog),
+        patch.object(
+            connector_catalog, "default_connector_catalog", return_value=catalog
+        ),
         pytest.raises(RuntimeError, match=r"filter\.by_liked_status\.service"),
     ):
         _ = config_fields._build_node_config_fields()

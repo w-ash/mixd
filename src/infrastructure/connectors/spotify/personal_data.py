@@ -44,7 +44,7 @@ class SpotifyPlayRecord:
         """
         return cls(
             timestamp=datetime.fromisoformat(json_str(data["ts"])),
-            track_uri=json_str(data[TrackContextFields.SPOTIFY_TRACK_URI]),
+            track_uri=json_str(data["spotify_track_uri"]),
             track_name=json_str(data["master_metadata_track_name"]),
             artist_name=json_str(data["master_metadata_album_artist_name"]),
             album_name=json_str(data["master_metadata_album_album_name"]),

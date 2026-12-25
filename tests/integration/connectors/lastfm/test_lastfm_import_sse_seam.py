@@ -138,7 +138,7 @@ class TestWebImportPersistsBothPlayKinds:
 
         with (
             patch(
-                "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
+                "src.infrastructure.connectors.lastfm.play_importer.LastFMConnector"
             ) as mock_connector_class,
             patch(
                 "src.infrastructure.services.play_import_registry.PlayImportServiceRegistry.create_play_resolver",

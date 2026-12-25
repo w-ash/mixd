@@ -29,6 +29,9 @@ from src.application.chat.dispatchers._targets import (
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases.set_track_preferences import (
     PreferenceChange,
     SetTrackPreferencesCommand,
@@ -57,6 +60,13 @@ _COMMIT_NOT_FOUND = (
 _COMMIT_INVALID_PREFIX = "The preference change failed validation at confirm time"
 
 
+_WORTH = "A like becomes " + " and ".join(
+    f"{service.likes.worth} on {service.display_name}"
+    for service in default_connector_catalog().list_descriptors()
+    if service.likes is not None
+)
+
+
 SET_PREFERENCES_INPUT_SCHEMA: JsonDict = {
     "type": "object",
     "properties": {
@@ -67,8 +77,7 @@ SET_PREFERENCES_INPUT_SCHEMA: JsonDict = {
                 "The preference change to perform. 'set': write one track's "
                 "preference (need track_id; pass state, or omit/null to clear "
                 "it). 'sync_from_likes': derive preferences from already-imported "
-                "likes (Spotify like -> yah, Last.fm love -> star), skipping "
-                "tracks whose manual preference should win."
+                f"likes, skipping tracks whose manual preference should win. {_WORTH}."
             ),
         },
         "track_id": {
@@ -144,7 +153,7 @@ async def handle_set_preferences(
         details = {
             "operation": operation,
             "changes": [
-                "A Spotify like becomes yah, and a Last.fm love becomes star",
+                _WORTH,
                 "Preferences you set yourself stay as they are",
             ],
         }
@@ -218,8 +227,7 @@ SPECS: list[dict[str, object]] = [
         "description": (
             "Call this to propose a preference change on the user's library — "
             "recording (or clearing) one track's hmm/nah/yah/star verdict, or "
-            "deriving preferences in bulk from already-imported Spotify likes "
-            "and Last.fm loves. Look up the real track_id (query_library) "
+            "deriving preferences in bulk from already-imported likes. Look up the real track_id (query_library) "
             "before setting one; never guess it."
         ),
         "input_schema": SET_PREFERENCES_INPUT_SCHEMA,

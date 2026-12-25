@@ -72,7 +72,7 @@ class TestLastfmImportE2E:
         await unit_of_work.commit()
 
         with patch(
-            "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
+            "src.infrastructure.connectors.lastfm.play_importer.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector setup
             mock_connector = Mock(aclose=AsyncMock())
@@ -136,7 +136,7 @@ class TestLastfmImportE2E:
         """Test E2E error handling when LastFM API fails."""
 
         with patch(
-            "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
+            "src.infrastructure.connectors.lastfm.play_importer.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector that fails
             mock_connector = Mock(aclose=AsyncMock())
@@ -175,7 +175,7 @@ class TestLastfmImportE2E:
         """Test E2E handling when no data is available to import."""
 
         with patch(
-            "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
+            "src.infrastructure.connectors.lastfm.play_importer.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector returning empty data
             mock_connector = Mock(aclose=AsyncMock())
@@ -223,7 +223,7 @@ class TestLastfmImportE2E:
         await unit_of_work.commit()
 
         with patch(
-            "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
+            "src.infrastructure.connectors.lastfm.play_importer.LastFMConnector"
         ) as mock_connector_class:
             mock_connector = Mock(aclose=AsyncMock())
 

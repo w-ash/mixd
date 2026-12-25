@@ -103,7 +103,6 @@ class ResolutionMetrics(TypedDict, total=False):
     tracks_resolved: int
     fallback_resolved: int
     redirect_resolved: int
-    spotify_enhanced_count: int
     dead_ids_unresolved: int
     isrc_suspect_deferred: int
     reused_tracks: int

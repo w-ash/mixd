@@ -7,7 +7,6 @@ from typing import Self
 from attrs import define, field
 
 from src.domain.entities import ConnectorTrackPlay
-from src.domain.entities.operations import TrackContextFields
 from src.domain.entities.shared import JsonValue, empty_json_map
 from src.infrastructure.connectors.lastfm.models import LastFMTrackEntry
 
@@ -36,10 +35,10 @@ class Scrobble:
             played_at=datetime.fromtimestamp(int(entry.timestamp_uts or ""), tz=UTC),
             album_name=entry.album.name if entry.album else None,
             service_metadata={
-                TrackContextFields.LASTFM_TRACK_URL: entry.url,
-                TrackContextFields.LASTFM_ARTIST_URL: entry.artist.url,
+                "lastfm_track_url": entry.url,
+                "lastfm_artist_url": entry.artist.url,
                 # Neither is in the answer of getRecentTracks.
-                TrackContextFields.LASTFM_ALBUM_URL: None,
+                "lastfm_album_url": None,
                 "streamable": False,
                 "mbid": entry.mbid,
                 "artist_mbid": entry.artist.mbid,

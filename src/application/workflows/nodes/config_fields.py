@@ -17,17 +17,14 @@ factories.py, plus the executor's ``primary_input`` read. A field's
 
 from collections.abc import Mapping
 import functools
-from operator import attrgetter
 from typing import Literal
 
 from attrs import define
 
-from src.application.use_cases._shared.connector_catalog import (
-    default_connector_catalog,
-)
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.metric_config import default_metric_config
 from src.config.constants import BusinessLimits
-from src.domain.entities.connector import Capability, ConnectorDescriptor
+from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
 
 from .registry import list_nodes
@@ -92,29 +89,14 @@ def is_unset(field: ConfigFieldDef, value: JsonValue) -> bool:
 # ── Shared option tuples (reused across node types) ───────────────
 
 
-# Descriptions for connector-service pickers. The connector registry carries no
-# field for this copy, so it lives here; connectors without an entry fall back
-# to their display name.
-_CONNECTOR_OPTION_DESCRIPTIONS: dict[str, str] = {
-    "spotify": "Stream from your Spotify library",
-}
+def enricher_node_id(service: ConnectorDescriptor) -> str:
+    """The node that adds this service's metrics to the songs."""
+    return f"enricher.{service.name}"
 
 
 def liked_status_node_id(service: ConnectorDescriptor) -> str:
     """The node that asks this service which songs the user likes there."""
     return f"enricher.{service.name}_liked_status"
-
-
-def descriptors_with(capability: Capability) -> list[ConnectorDescriptor]:
-    """Registered connectors declaring a capability, ordered by name."""
-    return sorted(
-        (
-            descriptor
-            for descriptor in default_connector_catalog().list_descriptors()
-            if capability in descriptor.capabilities
-        ),
-        key=attrgetter("name"),
-    )
 
 
 def _connector_options() -> tuple[ConfigFieldOption, ...]:
@@ -123,9 +105,7 @@ def _connector_options() -> tuple[ConfigFieldOption, ...]:
         ConfigFieldOption(
             descriptor.name,
             descriptor.display_name,
-            _CONNECTOR_OPTION_DESCRIPTIONS.get(
-                descriptor.name, descriptor.display_name
-            ),
+            f"A playlist on {descriptor.display_name}",
         )
         for descriptor in descriptors_with("playlist_sync")
     )
@@ -505,8 +485,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
             ),
         ),
         # === ENRICHERS ===
-        "enricher.lastfm": (),
-        "enricher.spotify": (),
+        **{enricher_node_id(s): () for s in descriptors_with("track_enrichment")},
         "enricher.play_history": (
             ConfigFieldDef(
                 key="metrics",

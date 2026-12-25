@@ -31,7 +31,7 @@ logger = get_logger(__name__)
 _TRUNCATION_PREFIX = "[Analysis truncated at turn limit — findings so far:]"
 
 _SYSTEM_PROMPT = """You are a research subagent inside mixd, a music metadata \
-hub that unifies a listener's data across Spotify, Last.fm, and MusicBrainz. \
+hub that unifies a listener's data across the services they use. \
 You are given one investigation question about the user's library. Answer it \
 thoroughly using the read tools, then reply with a single dense, self-contained \
 summary — that summary is returned verbatim to the main assistant, which cannot \

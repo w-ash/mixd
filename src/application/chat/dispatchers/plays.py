@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from src.application.chat.dispatchers._common import (
+    connector_names,
     iso,
     opt_bool,
     opt_int,
@@ -30,7 +31,10 @@ QUERY_PLAYS_INPUT_SCHEMA: JsonDict = {
         },
         "service": {
             "type": "string",
-            "description": "Restrict to one source service ('spotify', 'lastfm').",
+            "description": (
+                "Restrict to one source service: "
+                f"{connector_names('history_import_api', 'history_import_file')}."
+            ),
         },
         "since": {
             "type": "string",

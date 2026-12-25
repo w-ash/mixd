@@ -25,6 +25,8 @@ from src.application.chat.pending_actions import PendingAction, pending_action_s
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import wrap
 from src.application.runner import execute_use_case
+from src.application.use_cases._shared.connector_catalog import descriptors_with
+from src.domain.entities.connector import Capability
 from src.domain.entities.playlist import Playlist
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
@@ -149,6 +151,11 @@ def require_str_list(args: Mapping[str, JsonValue], key: str) -> list[str]:
     if not all(isinstance(item, str) and item.strip() for item in raw):
         raise ToolExecutionError(f"Every item in {key!r} must be a non-empty string")
     return [str(item) for item in raw]
+
+
+def connector_names(*capabilities: Capability) -> str:
+    """The services that a tool can be told, as its description lists them."""
+    return ", ".join(f"'{s.name}'" for s in descriptors_with(*capabilities))
 
 
 def plural(count: int) -> str:

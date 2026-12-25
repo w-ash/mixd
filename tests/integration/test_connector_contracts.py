@@ -478,7 +478,11 @@ class TestOneAnswerPerConnection:
     @pytest.mark.parametrize("sign_in", _SIGN_INS)
     @pytest.mark.parametrize("name", _WITH_SIGN_IN)
     async def test_card_check_and_poller_agree(
-        self, stored: AsyncMock, name: str, sign_in: str
+        self,
+        stored: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        sign_in: str,
     ):
         config = discover_connectors()[name]
         token, verdict = _SIGN_INS[sign_in]
@@ -487,6 +491,7 @@ class TestOneAnswerPerConnection:
         stored.return_value = token and {**token, "scope": " ".join(every_scope)}
         # A refresh asks the service, and only marks what is stored here.
         without_request = {**config, "sign_in": evolve(rules, refresh=None)}
+        monkeypatch.setattr(discovery, "_connectors_cache", {name: without_request})
 
         card = await get_connector_status(
             name, without_request, "u1", AsyncMock(load_token=stored)

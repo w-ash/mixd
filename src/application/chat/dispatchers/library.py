@@ -18,6 +18,7 @@ from typing import cast, get_args
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
+    connector_names,
     iso,
     opt_bool,
     opt_choice,
@@ -213,8 +214,9 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         "connector": {
             "type": "string",
             "description": (
-                "Filter to one service ('spotify', 'lastfm'). Used by scopes "
-                "'all', 'liked', and 'played'."
+                "Filter to one service: "
+                f"{connector_names('likes_import', 'history_import_api')}. Used by "
+                "scopes 'all', 'liked', and 'played'."
             ),
         },
         "preference": {

@@ -10,6 +10,7 @@ use case is missing or awkward, it is fixed at the source.
 from collections.abc import Mapping
 
 from src.application.chat.dispatchers._common import (
+    connector_names,
     iso,
     opt_bool,
     opt_choice,
@@ -63,8 +64,8 @@ QUERY_PLAYLISTS_INPUT_SCHEMA: JsonDict = {
         "connector": {
             "type": "string",
             "description": (
-                "Connector name such as 'spotify'. Required when source is "
-                "'connector'; optional for a canonical detail lookup by an "
+                f"Connector name: {connector_names('playlist_import')}. Required "
+                "when source is 'connector'; optional for a canonical detail lookup by an "
                 "external service id."
             ),
         },

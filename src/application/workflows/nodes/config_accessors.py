@@ -112,7 +112,7 @@ def require_canonical_playlist_uuid(cfg: Mapping[str, JsonValue], *, node: str) 
         raise ValueError(
             f"{node} 'playlist_id' must be a canonical mixd UUID when no "
             f"connector is set; got {raw!r}. To target an external service, "
-            "set 'connector' (e.g. 'spotify')."
+            "set 'connector'."
         ) from e
 
 

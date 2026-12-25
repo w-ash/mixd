@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from src.application.chat.dispatchers._common import (
     commit,
     confirmed,
+    connector_names,
     opt_bool,
     plural,
     propose_action,
@@ -56,7 +57,7 @@ MANAGE_CONNECTOR_PLAYLIST_INPUT_SCHEMA: JsonDict = {
         },
         "connector": {
             "type": "string",
-            "description": "Connector name, e.g. 'spotify'.",
+            "description": f"Connector name: {connector_names('playlist_import')}.",
         },
         "identifiers": {
             "type": "array",

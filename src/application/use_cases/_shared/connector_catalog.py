@@ -8,10 +8,11 @@ without importing infrastructure. The per-user runtime half
 half only.
 """
 
+from operator import attrgetter
 from typing import Protocol
 
 from src.domain.entities.album import ConnectorAlbum
-from src.domain.entities.connector import ConnectorDescriptor
+from src.domain.entities.connector import Capability, ConnectorDescriptor
 
 
 class ConnectorCatalog(Protocol):
@@ -114,6 +115,18 @@ class _DiscoveryConnectorCatalog:
         )
 
         return connector_album_url(album)
+
+
+def descriptors_with(*capabilities: Capability) -> list[ConnectorDescriptor]:
+    """The registered connectors that declare any of these, ordered by name."""
+    return sorted(
+        (
+            descriptor
+            for descriptor in default_connector_catalog().list_descriptors()
+            if descriptor.capabilities.intersection(capabilities)
+        ),
+        key=attrgetter("name"),
+    )
 
 
 def default_connector_catalog() -> ConnectorCatalog:

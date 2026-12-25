@@ -35,9 +35,10 @@ class MetricsRepositoryProtocol(Protocol):
     def get_track_metrics(
         self,
         track_ids: list[UUID],
-        metric_type: str = "play_count",
-        connector: str = "lastfm",
-        max_age_hours: float = 24.0,
+        *,
+        metric_type: str,
+        connector: str,
+        max_age_hours: float,
     ) -> Awaitable[dict[UUID, float]]:
         """Get cached metrics with TTL awareness.
 

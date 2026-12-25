@@ -60,6 +60,10 @@ jobs:
       - name: Suppression ratchet
         run: bash scripts/check_ratchet.sh
 
+      # src/application and src/domain name no service. Counts may only fall.
+      - name: Service names
+        run: uv run python scripts/check_service_names.py
+
       # Syntactically vacuous tests (.claude/rules/test-value.md), ratcheted against
       # tests/.vacuity_baseline.json. --base-ref HEAD~1 fails when the baseline lists
       # an id the base commit's baseline does not, so --update-baseline cannot hide a
