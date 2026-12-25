@@ -72,6 +72,10 @@ export function Account() {
     setIsDeleting(true);
     try {
       await authService().deleteUser();
+      // The session is gone, but only a sign-out tells the other tabs.
+      await authService()
+        .signOut()
+        .catch(() => undefined);
       loadPage("/auth/sign-in");
     } catch (error) {
       toasts.error("Failed to delete account", error);
@@ -135,8 +139,8 @@ export function Account() {
                     Delete account
                   </h3>
                   <p className="mt-0.5 text-sm text-text-muted">
-                    Permanently delete your account and all associated data.
-                    This cannot be undone.
+                    Delete your sign-in for good. Your playlists and listening
+                    history are not deleted with it.
                   </p>
                 </div>
                 <Button

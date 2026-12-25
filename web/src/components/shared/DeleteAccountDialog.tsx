@@ -32,7 +32,7 @@ export function DeleteAccountDialog({
       open={open}
       onOpenChange={handleOpenChange}
       title="Delete your account"
-      description="This action is permanent and cannot be undone. All your data — playlists, listening history, connected services, and settings — will be permanently deleted."
+      description="You can't sign in to this account again, and this cannot be undone. Your playlists, listening history and connected services are not deleted with it. To have them deleted too, ask the person who runs this mixd."
       confirmLabel="Delete account permanently"
       destructive
       isPending={isPending}

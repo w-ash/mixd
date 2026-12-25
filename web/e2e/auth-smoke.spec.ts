@@ -251,7 +251,7 @@ test.describe("With Apple", () => {
   test("cancelling there comes back without a message", async ({ page }) => {
     await authService(page);
     await offerApple(page, true);
-    await page.goto("/auth/sign-in?error=user_cancelled_authorize");
+    await page.goto("/auth/sign-in?apple=1&error=user_cancelled_authorize");
     await expect(
       page.getByRole("button", { name: "Sign in with Apple" }),
     ).toBeVisible();
@@ -356,7 +356,7 @@ test.describe("The next user of the same browser", () => {
       .poll(() => page.evaluate(() => "ofTheLastUser" in window))
       .toBe(false);
 
-  for (const [how, leave] of [
+  const WAYS_TO_LEAVE = [
     [
       "signed out",
       (page: Page) => page.getByRole("button", { name: "Sign out" }).click(),
@@ -371,7 +371,9 @@ test.describe("The next user of the same browser", () => {
           .click();
       },
     ],
-  ] as const) {
+  ] as const;
+
+  for (const [how, leave] of WAYS_TO_LEAVE) {
     test(`gets nothing of the last one, who ${how}`, async ({ page }) => {
       const askedBy = await userApi(page);
       await authService(page, { signedIn: true });
@@ -392,32 +394,32 @@ test.describe("The next user of the same browser", () => {
       await expect(page.getByText("Mine")).toHaveCount(0);
       expect(askedBy).not.toContain(`Bearer token-${USER.id}`);
     });
-  }
 
-  test("gets nothing in a second tab of the last one", async ({
-    page,
-    context,
-  }) => {
-    const askedBy = await userApi(page);
-    await authService(page, { signedIn: true });
-    const other = await context.newPage();
-    await other.goto("/playlists");
-    await expect(other.getByText("Mine")).toBeVisible({ timeout: 15000 });
-    await markMemory(other);
+    test(`gets nothing in a second tab of the last one, who ${how}`, async ({
+      page,
+      context,
+    }) => {
+      const askedBy = await userApi(page);
+      await authService(page, { signedIn: true });
+      const other = await context.newPage();
+      await other.goto("/playlists");
+      await expect(other.getByText("Mine")).toBeVisible({ timeout: 15000 });
+      await markMemory(other);
 
-    await page.goto("/settings/account");
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(other).toHaveURL(/\/auth\/sign-in$/, { timeout: 15000 });
-    await memoryIsClear(other);
+      await page.goto("/settings/account");
+      await leave(page);
+      await expect(other).toHaveURL(/\/auth\/sign-in$/, { timeout: 15000 });
+      await memoryIsClear(other);
 
-    askedBy.length = 0;
-    await signIn(page, PASSWORD, NEXT_USER);
-    await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible({
-      timeout: 15000,
+      askedBy.length = 0;
+      await signIn(page, PASSWORD, NEXT_USER);
+      await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible({
+        timeout: 15000,
+      });
+      await other.goto("/playlists");
+      await expect(other.getByText("Of the next user")).toBeVisible();
+      await expect(other.getByText("Mine")).toHaveCount(0);
+      expect(askedBy).not.toContain(`Bearer token-${USER.id}`);
     });
-    await other.goto("/playlists");
-    await expect(other.getByText("Of the next user")).toBeVisible();
-    await expect(other.getByText("Mine")).toHaveCount(0);
-    expect(askedBy).not.toContain(`Bearer token-${USER.id}`);
-  });
+  }
 });
