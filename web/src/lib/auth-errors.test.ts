@@ -14,7 +14,7 @@ describe("appleErrorMessage", () => {
 describe("appleErrorMessage for an unknown code", () => {
   it.each([
     ["unable_to_link_account", "use your password. (unable_to_link_account)"],
-    ["Call 555 now!", "use your password."],
+    ["Call 555 now", "use your password."],
   ])("ends %s well", (code, end) => {
     expect(appleErrorMessage(code)?.endsWith(end)).toBe(true);
   });
