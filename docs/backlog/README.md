@@ -2,7 +2,7 @@
 
 **Current Version**: 0.12.2.7
 
-**Next**: **[v0.13.0 — Apple Music Likes](v0.13.x.md#v0130-apple-music-likes)**. It starts with a check whether Apple's feed loses plays and with the sign-in page (a retired package goes, Sign in with Apple comes), then gives every service the same seams (one name, one conversion, one credential rule, declared syncs, one port for likes) and brings Apple hearts in and out. Five decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.1); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **[v0.13.0 — Sign-In and Shared Seams](v0.13.x.md#v0130-sign-in-and-shared-seams)**. It starts with a check whether Apple's feed loses plays. Then the sign-in page moves to a package that gets fixes and gains Sign in with Apple, and every service gets the same seams: one name, one conversion, one credential rule, declared syncs, one play import, one port for likes, a contract suite, and a check in CI that keeps service names in their packages. Apple Music likes follow in v0.13.1. Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.2); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
@@ -197,12 +197,13 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.12.0** | Entity representation spike — artists/albums across six services, real data (docs-only) | 🚀 Shipped | [details](v0.12.x.md#v0120-entity-representation-spike) |
 | **v0.12.1** | First-class artists | 🚀 Shipped | [details](v0.12.x.md#v0121-first-class-artists) |
 | **v0.12.2** | First-class albums | 🚀 Shipped | [details](v0.12.x.md#v0122-first-class-albums) |
-| **v0.13.0** | Apple Music likes — hearts both ways, on seams that every service shares; plays that found no song retried; Sign in with Apple | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-likes) |
-| **v0.13.1** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔜 Not Started | [details](v0.13.x.md#v0131-apple-music-playlists-and-albums) |
-| **v0.13.2** | Now Playing — see, steer, tag and rate what Spotify plays | 🔜 Not Started | [details](v0.13.x.md#v0132-now-playing) |
-| **v0.13.3** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0133-manual-listens) |
-| **v0.13.4** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0134-the-record-collection) |
-| **v0.13.5** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0135-tidal-likes-and-playlists) |
+| **v0.13.0** | Sign-in and shared seams — Sign in with Apple; one name, credential rule, sync, import and likes port for every service | 🔜 Not Started | [details](v0.13.x.md#v0130-sign-in-and-shared-seams) |
+| **v0.13.1** | Apple Music likes — hearts both ways; plays that found no song retried; Apple plays polled while you listen | 🔜 Not Started | [details](v0.13.x.md#v0131-apple-music-likes) |
+| **v0.13.2** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔜 Not Started | [details](v0.13.x.md#v0132-apple-music-playlists-and-albums) |
+| **v0.13.3** | Now Playing — see, steer, tag and rate what Spotify plays | 🔜 Not Started | [details](v0.13.x.md#v0133-now-playing) |
+| **v0.13.4** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0134-manual-listens) |
+| **v0.13.5** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0135-the-record-collection) |
+| **v0.13.6** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0136-tidal-likes-and-playlists) |
 | **v0.14.0** | Data quality tools | 🔜 Not Started | [details](v0.14.x.md#v0140-data-quality) |
 | **v0.14.1** | Rekordbox connector + audio quality enrichment | 🔜 Not Started | [details](v0.14.x.md#v0141-rekordbox-connector) |
 | **v0.15.0** | Data sovereignty — continuous archive & exit rights (direction-neutral under PDR-001) | 🔜 Not Started | [details](v0.15.x.md#v0150-data-sovereignty--archive--exit-rights) |

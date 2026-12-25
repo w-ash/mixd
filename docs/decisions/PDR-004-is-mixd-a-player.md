@@ -6,7 +6,7 @@
 
 **Why it matters / blast radius**: The first plan for Now Playing held an in-tab Apple Music player, because Apple gives a website no other way to know what a user hears. That makes mixd the place where people listen: playback controls, queues, audio that must survive navigation, content protection that needs HTTPS, and a second source of plays. It was the largest story of its cycle, and it was filed as a feature. Not playing keeps mixd a tool beside the user's own apps, and leaves Apple Music out of Now Playing.
 
-**Decide-by trigger**: (a) the user asks for Apple Music in Now Playing after v0.13.2 has shipped for Spotify, or (b) another feature needs sound, such as listening through a workflow's result before saving it.
+**Decide-by trigger**: (a) the user asks for Apple Music in Now Playing after v0.13.3 has shipped for Spotify, or (b) another feature needs sound, such as listening through a workflow's result before saving it.
 
 **Do-nothing default**: Now Playing works for Spotify by remote control. Apple Music plays keep arriving through the recently-played feed.
 

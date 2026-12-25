@@ -202,7 +202,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ### 1.5 Signing In with Apple (v0.13.0)
 
-> 🔜 Planned. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-apple-music-likes). Signing in with an address and a password works today and stays.
+> 🔜 Planned. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-sign-in-and-shared-seams). Signing in with an address and a password works today and stays.
 
 **Trigger**: User opens mixd signed out, or opens Settings → Account to link their Apple ID.
 
@@ -395,9 +395,9 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ---
 
-### 2.5 Now Playing (v0.13.2)
+### 2.5 Now Playing (v0.13.3)
 
-> 🔜 Planned. Backlog: [v0.13.2](../backlog/v0.13.x.md#v0132-now-playing).
+> 🔜 Planned. Backlog: [v0.13.3](../backlog/v0.13.x.md#v0133-now-playing).
 
 **Trigger**: Spotify plays on any of the user's devices while mixd is open.
 
@@ -410,8 +410,8 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Read what plays | `GET /api/v1/now-playing` | capability `playback` | 🔜 Planned (v0.13.2) |
-| Steer | `POST /api/v1/now-playing/{action}` | capability `playback` | 🔜 Planned (v0.13.2) |
+| Read what plays | `GET /api/v1/now-playing` | capability `playback` | 🔜 Planned (v0.13.3) |
+| Steer | `POST /api/v1/now-playing/{action}` | capability `playback` | 🔜 Planned (v0.13.3) |
 | Rate, tag | existing track routes | existing use cases | ✅ Implemented (v0.7.x) |
 
 **Edge cases**:
@@ -815,9 +815,9 @@ With one operation running, the badge leads straight to that run.
 
 ---
 
-### 4.7 The Same Likes on Every Service (v0.13.0)
+### 4.7 The Same Likes on Every Service (v0.13.1)
 
-> 🔜 Planned for Apple Music (v0.13.0) and Tidal (v0.13.5). Last.fm works today as Flow 4.4. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-apple-music-likes).
+> 🔜 Planned for Apple Music (v0.13.1) and Tidal (v0.13.6). The page with one card for each sync comes in v0.13.0. Last.fm works today as Flow 4.4. Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
 
 **Trigger**: User opens Settings → Sync with a service connected that can take or give likes.
 
@@ -928,7 +928,7 @@ With one operation running, the badge leads straight to that run.
    - Calls `PATCH /playlists/{id}/links/{link_id}` with `{ sync_direction }`.
 3. Updated direction reflected in the table.
 
-**After v0.13.1**: a service that can't remove or reorder songs (Apple Music) is offered for **PULL** only, with the line "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one." A workflow can still create an Apple playlist or add to one.
+**After v0.13.2**: a service that can't remove or reorder songs (Apple Music) is offered for **PULL** only, with the line "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one." A workflow can still create an Apple playlist or add to one.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1542,7 +1542,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 1. `/albums/:id` shows the album header (cover art when a connector mapping provides one, title, artist), its type, release year and MusicBrainz link, how many of its tracks are in the library and how long they last, those tracks in disc and track order, and each service's edition with its own title.
 2. Track rows are the Library's: preference, tags, add to playlist, bulk selection and Undo work the same way.
-3. After v0.13.3: "Log a listen" button (flow 9.3) and "Recent listens". After v0.13.4: "You own this" with the pressing's details.
+3. After v0.13.4: "Log a listen" button (flow 9.3) and "Recent listens". After v0.13.5: "You own this" with the pressing's details.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1563,7 +1563,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 9. Collection & Physical Listens
 
-> Connecting Discogs is implemented (v0.11.1). The rest is 🔜 Planned: manual listens in [v0.13.3](../backlog/v0.13.x.md#v0133-manual-listens), the collection in [v0.13.4](../backlog/v0.13.x.md#v0134-the-record-collection).
+> Connecting Discogs is implemented (v0.11.1). The rest is 🔜 Planned: manual listens in [v0.13.4](../backlog/v0.13.x.md#v0134-manual-listens), the collection in [v0.13.5](../backlog/v0.13.x.md#v0135-the-record-collection).
 
 ### 9.1 Importing a Discogs Collection
 
@@ -1580,7 +1580,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
 | Save token | `PUT /connectors/discogs/token` | Token storage | ✅ Implemented (v0.11.1) |
-| Import collection | `POST /sync/targets/discogs:collection/run` | Collection import | 🔜 Planned (v0.13.4) |
+| Import collection | `POST /sync/targets/discogs:collection/run` | Collection import | 🔜 Planned (v0.13.5) |
 
 **Edge cases**:
 - Token refused: the card says "Reconnect".
@@ -1601,7 +1601,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| List collection | `GET /api/v1/collection` | `ListCollectionUseCase` | 🔜 Planned (v0.13.4) |
+| List collection | `GET /api/v1/collection` | `ListCollectionUseCase` | 🔜 Planned (v0.13.5) |
 
 **Edge cases**:
 - Records that left the collection are hidden unless the user asks for them.
@@ -1622,9 +1622,9 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Preview | `POST /api/v1/albums/{id}/listens/preview` | Same calculation, no write | 🔜 Planned (v0.13.3) |
-| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.3) |
-| Take back | `DELETE /api/v1/albums/{id}/listens/{listen_id}` | Marks the plays as withdrawn | 🔜 Planned (v0.13.3) |
+| Preview | `POST /api/v1/albums/{id}/listens/preview` | Same calculation, no write | 🔜 Planned (v0.13.4) |
+| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.4) |
+| Take back | `DELETE /api/v1/albums/{id}/listens/{listen_id}` | Marks the plays as withdrawn | 🔜 Planned (v0.13.4) |
 
 **Edge cases**:
 - A song without a known length counts as a play and isn't sent to Last.fm; the preview says so.
