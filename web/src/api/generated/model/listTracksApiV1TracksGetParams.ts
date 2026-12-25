@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.13.0
+ * OpenAPI spec version: 0.13.0.1
  */
 import type { LibraryScope } from './libraryScope.ts';
 import type { ListTracksApiV1TracksGetTagMode } from './listTracksApiV1TracksGetTagMode.ts';

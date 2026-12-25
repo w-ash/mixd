@@ -863,7 +863,7 @@ wheels = [
 
 [[package]]
 name = "mixd"
-version = "0.13.0"
+version = "0.13.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

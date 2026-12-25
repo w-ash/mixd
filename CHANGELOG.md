@@ -6,6 +6,17 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0.1] — 2026-12-25
+
+**Link Apple works for an account whose email address was never confirmed.** The sign-in service links Apple only to a confirmed address, and mixd had no way to confirm one: it said "The sign-in service had a problem" and stopped there.
+
+- **A code by email.** Settings → Account shows whether your address is confirmed. If it isn't, Link Apple first emails you a code, takes it, and goes on to Apple. The code works for 5 minutes, and you can ask for a new one.
+- **Sign-in and sign-up** use the same step when the address has to be confirmed. They used to speak of a link in an email that the service doesn't send.
+- **A problem says what it is.** When mixd has no words for an answer of the sign-in service, it shows the service's code.
+- **Dark mode.** An email address or password that Safari fills in is readable.
+
+→ [details](docs/backlog/v0.13.x.md#v0130-sign-in-and-shared-seams)
+
 ## [0.13.0] — 2026-12-25
 
 **Every service you connected now tells you the same way whether it still works, and every sync starts the same way.** A sign-in that has ended says so on its card, with the name of the account and a Reconnect button. Before, it could look as if you had never connected.
