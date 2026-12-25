@@ -14,7 +14,7 @@ import { AppleButton } from "./AppleButton";
 export function AppleLink({ userId }: { userId: string }) {
   const [searchParams] = useSearchParams();
   const isAvailable = useAppleAvailable();
-  const { data: isLinked } = useQuery({
+  const { data: isLinked, isPending } = useQuery({
     queryKey: ["auth", "accounts", userId],
     queryFn: async () => {
       const { data } = await authService().listAccounts();
@@ -22,7 +22,8 @@ export function AppleLink({ userId }: { userId: string }) {
     },
     enabled: isAvailable,
   });
-  if (!isAvailable || isLinked === undefined) return null;
+  // Linking twice does no harm, so an unread list doesn't hide the button.
+  if (!isAvailable || isPending) return null;
 
   const problem = appleErrorMessage(searchParams.get("error"));
   const here = `${window.location.origin}/settings/account`;

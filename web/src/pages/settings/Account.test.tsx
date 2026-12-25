@@ -220,6 +220,19 @@ describe("Account", () => {
       expect(screen.getByRole("button", button)).toBeEnabled();
     });
 
+    it("explains a failed link when the linked accounts can't be read", async () => {
+      offerApple(true);
+      answerAuth("/list-accounts", () =>
+        HttpResponse.json({}, { status: 429 }),
+      );
+      renderAccount("/settings/account?error=email_does_not_match");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /another address than this account's/,
+      );
+      expect(screen.getByRole("button", button)).toBeEnabled();
+    });
+
     it("says nothing after the user cancelled", async () => {
       offerApple(true);
       linkedTo("credential");
