@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
+import type { SameNameSchema } from "#/api/generated/model/sameNameSchema";
 import { BackLink } from "#/components/shared/BackLink";
 import { Toaster } from "#/components/ui/sonner";
 import { makeArtistSummary } from "#/test/factories";
@@ -197,6 +198,76 @@ describe("Artists", () => {
 
     await waitFor(() => {
       expect(requests.at(-1)?.searchParams.get("favorites_only")).toBe("true");
+    });
+  });
+
+  it("finds the shared names to decide on, by name", async () => {
+    const requests = captureRequests();
+    overrideArtists(ARTISTS);
+    renderWithProviders(<Artists />);
+    await screen.findByText("Brian Eno");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Same name" }));
+
+    await waitFor(() =>
+      expect(Object.fromEntries(requests.at(-1)?.searchParams ?? [])).toEqual({
+        same_name: "true",
+        sort: "name_asc",
+        limit: "50",
+        offset: "0",
+      }),
+    );
+  });
+
+  it("says when no shared name is left, and leads back to all artists", async () => {
+    overrideArtists([]);
+    renderWithProviders(<Artists />, {
+      routerProps: { initialEntries: ["/artists?same_name=1"] },
+    });
+    await screen.findByText("No shared names to check");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show all artists" }),
+    );
+
+    expect(await screen.findByText("No artists yet")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+  });
+
+  describe.each(["table", "cards"])("shared names in the %s", (layout) => {
+    it("have a line that tells them apart, and other names have none", async () => {
+      if (layout === "cards") {
+        stubNarrowContainer();
+        onTestFinished(() => void vi.unstubAllGlobals());
+      }
+      const withName = (id: string, same_name: SameNameSchema | null) =>
+        makeArtistSummary({ id, name: "Meridian", same_name });
+      overrideArtists([
+        ARTISTS[0],
+        withName("duo", {
+          disambiguation: "ambient duo from Bergen",
+          example_title: "Low Sun",
+        }),
+        withName("stray", { disambiguation: null, example_title: "Slow Tide" }),
+        withName("favorite", { disambiguation: null, example_title: null }),
+      ]);
+
+      renderWithProviders(<Artists />);
+
+      const row = layout === "cards" ? "article" : "row";
+      const lineOf = (link: HTMLElement) =>
+        within(
+          link.closest(row === "row" ? "tr" : "article") as HTMLElement,
+        ).queryByTitle(/ambient|Credited/)?.textContent;
+      const links = await screen.findAllByRole("link", {
+        name: /^(Brian Eno|Meridian)$/,
+      });
+      expect(links.map(lineOf)).toEqual([
+        undefined,
+        "ambient duo from Bergen",
+        "Credited on Slow Tide",
+        undefined,
+      ]);
     });
   });
 

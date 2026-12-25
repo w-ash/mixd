@@ -5,6 +5,7 @@ import { useGetArtistDetailApiV1ArtistsArtistIdGet } from "#/api/generated/artis
 import { STALE, whileDetailsPending } from "#/api/query-client";
 import { ArtistAlbumsSection } from "#/components/artist/ArtistAlbumsSection";
 import { ArtistTracksSection } from "#/components/artist/ArtistTracksSection";
+import { SameNameArtists } from "#/components/artist/SameNameArtists";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { BackLink } from "#/components/shared/BackLink";
 import {
@@ -101,11 +102,12 @@ export function ArtistDetail() {
 
       <PageHeader
         title={artist.name}
+        description={artist.same_name?.disambiguation}
         action={
           <FavoriteToggle
             isFavorited={isFavorited}
             label={artist.name}
-            onToggle={() => toggle(artistId, isFavorited)}
+            onToggle={() => toggle(artist.id, isFavorited)}
           />
         }
       />
@@ -161,6 +163,8 @@ export function ArtistDetail() {
             </ul>
           </DetailSection>
         )}
+
+        <SameNameArtists artist={artist} />
 
         <MusicSections artistId={artistId} outsideLibrary={trackCount === 0} />
       </div>

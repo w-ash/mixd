@@ -7,12 +7,17 @@ import {
   unfavoriteArtistApiV1ArtistsArtistIdFavoriteDelete,
 } from "#/api/generated/artists/artists";
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
+import type { CachedCopies } from "#/api/optimistic-patch";
 import { useOptimisticWrite } from "#/hooks/useOptimisticWrite";
 
+const [LIST_PATH] = getListArtistsApiV1ArtistsGetQueryKey();
+
 /** Without params, the list key is the prefix of every cached page. */
-const ARTIST_COPIES = {
-  listKey: getListArtistsApiV1ArtistsGetQueryKey(),
+const ARTIST_COPIES: CachedCopies = {
+  listKey: [LIST_PATH],
   detailKey: getGetArtistDetailApiV1ArtistsArtistIdGetQueryKey,
+  // The address of an artist that is part of another one shows that one.
+  isOtherPage: ([path]) => String(path).startsWith(`${LIST_PATH}/`),
 };
 
 export interface UseArtistFavoriteResult {

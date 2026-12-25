@@ -3,6 +3,7 @@ import { delay, HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toaster } from "#/components/ui/sonner";
 import { makeAlbumSummary, makeLibraryTrack } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
@@ -116,9 +117,12 @@ beforeEach(() => void overrideAlbums());
 
 function renderArtistDetail(search = "") {
   return renderWithProviders(
-    <Routes>
-      <Route path="artists/:id" element={<ArtistDetail />} />
-    </Routes>,
+    <>
+      <Routes>
+        <Route path="artists/:id" element={<ArtistDetail />} />
+      </Routes>
+      <Toaster />
+    </>,
     { routerProps: { initialEntries: [`/artists/${ARTIST_ID}${search}`] } },
   );
 }
@@ -219,6 +223,118 @@ describe("ArtistDetail", () => {
     expect(
       await screen.findByRole("button", { name: "Favorite Radiohead" }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("flips the heart at the address of an artist that is part of another", async () => {
+    overrideTracks();
+    overrideArtist({ ...mockArtist, id: "lead" });
+    const calls: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/artists/:artistId/favorite", ({ params }) => {
+        calls.push(params.artistId);
+        return new Promise<never>(() => {});
+      }),
+    );
+    renderArtistDetail();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Favorite Radiohead" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Unfavorite Radiohead" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(calls).toEqual(["lead"]);
+  });
+
+  it("says which of the artists with its name it is", async () => {
+    overrideTracks();
+    overrideArtist({
+      ...mockArtist,
+      same_name: { disambiguation: "Oxford band", example_title: "Creep" },
+    });
+    renderArtistDetail();
+
+    expect(await screen.findByText("Oxford band")).toBeVisible();
+  });
+
+  it("shows two artists as one, with their music, before it says so", async () => {
+    const other = {
+      id: "stray",
+      name: "Radiohead",
+      disambiguation: null,
+      example_title: "Lift",
+      track_count: 1,
+      play_count: 0,
+      decided_by: null,
+    };
+    let joined = false;
+    const answers: unknown[] = [];
+    const listed = (rows: unknown[]) =>
+      HttpResponse.json({
+        data: rows,
+        total: rows.length,
+        limit: 25,
+        offset: 0,
+      });
+    const kidA = makeAlbumSummary({ id: "kid-a", title: "Kid A" });
+    const lift = makeAlbumSummary({ id: "lift", title: "Lift EP" });
+    server.use(
+      http.get("*/api/v1/artists/:artistId", async () => {
+        await delay(50);
+        return HttpResponse.json({
+          ...mockArtist,
+          // The address is a part's own, and the page shows the lead.
+          id: "lead",
+          track_count: joined ? 43 : 42,
+          ...(joined
+            ? { includes: [{ ...other, decided_by: "user" }] }
+            : { others: [other] }),
+        });
+      }),
+      http.get("*/api/v1/tracks", async () => {
+        await delay(50);
+        return listed([makeLibraryTrack({ title: joined ? "Lift" : "Creep" })]);
+      }),
+      http.get("*/api/v1/albums", async () => {
+        await delay(50);
+        return listed(joined ? [kidA, lift] : [kidA]);
+      }),
+      http.put(
+        "*/api/v1/artists/:artistId/answers/:otherId",
+        async ({ params, request }) => {
+          answers.push([params.artistId, params.otherId, await request.json()]);
+          joined = true;
+          return new HttpResponse(null, { status: 204 });
+        },
+      ),
+      http.delete("*/api/v1/artists/:artistId/answers/:otherId", () => {
+        joined = false;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderArtistDetail();
+    await screen.findByRole("link", { name: "Kid A" });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Same artist" }),
+    );
+    await screen.findByText("Radiohead is now shown as one artist");
+
+    expect(answers).toEqual([["lead", "stray", { same: true }]]);
+    expect(screen.getByText("Includes 1 other artist")).toBeVisible();
+    expect(screen.queryByText("Other artists named Radiohead")).toBeNull();
+    expect(screen.getByText("43 tracks")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Lift EP" })).toBeVisible();
+    expect(screen.getAllByText("Lift").length).toBeGreaterThan(1);
+
+    // The row that made the offer is gone.
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText("Other artists named Radiohead"),
+    ).toBeVisible();
+    expect(screen.queryByText("Includes 1 other artist")).toBeNull();
   });
 
   it("lists connector mappings with an external link", async () => {

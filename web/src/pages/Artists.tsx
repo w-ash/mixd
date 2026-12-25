@@ -9,6 +9,7 @@ import {
   STALE,
   whileDetailsPending,
 } from "#/api/query-client";
+import { SameNameLine } from "#/components/artist/SameNameLine";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
@@ -78,6 +79,7 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
       <TitleLink to={`/artists/${artist.id}`} viewTransition state={backState}>
         {artist.name}
       </TitleLink>
+      <SameNameLine sameName={artist.same_name} />
       <div className="mt-1.5 flex items-center gap-3 text-xs text-text-muted">
         <span className="shrink-0 tabular-nums">
           {formatCount(artist.track_count ?? 0)} track
@@ -105,6 +107,7 @@ function ArtistCard({ artist, onToggleFavorite }: ArtistRowProps) {
 const SCOPES = [
   { value: "all", label: "All" },
   { value: "favorites", label: "Favorites" },
+  { value: "same_name", label: "Same name" },
 ] as const;
 
 const SORT_OPTIONS: readonly SortOption<ArtistSortField>[] = [
@@ -117,14 +120,28 @@ const SORT_OPTIONS: readonly SortOption<ArtistSortField>[] = [
   { field: "favorited_at", dir: "desc", label: "Latest favorite" },
 ];
 
+function ShowAllArtists({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="sm" variant="outline" onClick={onClick}>
+      Show all artists
+    </Button>
+  );
+}
+
 /* ── Page ────────────────────────────────────────────────── */
 
 export function Artists() {
   const { limit, offset, cursor, total, controls, rememberNextCursor } =
     useKeysetPagination({ defaultLimit: PAGE_SIZE });
 
-  const { filters, setFilter, tableSort, searchInput, toQueryParams } =
-    useArtistFilters();
+  const {
+    filters,
+    setSearch,
+    setScope,
+    tableSort,
+    searchInput,
+    toQueryParams,
+  } = useArtistFilters();
 
   const {
     data,
@@ -179,23 +196,21 @@ export function Artists() {
         <div className="flex flex-wrap items-center gap-3">
           <ListSearchInput
             value={searchInput}
-            onChange={(next) => setFilter("search", next)}
+            onChange={setSearch}
             placeholder="Search artists..."
             ariaLabel="Search artists"
           />
 
-          <SegmentedControl
-            label="Artist scope"
-            options={SCOPES}
-            value={filters.favorites ? "favorites" : "all"}
-            onValueChange={(scope) =>
-              setFilter("favorites", scope === "favorites")
-            }
-          />
           <SortSelect
             label="Sort artists"
             sort={tableSort}
             options={SORT_OPTIONS}
+          />
+          <SegmentedControl
+            label="Artist scope"
+            options={SCOPES}
+            value={filters.scope}
+            onValueChange={setScope}
           />
         </div>
       </div>
@@ -217,22 +232,21 @@ export function Artists() {
             <NoMatches
               icon={<Users className="size-10" />}
               noun="artists"
-              onClear={() => setFilter("search", null)}
+              onClear={() => setSearch("")}
             />
-          ) : filters.favorites ? (
+          ) : filters.scope === "same_name" ? (
+            <EmptyState
+              icon={<Users className="size-10" />}
+              heading="No shared names to check"
+              description="If two artists share a name and might be the same, you'll find them here."
+              action={<ShowAllArtists onClick={() => setScope("all")} />}
+            />
+          ) : filters.scope === "favorites" ? (
             <EmptyState
               icon={<Users className="size-10" />}
               heading="No favorite artists yet"
               description="Tap the heart on any artist to keep them one click away."
-              action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setFilter("favorites", false)}
-                >
-                  Show all artists
-                </Button>
-              }
+              action={<ShowAllArtists onClick={() => setScope("all")} />}
             />
           ) : (
             <EmptyState
@@ -249,6 +263,12 @@ export function Artists() {
         }
       >
         <PendingResults pending={isPlaceholderData}>
+          {filters.scope === "same_name" && (
+            <p className="mb-4 text-sm text-text-muted">
+              These artists share a name with another one. Open one to say if
+              they are the same.
+            </p>
+          )}
           <ResponsiveTable
             cards={
               <div className="flex flex-col gap-2">
@@ -318,6 +338,7 @@ export function Artists() {
                         >
                           {artist.name}
                         </Link>
+                        <SameNameLine sameName={artist.same_name} />
                       </TableCell>
                       {/* Tracks */}
                       <TableCell className="text-right tabular-nums text-text-muted text-sm">

@@ -19,7 +19,7 @@ import {
 } from "#/api/generated/model";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { type SortState, servedSorts, toSortParam } from "#/hooks/sort-param";
-import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
+import { SORT_PARAM, useListFilters } from "#/hooks/useListFilters";
 
 /**
  * Sortable dimensions. `favorited_at` is descending-only on the backend and
@@ -39,30 +39,40 @@ export type ArtistSort = SortState<ArtistSortField>;
 
 const DEFAULT_SORT: ArtistSort = { field: "play_count", dir: "desc" };
 
+/** What the list sorts by in the "same name" scope: the same names together. */
+const SAME_NAME_SORT: ArtistSort = { field: "name", dir: "asc" };
+
+/**
+ * Which artists the list shows. `same_name` keeps those that share a name with
+ * another one while nobody said if they are the same artist.
+ */
+export type ArtistScope = "all" | "favorites" | "same_name";
+
 /** The complete Artists filter set, parsed and coerced from the URL. */
 export interface ArtistFilters {
   /** Applied search text — null until the input reaches two characters. */
   search: string | null;
-  /** True when the list is narrowed to the user's favorites. */
-  favorites: boolean;
+  scope: ArtistScope;
   sort: ArtistSort;
 }
-
-export type SetArtistFilter = <K extends "search" | "favorites">(
-  key: K,
-  value: ArtistFilters[K] | null,
-) => void;
 
 /** The filter-derived half of `GET /artists` — pagination is the caller's. */
 export type ArtistQueryParams = Pick<
   ListArtistsApiV1ArtistsGetParams,
-  "search" | "favorites_only" | "sort"
+  "search" | "favorites_only" | "same_name" | "sort"
 >;
 
 const FAVORITES_PARAM = "favorites";
+const SAME_NAME_PARAM = "same_name";
 
 /** Params the Dashboard and the toggle both write, and the URL may carry. */
 const TRUTHY = new Set(["1", "true"]);
+
+function parseScope(params: URLSearchParams): ArtistScope {
+  const isOn = (param: string) => TRUTHY.has(params.get(param) ?? "");
+  if (isOn(SAME_NAME_PARAM)) return "same_name";
+  return isOn(FAVORITES_PARAM) ? "favorites" : "all";
+}
 
 /** `favorited_at_asc` parses cleanly but is not a value the API accepts. */
 const isSortable = servedSorts(ArtistSortBy);
@@ -73,7 +83,8 @@ function toApiSort(sort: ArtistSort): ArtistSortBy {
 
 export interface UseArtistFiltersResult {
   filters: ArtistFilters;
-  setFilter: SetArtistFilter;
+  setSearch: (text: string) => void;
+  setScope: (scope: ArtistScope) => void;
   /** The sort with its labels and handler, for the headers and the sort menu. */
   tableSort: TableSort<ArtistSortField>;
   /** The search text in the URL, for the search box. */
@@ -84,34 +95,46 @@ export interface UseArtistFiltersResult {
 }
 
 export function useArtistFilters(): UseArtistFiltersResult {
-  const { searchParams, search, searchInput, sort, tableSort, setParam } =
-    useListFilters({
-      sortLabels: ARTIST_SORT_LABELS,
-      defaultSort: DEFAULT_SORT,
-      acceptsSort: isSortable,
-    });
+  const {
+    searchParams,
+    search,
+    searchInput,
+    setSearch,
+    sort,
+    tableSort,
+    setParams,
+  } = useListFilters({
+    sortLabels: ARTIST_SORT_LABELS,
+    defaultSort: DEFAULT_SORT,
+    acceptsSort: isSortable,
+  });
 
+  const scope = parseScope(searchParams);
   const filters = useMemo<ArtistFilters>(
-    () => ({
-      search,
-      favorites: TRUTHY.has(searchParams.get(FAVORITES_PARAM) ?? ""),
-      sort,
-    }),
-    [searchParams, search, sort],
+    () => ({ search, scope, sort }),
+    [search, scope, sort],
   );
 
-  const setFilter = useCallback<SetArtistFilter>(
-    (key, value) => {
-      if (key === "favorites") setParam(FAVORITES_PARAM, value ? "1" : null);
-      else setParam(SEARCH_PARAM, value as string | null);
+  const setScope = useCallback(
+    (next: ArtistScope) => {
+      const isSameName = next === "same_name";
+      setParams({
+        [FAVORITES_PARAM]: next === "favorites" ? "1" : null,
+        [SAME_NAME_PARAM]: isSameName ? "1" : null,
+        // Its own sort comes with the "same name" scope, and leaves with it.
+        ...((isSameName || scope === "same_name") && {
+          [SORT_PARAM]: isSameName ? toSortParam(SAME_NAME_SORT) : null,
+        }),
+      });
     },
-    [setParam],
+    [setParams, scope],
   );
 
   const toQueryParams = useCallback(
     (): ArtistQueryParams => ({
       search: filters.search ?? undefined,
-      favorites_only: filters.favorites || undefined,
+      favorites_only: filters.scope === "favorites" || undefined,
+      same_name: filters.scope === "same_name" || undefined,
       sort: toApiSort(filters.sort),
     }),
     [filters],
@@ -119,7 +142,8 @@ export function useArtistFilters(): UseArtistFiltersResult {
 
   return {
     filters,
-    setFilter,
+    setSearch,
+    setScope,
     tableSort,
     searchInput,
     toQueryParams,

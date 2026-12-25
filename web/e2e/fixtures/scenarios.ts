@@ -12,7 +12,13 @@ import {
   manyAlbums,
   writableAlbum,
 } from "./albums";
-import { ARTIST_DETAIL, artistMocks } from "./artists";
+import {
+  ARTIST_DETAIL,
+  artistMocks,
+  namesakePage,
+  namesakeStates,
+  SAME_NAME_ARTISTS,
+} from "./artists";
 import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
@@ -126,10 +132,8 @@ const hoverSyncStatus = async (page: Page) => {
   await page.getByRole("tooltip").waitFor();
 };
 
-const focusScope = async (page: Page) => {
-  await page.getByLabel("Search artists").focus();
-  await page.keyboard.press("Tab");
-};
+const focusScope = (page: Page) =>
+  focusByKeyboard(page, page.getByRole("radio", { name: "All" }));
 
 const hoverRename = async (page: Page) => {
   const rename = page.getByRole("button", { name: /^Rename/ });
@@ -209,6 +213,11 @@ const setPreference = async (page: Page) => {
 const focusByKeyboard = async (page: Page, control: Locator) => {
   await page.keyboard.press("Tab");
   await control.focus();
+};
+
+const answerSameName = (button: string) => async (page: Page) => {
+  await page.getByRole("button", { name: button }).first().click();
+  await page.getByRole("button", { name: "Undo" }).waitFor();
 };
 
 const openBulkPreference = async (page: Page) => {
@@ -532,6 +541,25 @@ export const SCENARIOS: Scenario[] = [
     "GET /artists": paged([]),
   }),
   { name: "artists/scope-focused", path: "/artists", act: focusScope },
+  {
+    name: "artists/same-name",
+    path: "/artists?same_name=1&sort=name_asc",
+    mocks: { "GET /artists": paged(SAME_NAME_ARTISTS) },
+  },
+  {
+    name: "artists/same-name-empty",
+    path: "/artists?same_name=1&sort=name_asc",
+    mocks: { "GET /artists": paged([]) },
+  },
+  {
+    name: "artists/search-same-name",
+    path: "/artists?q=meridian",
+    mocks: {
+      "GET /artists": paged(
+        SAME_NAME_ARTISTS.filter(({ name }) => name === "Meridian"),
+      ),
+    },
+  },
   ...readStates("artist-detail", ARTIST, "GET /artists/{artist_id}"),
   {
     name: "artist-detail/many-albums",
@@ -569,6 +597,36 @@ export const SCENARIOS: Scenario[] = [
     name: "artist-detail/no-albums",
     path: ARTIST,
     mocks: { "GET /albums": paged([]) },
+  },
+
+  ...(Object.keys(namesakeStates) as (keyof typeof namesakeStates)[]).map(
+    (state) => ({
+      name: `artist-detail/${state}`,
+      path: ARTIST,
+      mocks: namesakePage(state),
+    }),
+  ),
+  ...(
+    [
+      ["joined", "same-name-one", "Same artist"],
+      ["kept-apart", "same-name-four", "Different artists"],
+      ["separated", "includes-one", "Separate"],
+    ] as const
+  ).map(([answer, state, button]) => ({
+    name: `artist-detail/undo-${answer}`,
+    path: ARTIST,
+    mocks: namesakePage(state),
+    act: answerSameName(button),
+  })),
+  {
+    name: "artist-detail/same-name-focused",
+    path: ARTIST,
+    mocks: namesakePage("same-name-four"),
+    act: (page) =>
+      focusByKeyboard(
+        page,
+        page.getByRole("button", { name: "Same artist" }).nth(1),
+      ),
   },
 
   ...readStates("albums", "/albums", "GET /albums", {
