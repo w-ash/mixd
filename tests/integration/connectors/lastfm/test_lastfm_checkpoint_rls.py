@@ -186,8 +186,7 @@ class TestCheckpointRls:
                 await _RecordingImporter()._save_window_checkpoint(
                     user_id=_MIXD_USER,
                     account="the_old_account",
-                    completed_date=stale_day,
-                    window_end=datetime.combine(stale_day, time.max, UTC),
+                    read_until=datetime.combine(stale_day, time.max, UTC),
                     uow=get_unit_of_work(session),
                 )
                 await session.commit()

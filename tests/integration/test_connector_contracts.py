@@ -147,6 +147,7 @@ _SYNC_CAPABILITIES: dict[Capability, str] = {
 }
 
 
+@pytest.mark.usefixtures("signed_in")
 class TestEverySync:
     """What a connector declares is all it takes to sync, everywhere."""
 

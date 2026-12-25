@@ -7,11 +7,16 @@ invariant, now at window granularity: a crash loses at most one window and
 zero persisted rows.
 """
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta, timezone
+from functools import cache
 from typing import ClassVar
 from unittest.mock import AsyncMock, Mock, patch
 
+from attrs import define
+from hypothesis import given, settings, strategies as st
 import pytest
+from structlog.testing import capture_logs
 
 from src.config.constants import BusinessLimits, LastFMConstants
 from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
@@ -714,13 +719,16 @@ class TestCheckpointDurabilityInvariant:
         assert result.summary_metrics.get("imported") == len(plays)
 
     @pytest.mark.parametrize(
-        ("synced_to", "moves"),
+        ("synced_to", "moves_to"),
         [
-            (datetime(2023, 11, 30, 12, tzinfo=UTC), False),
-            (datetime(2024, 1, 1, 8, tzinfo=UTC), False),
-            (datetime(2024, 1, 1, 19, 59, 59, 999999, tzinfo=UTC), True),
-            (datetime(2024, 1, 10, tzinfo=UTC), True),
-            (datetime(2024, 3, 1, tzinfo=UTC), False),
+            (datetime(2023, 11, 30, 12, tzinfo=UTC), []),
+            (datetime(2024, 1, 1, 8, tzinfo=UTC), []),
+            (
+                datetime(2024, 1, 1, 19, 59, 59, 999999, tzinfo=UTC),
+                ["2024-01-07", "2024-01-14", "2024-01-21"],
+            ),
+            (datetime(2024, 1, 10, tzinfo=UTC), ["2024-01-14", "2024-01-21"]),
+            (datetime(2024, 3, 1, tzinfo=UTC), []),
         ],
         ids=[
             "a gap of days before the range",
@@ -731,7 +739,7 @@ class TestCheckpointDurabilityInvariant:
         ],
     )
     async def test_a_range_moves_the_cursor_only_onward_and_without_a_gap(
-        self, importer, journalling_uow, synced_to: datetime, moves: bool
+        self, importer, journalling_uow, synced_to: datetime, moves_to: list[str]
     ):
         """The next import goes on from the cursor, so nothing reads a gap again."""
         uow, journal = journalling_uow
@@ -751,7 +759,176 @@ class TestCheckpointDurabilityInvariant:
         )
 
         saved = [day for kind, day in journal if kind == "checkpoint"]
-        assert saved == (["2024-01-07", "2024-01-14", "2024-01-21"] if moves else [])
+        assert saved == moves_to
+
+
+_FIRST_RUN = datetime(2026, 3, 1, 10, tzinfo=UTC)
+# From before any range that an import can ask for until after the last import.
+_PLAYED = [
+    _FIRST_RUN - timedelta(days=60) + timedelta(hours=7 * number)
+    for number in range(500)
+]
+
+
+@define
+class _Run:
+    """One import, some hours after the one before it."""
+
+    hours_later: int
+    # The range that is asked for, in hours from now. None: go on from the last import.
+    since: int | None = None
+    until: int | None = None
+    # The window that the import breaks at.
+    breaks_at: int | None = None
+
+
+_RUNS = st.lists(
+    st.builds(
+        _Run,
+        hours_later=st.integers(0, 24 * 12),
+        since=st.none() | st.integers(-24 * 40, 48),
+        until=st.none() | st.integers(-24 * 20, 48),
+        breaks_at=st.none() | st.integers(0, 3),
+    ),
+    min_size=1,
+    max_size=6,
+)
+
+
+@cache
+def _shared_uow():
+    """One for all imports: building it takes longer than an import."""
+    return _ledger_backed_uow()[0]
+
+
+class TestTheCheckpointHidesNothing:
+    """The next import goes on from the checkpoint, so all before it was read."""
+
+    @staticmethod
+    def _import(run: _Run, now: datetime, checkpoint, ledger: set, reads: list):
+        """Run one import at ``now``. Gives the checkpoint that it leaves."""
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, _tz: object = None) -> datetime:
+                return now
+
+        saved = [checkpoint]
+        uow = _shared_uow()
+        checkpoints = uow.get_checkpoint_repository()
+
+        async def save(new):
+            saved.append(new)
+            return new
+
+        async def insert(plays):
+            ledger.update(play.played_at for play in plays)
+            return len(plays), 0
+
+        async def fetch(*, username, window_start, window_end):
+            if run.breaks_at == len(reads):
+                raise LastFMPartialFetchError("page 2 of 3 failed")
+            reads.append((window_start, window_end))
+            return [
+                _make_play_record(played_at)
+                for played_at in _PLAYED
+                # Last.fm has no scrobble from the future.
+                if window_start <= played_at <= min(window_end, now)
+            ]
+
+        checkpoints.get_sync_checkpoint.side_effect = None
+        checkpoints.get_sync_checkpoint.return_value = checkpoint
+        checkpoints.save_sync_checkpoint.side_effect = save
+        uow.get_connector_play_repository().bulk_insert_connector_plays = insert
+        importer = LastfmPlayImporter(
+            lastfm_connector=Mock(lastfm_username="test_user"),
+            token_storage=AsyncMock(
+                load_token=AsyncMock(return_value={"account_name": "test_user"})
+            ),
+        )
+        importer._fetch_window_records = fetch
+        reads.clear()
+        since, until = (
+            None if hours is None else now + timedelta(hours=hours)
+            for hours in (run.since, run.until)
+        )
+        module = "src.infrastructure.connectors.lastfm.play_importer"
+        with patch(f"{module}.datetime", Clock), capture_logs():
+            asyncio.run(
+                importer.import_plays(
+                    uow,
+                    PlayImportRequest(since=since, until=until),
+                    user_id="mixd-user-1",
+                )
+            )
+        return saved[-1]
+
+    @settings(deadline=None)
+    @given(runs=_RUNS)
+    def test_whatever_ranges_are_asked_for(self, runs: list[_Run]):
+        now, checkpoint, begins = _FIRST_RUN, None, None
+        ledger: set[datetime] = set()
+        reads: list[tuple[datetime, datetime]] = []
+
+        for run in [*runs, _Run(hours_later=1)]:
+            now += timedelta(hours=run.hours_later)
+            before = checkpoint
+            checkpoint = self._import(run, now, checkpoint, ledger, reads)
+            if checkpoint is None:
+                continue
+            if before is None:
+                # The first import decides how far back the history goes.
+                begins = reads[0][0]
+            assert checkpoint.last_timestamp <= now
+            assert before is None or before.last_timestamp <= checkpoint.last_timestamp
+            behind_it = {
+                played_at
+                for played_at in _PLAYED
+                if begins <= played_at <= checkpoint.last_timestamp
+            }
+            assert behind_it <= ledger
+
+        # The last import was an ordinary one, so nothing waits any more.
+        assert checkpoint.last_timestamp == now
+
+    async def test_an_import_that_cant_read_it_reads_nothing(self, mock_uow):
+        """It would begin 30 days ago, and hide what is between that and the last one."""
+        checkpoints = mock_uow.get_checkpoint_repository()
+        checkpoints.get_sync_checkpoint.side_effect = RuntimeError("connection lost")
+        importer = LastfmPlayImporter(
+            lastfm_connector=Mock(lastfm_username="test_user"),
+            token_storage=AsyncMock(
+                load_token=AsyncMock(return_value={"account_name": "test_user"})
+            ),
+        )
+        importer._fetch_window_records = AsyncMock(return_value=[])
+
+        result, _ = await importer.import_plays(
+            mock_uow, PlayImportRequest(), user_id="mixd-user-1"
+        )
+
+        assert "connection lost" in result.failure_message
+        checkpoints.save_sync_checkpoint.assert_not_awaited()
+
+    async def test_a_checkpoint_in_the_future_was_not_reached(self, importer, mock_uow):
+        """Every import would begin there, and read nothing until then."""
+        ahead = datetime.now(UTC) + timedelta(days=3)
+        mock_uow.get_checkpoint_repository().get_sync_checkpoint.return_value = (
+            SyncCheckpoint(
+                user_id="mixd-user-1",
+                service="lastfm",
+                entity_type="plays",
+                last_timestamp=ahead,
+                cursor=f"{ahead.date()}@test_user",
+            )
+        )
+
+        assert (
+            await importer._resolve_checkpoint(
+                user_id="mixd-user-1", account="test_user", uow=mock_uow
+            )
+            is None
+        )
 
 
 class TestReportedCountsAreLedgerTruth:

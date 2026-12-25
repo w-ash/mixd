@@ -12,11 +12,12 @@ different raw type, different params, and — unlike the file path — real
 checkpoint semantics.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import override
 
 from src.config import get_logger
 from src.domain.entities import ConnectorTrackPlay
+from src.domain.entities.operations import UNSET
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
@@ -131,20 +132,25 @@ class SpotifyRecentlyPlayedImporter(
     async def _resolve_after_cursor(
         user_id: str, uow: UnitOfWorkProtocol
     ) -> int | None:
-        """Read the stored ms-epoch cursor, or None to take the whole window."""
+        """Read the stored ms-epoch cursor, or None to take the whole window.
+
+        No import has read up to a time that is still to come, so such a cursor
+        counts as none.
+        """
         checkpoint = await uow.get_checkpoint_repository().get_sync_checkpoint(
             user_id=user_id, service="spotify", entity_type="plays"
         )
         if checkpoint is None or checkpoint.cursor is None:
             return None
         try:
-            return int(checkpoint.cursor)
+            after_ms = int(checkpoint.cursor)
         except ValueError:
             logger.warning(
                 "Ignoring unparseable recently-played cursor; taking full window",
                 cursor=checkpoint.cursor,
             )
             return None
+        return after_ms if after_ms <= _to_ms_epoch(datetime.now(UTC)) else None
 
     @override
     async def _process_data(
@@ -262,16 +268,18 @@ class SpotifyRecentlyPlayedImporter(
         *,
         user_id: str,
     ) -> None:
-        """Advance the cursor to the newest play seen this poll.
+        """Advance the cursor to the newest play seen this poll, but not past now.
 
         No-op on an empty poll: there is nothing newer than the stored cursor,
-        and rewriting it would only risk moving it backwards.
+        and rewriting it would only risk moving it backwards. A poll that asked for
+        less than Spotify keeps leaves the cursor, because Spotify gives the newest
+        plays first, and the ones before them are still to be read.
         """
-        _ = request
         if not raw_data:
             return
 
-        newest = max(item.played_at for item in raw_data)
+        newest = min(max(item.played_at for item in raw_data), datetime.now(UTC))
+        read_all = _page_size(request.limit) == RECENTLY_PLAYED_PAGE_LIMIT
         checkpoint_repo = uow.get_checkpoint_repository()
         checkpoint = await checkpoint_repo.get_or_create_sync_checkpoint(
             user_id=user_id, service="spotify", entity_type="plays"
@@ -281,7 +289,10 @@ class SpotifyRecentlyPlayedImporter(
         # the boundary play is harmless — the ledger's dedup constraint
         # conflict-skips it (migration 040 made that work for null ms_played).
         _ = await checkpoint_repo.save_sync_checkpoint(
-            checkpoint.with_update(timestamp=newest, cursor=str(_to_ms_epoch(newest)))
+            checkpoint.with_update(
+                timestamp=newest,
+                cursor=str(_to_ms_epoch(newest)) if read_all else UNSET,
+            )
         )
 
         logger.info(

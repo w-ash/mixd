@@ -26,6 +26,8 @@ class LikesPage:
     cursor: str | None = None
     # How many songs the user likes there in all, if the service says so.
     total: int | None = None
+    # When each song was liked that the page has in a form mixd can't read.
+    unreadable: tuple[datetime | None, ...] = field(default=(), converter=tuple)
 
 
 type LikeOutcome = Literal["liked", "failed", "unsendable"]

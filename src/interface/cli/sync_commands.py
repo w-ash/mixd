@@ -80,10 +80,8 @@ def run_sync(
     until_at = parse_date_string(until, "until")
     validate_date_range(since_at, until_at)
     if until_at is not None:
-        # The day itself is part of the range, as far as it has passed.
-        until_at = min(
-            datetime.combine(until_at, time.max, tzinfo=UTC), datetime.now(UTC)
-        )
+        # The day itself is part of the range.
+        until_at = datetime.combine(until_at, time.max, tzinfo=UTC)
     try:
         spec = require_sync_target(target)
         options = SyncOptions(

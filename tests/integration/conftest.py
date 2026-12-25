@@ -24,6 +24,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from src.domain.entities import ArtistCredit, Track, TrackList
+from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
 from src.infrastructure.persistence.database.models import (
     DBPlaylist,
@@ -31,6 +32,7 @@ from src.infrastructure.persistence.database.models import (
     metadata,
 )
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 
 @pytest.fixture
@@ -571,6 +573,16 @@ def migration_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 def _build_truncate_all() -> str:
     """Name every table from the metadata, so a new one is never missed."""
     return f"TRUNCATE TABLE {', '.join(metadata.tables)} CASCADE"
+
+
+@pytest.fixture
+def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The user is connected to every service, by a token store in memory.
+
+    The real one opens a session of its own, which a test in ``db_session`` has not.
+    """
+    storage = FakeTokenStorage({"access_token": "at", "account_name": "thom"})
+    monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
 
 
 @pytest.fixture

@@ -6,10 +6,15 @@ import, and the field mapping that lets these rows reuse the existing Spotify
 resolver with no new resolution code.
 """
 
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
+from functools import cache
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from attrs import define
+from hypothesis import given, settings, strategies as st
 import pytest
+from structlog.testing import capture_logs
 
 from src.domain.entities.operations import SyncCheckpoint
 from src.domain.exceptions import ConnectorAuthRequiredError
@@ -52,6 +57,7 @@ def _item(
     artist: str = "Radiohead",
     minute: int = 0,
     second: int = 0,
+    played_at: datetime | None = None,
     duration_ms: int = 238640,
     context: SpotifyPlayContext | None = None,
 ) -> SpotifyPlayHistoryItem:
@@ -64,7 +70,7 @@ def _item(
             album=SpotifyAlbum(id="al1", name="Pablo Honey"),
             duration_ms=duration_ms,
         ),
-        played_at=datetime(2026, 7, 20, 12, minute, second, tzinfo=UTC),
+        played_at=played_at or datetime(2026, 7, 20, 12, minute, second, tzinfo=UTC),
         context=context,
     )
 
@@ -78,9 +84,17 @@ def _client(items: list[SpotifyPlayHistoryItem] | None = None) -> MagicMock:
     return client
 
 
-def _uow_with_checkpoint(checkpoint: SyncCheckpoint | None):
+@cache
+def _shared_uow() -> MagicMock:
+    """One for all polls of a property: building it takes longer than a poll."""
+    return make_mock_uow()
+
+
+def _uow_with_checkpoint(
+    checkpoint: SyncCheckpoint | None, uow: MagicMock | None = None
+):
     """A mock UoW whose checkpoint repo returns `checkpoint` on read."""
-    uow = make_mock_uow()
+    uow = uow or make_mock_uow()
     # (inserted, duplicates) — the ledger write's contract, passed straight
     # through to the run's reported counts.
     uow.get_connector_play_repository().bulk_insert_connector_plays = AsyncMock(
@@ -442,3 +456,113 @@ class TestTwoPollFlow:
         assert repo.save_sync_checkpoint.await_args.args[0].cursor == str(
             int(second.played_at.timestamp() * 1000)
         )
+
+
+@define
+class _Poll:
+    """One poll, a day after the one before it."""
+
+    # How many songs the user has played since then.
+    played: int
+    limit: int | None = None
+    force: bool = False
+    is_down: bool = False
+    # Spotify names a play that is still to come.
+    lies: bool = False
+
+
+class TestTheCheckpointHidesNothing:
+    """A poll asks for what is after the checkpoint, so all before it was read."""
+
+    @settings(deadline=None)
+    @given(
+        polls=st.lists(
+            st.builds(
+                _Poll,
+                played=st.integers(0, 8),
+                limit=st.none() | st.integers(1, 10),
+                force=st.booleans(),
+                is_down=st.booleans(),
+                lies=st.booleans(),
+            ),
+            max_size=5,
+        )
+    )
+    def test_whatever_spotify_answers(self, polls: list[_Poll]):
+        now = datetime(2026, 7, 20, tzinfo=UTC)
+        plays: list[datetime] = []
+        ledger: set[datetime] = set()
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, _tz: object = None) -> datetime:
+                return now
+
+        async def answer(*, after_ms: int | None, limit: int):
+            if poll.is_down:
+                return None
+            seen = plays + [now + timedelta(days=9)] * poll.lies
+            new = [at for at in seen if at.timestamp() * 1000 > (after_ms or 0)]
+            newest = sorted(new, reverse=True)[:limit]
+            return SpotifyRecentlyPlayedResponse(
+                items=[_item(played_at=at) for at in newest]
+            )
+
+        async def store(rows):
+            ledger.update(row.played_at for row in rows)
+            return len(rows), 0
+
+        client = _client()
+        client.get_recently_played.side_effect = answer
+        uow, repo = _uow_with_checkpoint(None, _shared_uow())
+        uow.get_connector_play_repository().bulk_insert_connector_plays = store
+        grant = {"access_token": "at", "scope": _ALL_SCOPES}
+        storage = AsyncMock(load_token=AsyncMock(return_value=grant))
+        module = "src.infrastructure.connectors.spotify.recently_played_importer"
+
+        with (
+            patch(_TOKEN_STORAGE_PATH, return_value=storage),
+            patch(f"{module}.datetime", Clock),
+            capture_logs(),
+        ):
+            for poll in [*polls, _Poll(played=1)]:
+                now += timedelta(days=1)
+                plays += [now - timedelta(hours=n + 1) for n in range(poll.played)]
+                asyncio.run(
+                    SpotifyRecentlyPlayedImporter(client=client).import_plays(
+                        uow,
+                        PlayImportRequest(limit=poll.limit, force=poll.force),
+                        user_id="user-1",
+                    )
+                )
+                if repo.save_sync_checkpoint.await_args is None:
+                    continue
+                saved = repo.save_sync_checkpoint.await_args.args[0]
+                repo.get_sync_checkpoint.return_value = saved
+                repo.get_or_create_sync_checkpoint.return_value = saved
+                read_until = int(saved.cursor or 0) / 1000
+                assert read_until <= now.timestamp()
+                assert saved.last_timestamp <= now
+                assert {at for at in plays if at.timestamp() <= read_until} <= ledger
+
+        assert set(plays) <= ledger
+
+    async def test_a_stored_time_in_the_future_was_not_reached(self):
+        """Every poll would ask for plays after it, and get none until then."""
+        ahead = datetime.now(UTC) + timedelta(days=9)
+        client = _client([_item()])
+        uow, _ = _uow_with_checkpoint(
+            SyncCheckpoint(
+                user_id="user-1",
+                service="spotify",
+                entity_type="plays",
+                last_timestamp=ahead,
+                cursor=str(int(ahead.timestamp() * 1000)),
+            )
+        )
+
+        await SpotifyRecentlyPlayedImporter(client=client)._fetch_data(
+            PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
+        )
+
+        assert client.get_recently_played.await_args.kwargs["after_ms"] is None

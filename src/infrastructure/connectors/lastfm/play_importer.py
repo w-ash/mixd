@@ -17,6 +17,7 @@ from src.domain.repositories.play import (
     PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.domain.services.sync_progress import read_to
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
@@ -192,24 +193,29 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
     async def _resolve_checkpoint(
         self, *, user_id: str, account: str, uow: UnitOfWorkProtocol
     ) -> SyncCheckpoint | None:
-        """Load the plays sync checkpoint, degrading to None on lookup failure.
+        """Load the plays sync checkpoint. None if there is none for this account.
 
         Keyed on the mixd ``user_id``, not the Last.fm account: ``sync_checkpoints``
         is FORCE-RLS'd on ``user_id`` (migrations 007 + 011), so any other key is
         invisible to reads and rejected on write.
         """
-        try:
-            checkpoint_repository = uow.get_checkpoint_repository()
-            checkpoint = await checkpoint_repository.get_sync_checkpoint(
-                user_id=user_id, service="lastfm", entity_type="plays"
-            )
-        except Exception as e:
-            logger.warning(f"Checkpoint resolution failed: {e}")
-            return None
-
+        checkpoint = await uow.get_checkpoint_repository().get_sync_checkpoint(
+            user_id=user_id, service="lastfm", entity_type="plays"
+        )
         if checkpoint is not None and not self._checkpoint_matches_account(
             checkpoint, account
         ):
+            return None
+        if (
+            checkpoint is not None
+            and checkpoint.last_timestamp is not None
+            and _in_utc(checkpoint.last_timestamp) > datetime.now(UTC)
+        ):
+            # Nothing was read up to there. The default window finds what is missing.
+            logger.warning(
+                "Ignoring a Last.fm checkpoint in the future",
+                last_timestamp=checkpoint.last_timestamp.isoformat(),
+            )
             return None
 
         logger.debug(
@@ -254,12 +260,11 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         """Smart boundary-respecting date range logic.
 
         Handles both explicit ranges and checkpoint-bounded incremental imports.
-        Both ends are in UTC, because the windows are made of UTC days.
+        Both ends are in UTC, because the windows are made of UTC days. The end is
+        never after now: what is played from now on was not read.
         """
         now = datetime.now(UTC)
-
-        # Default to_date is always now
-        to_date = requested_to or now
+        to_date = min(_in_utc(requested_to or now), now)
 
         # From date logic: explicit request vs checkpoint-based
         if requested_from:
@@ -271,7 +276,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             # No checkpoint and no explicit date: start from 30 days ago (reasonable default)
             from_date = now - timedelta(days=30)
 
-        return _in_utc(from_date), _in_utc(to_date)
+        return _in_utc(from_date), to_date
 
     async def _fetch_date_range_strategy(
         self,
@@ -334,20 +339,17 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         total_windows = math.ceil(total_days / _IMPORT_WINDOW_DAYS)
 
         # If we're already caught up, return empty
-        if start_date > end_date:
+        if start_date > end_date or from_date > to_date:
             checkpoint_cursor = checkpoint.cursor if checkpoint else "unknown"
             logger.info(
                 f"📋 Already up to date: checkpoint date {checkpoint_cursor} is >= end_date {end_date}"
             )
             return []
 
-        # The next import goes on from the checkpoint. It stays if this range begins
-        # after it, because the time between them is still to be read, and if the
-        # range ends before it, because the time after it would be read again.
-        synced_to = checkpoint.last_timestamp if checkpoint else None
-        moves_on = synced_to is None or (
-            from_date <= _in_utc(synced_to) + _SCROBBLE_RESOLUTION
-            and to_date >= _in_utc(synced_to)
+        mark = (
+            _in_utc(checkpoint.last_timestamp)
+            if checkpoint and checkpoint.last_timestamp
+            else None
         )
 
         all_connector_plays: list[ConnectorTrackPlay] = []
@@ -425,14 +427,14 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             # ``uow`` is required precisely so that the rows are always written:
             # the base class skips the run-end save.
             _ = await self._persist_fetched_chunk(window_plays, uow, user_id=user_id)
-            if moves_on:
+            reached = read_to(
+                mark, effective_start, effective_end, resolution=_SCROBBLE_RESOLUTION
+            )
+            if reached is not None and reached != mark:
                 await self._save_window_checkpoint(
-                    user_id=user_id,
-                    account=username,
-                    completed_date=window_end_date,
-                    window_end=effective_end,
-                    uow=uow,
+                    user_id=user_id, account=username, read_until=reached, uow=uow
                 )
+                mark = reached
             if batch_commit is not None:
                 await batch_commit()
 
@@ -604,8 +606,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         *,
         user_id: str,
         account: str,
-        completed_date: date,
-        window_end: datetime,
+        read_until: datetime,
         uow: UnitOfWorkProtocol,
     ) -> None:
         """Save checkpoint after successfully persisting a window.
@@ -616,8 +617,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
                 use — anything else is rejected by the ``user_isolation`` policy.
             account: The Last.fm account the window was fetched from, recorded in
                 the cursor so a later account switch is detectable.
-            completed_date: The window's last calendar day (the resume cursor).
-            window_end: End timestamp of the completed window.
+            read_until: How far the history is read; the next import goes on there.
             uow: UnitOfWork for database operations with proper transaction context
         """
         try:
@@ -625,13 +625,13 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
                 user_id=user_id,
                 service="lastfm",
                 entity_type="plays",
-                last_timestamp=window_end,
-                cursor=_encode_cursor(completed_date, account),
+                last_timestamp=read_until,
+                cursor=_encode_cursor(read_until.date(), account),
             )
 
             checkpoint_repo = uow.get_checkpoint_repository()
             _ = await checkpoint_repo.save_sync_checkpoint(checkpoint)
-            logger.debug(f"Checkpoint saved: user={user_id}, date={completed_date}")
+            logger.debug(f"Checkpoint saved: user={user_id}, read until {read_until}")
 
         except Exception as e:
             # Still swallowed — a checkpoint is a resume hint, and losing it must
@@ -644,7 +644,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
                 "import will restart from the default window instead of resuming",
                 user_id=user_id,
                 account=account,
-                completed_date=completed_date.isoformat(),
+                read_until=read_until.isoformat(),
                 error=str(e),
                 error_type=type(e).__name__,
                 exc_info=True,

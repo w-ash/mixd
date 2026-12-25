@@ -191,18 +191,19 @@ def convert_spotify_playlist_to_connector(
 
 
 def parse_spotify_timestamp(timestamp_str: str) -> datetime | None:
-    """Parse Spotify timestamp to datetime, or None if invalid."""
+    """Parse a timestamp of Spotify, which is in UTC. None if it is invalid."""
     if not timestamp_str:
         return None
 
     try:
         # Spotify timestamp format: "2023-09-21T15:48:56Z"
-        return datetime.fromisoformat(timestamp_str)
+        moment = datetime.fromisoformat(timestamp_str)
     except ValueError as e:
         logger.warning(
             f"Could not parse Spotify timestamp: {timestamp_str}, error: {e}"
         )
         return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def extract_track_metadata_for_playlist_item(

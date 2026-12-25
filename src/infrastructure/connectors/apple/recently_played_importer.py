@@ -235,9 +235,9 @@ class AppleMusicRecentlyPlayedImporter(
             )
             return []
 
-        self._played_at = (
-            previous.polled_at + (import_timestamp - previous.polled_at) / 2
-        )
+        # The clock can have been ahead at the previous poll. No play is from later on.
+        polled_at = min(previous.polled_at, import_timestamp)
+        self._played_at = polled_at + (import_timestamp - polled_at) / 2
         logger.info(
             "Fetched Apple Music recently-played window",
             window=len(window),

@@ -243,6 +243,7 @@ class TestAnImportPlacesTheTracks:
         assert [tuple(row) for row in primary] == [("canonical_reuse", None)]
         assert await read_album_placements(db_session) == {"Airbag": "OK Computer"}
 
+    @pytest.mark.usefixtures("signed_in")
     async def test_a_likes_import_of_a_track_that_the_library_has(
         self, db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
     ):

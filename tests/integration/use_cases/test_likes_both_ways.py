@@ -37,6 +37,8 @@ from tests.fixtures.tenants import TEST_USER_ID
 
 LONG_AGO = datetime(2019, 5, 1, 12, tzinfo=UTC)
 
+pytestmark = pytest.mark.usefixtures("signed_in")
+
 type Install = Callable[..., FakeLikesService]
 
 

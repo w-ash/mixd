@@ -402,30 +402,33 @@ class SpotifyOperations:
             raise SpotifyPaginationError(msg)
 
         songs: list[LikedSong] = []
+        unreadable: list[datetime | None] = []
         for item_raw in items_raw:
-            if not isinstance(item_raw, dict) or "track" not in item_raw:
-                continue
-
-            spotify_track = item_raw["track"]
-            if not isinstance(spotify_track, dict):
-                continue
-
-            added_at = item_raw.get("added_at")
-            songs.append(
-                LikedSong(
-                    convert_spotify_track_to_connector(spotify_track),
-                    parse_spotify_timestamp(added_at)
-                    if isinstance(added_at, str)
-                    else None,
-                )
+            item = item_raw if isinstance(item_raw, dict) else {}
+            track, added_at = item.get("track"), item.get("added_at")
+            liked_at = (
+                parse_spotify_timestamp(added_at) if isinstance(added_at, str) else None
             )
+            try:
+                song = convert_spotify_track_to_connector(
+                    track if isinstance(track, dict) else {}
+                )
+            except ValueError as e:
+                logger.warning(
+                    "A liked song can't be read", offset=offset, error=str(e)
+                )
+                unreadable.append(liked_at)
+            else:
+                songs.append(LikedSong(song, liked_at))
 
         # Determine next cursor
         next_cursor = None
         if saved_tracks.get("next") and items_raw:
             next_cursor = str(offset + len(items_raw))
 
-        return LikesPage(songs, cursor=next_cursor, total=remote_total)
+        return LikesPage(
+            songs, cursor=next_cursor, total=remote_total, unreadable=unreadable
+        )
 
     # Playlist Metadata Operations
 

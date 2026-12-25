@@ -468,3 +468,13 @@ class TestMidpointHonesty:
 
         assert plays[0].played_at == stale + (_NOW - stale) / 2
         assert stale < plays[0].played_at < _NOW
+
+    async def test_a_previous_poll_in_the_future_gives_no_play_from_the_future(self):
+        """The clock of the server was wrong at that poll, and is right again."""
+        importer = AppleMusicRecentlyPlayedImporter(client=_client(_window("n1", "s1")))
+        ahead = _checkpoint(["s1"], polled_at=_NOW + timedelta(days=3))
+        uow, _ = _uow_with_checkpoint(ahead)
+
+        plays = await _poll(importer, uow)
+
+        assert [play.played_at for play in plays] == [_NOW]
