@@ -43,11 +43,11 @@ class ResolutionNegative:
     # so an edit to either track's title/artist/duration expires the entry
     # instead of it silently outliving the data it was computed from.
     content_digest: str | None = None
-    # `no_match` only: how many consecutive empty searches have happened. The
-    # curve is derivable from timestamps alone (ListenBrainz's counter-free
-    # trick), but keeping the count makes "how long has this been missing"
-    # answerable without differencing two clocks, and it is what the backoff
-    # helper takes.
+    # `no_match` only: how many consecutive empty searches have happened, and
+    # zero for an id that waits though the service has it. The curve is
+    # derivable from timestamps alone (ListenBrainz's counter-free trick), but
+    # keeping the count makes "how long has this been missing" answerable
+    # without differencing two clocks, and it is what the backoff helper takes.
     consecutive_misses: int = 0
     # `no_match` only: when the backoff curve says to look again.
     check_again: datetime | None = None

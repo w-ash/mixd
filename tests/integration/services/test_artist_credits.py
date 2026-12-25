@@ -268,6 +268,43 @@ async def test_a_song_that_spotify_cannot_identify_waits(
     assert await db_session.scalar(waiting) == 0
 
 
+@pytest.mark.parametrize(
+    ("identifier", "answer", "listed"),
+    [
+        (AIRBAG, None, [AIRBAG]),
+        (AIRBAG, _answer(""), []),
+        (AIRBAG, _answer("Airbag", artists=[SpotifyArtist(name="Radiohead")]), []),
+        ("spotify:local:airbag", None, []),
+    ],
+    ids=["not known", "no title", "no artist ids", "malformed"],
+)
+async def test_only_an_id_that_spotify_does_not_know_looks_dead(
+    db_session: AsyncSession,
+    real_unit_of_work: UnitOfWorkProtocol,
+    spotify: _Spotify,
+    identifier: str,
+    answer: SpotifyTrack | None,
+    listed: list[str],
+):
+    """Three reads, over ten days, that do not identify the song's artist."""
+    await _song(real_unit_of_work, "Airbag", identifier)
+    if answer:
+        spotify.tracks[identifier] = answer
+
+    for _ in range(3):
+        await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+        _ = await db_session.execute(
+            sa.text(
+                "UPDATE resolution_negatives SET check_again = now(), "
+                "created_at = created_at - interval '5 days'"
+            )
+        )
+
+    negatives = real_unit_of_work.get_resolution_negative_repository()
+    dead = await negatives.list_negatives(user_id=TEST_USER_ID, kind="dead_id")
+    assert [one.connector_track_identifier for one in dead] == listed
+
+
 async def test_a_song_without_an_answer_is_asked_about_by_the_next_import(
     db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, spotify: _Spotify
 ):

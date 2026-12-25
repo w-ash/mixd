@@ -169,16 +169,20 @@ class SpotifyConnector(BaseAPIConnector):
 
         One malformed id fails its whole request, so Spotify is not asked.
         """
-        fetch = await self.get_tracks_by_ids([
+        asked = [
             identifier for identifier in identifiers if _TRACK_ID.fullmatch(identifier)
-        ])
+        ]
+        fetch = await self.get_tracks_by_ids(asked)
+        found = {
+            identifier: _under_requested_id(track, identifier)
+            for identifier, track in fetch.tracks.items()
+            if track.name
+        }
+        untitled = fetch.tracks.keys() - found.keys()
         return BatchAnswers(
-            found={
-                identifier: _under_requested_id(track, identifier)
-                for identifier, track in fetch.tracks.items()
-                if track.name
-            },
+            found=found,
             unanswered=fetch.unanswered,
+            unusable=frozenset(untitled | (set(identifiers) - set(asked))),
         )
 
     async def get_album_payloads(

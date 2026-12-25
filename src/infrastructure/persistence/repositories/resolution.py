@@ -23,6 +23,7 @@ from sqlalchemy import (
     ColumnElement,
     Interval,
     String,
+    case,
     delete,
     func,
     literal_column,
@@ -108,12 +109,11 @@ def pending_no_match() -> ColumnElement[bool]:
 def _miss_span() -> ColumnElement[timedelta]:
     """How long this row's run of misses has actually lasted.
 
-    ``created_at`` is stamped by the first miss and never rewritten (the
-    ON CONFLICT ``set_`` does not touch it); ``last_checked_at`` moves with
-    every subsequent one. The difference is therefore bounded at *both* ends by
-    an observation, which ``now() - created_at`` is not — that grows on its own
-    while nothing happens, so a row would eventually satisfy any span threshold
-    by sitting still.
+    ``created_at`` is stamped by the first miss of the run and stays while the
+    run lasts; ``last_checked_at`` moves with every subsequent one. The
+    difference is therefore bounded at *both* ends by an observation, which
+    ``now() - created_at`` is not — that grows on its own while nothing happens,
+    so a row would eventually satisfy any span threshold by sitting still.
     """
     return DBResolutionNegative.last_checked_at - DBResolutionNegative.created_at
 
@@ -332,8 +332,13 @@ class ResolutionNegativeRepository(
         connector_name: str,
         connector_track_ids: Sequence[UUID],
         matcher_version: str,
+        absent: bool = True,
     ) -> int:
         """Start or extend the no-match backoff for a batch of connector tracks.
+
+        Without ``absent`` the ids wait on the same curve, and their count of
+        misses goes back to zero: ``looks_dead`` reads that count. The next real
+        miss then starts a new run, so it also starts the span.
 
         One atomic upsert, not a read-modify-write: two importers that miss the
         same id concurrently would otherwise both read ``consecutive_misses =
@@ -364,7 +369,7 @@ class ResolutionNegativeRepository(
                 "connector_track_id": connector_track_id,
                 "candidate_track_id": None,
                 "matcher_version": matcher_version,
-                "consecutive_misses": 1,
+                "consecutive_misses": int(absent),
                 # Both clocks read the *database's* now so the span the doubling
                 # measures next time is exactly the interval written here.
                 # `next_no_match_check(0)` is the base interval: the first miss
@@ -394,7 +399,11 @@ class ResolutionNegativeRepository(
             index_where=model.kind == _NO_MATCH,
             set_={
                 "matcher_version": insert_stmt.excluded.matcher_version,
-                "consecutive_misses": model.consecutive_misses + 1,
+                "consecutive_misses": model.consecutive_misses + 1 if absent else 0,
+                "created_at": case(
+                    (model.consecutive_misses == 0, insert_stmt.excluded.created_at),
+                    else_=model.created_at,
+                ),
                 "last_checked_at": func.now(),
                 "check_again": _DOUBLED_CHECK_AGAIN,
                 "updated_at": insert_stmt.excluded.updated_at,

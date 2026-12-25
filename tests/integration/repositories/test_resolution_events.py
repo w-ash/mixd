@@ -1135,6 +1135,58 @@ class TestIdsThatLookDead:
         size = await negatives.count_active_negatives(user_id=_USER)
         assert size.dead_id_candidates == 0
 
+    async def test_an_id_that_waited_starts_its_run_with_its_first_miss(
+        self,
+        db_session: AsyncSession,
+        recorder: ResolutionRecorder,
+        negatives: ResolutionNegativeRepository,
+    ):
+        """It waited a month, and then missed three times in one afternoon."""
+        ct_id, identifier = await _make_connector_track(db_session)
+
+        async def ask(*, absent: bool) -> None:
+            _ = await recorder.remember_no_match(
+                [DigestSide(identifier=identifier)],
+                user_id=_USER,
+                connector_name="spotify",
+                absent=absent,
+            )
+
+        await ask(absent=False)
+        _ = await db_session.execute(
+            update(DBResolutionNegative)
+            .where(DBResolutionNegative.connector_track_id == ct_id)
+            .values(created_at=datetime.now(UTC) - timedelta(days=30))
+        )
+        for _ in range(3):
+            await ask(absent=True)
+
+        size = await negatives.count_active_negatives(user_id=_USER)
+        assert size.dead_id_candidates == 0
+
+    async def test_an_answer_ends_a_run_of_misses(
+        self,
+        db_session: AsyncSession,
+        recorder: ResolutionRecorder,
+        negatives: ResolutionNegativeRepository,
+    ):
+        """The service has the id after all. It still waits."""
+        ct_id, identifier = await _make_connector_track(db_session)
+        side = DigestSide(identifier=identifier)
+        await recorder.remember_no_match(
+            [side], user_id=_USER, connector_name="spotify"
+        )
+        await self._age_the_row(db_session, ct_id, misses=3, days_old=30)
+        size = await negatives.count_active_negatives(user_id=_USER)
+        assert size.dead_id_candidates == 1
+
+        await recorder.remember_no_match(
+            [side], user_id=_USER, connector_name="spotify", absent=False
+        )
+
+        size = await negatives.count_active_negatives(user_id=_USER)
+        assert (size.dead_id_candidates, size.no_match_pending) == (0, 1)
+
     async def test_a_success_clears_it_with_no_counter_to_reset(
         self,
         db_session: AsyncSession,

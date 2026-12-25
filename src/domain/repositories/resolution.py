@@ -197,8 +197,11 @@ class ResolutionNegativeRepositoryProtocol(Protocol):
         connector_name: str,
         connector_track_ids: Sequence[UUID],
         matcher_version: str,
+        absent: bool = True,
     ) -> Awaitable[int]:
         """Record (or extend) the no-match backoff for a batch of connector tracks.
+
+        Without ``absent``, the ids wait, and their count of misses is zero.
 
         Returns the number of rows written. One statement per batch, not per
         id: the counter increment and the clock doubling are both SQL, so the
@@ -411,8 +414,13 @@ class ResolutionRecorderProtocol(Protocol):
         *,
         user_id: str,
         connector_name: str,
+        absent: bool = True,
     ) -> Awaitable[int]:
-        """Start or extend the backoff clock for connector ids that found nothing."""
+        """Start or extend the backoff clock for connector ids that found nothing.
+
+        ``absent`` is False when the service has the id, or was not asked about
+        it: the id waits just the same, and does not count as missed.
+        """
         ...
 
     def clear_negatives(

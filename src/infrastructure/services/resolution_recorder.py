@@ -373,8 +373,13 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
         *,
         user_id: str,
         connector_name: str,
+        absent: bool = True,
     ) -> int:
-        """Start or extend the backoff clock for connector ids that found nothing."""
+        """Start or extend the backoff clock for connector ids that found nothing.
+
+        ``absent`` is False when the service has the id, or was not asked about
+        it: the id waits just the same, and does not count as missed.
+        """
         if not connector_sides:
             return 0
         by_identifier = await self._materialize_connector_tracks(
@@ -385,6 +390,7 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
             connector_name=connector_name,
             connector_track_ids=[fact.id for fact in by_identifier.values()],
             matcher_version=self.matcher_version,
+            absent=absent,
         )
 
     @override

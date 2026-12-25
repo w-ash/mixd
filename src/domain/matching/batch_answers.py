@@ -14,12 +14,14 @@ ASK_AGAIN_AFTER: Final = timedelta(days=90)
 class BatchAnswers[Key: Hashable, Answer]:
     """What a service said about each thing it was asked about.
 
-    An ``unanswered`` key got no answer. The service knows nothing of a key
-    that is in neither field.
+    An ``unanswered`` key got no answer. An ``unusable`` one got an answer that
+    says too little, or is no key that the service can be asked about. The
+    service knows nothing of a key that is in no field.
     """
 
     found: Mapping[Key, Answer] = field(factory=dict[Key, Answer])
     unanswered: frozenset[Key] = frozenset()
+    unusable: frozenset[Key] = frozenset()
 
 
 def is_due(

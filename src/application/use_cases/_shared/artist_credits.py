@@ -33,8 +33,8 @@ async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) ->
     """Store what Spotify says now about the songs whose record lacks artist ids.
 
     Commits each batch. A song that Spotify does not know, or knows without the
-    ids, waits, longer each time. One that got no answer is asked about by the
-    next import.
+    ids, waits, longer each time. Only the first kind counts as a miss of its id.
+    One that got no answer is asked about by the next import.
     """
     connectors = uow.get_connector_repository()
     identifiers = await connectors.list_unidentified_records(
@@ -53,23 +53,27 @@ async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) ->
             for identifier, payload in answers.found.items()
             if _identifies_its_artists(payload)
         }
-        unknown = set(batch) - found.keys() - answers.unanswered
+        unidentified = (answers.found.keys() - found.keys()) | answers.unusable
+        unknown = set(batch) - found.keys() - unidentified - answers.unanswered
         _ = await connectors.upsert_connector_tracks(
             SPOTIFY_CONNECTOR, list(found.values())
         )
         _ = await recorder.clear_negatives(
             list(found), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
         )
-        _ = await recorder.remember_no_match(
-            [DigestSide(identifier) for identifier in sorted(unknown)],
-            user_id=user_id,
-            connector_name=SPOTIFY_CONNECTOR,
-        )
+        for waiting, absent in ((unknown, True), (unidentified, False)):
+            _ = await recorder.remember_no_match(
+                [DigestSide(identifier) for identifier in sorted(waiting)],
+                user_id=user_id,
+                connector_name=SPOTIFY_CONNECTOR,
+                absent=absent,
+            )
         await commit_batch(uow)
         logger.info(
             "Songs read again for their artist ids",
             found=len(found),
             unknown=len(unknown),
+            unidentified=len(unidentified),
             unanswered=len(answers.unanswered),
         )
         if answers.unanswered and not answers.found:
