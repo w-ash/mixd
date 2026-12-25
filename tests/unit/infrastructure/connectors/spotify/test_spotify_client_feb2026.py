@@ -138,19 +138,15 @@ class TestGetTracksBatched:
         assert set(fetch.tracks) == {"bbb"}
         assert fetch.unanswered == frozenset()
 
-    async def test_a_track_that_cant_be_read_costs_only_its_own_id(self):
-        """Else its 49 neighbours go without an answer, at every import."""
-        impl = AsyncMock(
-            return_value={
-                "tracks": [{"id": "aaa", "name": None}, {"id": "bbb", "name": "Song B"}]
-            }
-        )
+    async def test_a_track_that_cant_be_read_is_unanswered_and_not_dead(self):
+        """For a dead id, a search picks another song, and that one stays."""
+        impl = AsyncMock(return_value={"tracks": [None, {"id": "live", "name": None}]})
 
         with _batch_client(impl) as client:
-            fetch = await client.get_tracks_batched(["aaa", "bbb"])
+            fetch = await client.get_tracks_batched(["dead", "live"])
 
-        assert set(fetch.tracks) == {"bbb"}
-        assert fetch.unanswered == frozenset()
+        assert fetch.tracks == {}
+        assert "live" in fetch.unanswered
 
     async def test_short_array_correlates_the_prefix_and_leaves_the_tail_unanswered(
         self,
