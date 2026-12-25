@@ -22,13 +22,15 @@ from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
-    RECENTLY_PLAYED_PAGE_LIMIT,
     PlayImporterProtocol,
     PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.connections import require_connection
-from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.client import (
+    RECENTLY_PLAYED_PAGE_LIMIT,
+    SpotifyAPIClient,
+)
 from src.infrastructure.connectors.spotify.models import SpotifyPlayHistoryItem
 from src.infrastructure.services.base_play_importer import BasePlayImporter
 

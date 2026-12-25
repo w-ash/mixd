@@ -21,7 +21,7 @@ from src.domain.entities import (
     Playlist,
     Track,
 )
-from src.domain.entities.connector import LikeTraits
+from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikesPage
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
@@ -39,6 +39,7 @@ from src.infrastructure.connectors.spotify.auth import (
     SIGN_IN_LIFETIME,
 )
 from src.infrastructure.connectors.spotify.client import (
+    RECENTLY_PLAYED_PAGE_LIMIT,
     SpotifyAPIClient,
     SpotifyTracksFetch,
 )
@@ -416,9 +417,7 @@ def get_connector_config() -> ConnectorConfig:
         "import_options": frozenset({"limit", "force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
         "cross_discovery_factory": play_factory.create_cross_discovery_provider,
-        # The recently-played channel has an adaptive poll heartbeat; the
-        # policy (application-owned) still targets spotify:plays only.
-        "supports_play_polling": True,
+        "play_polling": PlayPolling(window=RECENTLY_PLAYED_PAGE_LIMIT, dated=True),
         "track_url": lambda track_id: f"https://open.spotify.com/track/{track_id}",
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
         "album_url": lambda album: (

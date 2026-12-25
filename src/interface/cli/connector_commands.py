@@ -126,7 +126,7 @@ def auth_spotify() -> None:
 
         # Same hook as the web callback — a grant covering recently-played means
         # the user wants live play history, whichever surface they authorised on.
-        await sync_play_polling_after_auth(user_id)
+        await sync_play_polling_after_auth(user_id, "spotify")
 
         return display_name
 

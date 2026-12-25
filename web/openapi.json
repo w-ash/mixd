@@ -257,7 +257,7 @@
           "auth"
         ],
         "summary": "Store Apple Token",
-        "description": "Persist the Music User Token under the authenticated user.\n\nThe storefront lookup is best-effort: Apple being unreachable must not\nfail the connect.",
+        "description": "Persist the Music User Token under the authenticated user.\n\nThe storefront lookup is best-effort: Apple being unreachable must not\nfail the connect. The sign-in also starts the polling of recent plays.",
         "operationId": "store_apple_token_api_v1_connectors_apple_token_post",
         "requestBody": {
           "content": {

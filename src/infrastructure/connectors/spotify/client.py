@@ -13,7 +13,7 @@ Key components:
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from http import HTTPStatus
 from itertools import batched
-from typing import ClassVar, cast, override
+from typing import ClassVar, Final, cast, override
 
 from attrs import define, field
 import httpx2
@@ -29,7 +29,6 @@ from src.domain.exceptions import (
     PlaylistAccessRefusedError,
 )
 from src.domain.matching.batch_answers import BatchAnswers
-from src.domain.repositories.play import RECENTLY_PLAYED_PAGE_LIMIT
 from src.infrastructure.connectors._shared.boundary import validated
 from src.infrastructure.connectors._shared.connections import service_label
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
@@ -55,6 +54,9 @@ from src.infrastructure.connectors.spotify.models import (
 )
 
 logger = get_logger(__name__).bind(service="spotify_client")
+
+# The recently-played endpoint gives at most so many plays, and keeps no more.
+RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
 
 
 def _validated[ModelT: BaseModel](

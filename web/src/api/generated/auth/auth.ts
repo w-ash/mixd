@@ -940,7 +940,7 @@ export const getStoreAppleTokenApiV1ConnectorsAppleTokenPostUrl = () => {
  * Persist the Music User Token under the authenticated user.
  *
  * The storefront lookup is best-effort: Apple being unreachable must not
- * fail the connect.
+ * fail the connect. The sign-in also starts the polling of recent plays.
  * @summary Store Apple Token
  */
 export const storeAppleTokenApiV1ConnectorsAppleTokenPost = async (appleMusicTokenRequest: AppleMusicTokenRequest, options?: Parameters<typeof customFetch>[1]): Promise<storeAppleTokenApiV1ConnectorsAppleTokenPostResponse> => {
@@ -996,7 +996,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Persist the Music User Token under the authenticated user.
  *
  * The storefront lookup is best-effort: Apple being unreachable must not
- * fail the connect.
+ * fail the connect. The sign-in also starts the polling of recent plays.
  * @summary Store Apple Token
  */
 export const useStoreAppleTokenApiV1ConnectorsAppleTokenPost = <TError = HTTPValidationError,

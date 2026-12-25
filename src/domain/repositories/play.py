@@ -49,12 +49,6 @@ class PlayImportRequest:
             raise ValueError("An import takes a file in the mode 'file', and only then")
 
 
-# Spotify's recently-played endpoint caps a page at 50 and retains no more than
-# that, so a larger request is silently unachievable. Declared once, so the importer, the HTTP
-# client and the poll policy agree.
-RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
-
-
 # Play events page newest-first on ``(played_at, id)``; the cursor codec and
 # the repository seek read this one declaration.
 PLAY_EVENT_SORT: Final = KeysetSort(

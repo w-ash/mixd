@@ -1,14 +1,16 @@
-"""Should we poll the recently-played API right now, and when again after that?
+"""Should we poll a service's recent plays right now, and when again after that?
 
 **This is not a freshness mechanism.** Demand triggers own freshness: a play
 surface being read, an agent asking, a workflow about to filter on play history.
-This module governs the *coverage heartbeat*, whose only job is stopping plays
-ageing out of Spotify's ~50-item window between sessions — the window has no
-paging, so anything that falls off is gone for good.
+This module governs the *coverage heartbeat*. It stops plays ageing out of the
+service's window between sessions: the window has no paging, so anything that falls
+off is gone for good. For a service that gives its plays no time, it also bounds how
+wrong the time can be that mixd gives them, the middle of the gap between two polls.
 
 Every constant below follows from that framing, and from how fast the window
-fills rather than from any staleness target. Only plays over 30s are recorded,
-so 50 slots is ~3.3h of album listening but only ~37min of skip-heavy listening:
+fills rather than from any staleness target. For a window of 50 plays that holds
+only those over 30s, that is ~3.3h of album listening but only ~37min of
+skip-heavy listening:
 
     continuous, 4-min tracks   200 min
     mixed, ~2-min average      100 min
@@ -33,6 +35,7 @@ from typing import Final, Literal
 
 from attrs import define
 
+from src.domain.entities.connector import PlayPolling
 from src.domain.entities.operations import PollHealth
 from src.domain.entities.shared import JsonDict
 from src.domain.services.backoff import BackoffPolicy
@@ -50,14 +53,14 @@ MIN_INTERVAL_SECONDS: Final = 15 * 60
 # Ceiling when this channel is the user's ONLY live observer: a missed window is
 # permanent loss, so the cap stays inside the window-turnover bound.
 SOLE_OBSERVER_CAP_SECONDS: Final = 2 * 60 * 60
-# Ceiling when Last.fm is also scrobbling. A missed window is recoverable from
-# the other observer, so the poll only needs to keep the cursor warm and catch a
-# day with no mixd activity at all. Lands on the same daily default that Merge
-# and Plaid use for third-party data sync.
+# Ceiling when another service also records these plays. A missed window is
+# recoverable from that observer, so the poll only needs to keep the cursor warm and
+# catch a day with no mixd activity at all. Lands on the same daily default that
+# Merge and Plaid use for third-party data sync.
 REDUNDANT_CAP_SECONDS: Final = 24 * 60 * 60
 
-# How recently Last.fm must have scrobbled for us to trust it as a second
-# observer. Generous: the question is "is this account still scrobbling at all",
+# How recently the other service must have recorded a play for us to trust it as a
+# second observer. Generous: the question is "is this account still scrobbling at all",
 # not "did they listen today".
 REDUNDANCY_WINDOW: Final = timedelta(days=7)
 
@@ -170,8 +173,10 @@ class PollDecisionInputs:
     state: PollState
     # False when the stored sign-in can't read recent plays.
     sign_in_usable: bool
-    # Newest Last.fm scrobble we know of, or None if that channel is unused.
-    lastfm_last_timestamp: datetime | None = None
+    # What the connector declares about its feed of recent plays.
+    polling: PlayPolling
+    # The newest play that a service which records others' plays gave us, or None.
+    last_scrobble: datetime | None = None
 
 
 @define(frozen=True, slots=True)
@@ -190,26 +195,30 @@ class PollDecision:
     veto_reason: VetoReason | None = None
 
 
-def has_redundant_observer(
-    lastfm_last_timestamp: datetime | None, *, now: datetime
-) -> bool:
-    """True if Last.fm is scrobbling recently enough to cover a missed window.
+def has_redundant_observer(last_scrobble: datetime | None, *, now: datetime) -> bool:
+    """True if another service records plays recently enough to cover a missed window.
 
     Keyed on an actual recent scrobble, not on the connector being linked: a
     token that exists but hasn't scrobbled in months is not a second observer,
     and treating it as one would quietly relax the cap on a user who is in fact
     relying on this channel alone.
     """
-    if lastfm_last_timestamp is None:
+    if last_scrobble is None:
         return False
-    return now - lastfm_last_timestamp <= REDUNDANCY_WINDOW
+    return now - last_scrobble <= REDUNDANCY_WINDOW
 
 
-def cap_for(inputs: PollDecisionInputs) -> int:
-    """The redundancy-aware ceiling on this user's poll interval."""
+def cap_for(
+    polling: PlayPolling, *, last_scrobble: datetime | None, now: datetime
+) -> int:
+    """The redundancy-aware ceiling on this user's poll interval.
+
+    A feed without times always keeps the low one: the time of its plays is a guess
+    that gets worse with the gap.
+    """
     return (
         REDUNDANT_CAP_SECONDS
-        if has_redundant_observer(inputs.lastfm_last_timestamp, now=inputs.now)
+        if polling.dated and has_redundant_observer(last_scrobble, now=now)
         else SOLE_OBSERVER_CAP_SECONDS
     )
 
@@ -222,7 +231,7 @@ def decide_poll(inputs: PollDecisionInputs) -> PollDecision:
     into a failed run as well would bury the run log in noise describing one
     condition the user has already been told about.
     """
-    cap = cap_for(inputs)
+    cap = cap_for(inputs.polling, last_scrobble=inputs.last_scrobble, now=inputs.now)
     interval = inputs.state.effective_interval_seconds(cap_seconds=cap)
 
     if not inputs.sign_in_usable:
@@ -398,7 +407,7 @@ def poll_health(
 
     Judged against the channel's *own* effective interval, never a fixed age.
     Under adaptive backoff a 20-hour-old check can be perfectly healthy (the
-    daily floor for a user with Last.fm redundancy) while a 3-hour-old one is
+    daily floor for a user with a second observer) while a 3-hour-old one is
     broken (past the sole-observer cap) — so a client cannot derive this from a
     timestamp alone, and the interval has to travel with the status.
 

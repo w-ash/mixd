@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from src.domain.entities.connector import PlayPolling
 from src.domain.services.play_poll_decision import (
     BASE_INTERVAL_SECONDS,
     DEMAND_MAX_AGE,
@@ -19,7 +20,6 @@ from src.domain.services.play_poll_decision import (
     PollDecisionInputs,
     PollState,
     apply_poll_result,
-    cap_for,
     decide_poll,
     has_redundant_observer,
     poll_health,
@@ -29,6 +29,10 @@ _NOW = datetime(2026, 7, 27, 12, 0, tzinfo=UTC)
 _WINDOW = 50
 
 
+_DATED = PlayPolling(window=50, dated=True)
+_UNDATED = PlayPolling(window=30, dated=False)
+
+
 def _inputs(**overrides: object) -> PollDecisionInputs:
     base: dict[str, object] = {
         "now": _NOW,
@@ -36,7 +40,8 @@ def _inputs(**overrides: object) -> PollDecisionInputs:
         "last_polled_at": None,
         "state": PollState(),
         "sign_in_usable": True,
-        "lastfm_last_timestamp": None,
+        "polling": _DATED,
+        "last_scrobble": None,
     }
     return PollDecisionInputs(**(base | overrides))  # pyright: ignore[reportArgumentType]
 
@@ -65,12 +70,30 @@ class TestRedundancy:
     def test_absent_scrobble_does_not(self) -> None:
         assert has_redundant_observer(None, now=_NOW) is False
 
-    def test_cap_follows_redundancy(self) -> None:
-        # Sole observer: 2 hours keeps inside the ~50-play window turnover.
-        # With Last.fm also scrobbling: the daily third-party sync default.
-        assert cap_for(_inputs()) == 2 * 60 * 60
-        redundant = _inputs(lastfm_last_timestamp=_NOW - timedelta(days=1))
-        assert cap_for(redundant) == 24 * 60 * 60
+    @pytest.mark.parametrize(
+        ("polling", "last_scrobble", "hours"),
+        [
+            # Sole observer: 2 hours keeps inside the window's turnover.
+            (_DATED, None, 2),
+            # A second observer: the daily third-party sync default.
+            (_DATED, _NOW - timedelta(days=1), 24),
+            # The time of a play is a guess that gets worse with the gap, so a
+            # second observer changes nothing.
+            (_UNDATED, None, 2),
+            (_UNDATED, _NOW - timedelta(days=1), 2),
+        ],
+    )
+    def test_the_gap_grows_to_a_day_only_for_plays_with_a_time(
+        self, polling: PlayPolling, last_scrobble: datetime | None, hours: int
+    ) -> None:
+        idle = PollState(interval_seconds=24 * 60 * 60)
+
+        decision = decide_poll(
+            _inputs(polling=polling, last_scrobble=last_scrobble, state=idle)
+        )
+
+        assert decision.effective_interval_seconds == hours * 60 * 60
+        assert decision.max_age == timedelta(hours=hours)
 
 
 class TestDecideVetoes:

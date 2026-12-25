@@ -63,7 +63,9 @@ class ScheduleRepositoryProtocol(Protocol):
     def set_poll_interval(
         self, *, user_id: str, sync_target: str, interval_minutes: int
     ) -> Awaitable[None]:
-        """Rewrite one sync schedule's interval cadence. No-op if it has no row.
+        """Put one sync schedule on this interval, whatever cadence it had.
+
+        No-op if it has no row.
 
         Deliberately narrow rather than a general ``update_schedule`` call: an
         adaptive poller rewriting its own cadence must not also rewrite the

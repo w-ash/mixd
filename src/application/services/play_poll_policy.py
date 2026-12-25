@@ -1,4 +1,4 @@
-"""Poll policy for the Spotify recently-played channel.
+"""Poll policy for the services whose recent plays mixd polls.
 
 The application-side half of adaptive polling: gathers what the pure decision
 function needs, claims the lease, and folds the result back into persisted state.
@@ -11,6 +11,7 @@ by a route, and giving them Command/Result envelopes would add a shape nothing
 consumes while pulling them into the use-case parity registry.
 """
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -18,18 +19,20 @@ from attrs import define
 
 from src.application.runner import execute_use_case
 from src.application.services.schedule_signal import notify_schedule_changed
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases._shared.sync_targets import (
     PollClaim,
     PollOutcome,
     TriggerContext,
+    sync_target_name,
 )
 from src.config import get_logger
-from src.domain.entities.operations import OperationResult
+from src.domain.entities.connector import PlayPolling
+from src.domain.entities.operations import OperationResult, SyncCheckpoint
 from src.domain.entities.schedule import Schedule
 from src.domain.entities.shared import JsonDict
-from src.domain.repositories.play import (
-    RECENTLY_PLAYED_PAGE_LIMIT,
-)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.domain.services.play_poll_decision import (
     BASE_INTERVAL_SECONDS,
@@ -42,10 +45,38 @@ from src.domain.services.play_poll_decision import (
 
 logger = get_logger(__name__)
 
-PLAY_POLL_TARGET = "spotify:plays"
-_SERVICE = "spotify"
-_ENTITY = "plays"
-_LASTFM = "lastfm"
+_ENTITY: Final = "plays"
+
+
+def _polling(service: str) -> PlayPolling:
+    """What the connector declares about its feed of recent plays.
+
+    Raises:
+        ValueError: If mixd doesn't poll the plays of this service.
+    """
+    polling = default_connector_catalog().describe(service).play_polling
+    if polling is None:
+        raise ValueError(f"{service} does not support play polling")
+    return polling
+
+
+def newest_scrobble(checkpoints: Iterable[SyncCheckpoint]) -> datetime | None:
+    """When a service that also records plays of other services last gave us one."""
+    scrobblers = {
+        connector.name
+        for connector in default_connector_catalog().list_descriptors()
+        if connector.scrobbles_for_others
+    }
+    return max(
+        (
+            checkpoint.last_timestamp
+            for checkpoint in checkpoints
+            if checkpoint.entity_type == _ENTITY
+            and checkpoint.service in scrobblers
+            and checkpoint.last_timestamp is not None
+        ),
+        default=None,
+    )
 
 
 @define(frozen=True, slots=True)
@@ -71,16 +102,26 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
     every play-surface read, so a second round trip here is a second reason to
     wake a suspended database.
     """
+    service = context.service
+    polling = _polling(service)
 
     async def _decide(uow: UnitOfWorkProtocol) -> PollClaim:
         connection = await uow.get_connection_provider().connection(
-            _SERVICE, context.user_id, "history_import_api"
+            service, context.user_id, "history_import_api"
         )
 
         async with uow:
             repo = uow.get_checkpoint_repository()
-            own = await repo.get_sync_checkpoint(context.user_id, _SERVICE, _ENTITY)
-            lastfm = await repo.get_sync_checkpoint(context.user_id, _LASTFM, _ENTITY)
+            checkpoints = await repo.list_for_user(context.user_id)
+            own = next(
+                (
+                    checkpoint
+                    for checkpoint in checkpoints
+                    if (checkpoint.service, checkpoint.entity_type)
+                    == (service, _ENTITY)
+                ),
+                None,
+            )
 
             state = PollState.from_json(own.poll_state if own else None)
             inputs = PollDecisionInputs(
@@ -89,7 +130,8 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
                 last_polled_at=own.last_polled_at if own else None,
                 state=state,
                 sign_in_usable=connection.usable,
-                lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
+                polling=polling,
+                last_scrobble=newest_scrobble(checkpoints),
             )
             decision = decide_poll(inputs)
             if not decision.should_poll:
@@ -103,7 +145,7 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
             )
             won = await repo.try_claim_poll(
                 context.user_id,
-                _SERVICE,
+                service,
                 _ENTITY,
                 now=context.now,
                 max_age=max_age,
@@ -174,6 +216,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
         payload = _ClaimPayload(state=PollState(), cap_seconds=BASE_INTERVAL_SECONDS)
 
     context = outcome.context
+    target = sync_target_name(context.service, _ENTITY)
     raw_plays, ingested = _counts(outcome.result)
     next_state = apply_poll_result(
         payload.state,
@@ -181,7 +224,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
         succeeded=outcome.succeeded,
         raw_plays=raw_plays,
         imported=ingested,
-        window_limit=RECENTLY_PLAYED_PAGE_LIMIT,
+        window_limit=_polling(context.service).window,
         cap_seconds=payload.cap_seconds,
         resumed=payload.resumed,
         jitter_key=context.user_id,
@@ -192,7 +235,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
         async with uow:
             await uow.get_checkpoint_repository().finish_poll(
                 context.user_id,
-                _SERVICE,
+                context.service,
                 _ENTITY,
                 # Only a successful poll advances the freshness gate. A failure
                 # that moved it would make a broken connector look healthy.
@@ -202,7 +245,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
             schedules = uow.get_schedule_repository()
             await schedules.set_poll_interval(
                 user_id=context.user_id,
-                sync_target=PLAY_POLL_TARGET,
+                sync_target=target,
                 interval_minutes=interval_minutes,
             )
             if context.trigger == "demand":
@@ -211,7 +254,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
                 # moments after a poll that just succeeded.
                 await schedules.set_next_run_at(
                     user_id=context.user_id,
-                    sync_target=PLAY_POLL_TARGET,
+                    sync_target=target,
                     next_run_at=context.now
                     + timedelta(seconds=next_state.interval_seconds),
                 )
@@ -220,7 +263,7 @@ async def finish_poll(outcome: PollOutcome) -> None:
     await execute_use_case(_persist, user_id=context.user_id)
 
 
-async def enable_play_polling(user_id: str) -> None:
+async def enable_play_polling(user_id: str, service: str) -> None:
     """Create or re-enable this user's play-poll schedule at the base cadence.
 
     Called when a grant lands that includes recently-played. Force-enables rather
@@ -230,23 +273,22 @@ async def enable_play_polling(user_id: str) -> None:
     trustworthy — the account may have been silent for weeks.
 
     Writes through the repository rather than ``UpsertScheduleUseCase``, which
-    validates against the *user-schedulable* set and would reject this
-    self-managed target.
+    validates against the *user-schedulable* set and would reject a self-managed
+    target.
     """
+    target = sync_target_name(service, _ENTITY)
 
     async def _enable(uow: UnitOfWorkProtocol) -> None:
         async with uow:
             repo = uow.get_schedule_repository()
-            existing = await repo.get_for_target(
-                user_id=user_id, sync_target=PLAY_POLL_TARGET
-            )
+            existing = await repo.get_for_target(user_id=user_id, sync_target=target)
             base_minutes = BASE_INTERVAL_SECONDS // 60
             now = datetime.now(UTC)
             if existing is None:
                 await repo.create(
                     Schedule(
                         user_id=user_id,
-                        sync_target=PLAY_POLL_TARGET,
+                        sync_target=target,
                         interval_minutes=base_minutes,
                         status="enabled",
                         next_run_at=now,
@@ -256,7 +298,7 @@ async def enable_play_polling(user_id: str) -> None:
                 await repo.update_schedule(
                     Schedule(
                         user_id=user_id,
-                        sync_target=PLAY_POLL_TARGET,
+                        sync_target=target,
                         interval_minutes=base_minutes,
                         status="enabled",
                         next_run_at=now,
@@ -281,13 +323,14 @@ class PlayPollingState:
     next_run_at: datetime | None = None
 
 
-async def get_play_polling_state(user_id: str) -> PlayPollingState:
+async def get_play_polling_state(user_id: str, service: str) -> PlayPollingState:
     """Read the current polling state. Absent schedule reads as off."""
+    target = sync_target_name(service, _ENTITY)
 
     async def _read(uow: UnitOfWorkProtocol) -> PlayPollingState:
         async with uow:
             existing = await uow.get_schedule_repository().get_for_target(
-                user_id=user_id, sync_target=PLAY_POLL_TARGET
+                user_id=user_id, sync_target=target
             )
         if existing is None:
             return PlayPollingState(enabled=False)
@@ -300,7 +343,9 @@ async def get_play_polling_state(user_id: str) -> PlayPollingState:
     return await execute_use_case(_read, user_id=user_id)
 
 
-async def set_play_polling(user_id: str, *, enabled: bool) -> PlayPollingState:
+async def set_play_polling(
+    user_id: str, service: str, *, enabled: bool
+) -> PlayPollingState:
     """Turn the heartbeat on or off, creating the schedule row if needed.
 
     The reachable counterpart to the auth-callback hook. Without it, a user who
@@ -309,13 +354,13 @@ async def set_play_polling(user_id: str, *, enabled: bool) -> PlayPollingState:
     toggle, and the generic upsert route rejects this target by design.
     """
     if enabled:
-        await enable_play_polling(user_id)
+        await enable_play_polling(user_id, service)
     else:
-        await disable_play_polling(user_id)
-    return await get_play_polling_state(user_id)
+        await disable_play_polling(user_id, service)
+    return await get_play_polling_state(user_id, service)
 
 
-async def sync_play_polling_after_auth(user_id: str) -> None:
+async def sync_play_polling_after_auth(user_id: str, service: str) -> None:
     """Enable polling if the new sign-in can read recent plays. Never raises.
 
     Called from the OAuth callback and the CLI auth flow. Swallowing is the point:
@@ -326,54 +371,57 @@ async def sync_play_polling_after_auth(user_id: str) -> None:
     try:
         connection = await execute_use_case(
             lambda uow: uow.get_connection_provider().connection(
-                _SERVICE, user_id, "history_import_api"
+                service, user_id, "history_import_api"
             ),
             user_id=user_id,
         )
         if connection.usable:
-            await enable_play_polling(user_id)
+            await enable_play_polling(user_id, service)
     except Exception:
         logger.warning(
-            "Could not enable play polling after auth", user_id=user_id, exc_info=True
+            "Could not enable play polling after auth",
+            user_id=user_id,
+            service=service,
+            exc_info=True,
         )
 
 
-async def stop_play_polling_after_disconnect(user_id: str) -> None:
-    """Disable polling when Spotify is disconnected. Never raises.
+async def stop_play_polling_after_disconnect(user_id: str, service: str) -> None:
+    """Disable polling when the service is disconnected. Never raises.
 
     Same reasoning inverted: the token is already gone, so the disconnect itself
     has succeeded. A poller left enabled without a token vetoes every tick on the
     dead sign-in anyway — untidy, not harmful.
     """
     try:
-        await disable_play_polling(user_id)
+        await disable_play_polling(user_id, service)
     except Exception:
         logger.warning(
             "Could not disable play polling after disconnect",
             user_id=user_id,
+            service=service,
             exc_info=True,
         )
 
 
-async def disable_play_polling(user_id: str) -> None:
+async def disable_play_polling(user_id: str, service: str) -> None:
     """Disable this user's play-poll schedule. Tolerates there being none.
 
     Called on disconnect. Disabling rather than deleting preserves the run
     history, and a later reconnect re-enables the same row.
     """
+    target = sync_target_name(service, _ENTITY)
 
     async def _disable(uow: UnitOfWorkProtocol) -> None:
         async with uow:
             repo = uow.get_schedule_repository()
-            existing = await repo.get_for_target(
-                user_id=user_id, sync_target=PLAY_POLL_TARGET
-            )
+            existing = await repo.get_for_target(user_id=user_id, sync_target=target)
             if existing is None:
                 return
             await repo.update_schedule(
                 Schedule(
                     user_id=user_id,
-                    sync_target=PLAY_POLL_TARGET,
+                    sync_target=target,
                     interval_minutes=existing.interval_minutes,
                     status="disabled",
                     next_run_at=existing.next_run_at,

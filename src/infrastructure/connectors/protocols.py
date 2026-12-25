@@ -18,6 +18,7 @@ from src.domain.entities.connector import (
     ImportMode,
     ImportOption,
     LikeTraits,
+    PlayPolling,
     StoredSignIn,
 )
 from src.domain.matching.protocols import CrossDiscoveryProvider, MatchProvider
@@ -112,10 +113,10 @@ class ConnectorConfig(TypedDict):
     factories and ``play_resolver_factory`` feed the ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
     marks the connector as a cross-discovery source other connectors resolve
     through discovery instead of a concrete import.
-    ``supports_play_polling`` gates the adaptive play-polling surface: the
-    poll policy itself is application-owned (``play_poll_policy``), so the
-    interface keys its enable/teardown calls off this flag — configs cannot
-    reference application code.
+    ``play_polling`` says what a poll of the recent plays gives. With it the
+    server decides when to import them (``play_poll_policy``), without it the
+    user does. ``scrobbles_for_others`` marks a service that also records what
+    the user plays elsewhere, so a missed poll there is not a lost play.
 
     ``matching_provider_factory`` builds what finds a library song on the service.
     ``likes`` says what a like there is, for a connector with a likes capability.
@@ -148,7 +149,8 @@ class ConnectorConfig(TypedDict):
     import_options: NotRequired[frozenset[ImportOption]]
     play_resolver_factory: NotRequired[PlayResolverFactory]
     cross_discovery_factory: NotRequired[CrossDiscoveryFactory]
-    supports_play_polling: NotRequired[bool]
+    play_polling: NotRequired[PlayPolling]
+    scrobbles_for_others: NotRequired[bool]
     sign_in: NotRequired[SignInRules]
     track_url: NotRequired[ExternalUrlFn]
     playlist_url: NotRequired[ExternalUrlFn]

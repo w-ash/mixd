@@ -224,6 +224,7 @@ def get_connector_config() -> ConnectorConfig:
         },
         "import_options": frozenset({"since", "until", "force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
+        "scrobbles_for_others": True,
         # Last.fm addresses artists by name — the mapping identifier *is* the
         # name — so the page path carries it URL-encoded.
         "artist_url": lambda name: f"https://www.last.fm/music/{quote(name, safe='')}",

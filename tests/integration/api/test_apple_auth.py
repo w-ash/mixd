@@ -216,6 +216,51 @@ class TestTokenPersistence:
         assert resp.status_code == 422
 
 
+class TestPolling:
+    """The sign-in decides whether mixd looks for new plays by itself."""
+
+    @pytest.fixture(autouse=True)
+    def _no_storefront(self) -> Generator[None]:
+        with patch.object(
+            AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
+        ):
+            yield
+
+    async def _apple_schedules(self, client: httpx2.AsyncClient) -> list[dict]:
+        rows = (await client.get("/api/v1/schedules")).json()["data"]
+        return [r for r in rows if r["sync_target"] == "apple:plays"]
+
+    async def test_a_sign_in_starts_the_poll_and_a_second_one_keeps_it(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        await client.post(TOKEN_URL, json={"music_user_token": "first"})
+
+        [started] = await self._apple_schedules(client)
+        assert started["status"] == "enabled"
+        assert started["interval_minutes"] == 30
+
+        await client.post(TOKEN_URL, json={"music_user_token": "second"})
+
+        [kept] = await self._apple_schedules(client)
+        assert kept["id"] == started["id"]
+        assert kept["status"] == "enabled"
+
+    async def test_a_disconnect_stops_the_poll_until_the_next_sign_in(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        await client.post(TOKEN_URL, json={"music_user_token": "first"})
+        await client.delete(TOKEN_URL)
+
+        [stopped] = await self._apple_schedules(client)
+        assert stopped["status"] == "disabled"
+
+        await client.post(TOKEN_URL, json={"music_user_token": "second"})
+
+        [again] = await self._apple_schedules(client)
+        assert again["id"] == stopped["id"]
+        assert again["status"] == "enabled"
+
+
 class TestDisconnect:
     """DELETE /api/v1/connectors/apple/token — round-trip."""
 

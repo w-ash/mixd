@@ -1,4 +1,4 @@
-"""Unit tests for the Spotify play-poll policy.
+"""Unit tests for the play-poll policy, on each service that mixd polls.
 
 The judgement lives in the pure domain function and is tested there. What matters
 here is the wiring: that the lease decides single-flight, that a failed poll does
@@ -7,6 +7,7 @@ not advance the freshness gate, and that the new interval reaches the schedule r
 polite.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,7 +15,6 @@ import pytest
 
 from src.application.services import play_poll_policy
 from src.application.services.play_poll_policy import (
-    PLAY_POLL_TARGET,
     _ClaimPayload,
     finish_poll,
     try_begin_poll,
@@ -29,7 +29,6 @@ from src.domain.entities.operations import OperationResult, SyncCheckpoint
 from src.domain.entities.schedule import Schedule
 from src.domain.services.play_poll_decision import (
     BASE_INTERVAL_SECONDS,
-    MIN_INTERVAL_SECONDS,
     PollState,
 )
 from tests.fixtures import make_mock_uow
@@ -39,38 +38,43 @@ pytestmark = pytest.mark.unit
 _NOW = datetime(2026, 7, 27, 12, 0, tzinfo=UTC)
 
 
-def _ctx(trigger: str = "schedule", **kwargs: object) -> TriggerContext:
-    base: dict[str, object] = {"user_id": "u1", "trigger": trigger, "now": _NOW}
+@pytest.fixture(params=["spotify", "apple"])
+def service(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+def _ctx(service: str, trigger: str = "schedule", **kwargs: object) -> TriggerContext:
+    base: dict[str, object] = {
+        "user_id": "u1",
+        "service": service,
+        "trigger": trigger,
+        "now": _NOW,
+    }
     return TriggerContext(**(base | kwargs))  # pyright: ignore[reportArgumentType]
 
 
-def _checkpoint(**kwargs: object) -> SyncCheckpoint:
+def _checkpoint(service: str, **kwargs: object) -> SyncCheckpoint:
     base: dict[str, object] = {
         "user_id": "u1",
-        "service": "spotify",
+        "service": service,
         "entity_type": "plays",
     }
     return SyncCheckpoint(**(base | kwargs))  # pyright: ignore[reportArgumentType]
 
 
 def _uow_with(
-    checkpoints: dict[tuple[str, str], SyncCheckpoint | None],
+    checkpoints: Sequence[SyncCheckpoint] = (),
     *,
     usable: bool = True,
     **repo_kw,
 ):
-    """A mock UoW whose checkpoint repo answers per (service, entity_type).
+    """A mock UoW whose user has these checkpoints.
 
     ``usable`` is the verdict on the user's sign-in.
     """
     uow = make_mock_uow()
     repo = uow.get_checkpoint_repository()
-    repo.get_sync_checkpoint = AsyncMock(
-        side_effect=lambda user_id, service, entity_type: checkpoints.get((
-            service,
-            entity_type,
-        ))
-    )
+    repo.list_for_user = AsyncMock(return_value=list(checkpoints))
     for k, v in repo_kw.items():
         setattr(repo, k, v)
 
@@ -92,105 +96,115 @@ def _run_with(uow):
 
 
 class TestTryBeginPoll:
-    async def test_claims_when_due(self) -> None:
+    async def test_claims_when_due(self, service: str) -> None:
         # A stored cursor means this poll resumes; no Last.fm checkpoint means
-        # Spotify is the sole observer, so the stretch caps at 2h.
-        checkpoints = {
-            ("spotify", "plays"): _checkpoint(
-                cursor="c1", last_polled_at=_NOW - timedelta(hours=2)
-            )
-        }
+        # the service is the sole observer, so the stretch caps at 2h.
+        checkpoints = [
+            _checkpoint(service, cursor="c1", last_polled_at=_NOW - timedelta(hours=2)),
+            # Another service's poll, a moment ago, says nothing about this one.
+            _checkpoint("lastfm", cursor="c2", last_polled_at=_NOW),
+        ]
         claim_mock = AsyncMock(return_value=True)
         uow = _uow_with(checkpoints, try_claim_poll=claim_mock)
         with _run_with(uow):
-            claim = await try_begin_poll(_ctx())
+            claim = await try_begin_poll(_ctx(service))
 
         assert claim.granted is True
         assert claim.payload == _ClaimPayload(
             state=PollState(), cap_seconds=2 * 60 * 60, resumed=True
         )
-        assert claim_mock.await_args.args == ("u1", "spotify", "plays")
+        assert claim_mock.await_args.args == ("u1", service, "plays")
         assert claim_mock.await_args.kwargs["now"] == _NOW
         assert claim_mock.await_args.kwargs["claim_ttl"] == timedelta(minutes=15)
         uow.commit.assert_awaited_once()
 
-    async def test_a_checkpoint_without_a_cursor_is_not_a_resume(self) -> None:
+    async def test_a_checkpoint_without_a_cursor_is_not_a_resume(
+        self, service: str
+    ) -> None:
         # No stored cursor: a saturated first window means "adopted the
         # retained window", not "lost plays".
         uow = _uow_with(
-            {("spotify", "plays"): _checkpoint()},
+            [_checkpoint(service)],
             try_claim_poll=AsyncMock(return_value=True),
         )
         with _run_with(uow):
-            claim = await try_begin_poll(_ctx())
+            claim = await try_begin_poll(_ctx(service))
 
         assert claim.granted is True
         assert claim.payload.resumed is False  # pyright: ignore[reportAttributeAccessIssue]
 
     async def test_a_sign_in_that_cannot_read_plays_vetoes_without_touching_the_lease(
-        self,
+        self, service: str
     ) -> None:
         # A scope gap already surfaces as "re-connect needed" on the connector
         # card; claiming and failing here would add nothing but noise.
         claim_mock = AsyncMock(return_value=True)
-        uow = _uow_with({}, usable=False, try_claim_poll=claim_mock)
+        uow = _uow_with(usable=False, try_claim_poll=claim_mock)
         with _run_with(uow):
-            claim = await try_begin_poll(_ctx())
+            claim = await try_begin_poll(_ctx(service))
 
         assert claim.granted is False
         assert claim.veto_reason == "sign_in_unusable"
         claim_mock.assert_not_awaited()
 
-    async def test_losing_the_lease_is_a_veto_not_an_error(self) -> None:
+    async def test_losing_the_lease_is_a_veto_not_an_error(self, service: str) -> None:
         """Concurrent triggers collapse into one import.
 
         The loser must return a plain veto: two triggers racing is the *expected*
         path (a page load and the heartbeat can easily coincide), not a fault.
         """
-        uow = _uow_with({}, try_claim_poll=AsyncMock(return_value=False))
+        uow = _uow_with(try_claim_poll=AsyncMock(return_value=False))
         with _run_with(uow):
-            claim = await try_begin_poll(_ctx())
+            claim = await try_begin_poll(_ctx(service))
 
         assert claim.granted is False
         assert claim.veto_reason == "claimed_elsewhere"
 
-    async def test_a_tighter_caller_max_age_wins(self) -> None:
+    async def test_a_tighter_caller_max_age_wins(self, service: str) -> None:
         # A demand caller may require fresher data than the target's own cadence.
         # The claim must be made under the tighter of the two, or the SQL guard
         # would let through a poll the decision would have rejected.
         claim_mock = AsyncMock(return_value=True)
-        uow = _uow_with({}, try_claim_poll=claim_mock)
+        uow = _uow_with(try_claim_poll=claim_mock)
         with _run_with(uow):
-            await try_begin_poll(_ctx("demand", max_age=timedelta(minutes=2)))
+            await try_begin_poll(_ctx(service, "demand", max_age=timedelta(minutes=2)))
 
         assert claim_mock.await_args.kwargs["max_age"] == timedelta(minutes=2)
 
-    async def test_lastfm_checkpoint_selects_the_redundant_cap(self) -> None:
-        # A recent scrobble means a missed window is recoverable, so the poller
-        # may relax toward the daily cap.
-        checkpoints = {
-            ("spotify", "plays"): _checkpoint(),
-            ("lastfm", "plays"): SyncCheckpoint(
-                user_id="u1",
-                service="lastfm",
-                entity_type="plays",
-                last_timestamp=_NOW - timedelta(days=1),
-            ),
-        }
+    @pytest.mark.parametrize(
+        ("polled", "scrobbler", "hours"),
+        [
+            # A recent scrobble means that a missed window is recoverable.
+            ("spotify", "lastfm", 24),
+            # Apple never says when a song was played, so the gap has to stay small.
+            ("apple", "lastfm", 2),
+            # Apple records only its own plays, so it covers nothing for Spotify.
+            ("spotify", "apple", 2),
+        ],
+    )
+    async def test_a_recent_scrobble_relaxes_the_cap_of_a_dated_feed(
+        self, polled: str, scrobbler: str, hours: int
+    ) -> None:
+        checkpoints = [
+            _checkpoint(polled),
+            _checkpoint(scrobbler, last_timestamp=_NOW - timedelta(days=1)),
+        ]
         uow = _uow_with(checkpoints, try_claim_poll=AsyncMock(return_value=True))
         with _run_with(uow):
-            claim = await try_begin_poll(_ctx())
+            claim = await try_begin_poll(_ctx(polled))
 
         payload = claim.payload
         assert payload is not None
-        assert payload.cap_seconds == 24 * 60 * 60  # pyright: ignore[reportAttributeAccessIssue]
+        assert payload.cap_seconds == hours * 60 * 60  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestFinishPoll:
     @staticmethod
-    def _outcome(*, succeeded: bool, result: object, trigger: str = "schedule"):
+    def _outcome(
+        service: str, *, succeeded: bool, result: object, trigger: str = "schedule"
+    ):
         return PollOutcome(
-            context=_ctx(trigger),
+            context=_ctx(service, trigger),
             claim=PollClaim(
                 granted=True,
                 payload=_ClaimPayload(state=PollState(), cap_seconds=7200),
@@ -218,12 +232,14 @@ class TestFinishPoll:
         )
         return r
 
-    async def test_successful_poll_advances_the_gate(self) -> None:
-        uow = _uow_with({})
+    async def test_successful_poll_advances_the_gate(self, service: str) -> None:
+        uow = _uow_with()
         with _run_with(uow):
             await finish_poll(
                 self._outcome(
-                    succeeded=True, result=self._import_result(raw=3, imported=3)
+                    service,
+                    succeeded=True,
+                    result=self._import_result(raw=3, imported=3),
                 )
             )
 
@@ -231,16 +247,16 @@ class TestFinishPoll:
         assert kwargs["polled_at"] == _NOW
 
     async def test_failed_poll_releases_the_lease_without_advancing_the_gate(
-        self,
+        self, service: str
     ) -> None:
         """A broken connector must not look recently checked.
 
         Advancing on failure would make the health surface report "healthy" for
         an integration that has not fetched anything in days.
         """
-        uow = _uow_with({})
+        uow = _uow_with()
         with _run_with(uow):
-            await finish_poll(self._outcome(succeeded=False, result=None))
+            await finish_poll(self._outcome(service, succeeded=False, result=None))
 
         repo = uow.get_checkpoint_repository()
         kwargs = repo.finish_poll.await_args.kwargs
@@ -248,45 +264,61 @@ class TestFinishPoll:
         # Still called at all — the lease is released either way.
         repo.finish_poll.assert_awaited_once()
 
-    async def test_the_new_interval_reaches_the_schedule_row(self) -> None:
+    async def test_the_new_interval_reaches_the_schedule_row(
+        self, service: str
+    ) -> None:
         """The mechanism that turns backoff into a cost saving.
 
         The scheduler wakes on ``next_run_at``, which derives from this interval.
         Without the write-back the heartbeat keeps firing every 30 minutes and
         waking the database just to be told there is nothing to do.
         """
-        uow = _uow_with({})
+        uow = _uow_with()
         with _run_with(uow):
             await finish_poll(
                 self._outcome(
-                    succeeded=True, result=self._import_result(raw=0, imported=0)
+                    service,
+                    succeeded=True,
+                    result=self._import_result(raw=0, imported=0),
                 )
             )
 
         kwargs = uow.get_schedule_repository().set_poll_interval.await_args.kwargs
-        assert kwargs["sync_target"] == PLAY_POLL_TARGET
+        assert kwargs["sync_target"] == f"{service}:plays"
         # An empty poll stretched past the base cadence.
         assert kwargs["interval_minutes"] > BASE_INTERVAL_SECONDS // 60
 
-    async def test_a_saturated_window_floors_the_cadence(self) -> None:
-        uow = _uow_with({})
+    @pytest.mark.parametrize(
+        ("polled", "plays", "gap"),
+        [("spotify", 50, True), ("spotify", 30, False), ("apple", 30, True)],
+    )
+    async def test_a_window_is_full_at_the_size_that_the_service_declares(
+        self, polled: str, plays: int, gap: bool
+    ) -> None:
+        uow = _uow_with()
         with _run_with(uow):
             await finish_poll(
                 self._outcome(
-                    succeeded=True, result=self._import_result(raw=50, imported=50)
+                    polled,
+                    succeeded=True,
+                    result=self._import_result(raw=plays, imported=plays),
                 )
             )
 
-        kwargs = uow.get_schedule_repository().set_poll_interval.await_args.kwargs
-        assert kwargs["interval_minutes"] == MIN_INTERVAL_SECONDS // 60
+        kwargs = uow.get_checkpoint_repository().finish_poll.await_args.kwargs
+        assert kwargs["poll_state"]["possible_gap"] is gap
+        assert kwargs["poll_state"]["interval_seconds"] == 15 * 60
 
-    async def test_demand_poll_also_pushes_the_next_wake_out(self) -> None:
+    async def test_demand_poll_also_pushes_the_next_wake_out(
+        self, service: str
+    ) -> None:
         # No scheduler release follows a demand poll, so without this the
         # heartbeat would fire moments after a poll that just succeeded.
-        uow = _uow_with({})
+        uow = _uow_with()
         with _run_with(uow):
             await finish_poll(
                 self._outcome(
+                    service,
                     succeeded=True,
                     result=self._import_result(raw=1, imported=1),
                     trigger="demand",
@@ -296,18 +328,22 @@ class TestFinishPoll:
         # A productive poll resets to the 30-minute base cadence.
         uow.get_schedule_repository().set_next_run_at.assert_awaited_once_with(
             user_id="u1",
-            sync_target=PLAY_POLL_TARGET,
+            sync_target=f"{service}:plays",
             next_run_at=_NOW + timedelta(minutes=30),
         )
 
-    async def test_scheduled_poll_leaves_next_run_at_to_the_scheduler(self) -> None:
+    async def test_scheduled_poll_leaves_next_run_at_to_the_scheduler(
+        self, service: str
+    ) -> None:
         # The scheduler recomputes it from a fresh read inside its own claim
         # transaction; writing it here too would race that path for no gain.
-        uow = _uow_with({})
+        uow = _uow_with()
         with _run_with(uow):
             await finish_poll(
                 self._outcome(
-                    succeeded=True, result=self._import_result(raw=1, imported=1)
+                    service,
+                    succeeded=True,
+                    result=self._import_result(raw=1, imported=1),
                 )
             )
 
@@ -317,31 +353,35 @@ class TestFinishPoll:
 class TestEnableDisable:
     """The lifecycle hooks that decide whether polling ever runs at all."""
 
-    async def test_enable_creates_a_schedule_at_the_base_cadence(self) -> None:
-        uow = _uow_with({})
+    async def test_enable_creates_a_schedule_at_the_base_cadence(
+        self, service: str
+    ) -> None:
+        uow = _uow_with()
         uow.get_schedule_repository().get_for_target = AsyncMock(return_value=None)
         with _run_with(uow), patch.object(play_poll_policy, "notify_schedule_changed"):
-            await play_poll_policy.enable_play_polling("u1")
+            await play_poll_policy.enable_play_polling("u1", service)
 
         created = uow.get_schedule_repository().create.await_args.args[0]
-        assert created.sync_target == PLAY_POLL_TARGET
+        assert created.sync_target == f"{service}:plays"
         assert created.interval_minutes == BASE_INTERVAL_SECONDS // 60
         assert created.status == "enabled"
 
-    async def test_enable_wakes_a_parked_scheduler(self) -> None:
+    async def test_enable_wakes_a_parked_scheduler(self, service: str) -> None:
         # A newly-enabled schedule is due immediately; without the signal the
         # loop sleeps out its current interval before noticing.
-        uow = _uow_with({})
+        uow = _uow_with()
         uow.get_schedule_repository().get_for_target = AsyncMock(return_value=None)
         with (
             _run_with(uow),
             patch.object(play_poll_policy, "notify_schedule_changed") as m_notify,
         ):
-            await play_poll_policy.enable_play_polling("u1")
+            await play_poll_policy.enable_play_polling("u1", service)
 
         m_notify.assert_called_once()
 
-    async def test_enable_force_enables_and_resets_an_existing_row(self) -> None:
+    async def test_enable_force_enables_and_resets_an_existing_row(
+        self, service: str
+    ) -> None:
         """Re-consent is explicit intent, and stale backoff is untrustworthy.
 
         A user who disabled polling and then deliberately re-granted the scope
@@ -350,31 +390,33 @@ class TestEnableDisable:
         """
         existing = Schedule(
             user_id="u1",
-            sync_target=PLAY_POLL_TARGET,
+            sync_target=f"{service}:plays",
             interval_minutes=1440,
             status="disabled",
         )
-        uow = _uow_with({})
+        uow = _uow_with()
         uow.get_schedule_repository().get_for_target = AsyncMock(return_value=existing)
         with _run_with(uow), patch.object(play_poll_policy, "notify_schedule_changed"):
-            await play_poll_policy.enable_play_polling("u1")
+            await play_poll_policy.enable_play_polling("u1", service)
 
         updated = uow.get_schedule_repository().update_schedule.await_args.args[0]
         assert updated.id == existing.id
         assert updated.status == "enabled"
         assert updated.interval_minutes == BASE_INTERVAL_SECONDS // 60
 
-    async def test_disable_preserves_the_row_and_its_history(self) -> None:
+    async def test_disable_preserves_the_row_and_its_history(
+        self, service: str
+    ) -> None:
         existing = Schedule(
             user_id="u1",
-            sync_target=PLAY_POLL_TARGET,
+            sync_target=f"{service}:plays",
             interval_minutes=120,
             status="enabled",
         )
-        uow = _uow_with({})
+        uow = _uow_with()
         uow.get_schedule_repository().get_for_target = AsyncMock(return_value=existing)
         with _run_with(uow):
-            await play_poll_policy.disable_play_polling("u1")
+            await play_poll_policy.disable_play_polling("u1", service)
 
         updated = uow.get_schedule_repository().update_schedule.await_args.args[0]
         assert updated.status == "disabled"
@@ -383,11 +425,11 @@ class TestEnableDisable:
         assert updated.interval_minutes == 120
         uow.get_schedule_repository().delete_for_user.assert_not_awaited()
 
-    async def test_disable_tolerates_a_missing_row(self) -> None:
-        uow = _uow_with({})
+    async def test_disable_tolerates_a_missing_row(self, service: str) -> None:
+        uow = _uow_with()
         uow.get_schedule_repository().get_for_target = AsyncMock(return_value=None)
         with _run_with(uow):
-            await play_poll_policy.disable_play_polling("u1")
+            await play_poll_policy.disable_play_polling("u1", service)
 
         uow.get_schedule_repository().update_schedule.assert_not_awaited()
 
@@ -395,46 +437,48 @@ class TestEnableDisable:
 class TestAuthHooks:
     """Never-raise wrappers: a scheduling side effect must not fail an auth flow."""
 
-    async def test_a_grant_with_the_scope_enables_polling(self) -> None:
+    async def test_a_grant_with_the_scope_enables_polling(self, service: str) -> None:
         with (
-            _run_with(_uow_with({})),
+            _run_with(_uow_with()),
             patch.object(
                 play_poll_policy, "enable_play_polling", AsyncMock()
             ) as m_enable,
         ):
-            await play_poll_policy.sync_play_polling_after_auth("u1")
-        m_enable.assert_awaited_once_with("u1")
+            await play_poll_policy.sync_play_polling_after_auth("u1", service)
+        m_enable.assert_awaited_once_with("u1", service)
 
-    async def test_a_grant_without_the_scope_does_nothing(self) -> None:
+    async def test_a_grant_without_the_scope_does_nothing(self, service: str) -> None:
         with (
-            _run_with(_uow_with({}, usable=False)),
+            _run_with(_uow_with(usable=False)),
             patch.object(
                 play_poll_policy, "enable_play_polling", AsyncMock()
             ) as m_enable,
         ):
-            await play_poll_policy.sync_play_polling_after_auth("u1")
+            await play_poll_policy.sync_play_polling_after_auth("u1", service)
         m_enable.assert_not_awaited()
 
-    async def test_a_failure_never_breaks_the_auth_flow(self) -> None:
+    async def test_a_failure_never_breaks_the_auth_flow(self, service: str) -> None:
         # The user has just authorised successfully. Failing that over a
         # scheduling side effect is strictly worse than not polling.
         with (
-            _run_with(_uow_with({})),
+            _run_with(_uow_with()),
             patch.object(
                 play_poll_policy,
                 "enable_play_polling",
                 AsyncMock(side_effect=RuntimeError("db down")),
             ),
         ):
-            await play_poll_policy.sync_play_polling_after_auth("u1")
+            await play_poll_policy.sync_play_polling_after_auth("u1", service)
 
-    async def test_a_failure_never_breaks_the_disconnect_flow(self) -> None:
+    async def test_a_failure_never_breaks_the_disconnect_flow(
+        self, service: str
+    ) -> None:
         with patch.object(
             play_poll_policy,
             "disable_play_polling",
             AsyncMock(side_effect=RuntimeError("db down")),
         ):
-            await play_poll_policy.stop_play_polling_after_disconnect("u1")
+            await play_poll_policy.stop_play_polling_after_disconnect("u1", service)
 
 
 class TestIngestedMetricNaming:
@@ -480,8 +524,10 @@ class TestIngestedMetricNaming:
         Before the fix this took the empty branch and stretched toward the cap
         while the user was actively listening.
         """
-        uow = _uow_with({})
-        outcome = TestFinishPoll._outcome(succeeded=True, result=self._combined(12, 12))
+        uow = _uow_with()
+        outcome = TestFinishPoll._outcome(
+            "spotify", succeeded=True, result=self._combined(12, 12)
+        )
         with _run_with(uow):
             await finish_poll(outcome)
 

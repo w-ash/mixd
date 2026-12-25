@@ -126,6 +126,25 @@ class TestCoalescing:
         assert play_freshness._flight._tasks == {}
 
 
+class TestWhatIsRefreshed:
+    async def test_each_polled_service_is_asked_even_after_one_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[str] = []
+
+        async def _run(user_id: str, target: str, **_: object) -> None:
+            asked.append(target)
+            if target == "apple:plays":
+                raise RuntimeError("apple is down")
+
+        monkeypatch.setattr(play_freshness, "run_sync_target", _run)
+
+        await play_freshness.ensure_fresh_plays("u1", trigger_detail="web")
+
+        # Last.fm's plays have a schedule that the user sets.
+        assert asked == ["apple:plays", "spotify:plays"]
+
+
 class TestBoundedWait:
     async def test_returns_true_when_the_refresh_finishes(
         self, monkeypatch: pytest.MonkeyPatch

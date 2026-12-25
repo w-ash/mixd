@@ -16,13 +16,25 @@ its own user's rows instead of relying on savepoint rollback.
 """
 
 from datetime import UTC, datetime
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import sqlalchemy as sa
 
-from src.application.services.sync_target_runner import run_sync_target
+from src.application.runner import execute_use_case
+from src.application.services.sync_target_runner import (
+    run_sync_by_hand,
+    run_sync_target,
+)
+from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
+from src.domain.entities.schedule import Schedule
+from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.infrastructure.connectors._shared.token_storage import (
+    StoredToken,
+    get_token_storage,
+)
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
@@ -72,9 +84,19 @@ async def _ledger_rows(user_id: str) -> list[DBConnectorPlay]:
         )
 
 
+@pytest.fixture
+async def apple_sign_in(empty_database) -> None:
+    now = int(time.time())
+    await get_token_storage().save_token(
+        "apple",
+        TEST_USER_ID,
+        StoredToken(access_token="fake-mut", expires_at=now + 86_400),
+    )
+
+
 class TestApplePlaysSyncTarget:
     async def test_two_polls_land_ledger_rows_and_a_visible_checkpoint(
-        self, empty_database
+        self, apple_sign_in: None
     ):
         user_id = TEST_USER_ID
         await commit_mapped_track(user_id, "apple", _SONG_ID, duration_ms=625_000)
@@ -90,7 +112,8 @@ class TestApplePlaysSyncTarget:
             patch.object(AppleMusicAPIClient, "aclose", aclose_spy),
         ):
             before = datetime.now(UTC)
-            first = await run_sync_target(user_id, "apple:plays", initiated_by="test")
+            # A run by hand asks no policy, so the poll after it is due.
+            first = await run_sync_by_hand(user_id, "apple:plays", SyncOptions())
             second = await run_sync_target(user_id, "apple:plays", initiated_by="test")
             after = datetime.now(UTC)
 
@@ -128,3 +151,49 @@ class TestApplePlaysSyncTarget:
 
         [apple] = await get_sync_checkpoint_statuses(user_id, "apple:plays")
         assert apple.has_previous_sync is True
+
+    async def test_a_weekly_schedule_is_polled_and_gets_an_interval(
+        self, apple_sign_in: None
+    ) -> None:
+        """One that the older release stored after the migration ran."""
+
+        async def _store(uow: UnitOfWorkProtocol) -> None:
+            async with uow:
+                await uow.get_schedule_repository().create(
+                    Schedule(
+                        user_id=TEST_USER_ID,
+                        sync_target="apple:plays",
+                        day_of_week=3,
+                        next_run_at=datetime.now(UTC),
+                    )
+                )
+                await uow.commit()
+
+        async def _read(uow: UnitOfWorkProtocol) -> Schedule | None:
+            async with uow:
+                return await uow.get_schedule_repository().get_for_target(
+                    user_id=TEST_USER_ID, sync_target="apple:plays"
+                )
+
+        await execute_use_case(_store, user_id=TEST_USER_ID)
+        with (
+            patch.object(
+                AppleMusicAPIClient,
+                "get_recently_played",
+                AsyncMock(return_value=_page(_song())),
+            ),
+            patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+        ):
+            outcome = await run_sync_target(
+                TEST_USER_ID, "apple:plays", initiated_by="schedule"
+            )
+
+        assert outcome.status == "completed"
+        schedule = await execute_use_case(_read, user_id=TEST_USER_ID)
+        assert schedule is not None
+        assert schedule.schedule_type == "interval"
+        [apple] = await get_sync_checkpoint_statuses(TEST_USER_ID, "apple:plays")
+        assert apple.poll_health == "healthy"
+        # Two hours at most, whatever the scrobbles say.
+        assert apple.effective_interval_seconds is not None
+        assert apple.effective_interval_seconds <= 2 * 60 * 60

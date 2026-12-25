@@ -81,6 +81,9 @@ const checkpoints: CheckpointStatusSchema[] = [
     target: "apple:plays",
     has_previous_sync: true,
     last_sync_timestamp: "2025-12-02T10:00:00Z",
+    last_polled_at: "2025-12-02T10:00:00Z",
+    poll_health: "healthy",
+    possible_gap: true,
   },
   {
     target: "lastfm:likes_export",
@@ -177,6 +180,27 @@ describe("sync cards", () => {
     expect(await screen.findByText("Every 30 minutes")).toBeInTheDocument();
     expect(screen.getByLabelText("Automatic play polling")).toBeInTheDocument();
     expect(screen.getByText(SPOTIFY_PLAYS.note as string)).toBeInTheDocument();
+  });
+
+  it("warns that plays may be lost, for whichever service fell behind", async () => {
+    server.use(
+      http.get("*/api/v1/connectors/apple/play-polling", () =>
+        HttpResponse.json({ enabled: true, interval_minutes: 15 }),
+      ),
+    );
+    renderSync(
+      makeSyncTarget({
+        id: "apple:plays",
+        label: "Apple Music plays",
+        service: "apple",
+        self_managed: true,
+      }),
+    );
+
+    const card = await findCard("Apple Music plays");
+    const warning = await within(card).findByText(/some may be missing/);
+    expect(warning).toHaveTextContent("than Apple Music keeps");
+    expect(warning).not.toHaveTextContent(/\d/);
   });
 
   it("shows the last sync of the card's own checkpoint", async () => {

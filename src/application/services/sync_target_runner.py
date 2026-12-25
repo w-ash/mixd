@@ -117,6 +117,7 @@ async def run_sync_target(
     spec = _known_target(target)
     context = TriggerContext(
         user_id=user_id,
+        service=spec.service,
         trigger=trigger,
         now=datetime.now(UTC),
         max_age=max_age,

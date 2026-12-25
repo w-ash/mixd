@@ -276,9 +276,9 @@ class ScheduleRepository(BaseRepository[DBSchedule, Schedule]):
     async def set_poll_interval(
         self, *, user_id: str, sync_target: str, interval_minutes: int
     ) -> None:
-        """Rewrite one sync schedule's interval cadence, leaving all else intact.
+        """Put one sync schedule on this interval, whatever cadence it had.
 
-        Touches ``interval_minutes`` alone — not ``next_run_at``. The scheduler
+        A row has one cadence, so a weekday goes. ``next_run_at`` stays. The scheduler
         recomputes that from a fresh read inside its own claim transaction, so
         writing it here would race that path for no gain. On the demand path,
         where no such recompute follows, the poll policy advances it explicitly.
@@ -293,7 +293,11 @@ class ScheduleRepository(BaseRepository[DBSchedule, Schedule]):
                 DBSchedule.user_id == user_id,
                 DBSchedule.sync_target == sync_target,
             )
-            .values(interval_minutes=interval_minutes, updated_at=datetime.now(UTC))
+            .values(
+                interval_minutes=interval_minutes,
+                day_of_week=None,
+                updated_at=datetime.now(UTC),
+            )
         )
 
     @db_operation("set_next_run_at")
