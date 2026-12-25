@@ -42,6 +42,9 @@ def _as_exclusion_reason(stored: str | None) -> PlayExclusionReason | None:
     return None
 
 
+# The one reason that says "no song was found", where the others say "left out".
+_UNRESOLVED: Final[PlayExclusionReason] = "unresolved"
+
 # Bounded VALUES-list size for the resolution write-back UPDATE — a full
 # Last.fm history import resolves 50k+ plays in one Phase 2 pass.
 _RESOLUTION_BATCH_SIZE = 5_000
@@ -245,6 +248,51 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
             # identity-mapped instance must refresh or the projection reads a
             # stale resolved_track_id.
             .execution_options(populate_existing=True)
+        )
+        rows = (await self.session.execute(stmt)).scalars().all()
+        return [self._row_to_domain(row) for row in rows]
+
+    @db_operation("claim_unresolved")
+    async def claim_unresolved(
+        self,
+        *,
+        user_id: str,
+        connector_name: str,
+        now: datetime,
+        tried_before: datetime,
+        limit: int,
+    ) -> list[ConnectorTrackPlay]:
+        """Take the plays without a song that were tried longest ago.
+
+        ``updated_at`` is the clock. One statement picks the rows and renews it. The
+        CTE keeps the locked rows to ``limit``: PostgreSQL can run a plain subquery
+        more than once.
+        """
+        due = (
+            sa
+            .select(DBConnectorPlay.id)
+            .where(
+                DBConnectorPlay.user_id == user_id,
+                DBConnectorPlay.connector_name == connector_name,
+                DBConnectorPlay.resolved_track_id.is_(None),
+                sa.or_(
+                    DBConnectorPlay.exclusion_reason.is_(None),
+                    DBConnectorPlay.exclusion_reason == _UNRESOLVED,
+                ),
+                DBConnectorPlay.updated_at < tried_before,
+            )
+            .order_by(DBConnectorPlay.updated_at, DBConnectorPlay.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+            .cte("due")
+        )
+        stmt = (
+            sa
+            .update(DBConnectorPlay)
+            .where(DBConnectorPlay.id.in_(sa.select(due.c.id)))
+            .values(updated_at=now)
+            .returning(DBConnectorPlay)
+            .execution_options(synchronize_session=False, populate_existing=True)
         )
         rows = (await self.session.execute(stmt)).scalars().all()
         return [self._row_to_domain(row) for row in rows]

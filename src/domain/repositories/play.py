@@ -344,6 +344,27 @@ class ConnectorPlayRepositoryProtocol(Protocol):
         """
         ...
 
+    def claim_unresolved(
+        self,
+        *,
+        user_id: str,
+        connector_name: str,
+        now: datetime,
+        tried_before: datetime,
+        limit: int,
+    ) -> Awaitable[list[ConnectorTrackPlay]]:
+        """Take the plays without a song that were tried longest ago.
+
+        A play that was left out on purpose is not among them. One without a
+        reason is: its import was killed before it asked. Taking a play counts as
+        trying it, whatever comes of it, so no play holds up the others, and two
+        imports at once take different ones.
+
+        Args:
+            tried_before: Leave out a play that was tried at this time or later.
+        """
+        ...
+
     def bulk_update_resolution(
         self,
         resolutions: Sequence[tuple[ConnectorTrackPlay, UUID]],

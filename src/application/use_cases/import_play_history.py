@@ -127,8 +127,40 @@ class ImportTracksUseCase:
             request=command.request,
         )
         await commit_batch(uow)
+        # An import that failed before it read anything: the service doesn't answer.
+        if not result.is_failure or result.summary_metrics.get("raw_plays"):
+            await _retry_older_plays(orchestrator, command, uow, result)
         await complete_after_import(uow, user_id=command.user_id)
         return result
+
+
+async def _retry_older_plays(
+    orchestrator: PlayImportOrchestrator,
+    command: ImportTracksCommand,
+    uow: UnitOfWorkProtocol,
+    result: OperationResult,
+) -> None:
+    """Give the service's older plays without a song another try.
+
+    Adds how many found one to the import's result, in a count of its own: the poll
+    policy reads the others as what is new. The import has committed its own work, so
+    a failure here is logged and does not change its result.
+    """
+    try:
+        found = await orchestrator.retry_unresolved(
+            command.service, uow, user_id=command.user_id
+        )
+    except Exception:
+        logger.exception("Retry of older plays failed", service=command.service)
+        await uow.rollback()
+        return
+    if found:
+        result.summary_metrics.add(
+            "older_plays_found",
+            found,
+            "Older Plays That Found Their Song",
+            significance=11,
+        )
 
 
 async def run_import(

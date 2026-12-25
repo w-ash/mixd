@@ -9,7 +9,7 @@ pluggable importer instances from the infrastructure layer.
 """
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from attrs import define, field
@@ -58,6 +58,12 @@ logger = get_logger(__name__)
 # Chunk size is a transaction-boundary policy, so it is owned here, never by
 # a resolver.
 _RESOLUTION_COMMIT_CHUNK_SIZE: Final = 50
+
+
+# How many older plays without a song one import asks about again, and how long each
+# of them then rests.
+_RETRIES_PER_IMPORT: Final = 50
+_RETRY_AFTER: Final = timedelta(days=1)
 
 
 # Bounds the JSONB ``issues`` array on the audit row: every recorded failure
@@ -310,6 +316,35 @@ class PlayImportOrchestrator:
         )
 
         return combined_result
+
+    async def retry_unresolved(
+        self, service: str, uow: UnitOfWorkProtocol, *, user_id: str
+    ) -> int:
+        """Ask again for the songs of older plays, and return how many got one.
+
+        Takes those of this service that were tried longest ago. The service may
+        know an id that it didn't know then, and a request that failed may work.
+        """
+        now = datetime.now(UTC)
+        plays = await uow.get_connector_play_repository().claim_unresolved(
+            user_id=user_id,
+            connector_name=service,
+            now=now,
+            tried_before=now - _RETRY_AFTER,
+            limit=_RETRIES_PER_IMPORT,
+        )
+        if not plays:
+            return 0
+        # A try that fails counts too, or the same plays would come first each time.
+        await commit_batch(uow)
+        result = await self.execute_resolution_phase(
+            plays, uow, user_id=user_id, progress_emitter=NullProgressEmitter()
+        )
+        found = int(result.summary_metrics.get("resolved"))
+        logger.info(
+            "Tried older plays again", service=service, tried=len(plays), found=found
+        )
+        return found
 
     async def execute_resolution_phase(
         self,

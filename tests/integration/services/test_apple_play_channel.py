@@ -15,7 +15,7 @@ Writes go through the process-global engine (``run_sync_target`` and
 its own user's rows instead of relying on savepoint rollback.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -29,13 +29,17 @@ from src.application.services.sync_target_runner import (
 )
 from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
+from src.domain.entities import PlayExclusionReason
 from src.domain.entities.schedule import Schedule
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
 )
-from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.client import (
+    AppleMusicAPIClient,
+    CatalogSongsLookup,
+)
 from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
@@ -46,6 +50,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.database.system_engine import get_system_session
+from tests.fixtures import make_connector_play
 from tests.fixtures.db_seeds import commit_mapped_track
 from tests.fixtures.tenants import TEST_USER_ID
 
@@ -71,6 +76,34 @@ def _page(*songs: AppleMusicSong) -> AppleMusicRecentlyPlayedResponse:
     return AppleMusicRecentlyPlayedResponse(data=list(songs), next=None)
 
 
+async def _store_older_play(*, exclusion_reason: PlayExclusionReason | None) -> None:
+    """A play from two days ago that found no song when it arrived."""
+    played_at = datetime.now(UTC) - timedelta(days=2)
+    play = make_connector_play(
+        service="apple",
+        artist_name="Led Zeppelin",
+        track_name="Achilles Last Stand",
+        service_metadata={"song_id": _SONG_ID},
+        played_at=played_at,
+        user_id=TEST_USER_ID,
+        import_timestamp=played_at,
+        import_source="apple_api",
+        exclusion_reason=exclusion_reason,
+    )
+
+    async def _save(uow: UnitOfWorkProtocol) -> None:
+        async with uow:
+            await uow.get_connector_play_repository().bulk_insert_connector_plays([
+                play
+            ])
+            await uow.commit()
+
+    await execute_use_case(_save, user_id=TEST_USER_ID)
+    async with get_system_session() as session:
+        await session.execute(sa.update(DBConnectorPlay).values(updated_at=played_at))
+        await session.commit()
+
+
 async def _ledger_rows(user_id: str) -> list[DBConnectorPlay]:
     async with get_system_session() as session:
         return list(
@@ -90,8 +123,27 @@ async def apple_sign_in(empty_database) -> None:
     await get_token_storage().save_token(
         "apple",
         TEST_USER_ID,
-        StoredToken(access_token="fake-mut", expires_at=now + 86_400),
+        StoredToken(
+            access_token="fake-mut",
+            expires_at=now + 86_400,
+            extra_data={"storefront": "us"},
+        ),
     )
+
+
+async def _library_state() -> dict[str, int]:
+    async with get_system_session() as session:
+        row = (
+            await session.execute(
+                sa.text(
+                    "SELECT (SELECT count(*) FROM track_plays) AS plays,"
+                    " (SELECT count(*) FROM connector_plays"
+                    "  WHERE resolved_track_id IS NULL) AS unresolved,"
+                    " (SELECT count(*) FROM resolution_events) AS decisions"
+                )
+            )
+        ).one()
+    return dict(row._mapping)
 
 
 class TestApplePlaysSyncTarget:
@@ -197,3 +249,70 @@ class TestApplePlaysSyncTarget:
         # Two hours at most, whatever the scrobbles say.
         assert apple.effective_interval_seconds is not None
         assert apple.effective_interval_seconds <= 2 * 60 * 60
+
+
+class TestOlderPlays:
+    # A refused one, and one of an import that was killed before it asked.
+    @pytest.mark.parametrize("exclusion_reason", ["unresolved", None])
+    async def test_a_play_whose_song_is_known_now_is_counted_once(
+        self,
+        apple_sign_in: None,
+        exclusion_reason: PlayExclusionReason | None,
+    ) -> None:
+        await _store_older_play(exclusion_reason=exclusion_reason)
+        catalog = AsyncMock(
+            return_value=CatalogSongsLookup(songs=[_song()], failed_values=[])
+        )
+        with (
+            patch.object(
+                AppleMusicAPIClient,
+                "get_recently_played",
+                AsyncMock(return_value=_page()),
+            ),
+            patch.object(AppleMusicAPIClient, "get_songs_by_ids", catalog),
+            patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+        ):
+            first = await run_sync_target(
+                TEST_USER_ID, "apple:plays", initiated_by="schedule"
+            )
+            state = await _library_state()
+            second = await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+
+        assert first.result is not None
+        assert first.result.to_counts()["older_plays_found"] == 1
+        assert state["plays"] == 1
+        assert state["unresolved"] == 0
+        assert state["decisions"] > 0
+        # The poll brought nothing new, so the next one comes later.
+        [apple] = await get_sync_checkpoint_statuses(TEST_USER_ID, "apple:plays")
+        assert apple.effective_interval_seconds is not None
+        assert apple.effective_interval_seconds > 30 * 60
+
+        assert second.result is not None
+        assert "older_plays_found" not in second.result.to_counts()
+        assert await _library_state() == state
+        catalog.assert_awaited_once()
+
+    async def test_a_play_that_finds_no_song_rests_for_a_day(
+        self, apple_sign_in: None
+    ) -> None:
+        """Apple gave no answer, so only the ledger's own clock holds it back."""
+        await _store_older_play(exclusion_reason="unresolved")
+        catalog = AsyncMock(
+            return_value=CatalogSongsLookup(songs=[], failed_values=[_SONG_ID])
+        )
+        with (
+            patch.object(
+                AppleMusicAPIClient,
+                "get_recently_played",
+                AsyncMock(return_value=_page()),
+            ),
+            patch.object(AppleMusicAPIClient, "get_songs_by_ids", catalog),
+            patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+        ):
+            for _ in range(2):
+                run = await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+                assert run.status == "completed"
+
+        catalog.assert_awaited_once()
+        assert (await _library_state())["unresolved"] == 1

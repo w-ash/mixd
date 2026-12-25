@@ -15,14 +15,6 @@
     "count": 1,
     "until": "Playlists: read, add to, edit (v0.13.2)"
   },
-  "src/application/services/play_freshness.py": {
-    "count": 1,
-    "until": "Apple plays polled while you listen (v0.13.1)"
-  },
-  "src/application/services/play_poll_policy.py": {
-    "count": 9,
-    "until": "Apple plays polled while you listen (v0.13.1)"
-  },
   "src/application/use_cases/_shared/artist_credits.py": {
     "count": 7,
     "until": "Albums and artists from every service (v0.13.2)"
@@ -60,10 +52,6 @@
   "src/application/use_cases/read_canonical_playlist.py": {
     "count": 2,
     "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/application/use_cases/sync_checkpoints.py": {
-    "count": 8,
-    "until": "Apple plays polled while you listen (v0.13.1)"
   },
   "src/application/workflows/nodes/config_fields.py": {
     "count": 3,
@@ -125,9 +113,5 @@
   "src/domain/playlist/execution_strategies.py": {
     "count": 4,
     "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/domain/services/play_poll_decision.py": {
-    "count": 5,
-    "until": "Apple plays polled while you listen (v0.13.1)"
   }
 }

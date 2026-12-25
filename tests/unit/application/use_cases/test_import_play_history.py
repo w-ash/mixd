@@ -93,6 +93,69 @@ async def test_a_refusal_that_somebody_must_act_on_is_no_result() -> None:
         )
 
 
+def _result(**counts: int) -> OperationResult:
+    result = OperationResult(operation_name="test")
+    for name, value in counts.items():
+        result.summary_metrics.add(name, value, name)
+    return result
+
+
+def _retry(**outcome):
+    return patch.object(
+        PlayImportOrchestrator, "retry_unresolved", AsyncMock(**outcome)
+    )
+
+
+async def test_an_import_without_new_plays_still_tries_the_older_ones() -> None:
+    """What they give is counted apart: the poll policy reads the other counts."""
+    uow = _uow()
+
+    with _two_phase(_result(raw_plays=0, imported=0)), _retry(return_value=3) as retry:
+        result = await ImportTracksUseCase().execute(_command(), uow)
+
+    assert result.to_counts() == {
+        "raw_plays": 0,
+        "imported": 0,
+        "older_plays_found": 3,
+    }
+    assert not result.is_failure
+    retry.assert_awaited_once_with("newfm", uow, user_id="u1")
+
+
+async def test_plays_that_found_no_song_do_not_stop_the_retry() -> None:
+    new = _result(raw_plays=1, connector_plays=1, track_plays=0, errors=1)
+
+    with _two_phase(new), _retry(return_value=1):
+        result = await ImportTracksUseCase().execute(_command(), _uow())
+
+    assert result.to_counts()["older_plays_found"] == 1
+
+
+async def test_a_retry_that_fails_does_not_fail_the_import() -> None:
+    uow = _uow()
+    before = {"raw_plays": 2, "connector_plays": 2, "track_plays": 2}
+
+    with (
+        _two_phase(_result(**before)),
+        _retry(side_effect=RuntimeError("no songs today")),
+    ):
+        result = await ImportTracksUseCase().execute(_command(), uow)
+
+    assert not result.is_failure
+    assert result.to_counts() == before
+    uow.rollback.assert_awaited_once_with()
+
+
+async def test_an_import_that_read_nothing_because_it_failed_tries_no_older_ones() -> (
+    None
+):
+    """Each try rests a play for a day, and the service doesn't answer now."""
+    with _two_phase(_result(errors=1)), _retry(return_value=1) as retry:
+        await ImportTracksUseCase().execute(_command(), _uow())
+
+    retry.assert_not_awaited()
+
+
 async def test_a_failed_last_step_does_not_fail_the_import() -> None:
     """The plays are committed first, and the steps after it still run."""
     uow = _uow()
