@@ -174,10 +174,7 @@ class SpotifyConnector(BaseAPIConnector):
         ])
         return BatchAnswers(
             found={
-                identifier: evolve(
-                    convert_spotify_track_to_connector(track),
-                    connector_track_identifier=identifier,
-                )
+                identifier: _under_requested_id(track, identifier)
                 for identifier, track in fetch.tracks.items()
                 if track.name
             },
@@ -328,6 +325,27 @@ _METRIC_SPECS: dict[str, MetricSpec] = {
         description="Whether the track has explicit content (from Spotify)",
     ),
 }
+
+
+def _under_requested_id(track: SpotifyTrack, requested_id: str) -> ConnectorTrack:
+    """The track's payload, stored under the id that it was asked for by.
+
+    The payload describes the current id: a requested id that Spotify now has
+    under another one names no album.
+    """
+    payload = convert_spotify_track_to_connector(track)
+    if track.id == requested_id:
+        return payload
+    return evolve(
+        payload,
+        connector_track_identifier=requested_id,
+        album=None,
+        album_identifier=None,
+        disc_number=None,
+        track_number=None,
+        album_artists=(),
+        album_metadata={},
+    )
 
 
 def get_connector_config() -> ConnectorConfig:

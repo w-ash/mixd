@@ -8,11 +8,16 @@ artist minted from it got the wrong name.
 The dump says which pairs are wrong: at the credit's position, it has the linked
 id under another name. For each of them:
 
-- the artist that has the wrong name takes the name of its service record;
-- the song's credit loses its link;
+- the artist that has the wrong name takes the name of its service record, and
+  loses a MusicBrainz identity that was found by the wrong name;
+- the credits of the song and of its album lose their link;
 - the stored credit takes the id that the dump gives its name, or none.
 
-The last step of the next import links each credit whose record has an id.
+A name that contains the linked artist's own, such as "Jagwar Ma With Dreems",
+keeps its link: no service credits that name, so nothing would link it again.
+
+The last step of the next import links each credit whose record has an id, and
+reads the records that lack one again.
 
 Revision ID: 070_repair_credit_names
 Revises: 069_artist_enriched_at
@@ -35,6 +40,7 @@ _FIND = """
     CREATE TEMPORARY TABLE wrong_credits ON COMMIT DROP AS
     SELECT c.id, c.connector_track_id, c.credited_name,
            c.connector_artist_id, ca.name AS real_name,
+           strpos(lower(c.credited_name), lower(ca.name)) > 0 AS keeps_link,
            (SELECT named.id
               FROM jsonb_array_elements(ct.raw_metadata->'artists') AS item
               JOIN connector_artists named
@@ -52,16 +58,45 @@ _FIND = """
           <> lower(c.credited_name)
 """
 
-_RENAME = """
-    UPDATE artists a
-    SET name = w.real_name, updated_at = now()
-    FROM artist_mappings m
+_FIND_MISNAMED = """
+    CREATE TEMPORARY TABLE misnamed_artists ON COMMIT DROP AS
+    SELECT DISTINCT ON (a.id) a.id, w.real_name
+    FROM artists a
+    JOIN artist_mappings m ON m.artist_id = a.id
     JOIN wrong_credits w ON w.connector_artist_id = m.connector_artist_id
-    WHERE m.artist_id = a.id
-      AND lower(a.name) = lower(w.credited_name)
+    WHERE lower(a.name) = lower(w.credited_name)
+    ORDER BY a.id, w.real_name
 """
 
-_UNLINK = """
+_RENAME = """
+    UPDATE artists a
+    SET name = n.real_name, updated_at = now()
+    FROM misnamed_artists n
+    WHERE a.id = n.id
+"""
+
+_DROP_IDENTITY = """
+    DELETE FROM artist_mappings m
+    USING misnamed_artists n, connector_artists ca
+    WHERE m.artist_id = n.id
+      AND ca.id = m.connector_artist_id
+      AND ca.connector_name = 'musicbrainz'
+      AND lower(ca.name) <> lower(n.real_name)
+"""
+
+# Without ``enriched_at``, the artist is looked up again under its own name.
+_LOOK_UP_AGAIN = """
+    UPDATE artists a
+    SET mbid = NULL, kind = NULL, enriched_at = NULL
+    FROM misnamed_artists n
+    WHERE a.id = n.id
+      AND NOT EXISTS (
+          SELECT 1 FROM artist_mappings m
+          WHERE m.artist_id = a.id AND m.connector_name = 'musicbrainz'
+      )
+"""
+
+_UNLINK_SONGS = """
     UPDATE track_artists ta
     SET artist_id = NULL, updated_at = now()
     FROM wrong_credits w
@@ -70,6 +105,17 @@ _UNLINK = """
     WHERE ta.track_id = tm.track_id
       AND ta.artist_id = m.artist_id
       AND lower(ta.credited_name) = lower(w.credited_name)
+      AND NOT w.keeps_link
+"""
+
+_UNLINK_ALBUMS = """
+    UPDATE album_artists aa
+    SET artist_id = NULL, updated_at = now()
+    FROM wrong_credits w
+    JOIN artist_mappings m ON m.connector_artist_id = w.connector_artist_id
+    WHERE aa.artist_id = m.artist_id
+      AND lower(aa.credited_name) = lower(w.credited_name)
+      AND NOT w.keeps_link
 """
 
 _REPAIR = """
@@ -77,6 +123,7 @@ _REPAIR = """
     SET connector_artist_id = w.right_artist_id, updated_at = now()
     FROM wrong_credits w
     WHERE c.id = w.id
+      AND NOT w.keeps_link
 """
 
 
@@ -84,7 +131,16 @@ def upgrade() -> None:
     # Every tenant's artists. ``row_security = off`` makes a policy an error
     # where it would hide rows.
     op.execute(sa.text("SET LOCAL row_security = off"))
-    for statement in (_FIND, _RENAME, _UNLINK, _REPAIR):
+    for statement in (
+        _FIND,
+        _FIND_MISNAMED,
+        _RENAME,
+        _DROP_IDENTITY,
+        _LOOK_UP_AGAIN,
+        _UNLINK_SONGS,
+        _UNLINK_ALBUMS,
+        _REPAIR,
+    ):
         op.execute(sa.text(statement))
 
 

@@ -247,8 +247,8 @@ class ConnectorRepositoryProtocol(Protocol):
         """The service's ids of the songs whose artists it can still identify.
 
         A song has a credit with no ``artist_id``, and its live primary record
-        on this service states no artist id. One that waits after a read that
-        found none is left out.
+        on this service has a credit without an artist id. One that waits after
+        a read that did not find them all is left out.
         """
         ...
 

@@ -15,7 +15,10 @@ pytestmark = pytest.mark.slow
 
 _PRE = "069_artist_enriched_at"
 _HEAD = "070_repair_credit_names"
-_IDS = {"Disclosure": "sp-disclosure", "Flume": "sp-flume", "Ye": "sp-ye"}
+_IDS = {
+    name: f"sp-{name}"
+    for name in ("Disclosure", "Flume", "Ye", "Jagwar Ma", "Tom Vek", "Anna Prior")
+}
 
 
 def _insert(conn: sa.Connection, table: str, **values: object) -> uuid.UUID:
@@ -30,31 +33,71 @@ def _insert(conn: sa.Connection, table: str, **values: object) -> uuid.UUID:
     return row_id
 
 
-def _service_artist(conn: sa.Connection, name: str, canonical: str) -> tuple:
-    """Spotify's artist, and the canonical one minted for it."""
+def _map(
+    conn: sa.Connection, artist: uuid.UUID, connector: str, identifier: str, name: str
+) -> uuid.UUID:
+    """Map a service's artist record to a canonical artist, and return the record."""
     record = _insert(
         conn,
         "connector_artists",
-        connector_name="spotify",
-        connector_artist_identifier=_IDS[name],
+        connector_name=connector,
+        connector_artist_identifier=identifier,
         name=name,
         raw_metadata={},
         last_updated=sa.func.now(),
     )
-    artist = _insert(conn, "artists", user_id="default", name=canonical)
     _insert(
         conn,
         "artist_mappings",
         user_id="default",
         artist_id=artist,
         connector_artist_id=record,
-        connector_name="spotify",
+        connector_name=connector,
         match_method="direct",
         confidence=100,
         origin="automatic",
         is_primary=True,
     )
-    return record, artist
+    return record
+
+
+def _service_artist(
+    conn: sa.Connection, name: str, canonical: str, *, musicbrainz: str | None = None
+) -> tuple:
+    """Spotify's artist, and the canonical one minted for it.
+
+    ``musicbrainz`` is the name of the artist that a lookup found for it.
+    """
+    known = (
+        {"mbid": f"mb-{musicbrainz}", "kind": "group", "enriched_at": sa.func.now()}
+        if musicbrainz
+        else {}
+    )
+    artist = _insert(conn, "artists", user_id="default", name=canonical, **known)
+    if musicbrainz:
+        _map(conn, artist, "musicbrainz", f"mb-{musicbrainz}", musicbrainz)
+    return _map(conn, artist, "spotify", _IDS[name], name), artist
+
+
+def _album(conn: sa.Connection, title: str, credit: str, artist: uuid.UUID) -> None:
+    """An album whose only credit links a name to an artist."""
+    album = _insert(
+        conn,
+        "albums",
+        user_id="default",
+        title=title,
+        is_various=False,
+        secondary_types=[],
+    )
+    _insert(
+        conn,
+        "album_artists",
+        user_id="default",
+        album_id=album,
+        artist_id=artist,
+        position=0,
+        credited_name=credit,
+    )
 
 
 def _song(
@@ -147,6 +190,13 @@ def test_wrong_links_go_and_right_ones_stay(migration_db):
         )
         _song(conn, "Sleepless", ["Flume"], [("Flume", flume)])
         _song(conn, "Latch", ["Disclosure"], [("Disclosure", disclosure)])
+        # The name is of two acts, and no service credits it.
+        jagwar = _service_artist(conn, "Jagwar Ma", canonical="Jagwar Ma With Dreems")
+        _song(conn, "Uncertainty", ["Jagwar Ma"], [("Jagwar Ma With Dreems", jagwar)])
+        # The albums copied their links from the songs.
+        _album(conn, "Remixes", "Disclosure", flume[1])
+        _album(conn, "Skin", "Flume", flume[1])
+        _album(conn, "Every Now & Then", "Jagwar Ma With Dreems", jagwar[1])
         # Spotify renamed the artist after the song was stored.
         _song(conn, "Stronger", ["Ye"], [("Kanye West", ye)])
         conn.execute(
@@ -167,5 +217,53 @@ def test_wrong_links_go_and_right_ones_stay(migration_db):
             ("Sleepless", "Flume"): ("Flume", "Flume"),
             ("Latch", "Disclosure"): ("Disclosure", "Disclosure"),
             ("Stronger", "Kanye West"): ("Ye", "Kanye West"),
+            ("Uncertainty", "Jagwar Ma With Dreems"): ("Jagwar Ma", "Jagwar Ma"),
         }
+        albums = conn.execute(
+            sa.text(
+                "SELECT al.title, a.name FROM albums al "
+                "JOIN album_artists aa ON aa.album_id = al.id "
+                "LEFT JOIN artists a ON a.id = aa.artist_id"
+            )
+        )
+        assert dict(albums.all()) == {
+            "Remixes": None,
+            "Skin": "Flume",
+            "Every Now & Then": "Jagwar Ma",
+        }
+    engine.dispose()
+
+
+def test_an_identity_found_by_the_wrong_name_is_looked_up_again(migration_db):
+    cfg = alembic_config()
+    command.upgrade(cfg, _PRE)
+    engine = sa.create_engine(migration_db)
+    with engine.begin() as conn:
+        # Found by the wrong name, by the link of its Spotify page, and not at all.
+        for name, wrong, musicbrainz in (
+            ("Flume", "Disclosure", "Disclosure"),
+            ("Anna Prior", "Tom Vek", "Anna Prior"),
+            ("Ye", "Jagwar Ma", None),
+        ):
+            artist = _service_artist(
+                conn, name, canonical=wrong, musicbrainz=musicbrainz
+            )
+            _song(conn, name, [name], [(wrong, artist)])
+        conn.execute(sa.text("UPDATE artists SET enriched_at = now()"))
+
+    command.upgrade(cfg, _HEAD)
+
+    with engine.connect() as conn:
+        artists = conn.execute(
+            sa.text(
+                "SELECT a.name, a.mbid, a.kind, a.enriched_at IS NOT NULL, "
+                "(SELECT count(*) FROM artist_mappings m WHERE m.artist_id = a.id) "
+                "FROM artists a ORDER BY a.name"
+            )
+        )
+        assert [tuple(row) for row in artists] == [
+            ("Anna Prior", "mb-Anna Prior", "group", True, 2),
+            ("Flume", None, None, False, 1),
+            ("Ye", None, None, False, 1),
+        ]
     engine.dispose()

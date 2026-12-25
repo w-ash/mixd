@@ -11,12 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.use_cases._shared import artist_credits
 from src.application.use_cases._shared.after_import import complete_after_import
-from src.domain.entities import ConnectorArtistCredit
+from src.domain.entities import ArtistCredit, ConnectorArtistCredit
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
 from src.infrastructure.connectors.spotify.connector import SpotifyConnector
-from src.infrastructure.connectors.spotify.models import SpotifyArtist, SpotifyTrack
+from src.infrastructure.connectors.spotify.models import (
+    SpotifyAlbum,
+    SpotifyArtist,
+    SpotifyTrack,
+)
 from tests.fixtures import TEST_USER_ID, make_spotify_track, make_track
 from tests.fixtures.tenants import PREDICATE
 
@@ -51,11 +55,10 @@ def spotify():
         yield fake
 
 
-def _answer(title: str) -> SpotifyTrack:
+def _answer(title: str, **stated: object) -> SpotifyTrack:
     """A track by Radiohead, which Spotify now has under another id."""
-    return make_spotify_track(
-        "a-newer-id", title, artists=[SpotifyArtist(id="radiohead", name="Radiohead")]
-    )
+    stated.setdefault("artists", [SpotifyArtist(id="radiohead", name="Radiohead")])
+    return make_spotify_track("a-newer-id", title, **stated)
 
 
 async def _song(
@@ -65,10 +68,15 @@ async def _song(
     *,
     connector: str = "spotify",
     user_id: str = TEST_USER_ID,
+    credits: tuple[ConnectorArtistCredit, ...] = (ConnectorArtistCredit("Radiohead"),),
 ) -> None:
     """A stored song by Radiohead whose primary record only names the artist."""
     track = await uow.get_track_repository().save_track(
-        make_track(title=title, artist="Radiohead", user_id=user_id)
+        make_track(
+            title=title,
+            artists=[ArtistCredit(credited_name=c.credited_name) for c in credits],
+            user_id=user_id,
+        )
     )
     _ = await uow.get_connector_repository().map_tracks_to_connectors([
         ConnectorMappingSpec(
@@ -77,7 +85,7 @@ async def _song(
             connector_id=identifier,
             match_method="direct_import",
             confidence=100,
-            credits=(ConnectorArtistCredit("Radiohead"),),
+            credits=credits,
             primary=True,
         )
     ])
@@ -131,8 +139,57 @@ async def test_a_record_read_for_one_user_links_the_song_of_another(
     assert spotify.asked == [[AIRBAG]]
 
 
-@pytest.mark.parametrize("answer", [None, _answer("")], ids=["nothing", "no title"])
-async def test_a_song_that_spotify_does_not_know_waits(
+async def test_a_record_that_identifies_one_of_two_artists_is_read_again(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, spotify: _Spotify
+):
+    await _song(
+        real_unit_of_work,
+        "Airbag",
+        AIRBAG,
+        credits=(
+            ConnectorArtistCredit("Radiohead", connector_artist_identifier="radiohead"),
+            ConnectorArtistCredit("Zero 7"),
+        ),
+    )
+    spotify.tracks[AIRBAG] = _answer(
+        "Airbag",
+        artists=[
+            SpotifyArtist(id="radiohead", name="Radiohead"),
+            SpotifyArtist(id="zero-7", name="Zero 7"),
+        ],
+    )
+
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+
+    assert await _linked(db_session) == [("Airbag", "Radiohead"), ("Airbag", "Zero 7")]
+
+
+async def test_a_song_does_not_go_on_the_album_of_its_newer_id(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, spotify: _Spotify
+):
+    """Spotify can keep the newer one on a compilation."""
+    await _song(real_unit_of_work, "Airbag", AIRBAG)
+    compilation = SpotifyAlbum(id="the-best-of", name="The Best Of", album_type="album")
+    spotify.tracks[AIRBAG] = _answer("Airbag", album=compilation, track_number=2)
+
+    await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+
+    assert await _linked(db_session) == [("Airbag", "Radiohead")]
+    on_an_album = sa.text("SELECT count(*) FROM tracks WHERE album_id IS NOT NULL")
+    assert await db_session.scalar(on_an_album) == 0
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        _answer(""),
+        _answer("Airbag", artists=[]),
+        _answer("Airbag", artists=[SpotifyArtist(name="Radiohead")]),
+    ],
+    ids=["nothing", "no title", "no artists", "no artist ids"],
+)
+async def test_a_song_that_spotify_cannot_identify_waits(
     db_session: AsyncSession,
     real_unit_of_work: UnitOfWorkProtocol,
     spotify: _Spotify,
@@ -186,8 +243,10 @@ async def test_an_outage_ends_the_reads(
     spotify: _Spotify,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(artist_credits, "_BATCH_SONGS", 1)
-    for title, identifier in (("Airbag", AIRBAG), ("Lucky", LUCKY)):
+    """Also when a batch has a malformed id, which Spotify is not asked about."""
+    monkeypatch.setattr(artist_credits, "_BATCH_SONGS", 2)
+    songs = (("Local", "0-malformed"), ("Airbag", AIRBAG), ("Lucky", LUCKY))
+    for title, identifier in songs:
         await _song(real_unit_of_work, title, identifier)
     spotify.silent_about = {AIRBAG, LUCKY}
 

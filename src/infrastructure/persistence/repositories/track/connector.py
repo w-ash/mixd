@@ -241,6 +241,15 @@ def _payload_has_identified_credit() -> ColumnElement[bool]:
     )
 
 
+def _payload_lacks_an_artist_id() -> ColumnElement[bool]:
+    """The correlated payload stores no credit, or one with no service artist."""
+    credits = select(1).where(
+        DBConnectorTrackArtist.connector_track_id == DBConnectorTrack.id
+    )
+    unidentified = credits.where(DBConnectorTrackArtist.connector_artist_id.is_(None))
+    return or_(~credits.exists(), unidentified.exists())
+
+
 def _has_unminted_credit(user_id: str) -> ColumnElement[bool]:
     """The correlated track carries a credit no canonical artist owns yet."""
     return (
@@ -1610,7 +1619,7 @@ class TrackConnectorRepository:
                 DBTrackMapping.is_primary.is_(True),
                 live_only(DBTrackMapping),
                 DBTrackMapping.connector_name == connector,
-                ~_payload_has_identified_credit(),
+                _payload_lacks_an_artist_id(),
                 ~waits,
             )
             .order_by(DBConnectorTrack.connector_track_identifier)

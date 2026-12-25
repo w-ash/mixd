@@ -30,10 +30,11 @@ _BATCH_SONGS: Final = 500
 
 
 async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
-    """Store what Spotify says now about the songs whose record has no artist ids.
+    """Store what Spotify says now about the songs whose record lacks artist ids.
 
-    Commits each batch. A song that Spotify does not know waits, longer each
-    time. One that got no answer is asked about by the next import.
+    Commits each batch. A song that Spotify does not know, or knows without the
+    ids, waits, longer each time. One that got no answer is asked about by the
+    next import.
     """
     connectors = uow.get_connector_repository()
     identifiers = await connectors.list_unidentified_records(
@@ -47,16 +48,18 @@ async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) ->
     await commit_batch(uow)
     for batch in batched(identifiers, _BATCH_SONGS, strict=False):
         answers = await source.get_track_payloads(batch)
-        if answers.unanswered.issuperset(batch):
-            logger.warning("Spotify gave no answer about songs without artist ids")
-            return
+        found = {
+            identifier: payload
+            for identifier, payload in answers.found.items()
+            if _identifies_its_artists(payload)
+        }
+        unknown = set(batch) - found.keys() - answers.unanswered
         _ = await connectors.upsert_connector_tracks(
-            SPOTIFY_CONNECTOR, list(answers.found.values())
+            SPOTIFY_CONNECTOR, list(found.values())
         )
         _ = await recorder.clear_negatives(
-            list(answers.found), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
+            list(found), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
         )
-        unknown = set(batch) - answers.found.keys() - answers.unanswered
         _ = await recorder.remember_no_match(
             [DigestSide(identifier) for identifier in sorted(unknown)],
             user_id=user_id,
@@ -65,10 +68,20 @@ async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) ->
         await commit_batch(uow)
         logger.info(
             "Songs read again for their artist ids",
-            found=len(answers.found),
+            found=len(found),
             unknown=len(unknown),
             unanswered=len(answers.unanswered),
         )
+        if answers.unanswered and not answers.found:
+            logger.warning("Spotify gave no answer about songs without artist ids")
+            return
+
+
+def _identifies_its_artists(payload: ConnectorTrack) -> bool:
+    """Whether every credit of the payload has the service's artist id."""
+    return bool(payload.artists) and all(
+        credit.connector_artist_identifier is not None for credit in payload.artists
+    )
 
 
 async def link_stored_credits(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
