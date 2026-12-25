@@ -635,7 +635,7 @@ class TestWorkflowRunJsonbWrites:
     Unit tests for the builders (``test_workflow_runs.py`` and
     ``test_playlist_results.py``) confirm in-process dict shape. These
     tests confirm the full UPDATE → SELECT round-trip with realistic
-    builder output. The driver-level orjson encoder for raw UUID / datetime
+    builder output. The driver-level encoder for raw UUID / datetime
     values is covered once, in ``test_jsonb_roundtrip.py``.
     """
 

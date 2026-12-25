@@ -5,14 +5,16 @@ This module is responsible for:
 - Connection pooling
 - Session management
 - Transaction handling
-- Installing orjson as the JSONB serializer at module import (see below).
+- Installing the JSONB encoder at module import (see below).
 """
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+import datetime as dt
+from json import JSONEncoder
 import time
+from uuid import UUID
 
-import orjson
 from psycopg.types.json import set_json_dumps
 from sqlalchemy import event
 from sqlalchemy.engine import Connection, Engine, ExceptionContext
@@ -31,15 +33,23 @@ from src.config.telemetry import record_statement
 logger = get_logger(__name__)
 
 
-# Register orjson as the JSONB dumper. psycopg's default JSON encoder
-# can't serialize UUID or datetime — orjson handles those (plus date,
-# time, dataclasses, Enum, numpy) natively, so producers can pass raw
-# entity fields into JSONB columns without crashing at flush time.
-#
-# psycopg 3.3 (#569) accepts bytes from JSON dumpers directly, so
-# ``orjson.dumps`` plugs in without a wrapper. Naive datetimes raise
-# ``TypeError`` — aligned with ``datetime.now(UTC)`` everywhere.
-set_json_dumps(orjson.dumps)
+def _encode_extra(value: object) -> str:
+    """Encode the types that ``json`` does not know, and refuse all others."""
+    match value:
+        case UUID():
+            return str(value)
+        case dt.datetime(tzinfo=None):
+            raise TypeError("A naive datetime is not JSON serializable")
+        case dt.date() | dt.time():  # datetime is a subclass of date
+            return value.isoformat()
+        case _:
+            raise TypeError(f"{type(value).__name__} is not JSON serializable")
+
+
+# psycopg's default encoder cannot serialize UUID or datetime. With this one,
+# producers can pass raw entity fields into JSONB columns. NaN and Infinity
+# raise ``ValueError``: JSON has no such numbers, and PostgreSQL refuses them.
+set_json_dumps(JSONEncoder(default=_encode_extra, allow_nan=False).encode)
 
 
 def _set_connection_timeouts(

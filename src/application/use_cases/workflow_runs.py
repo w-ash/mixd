@@ -75,8 +75,8 @@ def serialize_output_tracks(
     ``float``, ``None``) — ``track.id`` is stringified and any ``datetime``
     metric value is converted to ISO 8601 at the boundary. This is for the
     benefit of in-process consumers (preview API responses, CLI rendering,
-    unit-test assertions); orjson handles raw UUID / datetime values at
-    the JSONB write path natively (see ``db_connection.set_json_dumps``).
+    unit-test assertions); the JSONB encoder in ``db_connection`` handles
+    raw UUID / datetime values at the write path.
     """
     subset = tracks[:limit] if limit is not None else tracks
 

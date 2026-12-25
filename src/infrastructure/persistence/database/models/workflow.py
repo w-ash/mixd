@@ -116,10 +116,9 @@ class DBWorkflowRun(DatabaseModel, TimestampMixin):
     # Serialized track summaries (track_id, title, artists, rank, metrics) —
     # see serialize_output_tracks() in application/use_cases/workflow_runs.py.
     # That builder stringifies UUIDs and ISO-formats datetimes for the
-    # benefit of in-process consumers (preview, CLI). orjson is wired in
-    # as the psycopg JSONB dumper at engine init (db_connection.py), so
-    # any raw UUID/datetime values that reach the write path are also
-    # serialized natively.
+    # benefit of in-process consumers (preview, CLI). The JSONB encoder in
+    # db_connection.py also serializes any raw UUID/datetime values that
+    # reach the write path.
     output_tracks: Mapped[list[dict[str, object]] | None] = mapped_column(
         PgJsonb, nullable=True
     )
@@ -180,10 +179,9 @@ class DBWorkflowRunNode(DatabaseModel):
     # Per-node observation payload (e.g., destination playlist_changes summary).
     # The canonical producer is build_playlist_changes in
     # use_cases/_shared/playlist_results.py, which stringifies UUIDs at the
-    # boundary for in-process consumers. orjson is wired in as the
-    # psycopg JSONB dumper at engine init (db_connection.py), so a new
-    # producer that forgets the rule and emits raw UUIDs / datetimes
-    # won't crash at flush time.
+    # boundary for in-process consumers. The JSONB encoder in
+    # db_connection.py serializes raw UUIDs / datetimes too, so a new
+    # producer that forgets the rule won't crash at flush time.
     node_details: Mapped[dict[str, object] | None] = mapped_column(
         PgJsonb, nullable=True
     )

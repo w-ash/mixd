@@ -79,7 +79,7 @@ Schedule ──→ Workflow (CASCADE); Run tables ──→ Schedule (SET NULL)
 - Always `selectinload()`; several relationships are `lazy="raise_on_sql"` (lazy access raises instead of N+1). `model.loaded_list(Attr, Type)` / `loaded_one()` read eager-loaded relationships with zero I/O, returning `[]`/`None` if not loaded.
 - Sessions: `async_sessionmaker(expire_on_commit=False, autoflush=False, autocommit=False)`; per-task sessions from the pool, never shared — MVCC handles concurrency.
 - Engine: `create_async_engine` (psycopg3), `pool_size=5, max_overflow=10, pool_timeout=60, pool_recycle=3600, pool_pre_ping=True`. `statement_timeout=30s` / `lock_timeout=10s` via connect-event `SET` — Neon's PgBouncer rejects startup parameters.
-- JSONB serializer: orjson via `set_json_dumps` — raw UUID/datetime serialize natively at flush; naive datetimes raise.
+- JSONB serializer: the stdlib `json` encoder in `db_connection.py`, via `set_json_dumps`. Raw UUID and aware datetime serialize at flush; naive datetimes, NaN, Infinity and plain `Enum` members raise.
 
 ## Environments
 

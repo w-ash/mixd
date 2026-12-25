@@ -30,9 +30,8 @@ def build_playlist_changes(
     Values in the returned dict are strict-JSON types (``str``, ``int``,
     ``None``) — ``track.id`` is stringified at the boundary so in-process
     consumers (workflow preview, CLI rendering, unit tests) can rely on
-    plain JSON-compatible values without further coercion. orjson handles
-    raw UUID / datetime values at the JSONB write path natively (see
-    ``db_connection.set_json_dumps``).
+    plain JSON-compatible values without further coercion. The JSONB encoder
+    in ``db_connection`` handles raw UUID / datetime values at the write path.
     """
     added: list[dict[str, object]] = []
     removed: list[dict[str, object]] = []

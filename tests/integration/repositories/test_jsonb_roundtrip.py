@@ -17,10 +17,10 @@ The critical cases:
   values stay values, types stay types).
 - **Mixed-type arrays**: JSON arrays with heterogeneous element types survive.
 - **Empty dict**: ``{}`` is a valid value, not coerced to ``None``.
-- **UUID and datetime values**: backed by orjson registered as the
-  psycopg JSON dumper via ``set_json_dumps`` in ``db_connection.py``.
-  Raw UUID / datetime values written to a JSONB column should serialize
-  to ISO / canonical strings rather than crash psycopg's default adapter.
+- **UUID and datetime values**: backed by the encoder that
+  ``db_connection.py`` registers with ``set_json_dumps``. Raw UUID /
+  datetime values written to a JSONB column should serialize to ISO /
+  canonical strings rather than crash psycopg's default adapter.
 
 Uses ``DBUserSettings.settings`` (``Mapped[dict[str, Any]]`` on a JSONB
 column) as the test target — it's the simplest JSONB column without
@@ -117,9 +117,8 @@ class TestJsonbRoundTripNativeValues:
 
 
 class TestJsonbEncoderUuidDatetime:
-    """orjson (registered via ``set_json_dumps`` in ``db_connection.py``)
-    must let raw UUID / datetime values reach a JSONB column without
-    crashing psycopg.
+    """The encoder that ``db_connection.py`` registers must let raw UUID /
+    datetime values reach a JSONB column without crashing psycopg.
 
     Builders that produce JSONB payloads still stringify at the
     application boundary for in-process consumers (preview, CLI). These
@@ -176,10 +175,23 @@ class TestJsonbEncoderUuidDatetime:
     async def test_unsupported_type_raises_typeerror(
         self, db_session: AsyncSession
     ) -> None:
-        """orjson is intentionally strict — anything outside its native
-        type set (UUID, datetime, date, time, dataclass, Enum, numpy,
-        and JSON-native types) raises ``TypeError`` at dump time. Loud
-        failure is preferable to silent ``repr()`` coercion.
+        """The encoder is intentionally strict: anything but UUID, datetime,
+        date, time and JSON-native types raises ``TypeError`` at dump time.
+        Loud failure is preferable to silent ``repr()`` coercion.
         """
         with pytest.raises((TypeError, StatementError)):
             await _persist_and_reload(db_session, {"weird": {1, 2, 3}})
+
+    async def test_naive_datetime_is_refused(self, db_session: AsyncSession) -> None:
+        """Without an offset, the stored string would not name one moment."""
+        naive = datetime(2026, 5, 10, 17, 26, 8)  # ruff: ignore[call-datetime-without-tzinfo]
+        with pytest.raises(TypeError, match="naive datetime"):
+            await _persist_and_reload(db_session, {"started_at": naive})
+
+    @pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+    async def test_number_that_json_lacks_is_refused(
+        self, db_session: AsyncSession, number: float
+    ) -> None:
+        """Refused, not stored as ``null``, which reads back as a missing value."""
+        with pytest.raises(ValueError, match="not JSON compliant"):
+            await _persist_and_reload(db_session, {"score": number})
