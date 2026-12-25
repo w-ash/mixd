@@ -1,15 +1,14 @@
 """Track repository for like operations.
 
-A like is a presence row: ``(user_id, track_id, service)`` exists while the
-track is liked on that service. Liking is an upsert, unliking is a delete,
-and every read is a presence check.
+A like is a presence row: ``(user_id, track_id, service)`` says that the track was
+liked on that service once. Liking is an upsert, and every read is a presence check.
 """
 
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, delete, exists, func, select
+from sqlalchemy import ColumnElement, String, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -22,10 +21,8 @@ from src.infrastructure.persistence.database.models import (
     DBTrackLike,
     DBTrackMapping,
 )
-from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
-    rows_affected,
 )
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -280,19 +277,3 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             entities=entities,
             lookup_keys=["user_id", "track_id", "service"],
         )
-
-    @db_operation("delete_track_likes_batch")
-    async def delete_track_likes_batch(
-        self,
-        likes: list[tuple[UUID, str]],
-        *,
-        user_id: str,
-    ) -> int:
-        """Delete like rows in bulk; pairs with no row are ignored."""
-        if not likes:
-            return 0
-        stmt = delete(DBTrackLike).where(
-            DBTrackLike.user_id == user_id,
-            in_batch([DBTrackLike.track_id, DBTrackLike.service], likes),
-        )
-        return rows_affected(await self.session.execute(stmt))

@@ -179,7 +179,7 @@ def preference_stats() -> None:
 
 @app.command(name="sync-from-likes")
 def sync_from_likes() -> None:
-    """Create preferences from existing Spotify/Last.fm likes."""
+    """Create preferences from the likes that you imported."""
     from src.application.use_cases.sync_preferences_from_likes import (
         run_sync_preferences_from_likes,
     )

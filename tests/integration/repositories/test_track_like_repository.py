@@ -1,9 +1,9 @@
 """Integration tests for TrackLikeRepository.
 
-Likes are presence rows: liking upserts a ``(user, track, service)`` row and
-unliking deletes it. Covers the like/unlike round-trip, the grouped counts
-(one GROUP BY, every requested service present, scoped to the owning user),
-the per-track service sets, and the source-minus-target anti-join.
+Likes are presence rows: liking upserts a ``(user, track, service)`` row. Covers
+the round-trip, the grouped counts (one GROUP BY, every requested service present,
+scoped to the owning user), the per-track service sets, and the source-minus-target
+anti-join.
 """
 
 from datetime import UTC, datetime
@@ -28,10 +28,10 @@ def _new_track(user_id: str) -> Track:
     )
 
 
-class TestLikeUnlikeRoundTrip:
-    """A like is a row; an unlike removes it."""
+class TestLikeRoundTrip:
+    """A like is a row."""
 
-    async def test_like_then_unlike_is_insert_then_delete(self, db_session):
+    async def test_a_like_is_stamped_with_the_time_it_was_saved(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
@@ -52,12 +52,6 @@ class TestLikeUnlikeRoundTrip:
             (track.id, "spotify")
         ]
 
-        deleted = await like_repo.delete_track_likes_batch(
-            [(track.id, "spotify")], user_id=user_id
-        )
-        assert deleted == 1
-        assert await like_repo.get_track_likes(track.id, user_id=user_id) == []
-
     async def test_relike_is_an_upsert_on_the_same_row(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
@@ -77,33 +71,6 @@ class TestLikeUnlikeRoundTrip:
         likes = await like_repo.get_track_likes(track.id, user_id=user_id)
         assert len(likes) == 1
         assert likes[0].liked_at == liked_at
-
-    @pytest.mark.owner_role(PREDICATE)
-    async def test_delete_ignores_missing_rows_and_other_users(self, db_session):
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        like_repo = uow.get_like_repository()
-
-        owner = f"rt-owner-{uuid7()}"
-        track = await track_repo.save_track(_new_track(owner))
-        await like_repo.save_track_likes_batch(
-            [(track.id, "spotify", None)], user_id=owner
-        )
-
-        assert (
-            await like_repo.delete_track_likes_batch(
-                [(track.id, "spotify")], user_id=f"rt-other-{uuid7()}"
-            )
-            == 0
-        )
-        assert (
-            await like_repo.delete_track_likes_batch(
-                [(track.id, "lastfm")], user_id=owner
-            )
-            == 0
-        )
-        assert await like_repo.delete_track_likes_batch([], user_id=owner) == 0
-        assert len(await like_repo.get_track_likes(track.id, user_id=owner)) == 1
 
 
 class TestGetLikedStatusBatch:
@@ -290,26 +257,6 @@ class TestCountLikedTracksByService:
         )
 
         assert counts == {"spotify": 1, "tidal": 0}
-
-    async def test_deleted_like_is_absent_from_counts(self, db_session):
-        """An unliked track has no row, so it does not count."""
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        like_repo = uow.get_like_repository()
-
-        user_id = TEST_USER_ID
-        track = await track_repo.save_track(_new_track(user_id))
-        await like_repo.save_track_likes_batch(
-            [(track.id, "spotify", None)], user_id=user_id
-        )
-        await like_repo.delete_track_likes_batch(
-            [(track.id, "spotify")], user_id=user_id
-        )
-
-        assert await like_repo.count_liked_tracks_by_service(
-            ["spotify"], user_id=user_id
-        ) == {"spotify": 0}
-        assert await like_repo.count_liked_tracks("spotify", user_id=user_id) == 0
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session):

@@ -26,9 +26,9 @@ Every sync also has a card in the web app under Settings → Sync, where you can
 
 ## Good to know
 
-- Likes are only added. Taking one back doesn't travel.
+- Likes are only added. Taking one back doesn't travel, and a like that you take back at a service isn't sent there again.
 - The card of an export says how many likes it will send, before you start it.
-- Last.fm finds a song by artist and title. The run says how many songs Last.fm refused, and the next export tries them again. A song without an artist's name is not sent.
+- Last.fm finds a song by artist and title. The run says how many songs Last.fm refused, and the next export tries them again. A song without an artist's name is not sent, and doesn't count as a like to send.
 
 ## Related Documentation
 

@@ -312,6 +312,16 @@ class TestLikes:
         }
         assert with_likes == set(SERVICE_LIKES)
 
+    @pytest.mark.parametrize("name", SERVICE_LIKES)
+    def test_only_a_like_that_mixd_reads_rates_a_song(self, name: str):
+        """One that mixd sent there says nothing new about the user."""
+        service = discovery.describe_connector(name)
+        assert service.likes is not None
+
+        assert (service.likes.worth is not None) == bool(
+            service.capabilities & {"likes_import", "likes_check"}
+        )
+
     @pytest.mark.parametrize("name", _declaring("likes_import"))
     async def test_a_read_gives_each_like_once_with_its_date(self, name: str):
         likes = {f"Song {n}": _LONG_AGO - timedelta(days=n) for n in range(120)}
@@ -366,7 +376,7 @@ class TestLikes:
 
     @pytest.mark.parametrize("name", _declaring("likes_check"))
     async def test_a_check_that_fails_is_no_answer(self, name: str):
-        """A "no" would delete the stored like."""
+        """A "no" would mark the song as not liked for the rest of the workflow."""
         connector = SERVICE_LIKES[name](RemoteLikes(down=True))
 
         assert await connector.check_likes(_songs(name, "Airbag")) == {}

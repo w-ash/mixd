@@ -7,6 +7,7 @@ Spotify's import and Last.fm's export run over their real connectors.
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import text
@@ -25,6 +26,7 @@ from src.application.use_cases.match_and_identify_tracks import (
     MatchAndIdentifyTracksCommand,
     MatchAndIdentifyTracksUseCase,
 )
+from src.application.workflows.nodes.enricher import make_liked_status_enricher
 from src.domain.entities import OperationResult, TrackList
 from src.domain.entities.likes import LikedSong
 from src.domain.exceptions import ConnectorAuthRequiredError
@@ -320,6 +322,45 @@ async def test_a_song_without_an_artist_is_not_sent_by_name(
     assert remote.liked == {}
     assert not result.is_failure
     assert result.summary_metrics.get("unsendable") == 1
+
+
+async def test_a_like_that_was_taken_back_there_is_not_sent_again(
+    db_session: AsyncSession, new_fm: Install
+):
+    service = new_fm()
+    service.like("Taken back", LONG_AGO)
+    await _import(db_session)
+    service.likes.clear()
+
+    marked = await _workflow_checks(db_session, service)
+    await _export(db_session)
+
+    assert marked == {"Taken back": False}
+    assert service.sent == []
+    assert await _liked_on(db_session, "newfm") == {"Taken back"}
+
+
+async def _workflow_checks(
+    session: AsyncSession, service: FakeLikesService
+) -> dict[str, bool]:
+    """Run the node that checks likes. Gives what it says about each song."""
+    uow = get_unit_of_work(session)
+    ids = (await session.scalars(text("SELECT id FROM tracks"))).all()
+    songs = await uow.get_track_repository().find_tracks_by_ids(ids)
+    workflow = MagicMock(user_id=TEST_USER_ID, execute_service=lambda work: work(uow))
+    workflow.connectors.describe = discovery.describe_connector
+    workflow.connectors.get_connector.return_value = service
+    check = make_liked_status_enricher(discovery.describe_connector("newfm"))
+    result = await check(
+        {
+            "tracklist": TrackList(tracks=list(songs.values())),
+            "workflow_context": workflow,
+        },
+        {},
+    )
+    return {
+        song.title: song.is_liked_on("newfm") for song in result["tracklist"].tracks
+    }
 
 
 async def _clocks(session: AsyncSession) -> set[tuple[str, str]]:

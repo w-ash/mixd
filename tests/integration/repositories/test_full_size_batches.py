@@ -144,11 +144,6 @@ async def test_likes(
     assert len(captured_sql) < 200
     assert await repo.count_liked_tracks("spotify", user_id=TEST_USER_ID) == 50_000
 
-    removed = await repo.delete_track_likes_batch(
-        [(tid, "spotify") for tid in ids], user_id=TEST_USER_ID
-    )
-    assert removed == 50_000
-
 
 async def test_tags_removed_by_an_assignment(
     db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol

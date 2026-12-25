@@ -63,7 +63,7 @@ _COMMIT_INVALID_PREFIX = "The preference change failed validation at confirm tim
 _WORTH = "A like becomes " + " and ".join(
     f"{service.likes.worth} on {service.display_name}"
     for service in default_connector_catalog().list_descriptors()
-    if service.likes is not None
+    if service.likes is not None and service.likes.worth is not None
 )
 
 

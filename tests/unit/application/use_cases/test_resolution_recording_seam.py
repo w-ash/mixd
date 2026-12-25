@@ -66,6 +66,7 @@ def uow():
     identity_service = AsyncMock()
     identity_service.get_existing_identity_mappings.return_value = {}
     identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
+    identity_service.persist_identity_mappings.side_effect = lambda matches, _: matches
     mock.get_track_identity_service = MagicMock(return_value=identity_service)
     return mock
 

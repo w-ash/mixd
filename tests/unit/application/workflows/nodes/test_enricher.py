@@ -61,6 +61,8 @@ class TestLikedStatus:
 
     async def test_the_answers_mark_the_songs_for_the_next_node(self):
         liked, not_liked, unanswered = make_tracks(3)
+        # The song was liked there once, so its stored like marked it.
+        not_liked = not_liked.with_connector_metadata("spotify", {"is_liked": True})
 
         checked, _ = await _check_likes(
             liked, not_liked, unanswered, answers={liked.id: True, not_liked.id: False}
@@ -74,25 +76,21 @@ class TestLikedStatus:
         assert checked.tracks[2] is unanswered
         assert checked.metadata == {"operation": "test"}
 
-    async def test_the_stored_likes_follow_the_answers(self):
-        """A song without an answer keeps its like, and an old like keeps its date."""
-        new, old, taken_back, unanswered = make_tracks(4)
+    async def test_only_a_new_like_is_stored(self):
+        """An old like keeps its date."""
+        new, old, taken_back = make_tracks(3)
 
         _, uow = await _check_likes(
             new,
             old,
             taken_back,
-            unanswered,
             answers={new.id: True, old.id: True, taken_back.id: False},
-            stored=(old.id, taken_back.id, unanswered.id),
+            stored=(old.id, taken_back.id),
         )
 
         likes = uow.get_like_repository()
         likes.save_track_likes_batch.assert_awaited_once_with(
             [(new.id, "spotify", None)], user_id=TEST_USER_ID
-        )
-        likes.delete_track_likes_batch.assert_awaited_once_with(
-            [(taken_back.id, "spotify")], user_id=TEST_USER_ID
         )
 
     async def test_without_an_answer_nothing_is_stored(self):

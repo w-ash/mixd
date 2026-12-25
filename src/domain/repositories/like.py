@@ -1,7 +1,7 @@
 """Track-like repository protocol.
 
-A like is a presence row: a ``(user_id, track_id, service)`` row exists
-while the track is liked on that service and is deleted when it is not.
+A like is a presence row: a ``(user_id, track_id, service)`` row says that the
+track was liked on that service once, and stays when the like is taken back there.
 Every query here reads presence; none filters on a status flag.
 """
 
@@ -39,24 +39,6 @@ class LikeRepositoryProtocol(Protocol):
 
         Returns:
             List of saved TrackLike domain objects.
-        """
-        ...
-
-    def delete_track_likes_batch(
-        self,
-        likes: list[tuple[UUID, str]],
-        *,
-        user_id: str,
-    ) -> Awaitable[int]:
-        """Delete like rows in bulk.
-
-        Args:
-            likes: List of (track_id, service) pairs. Pairs with no row are
-                ignored.
-            user_id: Owner's user ID.
-
-        Returns:
-            Number of rows deleted.
         """
         ...
 

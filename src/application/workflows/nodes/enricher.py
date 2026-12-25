@@ -23,9 +23,10 @@ logger = get_logger(__name__)
 def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
     """Build the node that asks one service which songs the user likes there.
 
-    It marks the songs for the filters that follow, and corrects the stored likes. A
-    song that the service gave no answer for keeps what mixd knew, and a like that is
-    stored already keeps its date.
+    It marks the songs for the filters that follow, and stores the likes that mixd
+    didn't know. A song that the service gave no answer for keeps what mixd knew. A
+    stored like stays when the user took it back there: it was liked there once, and
+    without that record the next export would like it again.
     """
 
     async def node_impl(
@@ -42,7 +43,7 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
         )
         liked = await checker.check_likes(tracklist.tracks)
 
-        async def _correct_stored_likes(uow: UnitOfWorkProtocol) -> None:
+        async def _store_new_likes(uow: UnitOfWorkProtocol) -> None:
             like_repo = uow.get_like_repository()
             user_id = workflow_context.user_id
             stored = await like_repo.get_liked_status_batch(
@@ -56,18 +57,10 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
                 ],
                 user_id=user_id,
             )
-            _ = await like_repo.delete_track_likes_batch(
-                [
-                    (track_id, service.name)
-                    for track_id in stored
-                    if not liked[track_id]
-                ],
-                user_id=user_id,
-            )
             await uow.commit()
 
         if liked:
-            await workflow_context.execute_service(_correct_stored_likes)
+            await workflow_context.execute_service(_store_new_likes)
         logger.info(
             "Liked status enrichment complete",
             service=service.name,
