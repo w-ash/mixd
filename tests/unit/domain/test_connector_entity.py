@@ -55,12 +55,12 @@ class TestJudgeConnection:
             state="reconnect", account_name="ash"
         )
 
-    def test_a_working_sign_in_says_when_it_ends(self) -> None:
-        verdict = judge_connection(
-            StoredSignIn(account_name="ash", ends_at=_NOW + 60), now=_NOW
-        )
+    def test_a_working_sign_in_says_whose_it_is_and_when_it_ends(self) -> None:
+        sign_in = StoredSignIn(account_name="ash", account_id="a1", ends_at=_NOW + 60)
 
-        assert (verdict.account_name, verdict.ends_at) == ("ash", _NOW + 60)
+        assert judge_connection(sign_in, now=_NOW) == Connection(
+            state="usable", account_name="ash", account_id="a1", ends_at=_NOW + 60
+        )
 
 
 class TestCardState:
