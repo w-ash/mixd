@@ -9,7 +9,10 @@ NO_RESULTS).
 
 from unittest.mock import AsyncMock
 
+import pytest
+
 from src.domain.entities import ArtistCredit, Track
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
 from src.infrastructure.connectors.tidal.matching_provider import (
@@ -179,6 +182,14 @@ class TestIsrcMatching:
         failure = result.failures[0]
         assert failure.track_id == failed_track.id
         assert failure.reason == MatchFailureReason.API_ERROR
+
+    async def test_a_dead_sign_in_is_not_a_failed_lookup(self):
+        """Every other lookup fails too, so the user reads what to do."""
+        provider, client = _make_provider()
+        client.get_tracks_by_isrc.side_effect = ConnectorAuthRequiredError("tidal")
+
+        with pytest.raises(ConnectorAuthRequiredError):
+            await provider.fetch_raw_matches_for_tracks([_isrc_track()])
 
     async def test_hyphenated_isrc_normalized_for_lookup(self):
         """The client receives the normalized code, not the raw spelling."""

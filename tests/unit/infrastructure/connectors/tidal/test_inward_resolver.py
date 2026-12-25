@@ -11,7 +11,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import (
+    ConnectorActionRequiredError,
+    ConnectorAuthRequiredError,
+    ConnectorInstanceError,
+)
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
 from src.infrastructure.connectors.tidal.inward_resolver import TidalInwardResolver
@@ -85,22 +89,27 @@ class TestConnectorContract:
 
 
 class TestAuthFailure:
-    async def test_dead_grant_propagates_bare_not_as_an_exception_group(self):
+    @pytest.mark.parametrize(
+        "refusal", [ConnectorAuthRequiredError, ConnectorInstanceError]
+    )
+    async def test_a_refusal_propagates_bare_not_as_an_exception_group(
+        self, refusal: type[ConnectorActionRequiredError]
+    ):
         """The fan-out must not hide the typed error inside an ExceptionGroup.
 
-        The 409 handler and the CLI's reconnect prompt are both keyed on the
+        The error handlers and the CLI's reconnect prompt are keyed on the
         exception type, so a grouped error reads as an unhandled 500.
         """
         client = AsyncMock()
 
         async def _get_track(track_id: str, country_code: str):
-            raise ConnectorAuthRequiredError("tidal")
+            raise refusal("tidal")
 
         client.get_track.side_effect = _get_track
         resolver = TidalInwardResolver(client=client)
         uow, _, _, _ = _make_uow()
 
-        with pytest.raises(ConnectorAuthRequiredError):
+        with pytest.raises(refusal):
             _ = await resolver.resolve_to_canonical_tracks(
                 ["101", "102", "103"], uow, user_id="test-user"
             )

@@ -28,12 +28,21 @@ type CardState = ConnectorMetadataSchema["status"] | "error";
 /** How long before its end a card starts to ask for a new sign-in. */
 const RECONNECT_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** What a new sign-in would mend on a connection that works, or null. */
+function reconnectReason(connector: ConnectorMetadataSchema): string | null {
+  if (connector.permission_missing) return "A permission is missing";
+  const endsAt = connector.sign_in_ends_at;
+  if (!endsAt) return null;
+  const timeLeft = Date.parse(endsAt) - Date.now();
+  if (timeLeft > RECONNECT_NOTICE_MS) return null;
+  // The end is an estimate: a sign-in can work a little longer.
+  return timeLeft > 0 ? `Reconnect by ${formatDate(endsAt)}` : "Reconnect soon";
+}
+
 /** What a working connection's line says after the account's name. */
 function connectedNote(connector: ConnectorMetadataSchema): string | null {
-  const endsAt = connector.sign_in_ends_at;
-  if (endsAt && Date.parse(endsAt) - Date.now() < RECONNECT_NOTICE_MS) {
-    return `Reconnect by ${formatDate(endsAt)}`;
-  }
+  const reason = reconnectReason(connector);
+  if (reason) return reason;
   return connector.last_synced_at
     ? `Synced ${formatRelativeTime(connector.last_synced_at)}`
     : null;
@@ -258,6 +267,13 @@ function RowAction({
   const gear = hasSettings && (
     <SettingsGear label={label} showSettings={showSettings} />
   );
+  const reconnect = (
+    <ConnectAction
+      connector={connector}
+      label="Reconnect"
+      className={brand?.buttonClass ?? ""}
+    />
+  );
 
   switch (state) {
     case "coming_soon":
@@ -276,17 +292,14 @@ function RowAction({
             aria-hidden="true"
           />
           {gear}
+          {reconnectReason(connector) && reconnect}
         </div>
       );
     case "needs_reauth":
       return (
         <div className="flex items-center gap-2">
           {gear}
-          <ConnectAction
-            connector={connector}
-            label="Reconnect"
-            className={brand?.buttonClass ?? ""}
-          />
+          {reconnect}
         </div>
       );
     case "error":

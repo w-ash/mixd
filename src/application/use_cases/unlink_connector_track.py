@@ -127,9 +127,7 @@ class UnlinkConnectorTrackUseCase:
         # Deliberately no ISRC: save_track upserts by ISRC, which would merge
         # the orphan straight back onto the canonical the user just unlinked
         # from. The ISRC stays on the connector track.
-        new_track = canonical_from_connector_track(
-            ct, user_id=user_id, unknown_artist="Unknown"
-        )
+        new_track = canonical_from_connector_track(ct, user_id=user_id)
         saved_track = await track_repo.save_track(new_track)
 
         # Create mapping with manual_override origin (negative constraint)

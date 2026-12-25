@@ -232,6 +232,7 @@ class DatabaseTokenStorage:
                 if secret not in {
                     stored.get("refresh_token"),
                     stored.get("access_token"),
+                    stored.get("session_key"),
                 }:
                     logger.info(
                         "Refused token is not the stored one; a newer sign-in stays",

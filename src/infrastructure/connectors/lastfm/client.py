@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
-from src.config.constants import LastFMConstants
+from src.config.constants import BusinessLimits, LastFMConstants
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import parse_json_response
@@ -67,6 +67,15 @@ class LastFMPartialFetchError(RuntimeError):
     importer checkpoints past what it receives — a swallowed page failure
     would silently lose the rest of the window forever.
     """
+
+
+def _refuses_session(response: httpx2.Response) -> bool:
+    """Whether Last.fm says that the session key is dead, with any HTTP status."""
+    try:
+        return str(parse_json_response(response).get("error")) == INVALID_SESSION_KEY
+    except ValueError, AttributeError:
+        # Not JSON, or not an object: some other failure, which its status tells.
+        return False
 
 
 # -------------------------------------------------------------------------
@@ -232,6 +241,12 @@ class LastFMAPIClient(BaseAPIClient):
 
         if authenticated:
             response = await self._client.post("/", data=encoded_params)
+            if _refuses_session(response):
+                self._session_key = None
+                await self._storage.mark_rejected(
+                    "lastfm", self.user_id, base_params["sk"]
+                )
+                raise sign_in_required("lastfm")
             _ = response.raise_for_status()
         else:
             # Read-only methods: GET with params in query string
@@ -244,12 +259,6 @@ class LastFMAPIClient(BaseAPIClient):
 
         if "error" in data:
             error_code = data["error"]
-            if authenticated and str(error_code) == INVALID_SESSION_KEY:
-                self._session_key = None
-                await self._storage.mark_rejected(
-                    "lastfm", self.user_id, base_params["sk"]
-                )
-                raise sign_in_required("lastfm")
             raise LastFMAPIError(
                 int(error_code)
                 if isinstance(error_code, int | float)
@@ -275,8 +284,8 @@ class LastFMAPIClient(BaseAPIClient):
 
         Raises:
             ConnectorAuthRequiredError: If Last.fm refused the stored sign-in, or
-                there is none and the server has no password for one. The password
-                is the server owner's, so it never replaces a user's own sign-in.
+                there is none. The password is the server owner's, so only the
+                local user signs in with it, and never instead of a refused one.
             LastFMAPIError: If session key acquisition fails.
         """
         async with self._session_lock:
@@ -292,77 +301,94 @@ class LastFMAPIClient(BaseAPIClient):
                 return self._session_key
             if stored is not None:
                 raise sign_in_required("lastfm")
-        return await self.sign_in_with_password()
+            if (
+                self.user_id != BusinessLimits.DEFAULT_USER_ID
+                or self._missing_password_settings()
+            ):
+                raise sign_in_required("lastfm", "not_connected")
+            return await self._sign_in_with_password()
 
     async def sign_in_with_password(self) -> str:
         """Get and store a session key for the account in the server's settings.
 
         Raises:
-            ConnectorAuthRequiredError: If the settings hold no full account.
+            ValueError: If the settings hold no full account.
             LastFMAPIError: If Last.fm refuses it.
         """
+        if missing := self._missing_password_settings():
+            raise ValueError(
+                f"A sign-in with a password needs {', '.join(missing)} in the settings"
+            )
         async with self._session_lock:
-            lastfm_password = settings.credentials.lastfm_password.get_secret_value()
-            if not (
-                self.api_key
-                and self.api_secret
-                and self.lastfm_username
-                and lastfm_password
-            ):
-                raise sign_in_required("lastfm", "not_connected")
+            return await self._sign_in_with_password()
 
-            # auth.getMobileSession signature: Last.fm mobile auth uses md5(username + md5(password))
-            password_hash = hashlib.md5(
-                lastfm_password.encode(), usedforsecurity=False
-            ).hexdigest()
-            auth_token = hashlib.md5(
-                (self.lastfm_username + password_hash).encode(), usedforsecurity=False
-            ).hexdigest()
+    def _missing_password_settings(self) -> list[str]:
+        """The settings that a sign-in with a password needs and doesn't find."""
+        needed = {
+            "LASTFM_KEY": self.api_key,
+            "LASTFM_SECRET": self.api_secret,
+            "LASTFM_USERNAME": self.lastfm_username,
+            "LASTFM_PASSWORD": settings.credentials.lastfm_password.get_secret_value(),
+        }
+        return [name for name, value in needed.items() if not value]
 
-            auth_params: dict[str, str] = {
-                "method": "auth.getMobileSession",
-                "username": self.lastfm_username,
-                "authToken": auth_token,
-                "api_key": self.api_key,
-            }
-            api_sig = _sign_params(auth_params, self.api_secret)
-            auth_params["api_sig"] = api_sig
-            auth_params["format"] = "json"
+    async def _sign_in_with_password(self) -> str:
+        """The request behind ``sign_in_with_password``. Runs under the lock."""
+        api_key = self.api_key or ""
+        username = self.lastfm_username or ""
+        password = settings.credentials.lastfm_password.get_secret_value()
+        # auth.getMobileSession signature: Last.fm mobile auth uses md5(username + md5(password))
+        password_hash = hashlib.md5(
+            password.encode(), usedforsecurity=False
+        ).hexdigest()
+        auth_token = hashlib.md5(
+            (username + password_hash).encode(), usedforsecurity=False
+        ).hexdigest()
 
-            response = await self._client.post("/", data=auth_params)
-            _ = response.raise_for_status()
-            data = parse_json_response(response)
+        auth_params: dict[str, str] = {
+            "method": "auth.getMobileSession",
+            "username": username,
+            "authToken": auth_token,
+            "api_key": api_key,
+        }
+        api_sig = _sign_params(auth_params, self.api_secret or "")
+        auth_params["api_sig"] = api_sig
+        auth_params["format"] = "json"
 
-            if "error" in data:
-                error_code = data["error"]
-                raise LastFMAPIError(
-                    int(error_code)
-                    if isinstance(error_code, int | float)
-                    else str(error_code),
-                    str(data.get("message", "")),
-                )
+        response = await self._client.post("/", data=auth_params)
+        _ = response.raise_for_status()
+        data = parse_json_response(response)
 
-            session_node = data.get("session")
-            if not isinstance(session_node, dict):
-                raise TypeError("Last.fm auth response missing session object")
-            session_key_val = session_node.get("key")
-            if not isinstance(session_key_val, str) or not session_key_val:
-                raise RuntimeError("Session key not available after authentication")
-            self._session_key = session_key_val
-            logger.debug("Last.fm session key obtained via mobile auth")
-
-            # Persist to storage so it survives restarts
-            await self._storage.save_token(
-                "lastfm",
-                self.user_id,
-                {
-                    "session_key": self._session_key,
-                    "token_type": SESSION_CREDENTIAL_KIND,
-                    "account_name": self.lastfm_username,
-                },
+        if "error" in data:
+            error_code = data["error"]
+            raise LastFMAPIError(
+                int(error_code)
+                if isinstance(error_code, int | float)
+                else str(error_code),
+                str(data.get("message", "")),
             )
 
-            return self._session_key
+        session_node = data.get("session")
+        if not isinstance(session_node, dict):
+            raise TypeError("Last.fm auth response missing session object")
+        session_key_val = session_node.get("key")
+        if not isinstance(session_key_val, str) or not session_key_val:
+            raise RuntimeError("Session key not available after authentication")
+        self._session_key = session_key_val
+        logger.debug("Last.fm session key obtained via mobile auth")
+
+        # Persist to storage so it survives restarts
+        await self._storage.save_token(
+            "lastfm",
+            self.user_id,
+            {
+                "session_key": self._session_key,
+                "token_type": SESSION_CREDENTIAL_KIND,
+                "account_name": username,
+            },
+        )
+
+        return self._session_key
 
     async def exchange_web_auth_token(self, token: str) -> tuple[str, str]:
         """Exchange a Last.fm web auth token for a permanent session key.

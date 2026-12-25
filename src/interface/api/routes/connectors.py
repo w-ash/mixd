@@ -117,6 +117,7 @@ async def get_connectors(
             auth_method=config["auth_method"],
             status=by_name[name].state,
             account_name=by_name[name].connection.account_name,
+            permission_missing=by_name[name].permission_missing,
             sign_in_ends_at=(
                 datetime.fromtimestamp(ends_at, UTC)
                 if (ends_at := by_name[name].connection.ends_at)

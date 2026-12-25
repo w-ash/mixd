@@ -21,9 +21,25 @@ from src.domain.entities.track import (
     ConnectorArtistCredit,
     ConnectorTrack,
     Track,
+    canonical_from_connector_track,
     credits_display,
 )
 from tests.fixtures import TEST_USER_ID
+
+
+def test_a_record_that_credits_nobody_still_becomes_a_song():
+    """Spotify returns songs whose only artist has no name. The user likes them."""
+    record = ConnectorTrack(
+        connector_name="spotify",
+        connector_track_identifier="sp1",
+        title="Untitled",
+        artists=[],
+        album_identifier=None,
+    )
+
+    song = canonical_from_connector_track(record, user_id=TEST_USER_ID)
+
+    assert [credit.credited_name for credit in song.artists] == ["Unknown"]
 
 
 class TestTrackEntity:

@@ -7555,6 +7555,11 @@
             ],
             "title": "Account Name"
           },
+          "permission_missing": {
+            "type": "boolean",
+            "title": "Permission Missing",
+            "default": false
+          },
           "sign_in_ends_at": {
             "anyOf": [
               {

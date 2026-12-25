@@ -31,6 +31,7 @@ from src.domain.entities import (
 )
 from src.domain.entities.operations import UNSET, Unset
 from src.domain.entities.progress import ProgressEmitter
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.repositories.errors import is_transient_contention
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -701,6 +702,9 @@ class ExportLovesUseCase:
                 (track.artists[0].credited_name, track.title) for track in lovable
             ])
             paired = list(zip(lovable, outcomes, strict=True))
+        except ConnectorActionRequiredError:
+            # Every other batch is refused too, and the user has to act.
+            raise
         except Exception as e:
             logger.exception("Error loving batch")
             results.extend(

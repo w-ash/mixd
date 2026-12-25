@@ -51,7 +51,7 @@ from src.infrastructure.connectors._shared.inward_track_resolver import (
 from src.infrastructure.connectors._shared.matching_provider import BaseMatchingProvider
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.discovery import discover_connectors
-from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
 from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
@@ -357,6 +357,41 @@ class TestOneAnswerPerConnection:
                 verdict = await connections.load_connection(name, "u1", capability)
                 assert verdict.missing_scopes == needed.get(capability, frozenset())
                 assert verdict.usable == (capability not in needed)
+
+    async def test_the_card_knows_that_a_permission_is_missing(
+        self, stored: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    ):
+        """It is the place where the user gives it, so it says so."""
+        for name in _WITH_SIGN_IN:
+            rules = connections.sign_in_rules(name)
+            config = {
+                **discover_connectors()[name],
+                "sign_in": evolve(rules, refresh=None),
+            }
+            stored.return_value = StoredToken(access_token="at", scope="")
+
+            card = await get_connector_status(
+                name, config, "u1", AsyncMock(load_token=stored)
+            )
+
+            assert card.state == "connected"
+            assert card.permission_missing is bool(rules.scopes)
+
+    async def test_a_sign_in_that_ended_unseen_is_refused_before_a_sync(
+        self, stored: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    ):
+        """What is stored still looks usable until somebody asks the service."""
+        stored.return_value = StoredToken(**_LIVE, expires_at=1)
+
+        async def _refused(user_id: str, storage: object) -> None:
+            stored.return_value = _SIGN_INS["refused"][0]
+
+        rules = SignInRules(refresh=_refused)
+        monkeypatch.setattr(connections, "sign_in_rules", lambda _: rules)
+
+        with pytest.raises(ConnectorAuthRequiredError) as refusal:
+            await connections.require_connection("spotify", "u1", "likes_import")
+        assert refusal.value.reason == "reconnect"
 
     async def test_the_end_of_a_spotify_sign_in_is_known(self, stored: AsyncMock):
         """180 days after the user signed in; a refresh does not extend it."""

@@ -44,6 +44,10 @@ async def get_connector_status(
         name=name,
         auth_method=config["auth_method"],
         connection=connection_of(name, user_id, token),
+        permission_missing=any(
+            connection_of(name, user_id, token, capability).state == "scope_missing"
+            for capability in rules.scopes
+        ),
         detail=_cached_count(rules.cached_count, token),
     )
 

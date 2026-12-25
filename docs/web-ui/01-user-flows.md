@@ -166,7 +166,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 **Edge cases**:
 - A sync with a dead sign-in answers 409 `CONNECTOR_RECONNECT` and starts nothing.
-- A missing permission is not a dead sign-in: the card stays **Connected**, and only the feature that needs the permission asks for it (409 `CONNECTOR_SCOPE_MISSING`).
+- A missing permission is not a dead sign-in: the card stays **Connected**, and only the feature that needs the permission asks for it (409 `CONNECTOR_SCOPE_MISSING`). The card says that a permission is missing and offers **Reconnect**, which gives it.
 - A refresh that fails for another reason (network error, 500, a refusal of mixd's own app) is not the user's to fix: the card doesn't change.
 - In-flight operations fail permanently (no retry loop) with the reconnect message — a dead sign-in cannot succeed on retry.
 - Local dev: `SPOTIFY_REDIRECT_URI` must point at the web callback (`http://localhost:5173/auth/spotify/callback`, registered in the Spotify app dashboard; the Vite `/auth` proxy forwards it) — the CLI flow's one-shot `127.0.0.1:8888` listener dead-ends the web Connect button after approval.

@@ -21,6 +21,7 @@ from src.application.use_cases.sync_likes import (
 )
 from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.track import ArtistCredit
+from src.domain.exceptions import ConnectorAuthRequiredError
 from tests.fixtures import (
     TEST_USER_ID,
     make_connector_track,
@@ -644,6 +645,14 @@ class TestExportLovesPartialFailure:
         assert message is not None
         assert "2 of 2 likes failed to export" in message
         assert "Last.fm 429" in message
+
+    async def test_a_dead_sign_in_ends_the_export(self, mock_uow):
+        """Each further batch would ask Last.fm again with the same dead key."""
+        lastfm = AsyncMock()
+        lastfm.love_tracks = AsyncMock(side_effect=ConnectorAuthRequiredError("lastfm"))
+
+        with pytest.raises(ConnectorAuthRequiredError):
+            await self._export(mock_uow, lastfm)
 
     async def test_clean_export_records_no_failure_message(self, mock_uow):
         lastfm = AsyncMock()

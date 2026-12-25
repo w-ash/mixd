@@ -9,13 +9,18 @@ first quota error rather than keep firing doomed calls. Plain 429s keep
 today's suppressed-to-None behavior.
 """
 
+from collections.abc import Callable
 import json
 
 import httpx2
 import pytest
 
 from src.config.constants import SpotifyConstants
-from src.domain.exceptions import ConnectorQuotaExhaustedError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorInstanceError,
+    ConnectorQuotaExhaustedError,
+)
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 
 
@@ -65,24 +70,39 @@ class TestClientRaisesOnQuota429:
         assert await spotify_client.search_track("artist:x track:y") == []
 
 
-class TestBatchAbortsOnQuota:
-    """A chunked fetch must stop on the first quota error — the remaining
-    chunks are doomed identically, and reporting the ids "unanswered" would
-    hide the outage from every caller."""
+class TestBatchAborts:
+    """A chunked fetch must stop on the first error that a retry can't help —
+    the remaining chunks are doomed identically, and reporting the ids
+    "unanswered" would hide it from every caller."""
 
+    @pytest.mark.parametrize(
+        ("refusal", "error"),
+        [
+            (_quota_429, ConnectorQuotaExhaustedError),
+            (
+                lambda: ConnectorAuthRequiredError("spotify"),
+                ConnectorAuthRequiredError,
+            ),
+            (lambda: ConnectorInstanceError("spotify"), ConnectorInstanceError),
+        ],
+    )
     async def test_get_tracks_batched_raises_bare_error(
-        self, spotify_client: SpotifyAPIClient, monkeypatch: pytest.MonkeyPatch
+        self,
+        spotify_client: SpotifyAPIClient,
+        monkeypatch: pytest.MonkeyPatch,
+        refusal: Callable[[], Exception],
+        error: type[Exception],
     ) -> None:
         # Two chunks' worth of ids: the failure must surface as the bare
         # typed exception (not an ExceptionGroup, not an unanswered set).
         track_ids = [f"id-{i}" for i in range(SpotifyConstants.TRACKS_BATCH_SIZE * 2)]
 
         async def _impl(*_args: object) -> None:
-            raise _quota_429()
+            raise refusal()
 
         monkeypatch.setattr(SpotifyAPIClient, "_get_tracks_batch_impl", _impl)
 
-        with pytest.raises(ConnectorQuotaExhaustedError):
+        with pytest.raises(error):
             _ = await spotify_client.get_tracks_batched(track_ids)
 
     async def test_plain_429_batch_still_degrades_to_unanswered(

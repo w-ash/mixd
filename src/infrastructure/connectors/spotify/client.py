@@ -24,6 +24,7 @@ from src.config import get_logger, settings
 from src.config.constants import SpotifyConstants
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import (
+    ConnectorActionRequiredError,
     ConnectorQuotaExhaustedError,
     PlaylistAccessRefusedError,
 )
@@ -357,10 +358,10 @@ class SpotifyAPIClient(BaseAPIClient):
             nonlocal completed
             try:
                 fetched = await fetch_chunk(chunk)
-            except ConnectorQuotaExhaustedError:
-                # The pooled developer-account quota is empty (PDR-003):
-                # every remaining chunk is doomed identically, and
-                # "unanswered" would hide the outage. Abort the batch.
+            except ConnectorActionRequiredError:
+                # A dead sign-in, or an empty quota of the pooled developer
+                # account (PDR-003): every remaining chunk is doomed
+                # identically, and "unanswered" would hide it. Abort the batch.
                 raise
             except Exception as e:
                 # Anything that escapes ``_api_call``'s suppression — a
@@ -382,14 +383,14 @@ class SpotifyAPIClient(BaseAPIClient):
                     f"Fetched {completed}/{total} from Spotify",
                 )
 
-        # ``unwrap`` re-raises the typed quota error bare so every catch site
-        # (the middleware's 503, the importers' propagate lists) sees the
-        # exception type it knows, not an ExceptionGroup.
+        # ``unwrap`` re-raises the typed error bare so every catch site (the
+        # middleware, the importers) sees the exception type it knows, not an
+        # ExceptionGroup.
         _ = await bounded_fan_out(
             [list(chunk) for chunk in batched(ids, chunk_size, strict=False)],
             _fetch,
             concurrency=settings.api.spotify.concurrency,
-            unwrap=(ConnectorQuotaExhaustedError,),
+            unwrap=(ConnectorActionRequiredError,),
         )
         return BatchAnswers(found, frozenset(unanswered))
 

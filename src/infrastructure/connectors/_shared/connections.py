@@ -118,10 +118,16 @@ async def require_connection(
 ) -> Connection:
     """Like ``load_connection``, but raise unless the sign-in works for the use.
 
+    Asks the service first where it renews its sign-ins, because one that has
+    ended since the last look still looks usable in the store.
+
     Raises:
         ConnectorAuthRequiredError: The user has to sign in to the service.
     """
-    connection = await load_connection(service, user_id, capability)
+    storage = get_token_storage()
+    if refresh := sign_in_rules(service).refresh:
+        await refresh(user_id, storage)
+    connection = await load_connection(service, user_id, capability, storage=storage)
     if connection.state != "usable":
         raise sign_in_required(
             service, connection.state, missing_scopes=connection.missing_scopes

@@ -111,6 +111,44 @@ describe("ConnectorCard", () => {
       expect(screen.getByText(note)).toBeInTheDocument();
     });
 
+    it("does not name a day that has passed", () => {
+      // The end is an estimate, and the sign-in can outlive it.
+      renderWithProviders(
+        <ConnectorCard
+          connector={makeConnector({
+            name: "spotify",
+            status: "connected",
+            sign_in_ends_at: new Date(Date.now() - 1000).toISOString(),
+          })}
+        />,
+      );
+
+      expect(screen.getByText("Reconnect soon")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["its end is near", { sign_in_ends_at: new Date().toISOString() }, true],
+      ["a permission is missing", { permission_missing: true }, true],
+      ["nothing is wrong", {}, false],
+    ])(
+      "offers Reconnect while connected when %s: %s",
+      (_name, facts, offered) => {
+        renderWithProviders(
+          <ConnectorCard
+            connector={makeConnector({
+              name: "spotify",
+              status: "connected",
+              ...facts,
+            })}
+          />,
+        );
+
+        expect(
+          screen.queryAllByRole("button", { name: "Reconnect" }).length > 0,
+        ).toBe(offered);
+      },
+    );
+
     it("shows settings gear for connected connector", () => {
       renderWithProviders(
         <ConnectorCard

@@ -18,6 +18,7 @@ from uuid import UUID
 from src.config import get_logger, settings
 from src.domain.entities import Track
 from src.domain.entities.shared import JsonValue
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.isrc_validation import (
     assess_isrc_match_reliability,
     compute_duration_diff_ms,
@@ -93,6 +94,8 @@ class TidalMatchingProvider(BaseMatchingProvider):
                 resources = await self._client.get_tracks_by_isrc(
                     code, TIDAL_COUNTRY_CODE
                 )
+            except ConnectorActionRequiredError:
+                raise
             except Exception:
                 logger.warning(
                     f"Tidal ISRC lookup failed for {code} — "
@@ -106,6 +109,7 @@ class TidalMatchingProvider(BaseMatchingProvider):
             dict.fromkeys(isrc_by_track.values()),
             _lookup,
             concurrency=settings.api.tidal.concurrency,
+            unwrap=(ConnectorActionRequiredError,),
         )
         candidates_by_isrc = {
             code: candidates for code, candidates in lookups if candidates is not None

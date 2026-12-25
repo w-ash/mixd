@@ -40,9 +40,7 @@ from sqlalchemy import text
 from src.config import settings, setup_script_logger
 from src.config.constants import BusinessLimits
 from src.domain.exceptions import (
-    AppleMusicAuthRequiredError,
-    DiscogsAuthRequiredError,
-    TidalAuthRequiredError,
+    ConnectorAuthRequiredError,
 )
 from src.domain.matching.text_normalization import (
     normalize_for_comparison,
@@ -729,7 +727,7 @@ class AppleArm(Arm):
             try:
                 sf_obj = await client.get_storefront()
                 sf = sf_obj.id if sf_obj else "us"
-            except AppleMusicAuthRequiredError:
+            except ConnectorAuthRequiredError:
                 sf = "us"
             self.note(f"storefront={sf}")
             base = f"/v1/catalog/{sf}"
@@ -839,7 +837,7 @@ class DiscogsArm(Arm):
 
         try:
             await client._resolve_auth()
-        except DiscogsAuthRequiredError:
+        except ConnectorAuthRequiredError:
             self.note("no Discogs token — arm skipped (mixd connect discogs)")
             await client.aclose()
             return
@@ -968,7 +966,7 @@ class TidalArm(Arm):
             async def impl() -> Json:
                 response = await client._client.get(path, params=params)
                 if response.status_code == 401:
-                    raise TidalAuthRequiredError("Tidal token rejected")
+                    raise ConnectorAuthRequiredError("tidal")
                 soft = _soft_error(response)
                 if soft is not None:
                     return soft
@@ -1045,7 +1043,7 @@ class TidalArm(Arm):
 
         try:
             await probe()
-        except TidalAuthRequiredError:
+        except ConnectorAuthRequiredError:
             self.note("no Tidal token — arm skipped (mixd connect tidal)")
         finally:
             await client.aclose()

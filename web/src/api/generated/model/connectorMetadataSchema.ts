@@ -25,6 +25,7 @@ export interface ConnectorMetadataSchema {
   auth_method: ConnectorAuthMethod;
   status: ConnectorStatusState;
   account_name?: string | null;
+  permission_missing?: boolean;
   sign_in_ends_at?: string | null;
   capabilities: Capability[];
   last_synced_at?: string | null;

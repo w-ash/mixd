@@ -41,6 +41,9 @@ class ConnectorMetadataSchema(BaseModel):
     auth_method: ConnectorAuthMethod
     status: ConnectorStatusState
     account_name: str | None = None
+    # The sign-in works, but some feature needs a permission that it lacks. The
+    # user gives it by signing in once more.
+    permission_missing: bool = False
     # When the user has to sign in again, where the service says so.
     sign_in_ends_at: datetime | None = None
     capabilities: list[Capability]

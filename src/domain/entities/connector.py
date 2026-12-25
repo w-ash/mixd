@@ -137,6 +137,8 @@ class ConnectorStatus:
     name: str
     auth_method: ConnectorAuthMethod
     connection: Connection
+    # The sign-in works, but some feature needs a permission that it lacks.
+    permission_missing: bool = False
     # Short human-readable status suffix, e.g. "1,204 releases" (Discogs
     # collection count). Generic across connectors.
     detail: str | None = None

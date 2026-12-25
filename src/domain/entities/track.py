@@ -302,15 +302,13 @@ def canonical_from_connector_track(
     *,
     user_id: str,
     isrc: str | None = None,
-    unknown_artist: str | None = None,
 ) -> Track:
     """The canonical row a connector payload becomes.
 
     ``isrc`` is the strong id the row claims — the caller decides, since a
     contested or deliberately withheld ISRC stays on the connector track.
-    ``unknown_artist`` stands in when the payload credits nobody; ``None``
-    leaves the credit list as the payload gave it. The caller attaches the
-    connector id where the row should carry it. Each credit keeps the join
+    "Unknown" stands in when the payload credits nobody. The caller attaches
+    the connector id where the row should carry it. Each credit keeps the join
     phrase and role the service stated; the canonical artist id is the
     minter's to fill.
     """
@@ -320,11 +318,9 @@ def canonical_from_connector_track(
         )
         for a in ct.artists
     ]
-    if not artists and unknown_artist is not None:
-        artists = [ArtistCredit(credited_name=unknown_artist)]
     return Track(
         title=ct.title,
-        artists=artists,
+        artists=artists or [ArtistCredit(credited_name="Unknown")],
         album=ct.album,
         duration_ms=ct.duration_ms,
         release_date=ct.release_date,
