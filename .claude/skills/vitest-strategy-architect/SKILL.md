@@ -36,7 +36,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '#/test/setup'
 
 server.use(http.get('*/api/v1/playlists/:id', ({ params }) =>
-  HttpResponse.json({ id: Number(params.id), name: 'Test Playlist' })))
+  HttpResponse.json({ id: params.id, name: 'Test Playlist' })))
 ```
 
 - The `*/` origin glob is required — it matches through the Vite proxy.
@@ -73,6 +73,6 @@ Biome runs `nursery/useExpect` (test with no assertion) and `suspicious/noMispla
 pnpm --prefix web test                          # all Vitest
 pnpm --prefix web test src/pages/Library.test.tsx  # one file
 pnpm --prefix web test:mutate                   # Stryker on src/lib + src/hooks
-# E2E — CI-pinned Docker image (see CLAUDE.md version-bump bar for the full command)
+# E2E — CI-pinned Docker image (full command in .claude/skills/release/gate.md)
 pnpm --prefix web test:e2e:audit                # fixture-driven visual audit harness
 ```

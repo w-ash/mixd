@@ -7,7 +7,7 @@ user-invocable: false
 # Mixd Database Schema Reference
 
 > **Table/column truth is the code**: `src/infrastructure/persistence/database/models/`, one module per aggregate (`base.py` holds `DatabaseModel`/`BaseEntity`; the package `__init__` is the only import path). Verify counts with `grep -c "^class DB" src/infrastructure/persistence/database/models/*.py` before citing them. This skill carries the *semantics* the code can't show at a glance — RLS, cascades, migration-only DDL, session mechanics.
-> Head and count checked 2026-12-25, the rest verified 2026-12-22 · migration head `071` · 52 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
+> Head and count checked 2026-12-25, the rest verified 2026-12-22 · migration head `072` · 52 model classes. (If the counts don't match reality, re-verify everything else here too.) Cross-module relationships are deferred annotations (PEP 649) resolved by class name through the shared registry; `tests/integration/test_schema_gates.py` (`slow`) fails the build if a module drops out of the registry or the ORM drifts from the migrations.
 
 PostgreSQL 17 via psycopg3 — Neon serverless in prod, testcontainers `postgres:17-alpine` in tests. Tables inherit `BaseEntity` → `id` (UUID PK), `created_at`, `updated_at`; exceptions: `workflow_run_nodes` (id only), `oauth_states` (id + created_at only).
 
@@ -96,4 +96,4 @@ Schedule ──→ Workflow (CASCADE); Run tables ──→ Schedule (SET NULL)
 
 ## Repository pattern
 
-Domain defines Protocol interfaces (`src/domain/repositories/`), Infrastructure implements (`src/infrastructure/persistence/repositories/`), Application injects via constructor and owns transactions through UnitOfWork. Batch-first: `save_batch()`, `get_by_ids()`, `delete_batch()`.
+Domain defines Protocol interfaces (`src/domain/repositories/`), Infrastructure implements (`src/infrastructure/persistence/repositories/`), Application injects via constructor and owns transactions through UnitOfWork. Batch-first: `save_tracks()`, `find_tracks_by_ids()`, `delete_track_likes_batch()`.

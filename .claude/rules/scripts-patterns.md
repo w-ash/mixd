@@ -10,9 +10,9 @@ paths:
 
 Prefix the filename by intent — readable in `ls`:
 
-- `diagnose_*` — exercise an external API, print raw responses (`diagnose_lastfm.py`, `diagnose_spotify.py`).
-- `check_*` — read-only data-integrity scan (`check_orphaned_records.py`).
-- `find_*` — read-only discovery (`find_duplicate_tracks.py`).
+- `diagnose_*` — exercise an external API, print raw responses (`diagnose_stale_spotify_ids.py`).
+- `check_*` — read-only check or gate (`check_backlog.py`).
+- `find_*` — read-only discovery (`find_duplicate_canonicals.py`).
 - `cleanup_*` / `delete_*` — destructive; require explicit `--apply` or `--fix` flag, default to dry-run.
 - `smoke_test_*` — end-to-end exercise of a feature against real data.
 - `investigate_*` / `debug_*` — interactive exploration, often short-lived.
@@ -48,7 +48,7 @@ logger = get_logger(__name__)
 
 ## Conventions
 
-- **Async DB access**: open a session via `get_session()` / `db_session_context()`. Wrap long ops with `asyncio.wait_for(coro, timeout=...)`.
+- **Async DB access**: open a session via `get_session()`. Wrap long ops with `asyncio.wait_for(coro, timeout=...)`.
 - **Destructive ops**: default to dry-run; require an explicit `--apply` / `--fix` / `--delete` flag to mutate. Print the plan before executing.
 - **Args**: use `typer` for more than one flag; bare `sys.argv` for a single flag is acceptable.
 - **No tests required** — scripts are write-to-be-deleted artifacts. When a diagnostic graduates to a recurring need, promote it to `src/`.

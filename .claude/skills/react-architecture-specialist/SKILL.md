@@ -25,9 +25,9 @@ description: Use this skill when you need React + TypeScript patterns, component
 
 ## Query conventions
 
-- Query keys mirror the REST resource: `['playlist', id]`, list keys invalidated alongside detail keys after mutations (`invalidateQueries` for both `['playlist', id]` and `['playlists']`).
+- Query keys come from Orval and lead with the request path (`/api/v1/playlists/{id}`). `createQueryClient` invalidates after every generated mutation, by tags derived from the URL (`web/src/api/cache-tags.ts`); don't hand-write keys or invalidate per mutation.
 - Never fetch in `useEffect`; never hand-roll loading state — data views render through `shared/QueryStates` (see the rule).
-- SSE progress: `useSSE` + Tanstack Query reconcile; on stream end, re-fetch via REST (the v0.8.8 stream-end reconcile pattern).
+- SSE progress: `useOperationProgress` / `useWorkflowSSE` + Tanstack Query reconcile; on stream end, re-fetch via REST (the v0.8.8 stream-end reconcile pattern).
 
 ## Error boundary architecture
 
@@ -41,7 +41,7 @@ Measure first. `React.memo`/`useMemo`/`useCallback` only for measured hot paths 
 ## Review checklist
 
 1. Data fetching through generated Orval hooks + `QueryStates` — no `useEffect` fetches, no hand-rolled ladders
-2. Mutations invalidate both detail and list query keys
+2. A new path family has a rule in `cache-tags.ts`, so its mutations invalidate the reads they stale
 3. Explicit prop types; no `any`, no `@ts-ignore`
 4. State in the right tier: server=TQ, URL=router params, local=`useState`, navigation-surviving=existing Zustand store
 5. Shared UI extracted only at 2+ page reuse; check `shared/` and `ui/` before creating anything new

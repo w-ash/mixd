@@ -74,7 +74,7 @@ class NewServiceMatchingProvider(BaseMatchingProvider):
 
 ## After Creating the Connector
 
-1. Register in `src/infrastructure/connectors/discovery.py`
+1. Define `get_connector_config()` in `connector.py` and export it from the package `__init__.py`; `discovery.py` finds it by scanning, so don't edit that file
 2. Add capability protocols in `src/application/connector_protocols.py`
 3. Update database models if needed: the aggregate's module under `src/infrastructure/persistence/database/models/`
 4. Generate migration: `uv run alembic revision --autogenerate -m "add new_service"`

@@ -48,13 +48,12 @@ Returns: Created workflow with DB-assigned id.
 mixd workflow update <id_or_slug> --file updated.json --format json
 # or pipe via stdin
 ```
-Template workflows cannot be modified — clone them first. Task changes auto-bump the version.
+Task changes auto-bump the version.
 
 ### Delete workflow
 ```bash
 mixd workflow delete <id_or_slug>
 ```
-Template workflows cannot be deleted.
 
 ### Validate definition
 ```bash
@@ -114,14 +113,16 @@ Run `mixd workflow nodes --format json` for the full catalog. Key categories:
 ### Filters (reduce tracks)
 | Node Type | Required Config |
 |-----------|----------------|
-| `filter.by_metric` | `metric_name`, `operator`, `threshold` |
-| `filter.by_play_history` | `min_plays`, `max_days_back` |
+| `filter.by_metric` | `metric_name`, plus `min_value` and/or `max_value` |
+| `filter.by_play_history` | any of `min_plays`, `max_plays`, `not_played_in_days`, `played_within_days` |
 
 ### Sorters (reorder tracks)
 | Node Type | Required Config |
 |-----------|----------------|
 | `sorter.by_metric` | `metric_name` |
-| `sorter.by_play_history` | `max_days_back` |
+| `sorter.by_play_history` | *(none; optional `reverse`, `played_within_days`)* |
+
+Validation ignores a config key it doesn't know, so a misspelled filter bound passes and filters nothing. Take keys from `mixd workflow nodes`.
 
 ### Selectors (limit output)
 | Node Type | Required Config |
@@ -131,7 +132,7 @@ Run `mixd workflow nodes --format json` for the full catalog. Key categories:
 ### Combiners (merge multiple streams)
 | Node Type | Required Config |
 |-----------|----------------|
-| `combiner.interleave` | *(upstream references)* |
+| `combiner.interleave_playlists` | *(upstream references)* |
 
 ### Destinations (output)
 | Node Type | Required Config |
@@ -143,7 +144,7 @@ Run `mixd workflow nodes --format json` for the full catalog. Key categories:
 1. **Enrichers before consumers**: `filter.by_metric` / `sorter.by_metric` need an upstream enricher that provides the referenced `metric_name`. Validation warns if missing.
 2. **DAG structure**: Tasks form a directed acyclic graph via `upstream` references. Cycles are rejected.
 3. **Pipeline pattern**: Source → Enricher(s) → Filter(s) → Sorter → Selector → Destination
-4. **Templates are read-only**: Built-in templates cannot be updated or deleted. To customize, clone by reading the template definition and creating a new workflow from a modified copy.
+4. **Templates are files**: Built-in templates are the JSON files in `src/application/workflows/definitions/`, not database rows. To customize one, read the file and create a new workflow from a modified copy; leave the file as it is.
 5. **Upstream references must exist**: Every `upstream` entry must match another task's `id`.
 
 ## CRUD Workflows
@@ -155,7 +156,7 @@ Run `mixd workflow nodes --format json` for the full catalog. Key categories:
 4. `mixd workflow create --format json <<'EOF' ... EOF` — persist it
 
 ### Clone and customize a template
-1. `mixd workflow get <template_id> --format json` — get the full definition
+1. Read the template's JSON file in `src/application/workflows/definitions/`
 2. Modify the definition JSON (change id, name, adjust config values)
 3. `mixd workflow create --format json <<'EOF' ... EOF` — save as new custom workflow
 

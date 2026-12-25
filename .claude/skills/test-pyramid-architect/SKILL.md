@@ -39,9 +39,9 @@ Apply `.claude/rules/test-value.md` (kill criterion, expected values, mock bound
 
 ## Test-environment gotchas (source of most false confidence)
 
-- Test DBs are built by `metadata.create_all()`, **bypassing Alembic** — migration-only DDL (pg_trgm GIN, BRIN, CHECK constraints) does not exist in tests. A CHECK-constraint violation or trigram-index behavior cannot be tested this way; migration tests exercise the chain explicitly.
+- Test DBs are built by the real migrations (`alembic upgrade head`, in `tests/conftest.py`), so migration-only DDL (pg_trgm GIN, BRIN, CHECK constraints, RLS policies) exists and can be tested.
 - One testcontainer per pytest-xdist worker; per-test isolation is savepoint rollback via `db_session`. Never create sessions directly (`get_session()`) — it escapes the savepoint and pollutes the worker's DB.
-- The TRUNCATE set in `tests/integration/api/conftest.py` is metadata-derived (v0.7.7.1) — new tables join automatically; the auth tables are on an explicit preserve-list.
+- The `empty_database` fixture (`tests/integration/conftest.py`) truncates every table in the metadata — new tables join automatically.
 - Characterization-first for risky refactors: pin current behavior with tests *before* moving code, so the change lands as an assertion flip, not a silent difference (the v0.8.16 executor-flatten and v0.8.18 identity nets are the house precedents).
 
 ## Debugging async tests
@@ -49,7 +49,7 @@ Apply `.claude/rules/test-value.md` (kill criterion, expected values, mock bound
 - **Hang on relationship access** → unloaded relationship without `selectinload()`; fix the repository query (or read via `loaded_list`/`loaded_one`).
 - **Pass alone, fail together** → data pollution; something bypassed `db_session`, or module-level state.
 - **Un-awaited coroutine warnings at teardown** → use the `fake_run_async` helper pattern (v0.7.8.19) to close them.
-- **CI-only rendering flakes** in CLI tests → terminal size is pinned (`COLUMNS=200`/`LINES=50` in `tests/unit/interface/cli/conftest.py`, v0.8.17.2); don't assert on wrapped output elsewhere either.
+- **CI-only rendering flakes** in CLI tests → terminal width is not pinned for you; pass `env={"COLUMNS": "200"}` to `runner.invoke`, and don't assert on wrapped output.
 
 ## Useful commands
 

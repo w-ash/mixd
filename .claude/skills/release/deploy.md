@@ -43,7 +43,7 @@ What it does, and what to do when it stops: `docs/deployment.md`, "Automated dep
 When the user says something like *"v0.7.6 is good, move on"* or *"close out v0.7.6"*:
 
 1. In `docs/backlog/README.md`, transition that feature row from `🚀 Shipped` → `✅ Completed`.
-2. If that closes the whole minor series, run the **cycle-close ritual** from the `backlog-format` rule: `git mv` **all** the series' files (a series may span several — e.g. `v0.7.0-1.md` + `v0.7.6.md` + …) to `docs/backlog/completed/`, update the `completed/README.md` index, re-point README matrix links, sweep `Complete`/`Superseded` one-off records into `completed/`, and trim the README "Shipped" narrative to current + previous cycle.
+2. If that closes the whole minor series, run the **cycle-close ritual** from the `backlog-format` rule: `git mv` **all** the series' files (a series may span several — e.g. `v0.7.0-1.md` + `v0.7.6.md` + …) to `docs/backlog/completed/`, update the `completed/README.md` index, re-point README matrix links, sweep the one-off records, and trim the README "Shipped" narrative to current + previous cycle.
 3. Run `uv run python scripts/check_backlog.py` — it flags anything the ritual missed (stale index, broken links, all-✅ series left in root).
 4. No version bump, no commit required on its own — the closeout typically rides along with the next feature's first ship.
 

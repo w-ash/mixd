@@ -28,7 +28,7 @@ Two resolvers keep a fixed service name (`resolve_discogs_collection_connector`,
 ## Workflows
 - Pipelines are declarative: Source → Enricher → Filter → Sorter → Selector → Destination (see `docs/guides/workflows.md`).
 - Each node task creates its own session from the PostgreSQL pool; level-based `asyncio.TaskGroup` for parallel DAG execution (see `compute_parallel_levels` in `validation.py`).
-- All workflow operations work on database tracks (`track.id is not None`), never on raw connector data. Source nodes persist via `SavePlaylistUseCase` before returning.
+- All workflow operations work on database tracks (`track.id is not None`), never on raw connector data. A source node that fetches from a service saves the tracks before returning (`upsert_canonical_playlist` in `nodes/source.py`).
 
 ## Preview use cases
 Two distinct shapes — don't apply one's rule to the other:

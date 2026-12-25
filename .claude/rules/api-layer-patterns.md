@@ -30,4 +30,4 @@ paths:
 ## Progress & SSE
 - `SSEProgressSubscriber` implements the same `ProgressSubscriber` protocol as CLI's `RichProgressSubscriber`
 - SSE events include `id` field for `Last-Event-ID` reconnection
-- Event types: `progress`, `complete`, `error`, `cancelled`
+- Event types: `WorkflowConstants.SSE_EVENT_*` in `src/config/constants.py`. A stream ends with `complete` or `error`; a cancelled run arrives as `error`

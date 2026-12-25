@@ -50,38 +50,38 @@ Each line is one JSON object with **flat top-level keys** (no nesting):
 .service            # component (e.g. "mixd", "spotify_client", "http_client")
 .module             # module name (usually same as .logger)
 .operation          # set by logging_context (e.g. "get_spotify_playlist")
-.duration_seconds   # set on completion by @resilient_operation
-.error_type         # exception class name
-.error_message      # exception str
-.http_status_code   # HTTP status when error is HTTPStatusError
-.error_classification  # "rate_limit_exceeded" | "server_error" | "permanent" etc.
+.exec_time_ms       # set on completion or failure of a repository call
+.error_type         # retry class ("temporary", "permanent", ...) or exception class name
+.error              # exception str on repository failures
+.error_code / .error_description  # set by the retry policy on API retry / giving-up lines
+.final_exception    # exception str when the retry policy gives up
 .method / .url      # set by HTTP event hooks on every request/response
 .status             # HTTP status set by response hook
 .retry_after        # Retry-After header value on 4xx/5xx
 .workflow_run_id    # set by logging_context during workflow execution
-.exception          # structured dict when exc_info=True (type, value, frames)
+.exception          # list of dicts when exc_info=True (exc_type, exc_value, frames); a string on API retry lines
 ```
 
 ### Exception handling
 
-`@resilient_operation` failures use `logger.error(..., exc_info=True)`, so `.exception` is populated for all connector-layer failures. It contains a structured dict with `exc_type`, `exc_value`, and `frames`.
-
-**Primary exception source** (always present): `.error_type` (class name) and `.error_message` (str) from `_build_error_context()`. These are faster to query than `.exception`.
+No field is on every failure. Check `.error`, `.error_type`, and `.final_exception` first; `.exception` has the traceback only where the code logged with `exc_info=True`.
 
 
 ## Key Pattern Recognition
 
-### `@resilient_operation` decorator
-
-Emits exactly 3 messages per decorated call:
+### Repository calls (`@db_operation`, `repositories/repo_decorator.py`)
 
 ```
-DEBUG   "Starting operation: {name}"        — operation beginning; .operation set
-INFO    "Operation completed: {name}"        — success; .duration_seconds present
-ERROR   "Operation failed: {name}"           — failure; .error_type + .error_message
+DEBUG         "DB operation starting: {Repo}.{method}"   — .operation set
+DEBUG         "DB operation completed: {Repo}.{method}"  — .exec_time_ms present
+WARNING/ERROR "DB integrity error: ...", "DB timeout error: ...", "DB operational error: ...", "DB error: ..."
 ```
 
-A "Starting operation" with no subsequent "completed" or "failed" indicates the process was killed or hung.
+A "starting" line with no later line for the same method means the process was killed or hung.
+
+### API calls (`BaseAPIClient._api_call`, `connectors/base.py`)
+
+`_api_call` logs nothing itself; it sets `.operation` on every line logged inside the call. Failures come from the retry policy, all at WARNING: `"{service} API retry {n}"`, `"{service} rate limit detected - pausing requests"`, `"{service} API giving up after {n} attempts"`.
 
 ### HTTP event hooks (src/infrastructure/connectors/_shared/http_client.py)
 
@@ -96,18 +96,18 @@ WARNING "HTTP error response"   — 4xx/5xx responses; .status + .url + .retry_a
 The "HTTP request" log is emitted by the httpx2 event hook at the start of `send()`, **before** the TCP connection or TLS handshake happens:
 
 - **"HTTP request" → "HTTP response/error" gap ≥ 50ms**: normal network latency
-- **"HTTP request" → "Operation failed" gap ≤ 5ms, no response log**: the error happened **inside the send call** — in the hook itself, during connection setup, or in the event loop — NOT from a server response.
+- **"HTTP request" → retry or giving-up line in ≤ 5ms, no response log**: the error happened **inside the send call** — in the hook itself, during connection setup, or in the event loop — NOT from a server response.
 
 ### Token refresh failure
 
-Look for `HTTP request` to `accounts.spotify.com/api/token` **not followed** by an `HTTP response` or `HTTP error response`, with "Operation failed" arriving ≤5ms later.
+Look for `HTTP request` to `accounts.spotify.com/api/token` **not followed** by an `HTTP response` or `HTTP error response`, with a retry or giving-up line ≤5ms later.
 
 ### Silent pipeline short-circuit
 
 If an import ran but produced zero results, look for:
 - `WARNING` or `ERROR` entries early in the timeline
-- An operation that "completed" with `.duration_seconds` near-zero (returned empty immediately)
-- Missing "Starting operation" for an expected downstream step
+- An operation that "completed" with `.exec_time_ms` near zero (returned empty immediately)
+- No "DB operation starting" line for an expected downstream step
 
 ## jq Recipes (all use filter files to avoid `!` quoting issues)
 
@@ -137,7 +137,7 @@ select(.level == "error")
 | {time: .timestamp,
    msg: .event,
    error_type: .error_type,
-   error_message: .error_message,
+   error: .error,
    traceback: .exception}
 FILTER
 jq -cf /tmp/jq_exceptions.jq data/logs/app/mixd.log | tail -10
@@ -168,13 +168,13 @@ jq -cf /tmp/jq_http.jq data/logs/app/mixd.log | tail -30
 ### All failed operations with error details
 ```bash
 cat > /tmp/jq_failures.jq << 'FILTER'
-select(.event | startswith("Operation failed"))
+select(.event | test("giving up after|^DB .*error|^SQLAlchemy error|^Unhandled exception"))
 | {time: .timestamp,
    op: .operation,
+   msg: .event,
    error_type: .error_type,
-   error_message: .error_message,
-   classification: .error_classification,
-   duration_s: .duration_seconds}
+   error: (.error // .final_exception),
+   exec_time_ms: .exec_time_ms}
 FILTER
 jq -cf /tmp/jq_failures.jq data/logs/app/mixd.log
 ```
@@ -206,7 +206,7 @@ jq -r '.service // empty' data/logs/app/mixd.log | sort -u
 ### Retry events
 ```bash
 cat > /tmp/jq_retries.jq << 'FILTER'
-select(.event | test("retry|Retrying|backoff|pausing"; "i"))
+select(.event | test("retry|giving up|pausing"; "i"))
 | {time: .timestamp, msg: .event, service: .service}
 FILTER
 jq -cf /tmp/jq_retries.jq data/logs/app/mixd.log
@@ -217,7 +217,7 @@ jq -cf /tmp/jq_retries.jq data/logs/app/mixd.log
 1. **Locate log**: use `data/logs/app/mixd.log`; use Glob for rotated files if user specifies a date
 2. **Orient**: run the "errors and warnings" recipe to understand the scope
 3. **Narrow to incident window**: use timestamp-prefix filtering
-4. **Extract exception details**: check `.error_type` and `.error_message` first; check `.exception` second
+4. **Extract exception details**: check `.error`, `.error_type`, and `.final_exception` first; check `.exception` second
 5. **Build HTTP timeline**: correlate "HTTP request" → "HTTP response/error" gaps
 6. **Build operation timeline**: filter by `.operation` to get start → HTTP calls → failure sequence
 7. **Cross-reference source**: use `.func_name` and `.lineno` with Read on the relevant source file
@@ -228,21 +228,20 @@ jq -cf /tmp/jq_retries.jq data/logs/app/mixd.log
 ```
 ## Diagnosis: [operation name] failed at [timestamp]
 
-**Root Cause**: [.error_type]: [.error_message]
-**HTTP Status**: [if applicable — from .status or .http_status_code]
-**Error Classification**: [from .error_classification, if set]
+**Root Cause**: [.error_type]: [.error or .final_exception]
+**HTTP Status**: [if applicable — from .status]
 
 **Timeline** (time-ordered):
-- [time] debug   Starting operation: [name]
+- [time] debug   DB operation starting: [Repo.method]
 - [time] debug   HTTP request [METHOD] [url]
 - [time] warning HTTP error response [status] [url]
-- [time] error   Operation failed: [name] ([duration_s]s elapsed)
+- [time] warning [service] API giving up after [n] attempts
 
 **Exception** (from top-level fields):
   type:    [.error_type]
-  message: [.error_message]
+  message: [.error or .final_exception]
 
-**Traceback** (from .exception — present on all @resilient_operation failures):
+**Traceback** (from .exception, where present):
   [traceback content, or null]
 
 **Source Location**: [.logger]:[.lineno] in [.func_name]
