@@ -126,7 +126,7 @@ class TestShowArtist:
                 app, ["artists", "show", str(uuid7())], env={"COLUMNS": "200"}
             )
 
-        includes, others = result.output.split("Other artists named Justice")
+        includes, others = result.output.split("Other artists")
         assert "Includes" in includes
         assert "(“Neverender”) 1 track(s) · you joined it" in includes
         assert "(French duo [FR]) 0 track(s) · another artist on MusicBrainz" in others

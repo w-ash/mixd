@@ -171,6 +171,17 @@ def set_apart_by(
     return None
 
 
+def called_different(group: ArtistGroup, answers: Iterable[ArtistAnswer]) -> set[UUID]:
+    """The artists outside a group that the user called different from one in it."""
+    return {
+        artist_id
+        for answer in answers
+        if not answer.same and not group.ids.isdisjoint(answer.pair)
+        for artist_id in answer.pair
+        if artist_id not in group.ids
+    }
+
+
 def undecided(
     namesakes: Mapping[UUID, Iterable[UUID]],
     groups: Mapping[UUID, ArtistGroup],
@@ -197,6 +208,7 @@ __all__ = [
     "DecidedBy",
     "JoinableArtist",
     "Pair",
+    "called_different",
     "group_artists",
     "group_without",
     "joined_by",

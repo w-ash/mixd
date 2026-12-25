@@ -124,7 +124,8 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
                 "canonical artists and accepts 'query', 'favorites_only', "
                 "'same_name', 'sort', 'limit', 'cursor' — or 'artist_id' for one "
                 "artist's detail (connector links, track and play counts, related "
-                "projects, the artists it includes, others with its name). "
+                "projects, the artists it includes, others that share its name or "
+                "that the user called different). "
                 "'albums' lists the user's canonical albums and accepts 'query', "
                 "'artist_id' (only albums credited to that artist), 'sort', "
                 "'limit', 'cursor' — or 'album_id' for one album's detail "
@@ -571,7 +572,7 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
             for r in result.related
         ],
         "includes": [_compared_artist(member) for member in result.includes],
-        "others_with_the_name": [_compared_artist(other) for other in result.others],
+        "others": [_compared_artist(other) for other in result.others],
     }
 
 

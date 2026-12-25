@@ -230,6 +230,41 @@ class TestTheArtistsBeside:
             (starred, None),
         ]
 
+    async def test_what_the_user_parted_is_listed_whatever_its_name(self) -> None:
+        """The answer names a member, whose group is shown under Camille. It has no
+        library song, and has to be there to be brought back."""
+        prince, member, camille = (
+            make_artist(name) for name in ("Prince", "The Artist", "Camille")
+        )
+        uow = make_mock_uow(
+            artist_repo=make_mock_artist_repo(
+                get_artist_by_id=prince,
+                get_profiles={
+                    a.id: make_artist_profile(a) for a in (prince, member, camille)
+                },
+            ),
+            artist_group_repo=make_mock_artist_group_repo(
+                ArtistGroup(prince.id, {prince.id: "mb-1"}),
+                ArtistGroup(camille.id, {camille.id: None, member.id: "mb-1"}),
+                get_answers=[
+                    ArtistAnswer(
+                        pair_of(prince.id, member.id),
+                        same=False,
+                        answered_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    )
+                ],
+            ),
+        )
+
+        result = await GetArtistDetailUseCase().execute(
+            GetArtistDetailCommand(user_id="test-user", artist_id=prince.id), uow
+        )
+
+        assert [(o.profile.artist, o.decided_by) for o in result.others] == [
+            (camille, "user")
+        ]
+        assert result.shares_name is False
+
     async def test_an_artist_without_a_library_song_shows_the_one_that_has_some(
         self,
     ) -> None:
@@ -251,6 +286,7 @@ class TestTheArtistsBeside:
         )
 
         assert [other.profile.artist for other in result.others] == [known]
+        assert result.shares_name is True
 
     async def test_a_group_shows_every_link_and_one_primary_for_each_service(
         self,

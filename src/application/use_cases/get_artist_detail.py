@@ -8,7 +8,8 @@ the connector payloads state.
 The artist is the lead of the group that the id is in, and everything counts the
 group as one. ``includes`` are the others in the group, each with its own songs.
 ``others`` are the artists of the library that have the lead's name and are shown
-by themselves.
+by themselves, and those that the user called different, whatever their name: else
+nothing could bring one of them back.
 
 Related projects are read out of ``raw_metadata`` rather than a relations table
 — this cycle has none.
@@ -23,10 +24,7 @@ from uuid import UUID
 
 from attrs import define, field
 
-from src.application.use_cases._shared.artist_groups import (
-    Namesakes,
-    read_namesakes,
-)
+from src.application.use_cases._shared.artist_groups import read_namesakes
 from src.application.use_cases._shared.connector_catalog import (
     ConnectorCatalog,
     default_connector_catalog,
@@ -35,8 +33,8 @@ from src.domain.entities.artist import ConnectorArtist
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError
 from src.domain.matching.artist_groups import (
-    ArtistGroup,
     DecidedBy,
+    called_different,
     joined_by,
     set_apart_by,
 )
@@ -76,9 +74,8 @@ class RelatedProject:
 class ComparedArtist:
     """An artist beside the one of the page, and who says that it is the same act.
 
-    For one of the group, ``decided_by`` is who joined it. For another artist
-    with the name, it is who says that it is a different act; None while nobody
-    does.
+    For one of the group, ``decided_by`` is who joined it. For another artist, it
+    is who says that it is a different act; None while nobody does.
     """
 
     profile: ArtistProfile
@@ -95,7 +92,10 @@ class GetArtistDetailCommand:
 
 @define(frozen=True, slots=True)
 class GetArtistDetailResult:
-    """Everything the artist detail page renders."""
+    """Everything the artist detail page renders.
+
+    ``shares_name`` says that one of ``others`` has the artist's name.
+    """
 
     profile: ArtistProfile
     is_favorited: bool
@@ -103,6 +103,7 @@ class GetArtistDetailResult:
     related: list[RelatedProject] = field(factory=list)
     includes: list[ComparedArtist] = field(factory=list)
     others: list[ComparedArtist] = field(factory=list)
+    shares_name: bool = False
 
 
 def _as_str(value: JsonValue) -> str | None:
@@ -224,29 +225,6 @@ def _most_songs_first(artists: Iterable[ComparedArtist]) -> list[ComparedArtist]
     return sorted(artists, key=lambda a: (-a.profile.track_count, a.profile.artist.id))
 
 
-async def _compare(
-    group: ArtistGroup, namesakes: Namesakes, uow: UnitOfWorkProtocol, *, user_id: str
-) -> tuple[list[ComparedArtist], list[ComparedArtist]]:
-    """The rest of the lead's group, and the other artists that have its name."""
-    members = group.ids - {group.lead_id}
-    others = namesakes.others.get(group.lead_id, frozenset[UUID]())
-    if not members and not others:
-        return [], []
-    groups = uow.get_artist_group_repository()
-    answers = await groups.get_answers(list(group.ids), user_id=user_id)
-    group_of = await groups.get_groups(others, user_id=user_id)
-    profiles = namesakes.profiles
-    return (
-        _most_songs_first(
-            ComparedArtist(profiles[i], joined_by(i, group, answers)) for i in members
-        ),
-        _most_songs_first(
-            ComparedArtist(profiles[i], set_apart_by(group, group_of[i], answers))
-            for i in others
-        ),
-    )
-
-
 @define(slots=True)
 class GetArtistDetailUseCase:
     """Assemble one artist's detail view.
@@ -274,14 +252,26 @@ class GetArtistDetailUseCase:
                 raise NotFoundError(f"Artist {command.artist_id} not found")
 
             user_id = command.user_id
-            group_of = await uow.get_artist_group_repository().get_groups(
-                [artist.id], user_id=user_id
-            )
+            groups = uow.get_artist_group_repository()
+            group_of = await groups.get_groups([artist.id], user_id=user_id)
             group = group_of[artist.id]
-            namesakes = await read_namesakes(
-                uow, [artist.id], user_id=user_id, also=group.ids
+            answers = await groups.get_answers(list(group.ids), user_id=user_id)
+            parted = await groups.get_groups(
+                called_different(group, answers), user_id=user_id
             )
-            includes, others = await _compare(group, namesakes, uow, user_id=user_id)
+            parted_leads = {other.lead_id for other in parted.values()}
+            namesakes = await read_namesakes(
+                uow, [artist.id], user_id=user_id, also=group.ids | parted_leads
+            )
+            same_name = namesakes.others.get(artist.id, frozenset[UUID]())
+            other_groups = await groups.get_groups(
+                same_name | parted_leads, user_id=user_id
+            )
+            profiles = namesakes.profiles
+            includes = _most_songs_first(
+                ComparedArtist(profiles[i], joined_by(i, group, answers))
+                for i in group.ids - {artist.id}
+            )
 
             mapped = await uow.get_artist_connector_repository().get_full_mappings(
                 list(group.ids), user_id=user_id
@@ -293,7 +283,7 @@ class GetArtistDetailUseCase:
             mappings = [mapped.get(artist_id, []) for artist_id in shown_order]
 
             return GetArtistDetailResult(
-                profile=namesakes.profiles[artist.id],
+                profile=profiles[artist.id],
                 is_favorited=artist.id in namesakes.favorited,
                 connector_mappings=_group_mappings(mappings, self.catalog),
                 related=_dedupe([
@@ -303,7 +293,11 @@ class GetArtistDetailUseCase:
                     for relation in _related_from_record(mapping.record)
                 ]),
                 includes=includes,
-                others=others,
+                others=_most_songs_first(
+                    ComparedArtist(profiles[i], set_apart_by(group, other, answers))
+                    for i, other in other_groups.items()
+                ),
+                shares_name=bool(same_name),
             )
 
 

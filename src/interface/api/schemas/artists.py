@@ -116,6 +116,7 @@ class ArtistDetailSchema(ArtistSummarySchema):
 
     details_pending: bool
     includes: list[ComparedArtistSchema] = Field(default_factory=list)
+    # Also an artist with another name that the user called different.
     others: list[ComparedArtistSchema] = Field(default_factory=list)
     connector_mappings: list[ArtistConnectorMappingSchema] = Field(default_factory=list)
     related: list[RelatedProjectSchema] = Field(default_factory=list)
@@ -208,7 +209,7 @@ def to_artist_detail(
         # Distinct services, in mapping order — the badge row on the detail
         # header shows the same vocabulary the list page's column does.
         connectors=list(dict.fromkeys(m.connector_name for m in mappings)),
-        same_name=_to_same_name(profile) if result.others else None,
+        same_name=_to_same_name(profile) if result.shares_name else None,
         includes=[_to_compared_artist(member) for member in result.includes],
         others=[_to_compared_artist(other) for other in result.others],
         connector_mappings=mappings,

@@ -428,6 +428,31 @@ class TestTwoArtistsWithOneName:
         assert await _undecided() == {str(first), str(second)}
         assert (await client.delete(answer)).status_code == 204
 
+    async def test_a_parted_artist_with_another_name_can_be_brought_back(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        prince, symbol = await _create_artist("Prince"), await _create_artist("Symbol")
+        await _create_track_credited_to("Kiss", prince)
+        answer = f"/api/v1/artists/{prince}/answers/{symbol}"
+        for same in (True, False):
+            _ = await client.put(answer, json={"same": same})
+
+        pages = [
+            (await client.get(f"/api/v1/artists/{artist}")).json()
+            for artist in (prince, symbol)
+        ]
+
+        assert [
+            [(a["id"], a["decided_by"]) for a in page["others"]] for page in pages
+        ] == [[(str(symbol), "user")], [(str(prince), "user")]]
+        # They do not share a name, so nothing has to tell them apart.
+        assert [page["same_name"] for page in pages] == [None, None]
+
+        _ = await client.put(answer, json={"same": True})
+        page = (await client.get(f"/api/v1/artists/{symbol}")).json()
+        assert [a["id"] for a in page["includes"]] == [str(symbol)]
+        assert page["others"] == []
+
     async def test_an_artist_that_is_not_there_is_a_404(
         self, client: httpx2.AsyncClient
     ) -> None:

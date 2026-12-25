@@ -184,7 +184,7 @@ def show_artist(
         {"user": "you joined it", "musicbrainz": "one artist on MusicBrainz"},
     )
     _print_compared(
-        f"Other artists named {escape(artist.name)}",
+        "Other artists",
         result.others,
         {
             "user": "different, you said",

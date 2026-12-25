@@ -487,7 +487,7 @@ class TestEntityArtists:
         assert out["connectors"][0]["url"] == "https://open.spotify.com/artist/abc"
         assert out["related"][0]["relation"] == "alias"
         assert out["includes"] == []
-        assert out["others_with_the_name"] == [
+        assert out["others"] == [
             {
                 "artist_id": str(other.id),
                 "name": wrap("Caribou"),
