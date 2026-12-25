@@ -24,12 +24,13 @@ from src.config import get_logger, settings
 from src.config.constants import SpotifyConstants
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import (
+    ConnectorQuotaExhaustedError,
     PlaylistAccessRefusedError,
-    SpotifyQuotaExhaustedError,
 )
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.play import RECENTLY_PLAYED_PAGE_LIMIT
 from src.infrastructure.connectors._shared.boundary import validated
+from src.infrastructure.connectors._shared.connections import service_label
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors._shared.http_client import parse_json_response
 from src.infrastructure.connectors._shared.retry_policies import (
@@ -242,7 +243,7 @@ class SpotifyAPIClient(BaseAPIClient):
         fall into ``_SUPPRESS_ERRORS`` and the caller would keep firing calls
         that are all doomed the same way — the pooled developer-account quota
         does not clear on Retry-After timescales. Mirrors how
-        ``SpotifyAuthRequiredError`` escapes: by being a type suppression
+        ``ConnectorAuthRequiredError`` escapes: by being a type suppression
         never covers. Plain 429s stay suppressed unchanged.
         """
         if (
@@ -250,7 +251,9 @@ class SpotifyAPIClient(BaseAPIClient):
             and exc.response.status_code == HTTPStatus.TOO_MANY_REQUESTS
             and is_quota_exhausted_response(exc.response)
         ):
-            return SpotifyQuotaExhaustedError()
+            return ConnectorQuotaExhaustedError(
+                "spotify", label=service_label("spotify")
+            )
         return None
 
     # -------------------------------------------------------------------------
@@ -354,7 +357,7 @@ class SpotifyAPIClient(BaseAPIClient):
             nonlocal completed
             try:
                 fetched = await fetch_chunk(chunk)
-            except SpotifyQuotaExhaustedError:
+            except ConnectorQuotaExhaustedError:
                 # The pooled developer-account quota is empty (PDR-003):
                 # every remaining chunk is doomed identically, and
                 # "unanswered" would hide the outage. Abort the batch.
@@ -386,7 +389,7 @@ class SpotifyAPIClient(BaseAPIClient):
             [list(chunk) for chunk in batched(ids, chunk_size, strict=False)],
             _fetch,
             concurrency=settings.api.spotify.concurrency,
-            unwrap=(SpotifyQuotaExhaustedError,),
+            unwrap=(ConnectorQuotaExhaustedError,),
         )
         return BatchAnswers(found, frozenset(unanswered))
 
@@ -489,7 +492,7 @@ class SpotifyAPIClient(BaseAPIClient):
         while page.next:
             try:
                 following = await self.get_next_page(page)
-            except SpotifyQuotaExhaustedError:
+            except ConnectorQuotaExhaustedError:
                 raise
             except Exception as e:
                 logger.warning(f"Album {album.id} has an unreadable track page: {e}")

@@ -12,8 +12,6 @@ export type ConnectorStatusState = typeof ConnectorStatusState[keyof typeof Conn
 export const ConnectorStatusState = {
   connected: 'connected',
   disconnected: 'disconnected',
-  expired: 'expired',
-  error: 'error',
   needs_reauth: 'needs_reauth',
   public_api: 'public_api',
   coming_soon: 'coming_soon',

@@ -1,8 +1,8 @@
 """Shared OAuth building blocks for connector auth modules.
 
 The provider-agnostic pieces Spotify and Tidal both need: S256 PKCE
-challenge computation (RFC 7636), the ``invalid_grant`` refresh-rejection
-probe, the dead-grant compare-and-delete, the refresh carry-forward merge,
+challenge computation (RFC 7636), the
+answer to a refused refresh, the refresh carry-forward merge,
 the buffered expiry check, and the bearer-injection httpx2 auth flow with
 its one-forced-refresh-then-replay 401 recovery. ``build_auth_url`` stays
 per-connector — the authorize-request param dicts differ enough that a
@@ -22,6 +22,11 @@ import webbrowser
 import httpx2
 
 from src.config import get_logger
+from src.domain.exceptions import ConnectorInstanceError
+from src.infrastructure.connectors._shared.connections import (
+    service_label,
+    sign_in_required,
+)
 from src.infrastructure.connectors._shared.http_client import parse_json_body
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
@@ -37,14 +42,29 @@ def compute_pkce_challenge(code_verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def is_invalid_grant(response: httpx2.Response) -> bool:
-    """True if a refresh-POST body carries ``error: "invalid_grant"``.
+async def raise_for_refused_refresh(
+    response: httpx2.Response,
+    storage: TokenStorage,
+    service: str,
+    user_id: str,
+    refresh_token: str,
+) -> None:
+    """Raise for a refused refresh, and mark a sign-in that is dead.
 
-    A body that doesn't parse as a JSON object reads as "not invalid_grant"
-    — it falls through to the plain HTTPStatusError path rather than raising.
+    ``invalid_grant`` can never succeed again: the user signs in once more.
+    ``invalid_client`` refuses mixd's own credentials, and says nothing about the
+    user's sign-in. Any other failure is the response's own ``HTTPStatusError``.
     """
-    body = parse_json_body(response)
-    return body is not None and body.get("error") == "invalid_grant"
+    body = parse_json_body(response) if response.is_client_error else None
+    match (body or {}).get("error"):
+        case "invalid_grant":
+            logger.warning("Refresh refused: the sign-in is dead", connector=service)
+            await storage.mark_rejected(service, user_id, refresh_token)
+            raise sign_in_required(service)
+        case "invalid_client":
+            raise ConnectorInstanceError(service, label=service_label(service))
+        case _:
+            _ = response.raise_for_status()
 
 
 def token_expired(token: StoredToken, buffer_seconds: int = 300) -> bool:
@@ -56,27 +76,6 @@ def token_expired(token: StoredToken, buffer_seconds: int = 300) -> bool:
     reads as expired.
     """
     return int(time.time()) > token.get("expires_at", 0) - buffer_seconds
-
-
-async def delete_grant_if_unchanged(
-    storage: TokenStorage, service: str, user_id: str, refresh_token: str
-) -> None:
-    """Compare-and-delete the stored token after an ``invalid_grant`` rejection.
-
-    The dead grant can never succeed again, but a stale manager (long-lived
-    worker, or a race with the connect flow) may hold a refresh token that
-    was already superseded. Only delete the stored row if it still carries
-    the refresh token that just failed — deleting on a mismatch would
-    destroy a NEWER, working grant.
-    """
-    stored = await storage.load_token(service, user_id)
-    if stored is not None and stored.get("refresh_token") == refresh_token:
-        await storage.delete_token(service, user_id)
-    else:
-        logger.info(
-            "Skipping dead-token deletion — stored refresh token "
-            "differs from the one that failed (a newer grant exists)"
-        )
 
 
 def carry_forward_token_fields(

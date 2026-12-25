@@ -15,8 +15,9 @@ from uuid import UUID
 import attrs
 from attrs import define, field
 
-from src.config import get_logger, settings
+from src.config import BusinessLimits, get_logger, settings
 from src.domain.entities import ConnectorTrack, PlayRecord, Track
+from src.domain.entities.connector import StoredSignIn
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors.base import BaseAPIConnector
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
@@ -27,7 +28,11 @@ from src.infrastructure.connectors.lastfm.conversions import (
 from src.infrastructure.connectors.lastfm.error_classifier import LastFMErrorClassifier
 from src.infrastructure.connectors.lastfm.models import LastFMTrackData
 from src.infrastructure.connectors.lastfm.operations import LastFMOperations
-from src.infrastructure.connectors.protocols import ConnectorConfig, MetricSpec
+from src.infrastructure.connectors.protocols import (
+    ConnectorConfig,
+    MetricSpec,
+    SignInRules,
+)
 
 # Get contextual logger with service binding
 logger = get_logger(__name__).bind(service="lastfm")
@@ -223,11 +228,25 @@ _METRIC_SPECS: dict[str, MetricSpec] = {
 }
 
 
+def _sign_in_from_settings(user_id: str) -> StoredSignIn | None:
+    """The account in the server's settings, for the local user only.
+
+    Anyone else has to sign in: this account's plays are not theirs.
+    """
+    credentials = settings.credentials
+    if user_id != BusinessLimits.DEFAULT_USER_ID or not (
+        credentials.lastfm_key
+        and credentials.lastfm_username
+        and credentials.lastfm_password.get_secret_value()
+    ):
+        return None
+    return StoredSignIn(account_name=credentials.lastfm_username)
+
+
 def get_connector_config() -> ConnectorConfig:
     """Last.fm connector configuration."""
     from src.infrastructure.connectors.lastfm import factory as play_factory
     from src.infrastructure.connectors.lastfm.auth import build_auth_url
-    from src.infrastructure.connectors.lastfm.status import get_lastfm_status
 
     return {
         "factory": LastFMConnector,
@@ -241,7 +260,7 @@ def get_connector_config() -> ConnectorConfig:
             "love_tracks",
             "track_enrichment",
         }),
-        "status_fn": get_lastfm_status,
+        "sign_in": SignInRules(from_settings=_sign_in_from_settings),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {"api": play_factory.create_play_importer},
         "play_resolver_factory": play_factory.create_play_resolver,

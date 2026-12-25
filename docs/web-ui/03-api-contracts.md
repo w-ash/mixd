@@ -1172,17 +1172,17 @@ Defined in `src/interface/api/schemas/connectors.py`.
 // ConnectorStatus
 {
   "name": "spotify",
-  "connected": true,
+  "status": "connected",
   "account_name": "display_name | null",
-  "token_expires_at": 1709312400
+  "sign_in_ends_at": "2027-06-23T08:00:00Z"
 }
 ```
 
 Fields:
 - `name`: connector identifier (`"spotify"`, `"lastfm"`, `"musicbrainz"`, `"apple"`)
-- `connected`: whether valid credentials exist
+- `status`: `connected`, `disconnected`, `needs_reauth` (the sign-in is dead), `public_api` or `coming_soon`
 - `account_name`: display name if available (Spotify: fetched via `/me`, Last.fm: from settings, others: null)
-- `token_expires_at`: Unix timestamp (Spotify only, null for others)
+- `sign_in_ends_at`: when the user has to sign in again, where the service says so, else null
 
 ---
 

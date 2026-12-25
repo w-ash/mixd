@@ -18,7 +18,7 @@ from src.application.use_cases.get_discogs_snapshot import (
     GetDiscogsSnapshotCommand,
     GetDiscogsSnapshotUseCase,
 )
-from src.domain.exceptions import ConnectorSyncError, DiscogsAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorSyncError
 from tests.fixtures import (
     make_discogs_collection_page,
     make_discogs_release,
@@ -47,7 +47,7 @@ def _make_connector(
     connector.get_collection_page_data.return_value = page
     if username is None and live_username is None:
         # No stored token at all: the client raises before any request.
-        connector.fetch_username.side_effect = DiscogsAuthRequiredError
+        connector.fetch_username.side_effect = ConnectorAuthRequiredError("discogs")
     else:
         connector.fetch_username.return_value = live_username
     return connector
@@ -216,7 +216,7 @@ class TestErrors:
         # auth-required error from the client before any request is sent.
         connector = _make_connector(username=None)
 
-        with pytest.raises(DiscogsAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await _execute(connector)
 
         connector.get_collection_page_data.assert_not_awaited()

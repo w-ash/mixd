@@ -29,7 +29,7 @@ from src.domain.repositories.artist import (
 from src.domain.repositories.chat_feedback import ChatFeedbackRepositoryProtocol
 from src.domain.repositories.checkpoint import CheckpointRepositoryProtocol
 from src.domain.repositories.connector import (
-    ConnectorGrantProvider,
+    ConnectionProvider,
     ConnectorPlaylistRepositoryProtocol,
     ConnectorRepositoryProtocol,
     ServiceConnectorProvider,
@@ -291,7 +291,7 @@ class UnitOfWorkProtocol(Protocol):
         """Get the store for chat mutations awaiting user confirmation."""
         ...
 
-    def get_connector_grant_provider(self) -> ConnectorGrantProvider:
+    def get_connection_provider(self) -> ConnectionProvider:
         """Get the read-only view of scopes on users' stored connector grants."""
         ...
 

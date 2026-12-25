@@ -89,14 +89,14 @@ class TestImportTracksUseCase:
     async def test_quota_exhaustion_propagates_instead_of_failed_result(self):
         """PDR-003 quota exhaustion must escape like the auth errors do — a
         soft-failure result would bury the outage and let callers keep going."""
-        from src.domain.exceptions import SpotifyQuotaExhaustedError
+        from src.domain.exceptions import ConnectorQuotaExhaustedError
 
-        uow = _uow(importer_error=SpotifyQuotaExhaustedError())
+        uow = _uow(importer_error=ConnectorQuotaExhaustedError("spotify"))
         command = ImportTracksCommand(
             user_id="test-user", service="spotify", mode="recent"
         )
 
-        with pytest.raises(SpotifyQuotaExhaustedError):
+        with pytest.raises(ConnectorQuotaExhaustedError):
             _ = await ImportTracksUseCase().execute(command, uow)
 
     @staticmethod

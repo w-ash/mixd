@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx2
 import pytest
 
-from src.domain.exceptions import SpotifyReauthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorInstanceError
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
 
@@ -126,11 +126,13 @@ class TestSpotifyTokenManager:
     ):
         """Server-safe: with no stored token, get_valid_token raises rather than
         launching the blocking browser OAuth flow inside the FastAPI worker."""
-        from src.domain.exceptions import SpotifyAuthRequiredError
+        from src.domain.exceptions import (
+            ConnectorAuthRequiredError,
+        )
 
         mock_storage.load_token.return_value = None
 
-        with pytest.raises(SpotifyAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await manager.get_valid_token()
 
     async def test_try_silent_refresh_returns_valid_token(
@@ -162,11 +164,12 @@ class TestSpotifyTokenManager:
     async def test_force_refresh_raises_when_no_token(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
     ):
-        """force_refresh raises RuntimeError when no token exists."""
         mock_storage.load_token.return_value = None
 
-        with pytest.raises(RuntimeError, match="No refresh token available"):
+        with pytest.raises(ConnectorAuthRequiredError) as raised:
             await manager.force_refresh()
+
+        assert raised.value.reason == "not_connected"
 
 
 class TestRefreshPreservesGrant:
@@ -292,9 +295,8 @@ def _make_refresh_response(status_code: int, json_body: object = None) -> MagicM
 class TestInvalidGrantOnRefresh:
     """HTTP 400 ``invalid_grant`` on the refresh POST is Spotify's expired/
     revoked refresh grant (6-month window from original authorization). The
-    dead token can never succeed again: it is deleted at the detection site
-    and ``SpotifyReauthRequiredError`` raised. Every other failure keeps the
-    plain HTTPStatusError path — no deletion.
+    sign-in is marked and ``ConnectorAuthRequiredError`` raised. Every other
+    failure keeps the plain HTTPStatusError path, and leaves the sign-in.
     """
 
     @pytest.fixture
@@ -320,60 +322,42 @@ class TestInvalidGrantOnRefresh:
             )
             return await manager._refresh_token("refresh-456")
 
-    async def test_invalid_grant_deletes_token_and_raises_reauth(
+    async def test_a_refused_sign_in_is_marked_and_forgotten(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
     ) -> None:
         manager._token_info = _make_token(expired=True)
-        # The stored token still carries the refresh token that just failed —
-        # the delete-if-unchanged guard must let the deletion through.
-        mock_storage.load_token.return_value = _make_token(expired=True)
         response = _make_refresh_response(400, {"error": "invalid_grant"})
 
-        with pytest.raises(SpotifyReauthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await self._refresh_against(manager, response)
 
-        mock_storage.delete_token.assert_awaited_once_with("spotify", _UID)
+        mock_storage.mark_rejected.assert_awaited_once_with(
+            "spotify", _UID, "refresh-456"
+        )
         assert manager._token_info is None
 
-    async def test_invalid_grant_skips_deletion_when_stored_token_rotated(
+    async def test_a_rejected_sign_in_is_not_refreshed_again(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
     ) -> None:
-        """A stale manager must not delete a NEWER grant: if the stored
-        refresh token no longer matches the one that failed, another
-        connect/refresh landed in between — skip the delete, still raise."""
-        manager._token_info = _make_token(expired=True)
-        rotated = _make_token()
-        rotated["refresh_token"] = "refresh-NEWER"
-        mock_storage.load_token.return_value = rotated
-        response = _make_refresh_response(400, {"error": "invalid_grant"})
+        """Its row holds the account's name and no tokens."""
+        mock_storage.load_token.return_value = StoredToken(
+            account_name="ash", extra_data={"reauth_required": True}
+        )
 
-        with pytest.raises(SpotifyReauthRequiredError):
-            await self._refresh_against(manager, response)
+        for ask in (manager.get_valid_token, manager.force_refresh):
+            with pytest.raises(ConnectorAuthRequiredError) as raised:
+                await ask()
+            assert raised.value.reason == "reconnect"
 
-        mock_storage.delete_token.assert_not_awaited()
-        assert manager._token_info is None
-
-    async def test_invalid_grant_skips_deletion_when_no_token_stored(
-        self, manager: SpotifyTokenManager, mock_storage: AsyncMock
-    ) -> None:
-        manager._token_info = _make_token(expired=True)
-        mock_storage.load_token.return_value = None
-        response = _make_refresh_response(400, {"error": "invalid_grant"})
-
-        with pytest.raises(SpotifyReauthRequiredError):
-            await self._refresh_against(manager, response)
-
-        mock_storage.delete_token.assert_not_awaited()
-
-    async def test_other_400_body_raises_http_error_without_deletion(
+    async def test_a_refusal_of_our_own_app_leaves_the_sign_in(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
     ) -> None:
         response = _make_refresh_response(400, {"error": "invalid_client"})
 
-        with pytest.raises(httpx2.HTTPStatusError):
+        with pytest.raises(ConnectorInstanceError):
             await self._refresh_against(manager, response)
 
-        mock_storage.delete_token.assert_not_awaited()
+        mock_storage.mark_rejected.assert_not_awaited()
 
     async def test_500_raises_http_error_without_deletion(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
@@ -383,7 +367,7 @@ class TestInvalidGrantOnRefresh:
         with pytest.raises(httpx2.HTTPStatusError):
             await self._refresh_against(manager, response)
 
-        mock_storage.delete_token.assert_not_awaited()
+        mock_storage.mark_rejected.assert_not_awaited()
 
     async def test_unparseable_400_body_raises_http_error_without_deletion(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
@@ -394,7 +378,7 @@ class TestInvalidGrantOnRefresh:
         with pytest.raises(httpx2.HTTPStatusError):
             await self._refresh_against(manager, response)
 
-        mock_storage.delete_token.assert_not_awaited()
+        mock_storage.mark_rejected.assert_not_awaited()
 
     async def test_try_silent_refresh_propagates_reauth_error(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
@@ -405,7 +389,7 @@ class TestInvalidGrantOnRefresh:
 
         with (
             _token_endpoint(_token_endpoint_response(400, _INVALID_GRANT)),
-            pytest.raises(SpotifyReauthRequiredError),
+            pytest.raises(ConnectorAuthRequiredError),
         ):
             await manager.try_silent_refresh()
 
@@ -426,7 +410,7 @@ class TestInvalidGrantOnRefresh:
 
         with (
             _token_endpoint(_token_endpoint_response(400, _INVALID_GRANT)),
-            pytest.raises(SpotifyReauthRequiredError),
+            pytest.raises(ConnectorAuthRequiredError),
         ):
             await manager.force_refresh()
 

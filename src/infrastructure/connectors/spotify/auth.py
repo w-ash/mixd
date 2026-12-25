@@ -16,21 +16,19 @@ multiple tasks call get_valid_token() simultaneously.
 
 import asyncio
 import base64
-from http import HTTPStatus
+from collections.abc import Mapping
+from datetime import timedelta
 import secrets
 import time
-from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 import urllib.parse
 
 from attrs import define, field
 
 from src.config import get_logger, settings
-from src.domain.exceptions import (
-    SpotifyAuthRequiredError,
-    SpotifyReauthRequiredError,
-)
-from src.domain.repositories.play import RECENTLY_PLAYED_SCOPE
-from src.domain.services.oauth_grant import missing_from_grant
+from src.domain.entities.connector import Capability
+from src.domain.exceptions import ConnectorAuthRequiredError
+from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import (
     make_spotify_auth_client,
     parse_json_response,
@@ -40,8 +38,7 @@ from src.infrastructure.connectors._shared.oauth import (
     capture_loopback_redirect,
     carry_forward_token_fields,
     compute_pkce_challenge,
-    delete_grant_if_unchanged,
-    is_invalid_grant,
+    raise_for_refused_refresh,
     token_expired,
 )
 from src.infrastructure.connectors._shared.token_storage import (
@@ -59,22 +56,25 @@ logger = get_logger(__name__).bind(service="spotify_auth")
 
 SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 
-# RECENTLY_PLAYED_SCOPE is declared in domain (``repositories/play.py``) beside
-# RECENTLY_PLAYED_PAGE_LIMIT — the poll policy gates on it from the application
-# layer, so it cannot live here. The rest of the grant is Spotify's own business.
-SPOTIFY_SCOPES = [
-    "playlist-modify-public",
-    "playlist-modify-private",
-    "playlist-read-private",
-    "playlist-read-collaborative",
-    "user-library-read",
-    RECENTLY_PLAYED_SCOPE,
-]
+# A sign-in ends six months after the user gave it, and a refresh does not extend
+# it. Refresh tokens expire then (policy of 2026-06-18).
+SIGN_IN_LIFETIME: Final = timedelta(days=180)
 
-
-def missing_scopes(granted: str | None) -> frozenset[str]:
-    """Scopes in ``SPOTIFY_SCOPES`` absent from a stored token's grant string."""
-    return missing_from_grant(granted, SPOTIFY_SCOPES)
+_READ_LIBRARY: Final = frozenset({"user-library-read"})
+CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
+    "history_import_api": frozenset({"user-read-recently-played"}),
+    "library_contains": _READ_LIBRARY,
+    "likes_import": _READ_LIBRARY,
+    "playlist_import": frozenset({
+        "playlist-read-private",
+        "playlist-read-collaborative",
+    }),
+    "playlist_sync": frozenset({
+        "playlist-modify-public",
+        "playlist-modify-private",
+    }),
+}
+SPOTIFY_SCOPES: Final = sorted(frozenset[str]().union(*CAPABILITY_SCOPES.values()))
 
 
 async def build_auth_url(
@@ -190,11 +190,9 @@ class SpotifyTokenManager:
         """Exchange refresh token for new access token via /api/token.
 
         Raises:
-            SpotifyReauthRequiredError: On HTTP 400 ``invalid_grant`` — the
-                refresh grant expired (6 months after original authorization)
-                or was revoked. The dead token can never succeed again, so it
-                is deleted from storage and the in-memory cache cleared before
-                raising; the only remedy is the reconnect flow.
+            ConnectorAuthRequiredError: Spotify refused the sign-in, which is
+                marked as dead. The user signs in again.
+            ConnectorInstanceError: Spotify refused mixd's own credentials.
             httpx2.HTTPStatusError: On any other non-2xx response, unchanged.
         """
         async with make_spotify_auth_client() as client:
@@ -206,19 +204,13 @@ class SpotifyTokenManager:
                     "refresh_token": refresh_token,
                 },
             )
-            if response.status_code == HTTPStatus.BAD_REQUEST and is_invalid_grant(
-                response
-            ):
-                logger.warning(
-                    "Spotify refresh rejected with invalid_grant — refresh "
-                    "grant expired or revoked; reauthorization required"
+            try:
+                await raise_for_refused_refresh(
+                    response, self.storage, "spotify", self.user_id, refresh_token
                 )
-                await delete_grant_if_unchanged(
-                    self.storage, "spotify", self.user_id, refresh_token
-                )
+            except ConnectorAuthRequiredError:
                 self._token_info = None
-                raise SpotifyReauthRequiredError
-            _ = response.raise_for_status()
+                raise
             raw = parse_json_response(response)
 
         expires_in = raw.get("expires_in", 3600)
@@ -329,7 +321,7 @@ class SpotifyTokenManager:
 
         Raises:
             httpx2.HTTPStatusError: If token refresh request fails.
-            SpotifyAuthRequiredError: If no token is stored. Server-safe: this
+            ConnectorAuthRequiredError: If no working sign-in is stored. Server-safe: this
                 method never launches the interactive browser flow, so it is
                 callable from the FastAPI worker / per-request auth flow without
                 blocking. Interactive connect runs ``run_browser_auth`` directly.
@@ -339,16 +331,6 @@ class SpotifyTokenManager:
             if self._token_info is None:
                 self._token_info = await self._load_from_storage()
 
-            # Refresh expired token
-            if self._token_info and token_expired(
-                cast("StoredToken", self._token_info)
-            ):
-                logger.debug("Spotify access token expired — refreshing")
-                self._token_info = await self._refresh_token(
-                    self._token_info["refresh_token"]
-                )
-                await self._save_to_storage(self._token_info)
-
             # No token: refuse to launch browser OAuth here. This runs inside the
             # FastAPI worker and the per-API-request auth flow, where an
             # HTTPServer on 127.0.0.1:8888 would block forever and leak threads.
@@ -356,9 +338,24 @@ class SpotifyTokenManager:
             # calls run_browser_auth / exchange_code directly.
             if self._token_info is None:
                 logger.info("No Spotify token found — auth required")
-                raise SpotifyAuthRequiredError
+                raise sign_in_required("spotify", "not_connected")
+
+            if token_expired(cast("StoredToken", self._token_info)):
+                logger.debug("Spotify access token expired — refreshing")
+                self._token_info = await self._refresh_token(
+                    self._require_refresh_token(self._token_info)
+                )
+                await self._save_to_storage(self._token_info)
 
             return self._token_info["access_token"]
+
+    @staticmethod
+    def _require_refresh_token(token_info: SpotifyTokenCache) -> str:
+        """The refresh token. A sign-in that Spotify refused has none left."""
+        refresh_token = token_info.get("refresh_token")
+        if not refresh_token:
+            raise sign_in_required("spotify")
+        return refresh_token
 
     async def try_silent_refresh(self) -> SpotifyTokenCache | None:
         """Attempt silent token refresh without browser fallback.
@@ -370,10 +367,8 @@ class SpotifyTokenManager:
         Returns refreshed token info on success, None on failure.
 
         Raises:
-            SpotifyReauthRequiredError: The one failure that is NOT swallowed —
-                the refresh grant itself expired or was revoked
-                (``invalid_grant``). The status probe must see it to render
-                the one-click reconnect state instead of a generic failure.
+            ConnectorAuthRequiredError: The one failure that is NOT swallowed —
+                the sign-in itself is dead.
         """
         async with self._refresh_lock:
             if self._token_info is None:
@@ -384,9 +379,9 @@ class SpotifyTokenManager:
                 return self._token_info
             try:
                 self._token_info = await self._refresh_token(
-                    self._token_info["refresh_token"]
+                    self._require_refresh_token(self._token_info)
                 )
-            except SpotifyReauthRequiredError:
+            except ConnectorAuthRequiredError:
                 raise
             except Exception:
                 logger.warning("Silent token refresh failed", exc_info=True)
@@ -406,21 +401,18 @@ class SpotifyTokenManager:
 
         Raises:
             httpx2.HTTPStatusError: If the refresh request fails.
-            SpotifyReauthRequiredError: If the refresh grant expired or was
-                revoked (``invalid_grant``) — propagated so in-flight API
-                calls fail permanently instead of retrying a dead grant.
-            RuntimeError: If no refresh token is available.
+            ConnectorAuthRequiredError: If the sign-in is dead or missing —
+                propagated so in-flight API calls fail permanently instead of
+                retrying it.
         """
         async with self._refresh_lock:
             if self._token_info is None:
                 self._token_info = await self._load_from_storage()
-            if self._token_info is None or "refresh_token" not in self._token_info:
-                raise RuntimeError(
-                    "No refresh token available — re-authorization required"
-                )
+            if self._token_info is None:
+                raise sign_in_required("spotify", "not_connected")
             logger.debug("Force-refreshing Spotify access token after 401")
             self._token_info = await self._refresh_token(
-                self._token_info["refresh_token"]
+                self._require_refresh_token(self._token_info)
             )
             await self._save_to_storage(self._token_info)
             return self._token_info["access_token"]

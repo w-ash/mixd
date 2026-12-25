@@ -20,7 +20,7 @@ from src.application.use_cases.schedules import (
     ListSchedulesCommand,
     ListSchedulesUseCase,
 )
-from src.interface.api.connector_access import ConnectorAccess
+from src.domain.entities.connector import Connection
 from src.interface.api.deps import (
     get_current_user_id,
     sync_target_access,
@@ -45,7 +45,7 @@ router = APIRouter(tags=["schedules"])
 
 @router.get("/sync/targets")
 async def list_sync_targets(
-    access: Mapping[str, ConnectorAccess] = Depends(sync_target_access),
+    access: Mapping[str, Connection] = Depends(sync_target_access),
 ) -> SyncTargetListResponse:
     """The sync targets this server can dispatch, and whether this user can run them.
 

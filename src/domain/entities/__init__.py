@@ -24,12 +24,10 @@ from .artist import (
 )
 from .connector import (
     Capability,
-    ConnectorAuthError,
     ConnectorAuthMethod,
     ConnectorCategory,
     ConnectorStatus,
     ConnectorStatusState,
-    derive_status_state,
 )
 
 # Track-related entities
@@ -140,7 +138,6 @@ __all__ = [
     "ConnectorAlbumPlacement",
     "ConnectorArtist",
     "ConnectorArtistCredit",
-    "ConnectorAuthError",
     "ConnectorAuthMethod",
     "ConnectorCategory",
     "ConnectorPlaylist",
@@ -193,7 +190,6 @@ __all__ = [
     "canonical_from_connector_track",
     "create_lastfm_play_record",
     "credits_display",
-    "derive_status_state",
     "ensure_utc",
     "is_album_type",
     "is_artist_kind",

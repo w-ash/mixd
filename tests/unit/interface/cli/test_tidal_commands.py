@@ -19,7 +19,7 @@ from src.application.use_cases.get_tidal_snapshot import (
     GetTidalSnapshotResult,
     TidalSnapshotItem,
 )
-from src.domain.exceptions import TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 import src.infrastructure.connectors._shared.token_storage as storage_mod
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 import src.infrastructure.connectors.tidal.device_auth as tidal_auth_mod
@@ -193,7 +193,7 @@ class TestSnapshot:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
 
-        run = AsyncMock(side_effect=TidalAuthRequiredError())
+        run = AsyncMock(side_effect=ConnectorAuthRequiredError("tidal"))
         monkeypatch.setattr(snapshot_mod, "run_get_tidal_snapshot", run)
 
         result = runner.invoke(app, ["tidal", "snapshot"])

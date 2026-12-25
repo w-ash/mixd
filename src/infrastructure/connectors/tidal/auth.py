@@ -20,7 +20,6 @@ Two Tidal-specific rules shape this module (backlog v0.11.3 decisions):
 """
 
 import asyncio
-from http import HTTPStatus
 import secrets
 import time
 from typing import TYPE_CHECKING, Final
@@ -31,9 +30,9 @@ from attrs import define, field
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonValue
 from src.domain.exceptions import (
-    TidalAuthRequiredError,
-    TidalReauthRequiredError,
+    ConnectorAuthRequiredError,
 )
+from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import (
     TIDAL_LOGIN_BASE,
     make_tidal_auth_client,
@@ -43,8 +42,7 @@ from src.infrastructure.connectors._shared.oauth import (
     BearerAuth,
     carry_forward_token_fields,
     compute_pkce_challenge,
-    delete_grant_if_unchanged,
-    is_invalid_grant,
+    raise_for_refused_refresh,
     token_expired,
 )
 from src.infrastructure.connectors._shared.token_storage import (
@@ -202,9 +200,7 @@ class TidalTokenManager:
         """Return a valid Tidal access token, refreshing if needed.
 
         Raises:
-            TidalAuthRequiredError: No token is stored — connect flow needed.
-            TidalReauthRequiredError: The refresh grant is dead (rotated-away,
-                revoked, or absent) — reconnect flow needed.
+            ConnectorAuthRequiredError: No working sign-in is stored.
             httpx2.HTTPStatusError: Any other refresh failure, unchanged.
         """
         async with self._refresh_lock:
@@ -212,13 +208,13 @@ class TidalTokenManager:
                 self._token_info = await self.storage.load_token("tidal", self.user_id)
             if self._token_info is None:
                 logger.info("No Tidal token found — auth required")
-                raise TidalAuthRequiredError
+                raise sign_in_required("tidal", "not_connected")
             if token_expired(self._token_info):
                 logger.debug("Tidal access token expired — refreshing")
                 self._token_info = await self._refreshed_token(self._token_info)
             access_token = self._token_info.get("access_token")
             if not access_token:
-                raise TidalAuthRequiredError
+                raise sign_in_required("tidal")
             return access_token
 
     async def force_refresh(self) -> str:
@@ -232,12 +228,12 @@ class TidalTokenManager:
             if self._token_info is None:
                 self._token_info = await self.storage.load_token("tidal", self.user_id)
             if self._token_info is None:
-                raise TidalAuthRequiredError
+                raise sign_in_required("tidal", "not_connected")
             logger.debug("Force-refreshing Tidal access token after 401")
             self._token_info = await self._refreshed_token(self._token_info)
             access_token = self._token_info.get("access_token")
             if not access_token:
-                raise TidalAuthRequiredError
+                raise sign_in_required("tidal")
             return access_token
 
     async def _refreshed_token(self, current: StoredToken) -> StoredToken:
@@ -252,7 +248,7 @@ class TidalTokenManager:
         if not refresh_token:
             # An expired access token with nothing to renew it: only the
             # reconnect flow can help.
-            raise TidalReauthRequiredError
+            raise sign_in_required("tidal")
         async with single_flight_token_refresh(
             "tidal",
             self.user_id,
@@ -272,11 +268,9 @@ class TidalTokenManager:
         """POST the refresh_token grant; normalize and carry our fields forward.
 
         Raises:
-            TidalReauthRequiredError: On HTTP 400 ``invalid_grant`` — the
-                grant is dead and can never succeed again. The stored token
-                is compare-and-deleted first (only when it still carries the
-                refresh token that failed, so a stale flight never destroys
-                a newer grant).
+            ConnectorAuthRequiredError: Tidal refused the sign-in, which is
+                marked as dead.
+            ConnectorInstanceError: Tidal refused mixd's own credentials.
             httpx2.HTTPStatusError: On any other non-2xx response, unchanged.
         """
         async with make_tidal_auth_client() as client:
@@ -288,19 +282,13 @@ class TidalTokenManager:
                     "client_id": settings.credentials.tidal_client_id,
                 },
             )
-            if response.status_code == HTTPStatus.BAD_REQUEST and is_invalid_grant(
-                response
-            ):
-                logger.warning(
-                    "Tidal refresh rejected with invalid_grant — grant "
-                    "revoked or rotated away; reauthorization required"
+            try:
+                await raise_for_refused_refresh(
+                    response, self.storage, "tidal", self.user_id, refresh_token
                 )
-                await delete_grant_if_unchanged(
-                    self.storage, "tidal", self.user_id, refresh_token
-                )
+            except ConnectorAuthRequiredError:
                 self._token_info = None
-                raise TidalReauthRequiredError
-            _ = response.raise_for_status()
+                raise
             raw = parse_json_response(response)
 
         # Rotation should return a new refresh token and may omit scope —

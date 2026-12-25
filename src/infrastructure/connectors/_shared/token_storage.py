@@ -11,7 +11,6 @@ from collections.abc import Collection, Mapping
 from typing import Final, Protocol, TypedDict
 
 from src.config import get_logger
-from src.domain.services.oauth_grant import grant_scopes
 
 logger = get_logger(__name__).bind(service="token_storage")
 
@@ -22,6 +21,9 @@ logger = get_logger(__name__).bind(service="token_storage")
 OAUTH2_CREDENTIAL_KIND: Final = "oauth2"
 SESSION_CREDENTIAL_KIND: Final = "session"
 MUSIC_USER_CREDENTIAL_KIND: Final = "music_user_token"
+
+# ``extra_data`` key: the service refused this sign-in, and its tokens are gone.
+REJECTED_MARKER: Final = "reauth_required"
 
 
 class StoredToken(TypedDict, total=False):
@@ -44,9 +46,8 @@ class StoredToken(TypedDict, total=False):
       snapshot so the status probe can render "N favorites" network-free.
     - extra_data["storefront"] (Apple Music): the user's storefront id,
       cached best-effort at connect so catalog calls skip the lookup.
-    - extra_data["reauth_required"] (Apple Music): True, stamped best-effort
-      when the API rejects the stored Music User Token — the status probe
-      derives ``needs_reauth`` from it. Cleared by a fresh connect.
+    - extra_data["reauth_required"]: True when the service refused the sign-in
+      (``mark_rejected``). A new sign-in replaces it.
     - extra_data["refreshed_at"]: Unix seconds stamped by every successful
       OAuth refresh (``token_refresh_lock``) so lock entrants can tell a
       just-refreshed token from a stale one.
@@ -120,48 +121,19 @@ class TokenStorage(Protocol):
         """
         ...
 
+    async def mark_rejected(self, service: str, user_id: str, secret: str) -> None:
+        """Record that the service refused this sign-in, and forget its tokens.
+
+        The row stays, because it holds the account's name. ``secret`` is the
+        token that the service refused: a caller can hold one that a newer
+        sign-in has replaced, and that sign-in must not be touched. No-op when
+        the stored row holds another one, or none.
+        """
+        ...
+
     async def delete_token(self, service: str, user_id: str) -> None:
         """Remove stored token for a service and user."""
         ...
-
-
-class TokenStorageGrantProvider:
-    """Reads scopes off stored tokens; hands out no secrets.
-
-    Satisfies ``ConnectorGrantProvider`` (domain) by narrowing a full
-    ``TokenStorage`` down to the one question callers are allowed to ask: which
-    scopes does this user's stored grant still carry? No token ever escapes.
-    """
-
-    def __init__(self, storage: TokenStorage) -> None:
-        self._storage = storage
-
-    async def granted_scopes(self, service: str, user_id: str) -> frozenset[str]:
-        """Scopes on the stored token for ``service``/``user_id``."""
-        token = await self._storage.load_token(service, user_id)
-        return grant_scopes(token.get("scope") if token else None)
-
-
-async def load_required_access_token(
-    storage: TokenStorage,
-    service: str,
-    user_id: str,
-    *,
-    missing_error: BaseException | type[BaseException],
-) -> str:
-    """Load the stored ``access_token`` for a service, raising when absent.
-
-    For connectors whose credential cannot be minted on demand (Apple Music's
-    Music User Token, Discogs's personal access token): no stored token, or a
-    row without an ``access_token``, raises ``missing_error`` — the
-    connector's auth-required exception (instance or class).
-    """
-    stored = await storage.load_token(service, user_id)
-    token = stored.get("access_token") if stored else None
-    if not token:
-        logger.info(f"No {service} token found — auth required")
-        raise missing_error
-    return token
 
 
 def get_token_storage() -> TokenStorage:

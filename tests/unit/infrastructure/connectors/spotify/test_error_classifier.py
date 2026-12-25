@@ -275,7 +275,7 @@ class TestQuota429RetryIntegration:
 class TestReauthRequiredClassification:
     """An expired Spotify refresh grant (v0.11.2) can never succeed on retry —
     the token was already deleted at the detection site, so the classifier
-    must mark ``SpotifyReauthRequiredError`` permanent (no retries).
+    must mark ``ConnectorAuthRequiredError`` permanent (no retries).
     """
 
     @pytest.fixture
@@ -283,10 +283,10 @@ class TestReauthRequiredClassification:
         return SpotifyErrorClassifier()
 
     def test_reauth_required_error_is_permanent(self, classifier):
-        from src.domain.exceptions import SpotifyReauthRequiredError
+        from src.domain.exceptions import ConnectorAuthRequiredError
 
         error_type, _error_code, _description = classifier.classify_error(
-            SpotifyReauthRequiredError()
+            ConnectorAuthRequiredError("spotify")
         )
 
         assert error_type == "permanent"

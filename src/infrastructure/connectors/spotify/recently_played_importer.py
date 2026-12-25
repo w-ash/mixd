@@ -19,16 +19,13 @@ from src.config import get_logger
 from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import SpotifyAuthRequiredError
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
-    RECENTLY_PLAYED_SCOPE,
     PlayImporterProtocol,
     SpotifyRecentImportParams,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.oauth_grant import missing_from_grant
-from src.infrastructure.connectors._shared.token_storage import get_token_storage
+from src.infrastructure.connectors._shared.connections import require_connection
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from src.infrastructure.connectors.spotify.models import SpotifyPlayHistoryItem
 from src.infrastructure.services.base_play_importer import BasePlayImporter
@@ -82,23 +79,11 @@ class SpotifyRecentlyPlayedImporter(
         costs no API call.
 
         Raises:
-            SpotifyAuthRequiredError: If the user has no Spotify grant, or the
-                grant predates the recently-played scope.
+            ConnectorAuthRequiredError: If the user has no Spotify sign-in that
+                can read recent plays.
         """
-        await self._require_recently_played_grant(user_id)
+        _ = await require_connection("spotify", user_id, "history_import_api")
         logger.info("Starting Spotify recently-played import", limit=params.limit)
-
-    @staticmethod
-    async def _require_recently_played_grant(user_id: str) -> None:
-        """Raise unless this user's stored Spotify grant covers recently-played."""
-        token = await get_token_storage().load_token("spotify", user_id)
-        if token is None:
-            raise SpotifyAuthRequiredError()
-        if missing_from_grant(token.get("scope"), (RECENTLY_PLAYED_SCOPE,)):
-            raise SpotifyAuthRequiredError(
-                "Spotify needs re-connecting to grant listening-history access. "
-                "Reconnect it in the web UI or run `mixd connectors auth spotify`."
-            )
 
     @override
     async def _fetch_data(

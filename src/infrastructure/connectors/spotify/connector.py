@@ -27,7 +27,15 @@ from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
 from src.domain.repositories.track import TrackRepositoryProtocol
 from src.infrastructure.connectors.base import BaseAPIConnector
-from src.infrastructure.connectors.protocols import ConnectorConfig, MetricSpec
+from src.infrastructure.connectors.protocols import (
+    ConnectorConfig,
+    MetricSpec,
+    SignInRules,
+)
+from src.infrastructure.connectors.spotify.auth import (
+    CAPABILITY_SCOPES,
+    SIGN_IN_LIFETIME,
+)
 from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
@@ -356,7 +364,7 @@ def get_connector_config() -> ConnectorConfig:
     """Spotify connector configuration."""
     from src.infrastructure.connectors.spotify import factory as play_factory
     from src.infrastructure.connectors.spotify.auth import build_auth_url
-    from src.infrastructure.connectors.spotify.status import get_spotify_status
+    from src.infrastructure.connectors.spotify.status import refresh_sign_in
 
     return {
         "factory": SpotifyConnector,
@@ -374,7 +382,11 @@ def get_connector_config() -> ConnectorConfig:
             "track_enrichment",
             "library_contains",
         }),
-        "status_fn": get_spotify_status,
+        "sign_in": SignInRules(
+            scopes=CAPABILITY_SCOPES,
+            lifetime=SIGN_IN_LIFETIME,
+            refresh=refresh_sign_in,
+        ),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {
             "file": play_factory.create_play_importer,

@@ -5,7 +5,7 @@ the code exchange (public client: client_id in the body, no secret; live
 ``expires_in`` trusted, never a hardcoded TTL), the rotation-safe refresh
 path through the shared single-flight guard (Tidal rotates refresh tokens —
 a concurrent second refresh with the same token reads as replay), the
-``invalid_grant`` compare-and-delete → ``TidalReauthRequiredError`` path,
+``invalid_grant`` compare-and-delete → ``ConnectorAuthRequiredError`` path,
 and the bearer auth flow's one-forced-refresh-then-replay on 401.
 """
 
@@ -20,8 +20,7 @@ import pytest
 
 from src.config.settings import CredentialsConfig, settings
 from src.domain.exceptions import (
-    TidalAuthRequiredError,
-    TidalReauthRequiredError,
+    ConnectorAuthRequiredError,
 )
 from src.infrastructure.connectors._shared.oauth import compute_pkce_challenge
 from src.infrastructure.connectors._shared.token_storage import StoredToken
@@ -366,7 +365,7 @@ class TestTokenManagerRefresh:
         assert saved["account_name"] == "Wash"
         mock_storage.save_token.assert_not_awaited()
 
-    async def test_invalid_grant_compare_deletes_and_raises_reauth(
+    async def test_a_refused_sign_in_is_marked(
         self, manager: TidalTokenManager, mock_storage: AsyncMock, tidal_creds
     ) -> None:
         stored = _make_token(expires_at=int(time.time()) - 60)
@@ -382,37 +381,13 @@ class TestTokenManagerRefresh:
             mock_client.return_value.__aenter__.return_value.post = AsyncMock(
                 return_value=response
             )
-            with pytest.raises(TidalReauthRequiredError):
+            with pytest.raises(ConnectorAuthRequiredError):
                 await manager.get_valid_token()
 
-        mock_storage.delete_token.assert_awaited_once_with("tidal", _UID)
+        mock_storage.mark_rejected.assert_awaited_once_with(
+            "tidal", _UID, stored["refresh_token"]
+        )
         guard.save.assert_not_awaited()
-
-    async def test_invalid_grant_skips_delete_when_stored_rotated(
-        self, manager: TidalTokenManager, mock_storage: AsyncMock, tidal_creds
-    ) -> None:
-        """A stale flight must not destroy a newer grant: only delete when
-        the stored refresh token is still the one that just failed."""
-        expired = _make_token(expires_at=int(time.time()) - 60)
-        newer = _make_token(refresh_token="rt-NEWER")
-        # First load feeds get_valid_token; the compare re-load sees the
-        # newer grant another flight persisted in between.
-        mock_storage.load_token.side_effect = [expired, newer]
-        guard = _mock_guard(None)
-        patcher, _spy = _patch_single_flight(guard)
-        response = _token_response(400, {"error": "invalid_grant"})
-
-        with (
-            patcher,
-            patch(f"{_AUTH_MOD}.make_tidal_auth_client") as mock_client,
-        ):
-            mock_client.return_value.__aenter__.return_value.post = AsyncMock(
-                return_value=response
-            )
-            with pytest.raises(TidalReauthRequiredError):
-                await manager.get_valid_token()
-
-        mock_storage.delete_token.assert_not_awaited()
 
     async def test_other_refresh_failures_propagate_without_delete(
         self, manager: TidalTokenManager, mock_storage: AsyncMock, tidal_creds
@@ -442,7 +417,7 @@ class TestTokenManagerRefresh:
     ) -> None:
         mock_storage.load_token.return_value = None
 
-        with pytest.raises(TidalAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await manager.get_valid_token()
 
     async def test_expired_without_refresh_token_raises_reauth(
@@ -452,7 +427,7 @@ class TestTokenManagerRefresh:
             expires_at=int(time.time()) - 60, refresh_token=None
         )
 
-        with pytest.raises(TidalReauthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await manager.get_valid_token()
 
 

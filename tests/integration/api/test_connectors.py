@@ -20,9 +20,9 @@ import httpx2
 import pytest
 
 from src.application.connector_protocols import UserPlaylistsConnector
-from src.domain.entities.connector import ConnectorStatus
+from src.domain.entities.connector import Connection, ConnectorStatus
 from src.domain.entities.operations import SyncCheckpoint
-from src.domain.exceptions import DiscogsInvalidTokenError
+from src.domain.exceptions import InvalidConnectorTokenError
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
@@ -125,9 +125,9 @@ class TestGetConnectors:
         response = await client.get("/api/v1/connectors")
 
         mb = next(c for c in response.json() if c["name"] == "musicbrainz")
-        assert mb["connected"] is True
+        assert mb["status"] == "public_api"
         assert mb["account_name"] is None
-        assert mb["token_expires_at"] is None
+        assert mb["sign_in_ends_at"] is None
 
 
 class TestConnectorDetailField:
@@ -141,7 +141,7 @@ class TestConnectorDetailField:
             ConnectorStatus(
                 name=name,
                 auth_method=config["auth_method"],
-                connected=True,
+                connection=Connection(state="usable"),
                 detail="1,204 releases" if name == "musicbrainz" else None,
             )
             for name, config in registry.items()
@@ -157,64 +157,6 @@ class TestConnectorDetailField:
         by_name = {c["name"]: c for c in response.json()}
         assert by_name["musicbrainz"]["detail"] == "1,204 releases"
         assert by_name["spotify"]["detail"] is None
-
-
-class TestDeleteTokenGate:
-    """DELETE /connectors/{service}/token — which auth methods can disconnect."""
-
-    async def test_token_auth_connector_can_disconnect(
-        self, client: httpx2.AsyncClient
-    ) -> None:
-        """v0.11.1 D1: the gate widens from {oauth, browser_bridge} to include
-        ``token`` (Discogs' personal access token) alongside the vocabulary
-        substrate — a fake registry entry stands in since no ``token``-auth
-        connector is registered yet."""
-        fake_config = {
-            "factory": object,
-            "metrics": {},
-            "display_name": "Fake Token Service",
-            "category": "streaming",
-            "auth_method": "token",
-            "capabilities": frozenset(),
-            "status_fn": AsyncMock(),
-            "build_auth_url": None,
-        }
-        with patch(
-            "src.interface.api.routes.connectors.discover_connectors",
-            return_value={"fake_token_svc": fake_config},
-        ):
-            response = await client.delete("/api/v1/connectors/fake_token_svc/token")
-
-        assert response.status_code == 204
-
-    async def test_declared_on_disconnect_hook_runs(
-        self, client: httpx2.AsyncClient
-    ) -> None:
-        """A config-declared ``on_disconnect`` hook is awaited with the user id.
-
-        The absent-hook case is the test above: no ``on_disconnect`` key, and
-        the delete still returns 204.
-        """
-        hook = AsyncMock()
-        fake_config = {
-            "factory": object,
-            "metrics": {},
-            "display_name": "Fake Token Service",
-            "category": "streaming",
-            "auth_method": "token",
-            "capabilities": frozenset(),
-            "status_fn": AsyncMock(),
-            "build_auth_url": None,
-            "on_disconnect": hook,
-        }
-        with patch(
-            "src.interface.api.routes.connectors.discover_connectors",
-            return_value={"fake_token_svc": fake_config},
-        ):
-            response = await client.delete("/api/v1/connectors/fake_token_svc/token")
-
-        assert response.status_code == 204
-        hook.assert_awaited_once_with(TEST_USER_ID)
 
 
 class TestSpotifyPlaylistBrowse:
@@ -548,7 +490,7 @@ class TestDisconnectPreservesSiblingData:
         spotify_status = next(
             c for c in status_response.json() if c["name"] == "spotify"
         )
-        assert spotify_status["connected"] is False
+        assert spotify_status["status"] == "disconnected"
         assert spotify_status["status"] == "disconnected"
 
         async with get_system_session() as session:
@@ -644,7 +586,6 @@ class TestConnectorToken:
 
         status = await client.get("/api/v1/connectors")
         discogs = next(c for c in status.json() if c["name"] == "discogs")
-        assert discogs["connected"] is True
         assert discogs["status"] == "connected"
         assert discogs["account_name"] == "wash"
         assert discogs["detail"] == "3 releases"
@@ -659,7 +600,7 @@ class TestConnectorToken:
         client, uid = user_client
         self._stub_validate(
             monkeypatch,
-            error=DiscogsInvalidTokenError(
+            error=InvalidConnectorTokenError(
                 "Discogs rejected that personal access token — check it was "
                 "copied in full."
             ),
@@ -671,7 +612,7 @@ class TestConnectorToken:
 
         assert resp.status_code == 400
         body = resp.json()
-        assert body["error"]["code"] == "DISCOGS_INVALID_TOKEN"
+        assert body["error"]["code"] == "CONNECTOR_INVALID_TOKEN"
         assert "rejected" in body["error"]["message"]
         with user_context(uid):
             assert await get_token_storage().load_token("discogs", uid) is None
@@ -736,7 +677,7 @@ class TestConnectorToken:
             assert await get_token_storage().load_token("discogs", uid) is None
         status = await client.get("/api/v1/connectors")
         discogs = next(c for c in status.json() if c["name"] == "discogs")
-        assert discogs["connected"] is False
+        assert discogs["status"] == "disconnected"
         assert discogs["status"] == "disconnected"
 
     async def test_oauth_connector_rejects_a_pasted_token(

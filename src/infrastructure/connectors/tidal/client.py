@@ -8,7 +8,7 @@ Authentication mirrors Spotify's bearer wiring: a ``TidalTokenManager``
 (OAuth 2.1 + PKCE, single-flight rotated refresh) feeds ``TidalBearerAuth``
 on the pooled client, which injects the bearer and retries ONCE with a
 forced refresh on 401. A 401 that survives that replay is real — the client
-raises ``TidalAuthRequiredError`` with an actionable reconnect message
+raises ``ConnectorAuthRequiredError`` with an actionable reconnect message
 instead of dissolving into a suppressed ``None``.
 
 Rate handling is designed to ``Retry-After`` only (backlog v0.11.3
@@ -35,10 +35,10 @@ from tenacity import AsyncRetrying
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
 from src.domain.exceptions import (
-    TidalAuthRequiredError,
     TokenRefreshContendedError,
 )
 from src.infrastructure.connectors._shared.boundary import validated
+from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import (
     make_tidal_client,
     parse_json_response,
@@ -197,10 +197,7 @@ class TidalAPIClient(BaseAPIClient):
         """
         response = await self._client.get(path, params=params)
         if response.status_code == HTTPStatus.UNAUTHORIZED:
-            raise TidalAuthRequiredError(
-                "Tidal rejected the access token even after a refresh (401) "
-                "— reconnect Tidal from the Integrations page."
-            )
+            raise sign_in_required("tidal")
         _ = response.raise_for_status()
         return parse_json_response(response)
 

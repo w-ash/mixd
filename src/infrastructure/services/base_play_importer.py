@@ -19,10 +19,7 @@ from src.domain.entities.progress import (
     create_progress_event,
 )
 from src.domain.exceptions import (
-    AppleMusicAuthRequiredError,
-    LastfmAuthRequiredError,
-    SpotifyAuthRequiredError,
-    SpotifyQuotaExhaustedError,
+    ConnectorActionRequiredError,
 )
 from src.domain.repositories.play import PlayImportParams
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -293,12 +290,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
                 user_id=user_id,
             )
 
-        except (
-            AppleMusicAuthRequiredError,
-            LastfmAuthRequiredError,
-            SpotifyAuthRequiredError,
-            SpotifyQuotaExhaustedError,
-        ):
+        except ConnectorActionRequiredError:
             # Must precede the generic catch: a connector that needs
             # re-authorizing is not a failed import, it is an actionable user
             # state. Swallowing it into an error result would strand the

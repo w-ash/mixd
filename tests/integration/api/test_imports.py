@@ -18,6 +18,9 @@ import pytest
 
 from src.config.constants import SSEConstants
 from src.infrastructure.connectors._shared.token_storage import StoredToken
+from src.infrastructure.persistence.repositories.token_storage import (
+    DatabaseTokenStorage,
+)
 from src.interface.api.services import (
     import_queue as import_queue_mod,
     sse_operations as sse_operations_mod,
@@ -158,7 +161,10 @@ class TestImportEndpoints:
                 scope="user-library-read user-read-recently-played",
             )
         )
-        with patch("src.interface.api.deps.get_token_storage", return_value=storage):
+        with patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        ):
             yield
 
     @pytest.fixture
@@ -275,9 +281,6 @@ class TestLastfmUsernameResolution:
         from src.infrastructure.connectors.lastfm.play_importer import (
             LastfmPlayImporter,
         )
-        from src.infrastructure.persistence.repositories.token_storage import (
-            DatabaseTokenStorage,
-        )
 
         # No env username — a web user must never read it.
         monkeypatch.setattr(settings.credentials, "lastfm_username", "")
@@ -306,17 +309,14 @@ class TestLastfmUsernameResolution:
         self, client: httpx2.AsyncClient, monkeypatch
     ):
         from src.config import settings
-        from src.domain.exceptions import LastfmAuthRequiredError
+        from src.domain.exceptions import ConnectorAuthRequiredError
         from src.infrastructure.connectors.lastfm.play_importer import (
             LastfmPlayImporter,
-        )
-        from src.infrastructure.persistence.repositories.token_storage import (
-            DatabaseTokenStorage,
         )
 
         monkeypatch.setattr(settings.credentials, "lastfm_username", "")
         importer = LastfmPlayImporter(token_storage=DatabaseTokenStorage())
-        with pytest.raises(LastfmAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await importer._resolve_username(None, "user-with-no-token")
 
 
@@ -327,7 +327,10 @@ class TestConnectorConnectPreflight:
     def _disconnected():
         storage = AsyncMock()
         storage.load_token = AsyncMock(return_value=None)
-        return patch("src.interface.api.deps.get_token_storage", return_value=storage)
+        return patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        )
 
     async def test_lastfm_history_409_when_not_connected(
         self, client: httpx2.AsyncClient
@@ -339,6 +342,20 @@ class TestConnectorConnectPreflight:
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "CONNECTOR_NOT_CONNECTED"
         assert response.json()["error"]["details"]["connector"] == "lastfm"
+
+    async def test_a_dead_sign_in_starts_nothing(self, client: httpx2.AsyncClient):
+        storage = DatabaseTokenStorage()
+        await storage.save_token(
+            "apple", TEST_USER_ID, StoredToken(access_token="mut", account_name="ash")
+        )
+        await storage.mark_rejected("apple", TEST_USER_ID, "mut")
+
+        response = await client.post("/api/v1/imports/apple/recent", json={})
+
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "CONNECTOR_RECONNECT"
+        runs = await client.get("/api/v1/operation-runs")
+        assert runs.json()["data"] == []
 
     async def test_spotify_likes_409_when_not_connected(
         self, client: httpx2.AsyncClient
@@ -380,7 +397,10 @@ class TestConnectorConnectPreflight:
                 scope="playlist-read-private user-library-read",
             )
         )
-        with patch("src.interface.api.deps.get_token_storage", return_value=storage):
+        with patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        ):
             response = await client.post("/api/v1/imports/spotify/recent", json={})
 
         assert response.status_code == 409
@@ -400,7 +420,10 @@ class TestConnectorConnectPreflight:
                 scope="user-library-read user-read-recently-played",
             )
         )
-        with patch("src.interface.api.deps.get_token_storage", return_value=storage):
+        with patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        ):
             response = await client.post(
                 "/api/v1/imports/spotify/recent", json={"limit": 50}
             )
@@ -426,7 +449,10 @@ class TestConnectorConnectPreflight:
         storage.load_token = AsyncMock(
             return_value=StoredToken(account_name="connected", session_key="sk")
         )
-        with patch("src.interface.api.deps.get_token_storage", return_value=storage):
+        with patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        ):
             response = await client.post("/api/v1/imports/apple/recent", json={})
 
         assert response.status_code == 200

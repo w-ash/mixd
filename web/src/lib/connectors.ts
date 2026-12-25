@@ -1,8 +1,8 @@
 /** Shared connector helpers (non-branding).
  *
  * Per-connector branding (logos, colors, button classes, UX descriptions)
- * lives in ``lib/connector-brand.tsx``. This module carries copy keyed on
- * backend-emitted *auth error codes*, the connect-strategy table keyed on
+ * lives in ``lib/connector-brand.tsx``. This module carries copy keyed on the
+ * reason codes of an auth callback, the connect-strategy table keyed on
  * `auth_method`, and the token-connect instructions — the one table keyed on
  * connector name, because those steps are the provider's own.
  */
@@ -68,10 +68,6 @@ const authErrorMessages: Record<string, string> = {
   not_configured: "API credentials not configured",
   no_session: "Failed to get session from Last.fm",
   no_session_key: "Failed to get session key from Last.fm",
-  refresh_failed: "Session token could not be refreshed — please reconnect",
-  scope_missing:
-    "New permissions needed — reconnect to enable listening history",
-  reauth_required: "Session expired — reconnect to continue",
 };
 
 /** Convert an auth error reason code to a human-readable string. */

@@ -28,6 +28,7 @@ class FakeTokenStorage:
         self.loads: list[tuple[str, str]] = []
         self.saved: list[tuple[str, str, StoredToken]] = []
         self.extra_updates: list[tuple[str, str, dict[str, object]]] = []
+        self.rejected: list[tuple[str, str, str]] = []
         self.fail_saves = False
 
     async def load_token(self, service: str, user_id: str) -> StoredToken | None:
@@ -38,6 +39,11 @@ class FakeTokenStorage:
         self, services: Collection[str], user_id: str
     ) -> Mapping[str, StoredToken | None]:
         return {s: await self.load_token(s, user_id) for s in services}
+
+    async def mark_rejected(self, service: str, user_id: str, secret: str) -> None:
+        if self.fail_saves:
+            raise RuntimeError("storage write failed")
+        self.rejected.append((service, user_id, secret))
 
     async def save_token(
         self, service: str, user_id: str, token_data: StoredToken

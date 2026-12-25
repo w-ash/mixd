@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.domain.exceptions import TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.tidal.client import TIDAL_COUNTRY_CODE
 from src.infrastructure.connectors.tidal.inward_resolver import TidalInwardResolver
@@ -94,13 +94,13 @@ class TestAuthFailure:
         client = AsyncMock()
 
         async def _get_track(track_id: str, country_code: str):
-            raise TidalAuthRequiredError("reconnect Tidal")
+            raise ConnectorAuthRequiredError("tidal")
 
         client.get_track.side_effect = _get_track
         resolver = TidalInwardResolver(client=client)
         uow, _, _, _ = _make_uow()
 
-        with pytest.raises(TidalAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await resolver.resolve_to_canonical_tracks(
                 ["101", "102", "103"], uow, user_id="test-user"
             )

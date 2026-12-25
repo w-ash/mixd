@@ -23,7 +23,7 @@ from attrs import define, field
 from src.config import get_logger
 from src.domain.entities.shared import JsonDict
 from src.infrastructure.connectors.discogs.client import DiscogsAPIClient
-from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
 
 logger = get_logger(__name__).bind(service="discogs_connector")
 
@@ -54,7 +54,7 @@ class DiscogsConnector:
         request re-derives the username, and a best-effort ``save_account_name``
         heals the row so the next read is storage-only again (a save failure
         never fails the read). None when Discogs could not be reached;
-        raises ``DiscogsAuthRequiredError`` when no token is stored or the
+        raises ``ConnectorAuthRequiredError`` when no token is stored or the
         stored token is rejected.
         """
         identity = await self._client.get_identity()
@@ -90,7 +90,6 @@ class DiscogsConnector:
 
 def get_connector_config() -> ConnectorConfig:
     """Discogs connector configuration."""
-    from src.infrastructure.connectors.discogs.status import get_discogs_status
     from src.infrastructure.connectors.discogs.token_service import (
         validate_and_build_token,
     )
@@ -103,7 +102,7 @@ def get_connector_config() -> ConnectorConfig:
         "category": "physical",
         "auth_method": "token",
         "capabilities": frozenset(),
-        "status_fn": get_discogs_status,
+        "sign_in": SignInRules(cached_count=("collection_count", "releases")),
         "build_auth_url": None,
         # BYO personal access token: proved live against the identity endpoint
         # before it is stored, which is what opens the generic token route.

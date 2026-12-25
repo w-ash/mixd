@@ -2,14 +2,14 @@
 
 Defines *what a music service connector is* in domain terms: the categories
 music services fall into, the ways users authenticate with them, the
-capabilities any connector can declare, the runtime states a connection
-can be in, and the pure rule that maps raw probe data to a UI-facing state.
+capabilities any connector can declare, and the pure rule that says whether a
+stored sign-in works.
 
 Provider-specific knowledge (OAuth flow assembly, session-key exchange,
 refresh semantics, client IDs) lives in ``src/infrastructure/connectors/``.
 """
 
-import time
+from collections.abc import Collection
 from typing import Final, Literal
 
 from attrs import define
@@ -45,26 +45,9 @@ Everything else — public APIs (``none``), ``coming_soon`` stubs — has no
 stored credential to remove."""
 
 type ConnectorStatusState = Literal[
-    "connected",
-    "disconnected",
-    "expired",
-    "error",
-    "needs_reauth",
-    "public_api",
-    "coming_soon",
+    "connected", "disconnected", "needs_reauth", "public_api", "coming_soon"
 ]
-"""UI-facing state derived from raw status + auth method."""
-
-type ConnectorAuthError = Literal["refresh_failed", "scope_missing", "reauth_required"]
-"""Server-observed auth failure codes. Widen as new failure modes arise.
-
-``scope_missing`` is not a failure of the connection — the stored grant
-predates a scope the app now requests, so the user must re-consent once.
-
-``reauth_required`` covers expected credential aging — Spotify's 6-month
-refresh-token grant, Apple's Music User Token — where the user fixes it with
-one click. It is a state, not an error.
-"""
+"""UI-facing state of one connector for one user."""
 
 type Capability = Literal[
     "playlist_import",
@@ -83,57 +66,91 @@ Pydantic serialisation, and — via Orval — in the frontend's
 definition; existing consumers stay exhaustive."""
 
 
+type ConnectionState = Literal["usable", "not_connected", "reconnect", "scope_missing"]
+"""The one answer to "does this connection work?".
+
+``reconnect`` — the sign-in is dead: the user signs in once more.
+``scope_missing`` — the sign-in works, but lacks a permission that one feature
+needs. It never describes the connection as a whole.
+"""
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class StoredSignIn:
+    """What mixd holds of a user's sign-in to a service, without its secrets."""
+
+    account_name: str | None = None
+    scopes: frozenset[str] = frozenset()
+    # A refresh token can still get a new access token.
+    renewable: bool = False
+    # The service refused the sign-in, so its tokens are gone.
+    rejected: bool = False
+    # When the user has to sign in again, as a Unix timestamp. None: not known,
+    # or never.
+    ends_at: int | None = None
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class Connection:
+    """The verdict on one stored sign-in, for one use of it."""
+
+    state: ConnectionState
+    account_name: str | None = None
+    # As ``StoredSignIn.ends_at``, while the sign-in still works.
+    ends_at: int | None = None
+    missing_scopes: frozenset[str] = frozenset()
+
+    @property
+    def usable(self) -> bool:
+        return self.state == "usable"
+
+
+def judge_connection(
+    sign_in: StoredSignIn | None, *, needs: Collection[str] = (), now: float
+) -> Connection:
+    """Say whether a stored sign-in works for a use that needs these scopes.
+
+    Dead is: refused by the service, or past its end with nothing to renew it.
+    """
+    if sign_in is None:
+        return Connection(state="not_connected")
+    ended = sign_in.ends_at is not None and sign_in.ends_at <= now
+    if sign_in.rejected or (ended and not sign_in.renewable):
+        return Connection(state="reconnect", account_name=sign_in.account_name)
+    missing = frozenset(needs) - sign_in.scopes
+    return Connection(
+        state="scope_missing" if missing else "usable",
+        account_name=sign_in.account_name,
+        ends_at=sign_in.ends_at,
+        missing_scopes=missing,
+    )
+
+
 @define(frozen=True, slots=True)
 class ConnectorStatus:
-    """Immutable snapshot of a user's connection to one music service.
-
-    Carries both the live probe result (``connected``, ``account_name``,
-    ``token_expires_at``, ``auth_error``) and the static ``auth_method``
-    that the registry declared, so downstream consumers have a complete
-    snapshot without joining against the registry. Freshness data — last
-    successful sync — is overlayed separately by the route handler.
-    """
+    """A user's connection to one service, as its card shows it."""
 
     name: str
     auth_method: ConnectorAuthMethod
-    connected: bool
-    account_name: str | None = None
-    token_expires_at: int | None = None
-    auth_error: ConnectorAuthError | None = None
+    connection: Connection
     # Short human-readable status suffix, e.g. "1,204 releases" (Discogs
-    # collection count). Generic across connectors — each status_fn decides
-    # whether it has anything worth surfacing here.
+    # collection count). Generic across connectors.
     detail: str | None = None
 
-
-def derive_status_state(status: ConnectorStatus) -> ConnectorStatusState:
-    """Compute the UI-facing state enum from a connector status snapshot.
-
-    Pure rule — no I/O, no provider knowledge. Ordering matters: non-OAuth
-    connectors (``coming_soon``, ``none``) short-circuit before we consult
-    probe data, so a misbehaving stub reporting an ``auth_error`` still
-    renders as its static state.
-    """
-    if status.auth_method == "coming_soon":
-        return "coming_soon"
-    if status.auth_method == "none":
-        return "public_api"
-    if status.auth_error == "scope_missing":
-        # The session works; the grant is just narrower than the app now
-        # requests — a one-time re-consent, not a connection failure.
-        return "needs_reauth"
-    if status.auth_error == "reauth_required":
-        # Expected credential aging (Spotify's 6-month refresh grant, Apple's
-        # MUT) — the user fixes it with one click, so it's a state, not an
-        # error.
-        return "needs_reauth"
-    if status.auth_error is not None:
-        return "error"
-    if not status.connected:
-        return "disconnected"
-    if status.token_expires_at and status.token_expires_at < time.time():
-        return "expired"
-    return "connected"
+    @property
+    def state(self) -> ConnectorStatusState:
+        """The state of the card. A service without a sign-in has a fixed one."""
+        if self.auth_method == "coming_soon":
+            return "coming_soon"
+        if self.auth_method == "none":
+            return "public_api"
+        match self.connection.state:
+            case "not_connected":
+                return "disconnected"
+            case "reconnect":
+                return "needs_reauth"
+            case "usable" | "scope_missing":
+                return "connected"
 
 
 @define(frozen=True, slots=True)

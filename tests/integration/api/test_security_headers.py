@@ -36,7 +36,10 @@ class TestSecurityHeaders:
         storage.load_token = AsyncMock(
             return_value=StoredToken(account_name="x", session_key="sk")
         )
-        with patch("src.interface.api.deps.get_token_storage", return_value=storage):
+        with patch(
+            "src.infrastructure.connectors._shared.connections.get_token_storage",
+            return_value=storage,
+        ):
             response = await client.post(
                 "/api/v1/imports/lastfm/history", json={"mode": "invalid"}
             )

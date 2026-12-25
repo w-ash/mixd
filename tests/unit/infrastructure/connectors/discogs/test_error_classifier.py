@@ -8,7 +8,7 @@ stays the template's ``temporary``.
 
 import httpx2
 
-from src.domain.exceptions import DiscogsAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors.discogs.error_classifier import (
     DiscogsErrorClassifier,
 )
@@ -37,7 +37,7 @@ class TestAuthClassification:
         classifier = DiscogsErrorClassifier()
 
         error_type, error_code, _ = classifier.classify_error(
-            DiscogsAuthRequiredError()
+            ConnectorAuthRequiredError("discogs")
         )
 
         assert error_type == "permanent"

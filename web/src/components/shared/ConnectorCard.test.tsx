@@ -53,23 +53,19 @@ describe("ConnectorCard", () => {
   });
 
   describe("connected state", () => {
-    it("shows connected Spotify with account name and token status", () => {
+    it("shows the account of a connected service", () => {
       renderWithProviders(
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
         />,
       );
 
       expect(screen.getByText("Spotify")).toBeInTheDocument();
       expect(screen.getByText("Signed in as testuser")).toBeInTheDocument();
-      expect(
-        screen.getByText("Token refreshes automatically"),
-      ).toBeInTheDocument();
       // Without a detail, no "connected · …" line replaces the signed-in copy.
       expect(screen.queryByText(/^connected ·/)).not.toBeInTheDocument();
     });
@@ -82,35 +78,37 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
             last_synced_at: twoHoursAgo,
           })}
         />,
       );
 
       expect(screen.getByText(/Synced 2h ago/)).toBeInTheDocument();
-      // Freshness supersedes the "Token refreshes automatically" fallback.
-      expect(
-        screen.queryByText("Token refreshes automatically"),
-      ).not.toBeInTheDocument();
     });
 
-    it("surfaces backend auth_error in the error state", () => {
+    it.each([
+      ["asks for a new sign-in in the last 14 days", 13, /^Reconnect by /],
+      ["shows the last sync before that", 15, /^Synced /],
+    ])("%s", (_name, daysLeft, note) => {
+      const day = 24 * 60 * 60 * 1000;
       renderWithProviders(
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            status: "error",
-            auth_error: "refresh_failed",
+            status: "connected",
+            account_name: "testuser",
+            last_synced_at: new Date(Date.now() - day).toISOString(),
+            sign_in_ends_at: new Date(
+              Date.now() + daysLeft * day,
+            ).toISOString(),
           })}
         />,
       );
 
-      expect(
-        screen.getByText(/Session token could not be refreshed/),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Signed in as testuser")).toBeInTheDocument();
+      expect(screen.getByText(note)).toBeInTheDocument();
     });
 
     it("shows settings gear for connected connector", () => {
@@ -118,9 +116,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
         />,
       );
@@ -137,9 +134,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
         />,
       );
@@ -168,9 +164,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
             detail: "3 releases",
           })}
         />,
@@ -182,22 +177,6 @@ describe("ConnectorCard", () => {
         screen.queryByText("Signed in as testuser"),
       ).not.toBeInTheDocument();
     });
-
-    it("shows connected Last.fm with account name and permanent session", () => {
-      renderWithProviders(
-        <ConnectorCard
-          connector={makeConnector({
-            name: "lastfm",
-            connected: true,
-            account_name: "musicfan42",
-          })}
-        />,
-      );
-
-      expect(screen.getByText("Last.fm")).toBeInTheDocument();
-      expect(screen.getByText("Signed in as musicfan42")).toBeInTheDocument();
-      expect(screen.getByText("Permanent session")).toBeInTheDocument();
-    });
   });
 
   describe("connected + stale authError", () => {
@@ -206,9 +185,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
           authError="invalid_state"
         />,
@@ -219,94 +197,37 @@ describe("ConnectorCard", () => {
     });
   });
 
-  describe("expired state", () => {
-    it("shows expired status and Reconnect button", () => {
-      renderWithProviders(
-        <ConnectorCard
-          connector={makeConnector({
-            name: "spotify",
-            connected: true,
-            account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) - 3600,
-            status: "expired",
-          })}
-        />,
-      );
-
-      expect(screen.getByText(/session expired/i)).toBeInTheDocument();
-      expect(screen.getByText("Reconnect")).toBeInTheDocument();
-    });
-  });
-
   describe("needs_reauth state", () => {
-    it("shows new-permissions copy for scope_missing", () => {
+    it("names the account and asks to reconnect", () => {
       renderWithProviders(
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
             status: "needs_reauth",
-            auth_error: "scope_missing",
           })}
         />,
       );
 
       expect(
-        screen.getByText("testuser — new permissions needed"),
+        screen.getByText("testuser — sign-in ended, reconnect"),
       ).toBeInTheDocument();
       expect(screen.getByText("Reconnect")).toBeInTheDocument();
-      // Still connected — the settings gear (and disconnect) stay available.
+      // The settings gear (and disconnect) stay available.
       expect(
         screen.getByRole("button", { name: "Spotify settings" }),
       ).toBeInTheDocument();
-      // Not an error state — no "Connection failed" copy.
       expect(screen.queryByText(/Connection failed/)).not.toBeInTheDocument();
     });
 
-    it("shows session-expired wording (not permissions copy) for reauth_required", () => {
-      // v0.11.2: the 6-month refresh grant aged out (invalid_grant) — the
-      // backend deleted the dead token and reports reauth_required. One
-      // click to fix, not an error state — and distinct wording from
-      // scope_missing, which isn't a session problem at all.
+    it("asks to reconnect without an account name", () => {
       renderWithProviders(
         <ConnectorCard
-          connector={makeConnector({
-            name: "spotify",
-            connected: true,
-            account_name: "testuser",
-            status: "needs_reauth",
-            auth_error: "reauth_required",
-          })}
+          connector={makeConnector({ name: "spotify", status: "needs_reauth" })}
         />,
       );
 
-      expect(
-        screen.getByText("testuser — session expired, reconnect"),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByText(/new permissions needed/i),
-      ).not.toBeInTheDocument();
-      expect(screen.getByText("Reconnect")).toBeInTheDocument();
-      expect(screen.queryByText(/Connection failed/)).not.toBeInTheDocument();
-    });
-
-    it("shows session-expired wording without an account name", () => {
-      renderWithProviders(
-        <ConnectorCard
-          connector={makeConnector({
-            name: "spotify",
-            connected: true,
-            status: "needs_reauth",
-            auth_error: "reauth_required",
-          })}
-        />,
-      );
-
-      expect(
-        screen.getByText("Session expired, reconnect"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Sign-in ended, reconnect")).toBeInTheDocument();
     });
   });
 
@@ -409,7 +330,7 @@ describe("ConnectorCard", () => {
           await delay(100);
           connectorsRefetched = true;
           return HttpResponse.json([
-            makeConnector({ name: "apple", connected: true }),
+            makeConnector({ name: "apple", status: "connected" }),
           ]);
         }),
       );
@@ -537,8 +458,7 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "apple",
-            connected: true,
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            status: "connected",
           })}
         />,
       );
@@ -558,9 +478,7 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "apple",
-            connected: true,
             status: "needs_reauth",
-            auth_error: "reauth_required",
           })}
         />,
       );
@@ -604,9 +522,7 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "tidal",
-            connected: true,
             status: "needs_reauth",
-            auth_error: "reauth_required",
           })}
         />,
       );
@@ -618,12 +534,7 @@ describe("ConnectorCard", () => {
   describe("passive connectors", () => {
     it("renders MusicBrainz with Available badge", () => {
       renderWithProviders(
-        <ConnectorCard
-          connector={makeConnector({
-            name: "musicbrainz",
-            connected: true,
-          })}
-        />,
+        <ConnectorCard connector={makeConnector({ name: "musicbrainz" })} />,
       );
 
       expect(screen.getByText("MusicBrainz")).toBeInTheDocument();
@@ -807,7 +718,7 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "discogs",
-            connected: true,
+            status: "connected",
             detail: "42 releases",
           })}
         />,
@@ -833,9 +744,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
         />,
       );
@@ -864,9 +774,8 @@ describe("ConnectorCard", () => {
         <ConnectorCard
           connector={makeConnector({
             name: "spotify",
-            connected: true,
+            status: "connected",
             account_name: "testuser",
-            token_expires_at: Math.floor(Date.now() / 1000) + 3600,
           })}
         />,
       );

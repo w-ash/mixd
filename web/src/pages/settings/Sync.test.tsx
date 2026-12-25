@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   CheckpointStatusSchema,
-  ConnectorMetadataSchema,
   SyncTargetSchema,
 } from "#/api/generated/model";
 import type { OperationProgress } from "#/hooks/useOperationProgress";
@@ -111,8 +110,7 @@ function syncTarget(overrides: Partial<SyncTargetSchema>): SyncTargetSchema {
     label: "Last.fm plays",
     service: "lastfm",
     self_managed: false,
-    available: true,
-    blocked_reason: null,
+    connection: "usable",
     ...overrides,
   };
 }
@@ -141,32 +139,6 @@ function setupSyncTargetsMock(...targets: SyncTargetSchema[]) {
         enabled: true,
         interval_minutes: 30,
       }),
-    ),
-  );
-}
-
-/**
- * Pin the connector status probe. The default faker mock names connectors
- * randomly, so a card only sees a verdict when a test supplies one.
- */
-function setupConnectorsMock(
-  ...connectors: Partial<ConnectorMetadataSchema>[]
-) {
-  server.use(
-    http.get("*/api/v1/connectors", () =>
-      HttpResponse.json(
-        connectors.map((overrides) => ({
-          name: "spotify",
-          display_name: "Spotify",
-          category: "streaming",
-          auth_method: "oauth",
-          status: "connected",
-          connected: true,
-          capabilities: [],
-          auth_error: null,
-          ...overrides,
-        })),
-      ),
     ),
   );
 }
@@ -300,8 +272,7 @@ describe("Sync page", () => {
         label: "Spotify recent plays",
         service: "spotify",
         self_managed: true,
-        available: false,
-        blocked_reason: "CONNECTOR_SCOPE_MISSING",
+        connection: "scope_missing",
       }),
       syncTarget({
         id: "spotify:likes",
@@ -313,7 +284,7 @@ describe("Sync page", () => {
 
     expect(
       await screen.findByText(
-        /Reconnect Spotify in Integrations to grant recently-played access/i,
+        /Reconnect Spotify in Integrations to give the permission to import/,
       ),
     ).toBeInTheDocument();
 
@@ -334,39 +305,13 @@ describe("Sync page", () => {
     ).toBeEnabled();
   });
 
-  it("gates a card on the live probe when the credential check cannot see the revocation", async () => {
-    // A revoked grant leaves the token row in place, so `/sync/targets` still
-    // reports the target available; only the connector probe knows. Without it
-    // the button renders enabled and the run fails inside the importer.
-    setupCheckpointsMock();
-    setupSyncTargetsMock(
-      syncTarget({
-        id: "spotify:plays",
-        label: "Spotify recent plays",
-        service: "spotify",
-        self_managed: true,
-      }),
-    );
-    setupConnectorsMock({ connected: false, auth_error: "refresh_failed" });
-    renderWithProviders(<Sync />);
-
-    expect(
-      await screen.findByText("Connect Spotify in Integrations to import."),
-    ).toBeInTheDocument();
-    const card = screen
-      .getByText("Spotify Recent Plays")
-      .closest("div.rounded-xl") as HTMLElement;
-    expect(within(card).getByRole("button", { name: "Import" })).toBeDisabled();
-  });
-
   it("names the connect step for a target with no credential", async () => {
     setupCheckpointsMock();
     setupSyncTargetsMock(
       syncTarget({
         id: "lastfm:likes",
         label: "Last.fm loves",
-        available: false,
-        blocked_reason: "CONNECTOR_NOT_CONNECTED",
+        connection: "not_connected",
       }),
     );
     renderWithProviders(<Sync />);

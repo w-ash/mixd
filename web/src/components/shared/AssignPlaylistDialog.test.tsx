@@ -15,7 +15,6 @@ import { AssignPlaylistDialog } from "./AssignPlaylistDialog";
 const PLAYLIST_ID = "019da92c-0000-74aa-9a86-000000000001";
 const SPOTIFY_CONNECTOR = makeConnectorMetadata({
   name: "spotify",
-  connected: true,
   status: "connected",
 });
 

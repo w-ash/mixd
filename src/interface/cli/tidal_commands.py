@@ -104,7 +104,6 @@ def snapshot(
 ) -> None:
     """Show your Tidal favorites: total count and recent additions."""
     from src.application.use_cases.get_tidal_snapshot import GetTidalSnapshotResult
-    from src.domain.exceptions import TidalAuthRequiredError
 
     async def _snapshot() -> GetTidalSnapshotResult:
         from src.application.use_cases import get_tidal_snapshot
@@ -115,10 +114,6 @@ def snapshot(
 
     try:
         result = run_async(_snapshot())
-    except TidalAuthRequiredError as e:
-        console.print(f"[red]{e}[/red]")
-        console.print("[dim]Connect first: mixd tidal auth[/dim]")
-        raise typer.Exit(1) from None
     except Exception as e:
         handle_cli_error(e, "Failed to fetch the Tidal snapshot")
 

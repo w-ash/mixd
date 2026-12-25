@@ -5,7 +5,7 @@ Modern hook pattern: overrides only ``service_name`` and
 ``classify_error()`` handles HTTP status dispatch, RequestError → temporary,
 and text-pattern fallbacks. The hook adds the Tidal-specific rules:
 
-- ``TidalAuthRequiredError`` → permanent/auth (no retry): the client raises
+- ``ConnectorAuthRequiredError`` → permanent/auth (no retry): the client raises
   it pre-``raise_for_status`` on a post-replay 401, and retry/give-up
   logging must never read a dead grant as retryable.
 - ``TokenRefreshContendedError`` → temporary: a waiter timed out on the
@@ -30,7 +30,7 @@ from typing import override
 
 import httpx2
 
-from src.domain.exceptions import TidalAuthRequiredError, TokenRefreshContendedError
+from src.domain.exceptions import TokenRefreshContendedError
 from src.infrastructure.connectors._shared.error_classifier import (
     HTTPErrorClassifier,
 )
@@ -54,19 +54,13 @@ class TidalErrorClassifier(HTTPErrorClassifier):
         self, exception: Exception
     ) -> tuple[str, str, str] | None:
         """Tidal-specific classification; None falls through to the template."""
-        if isinstance(exception, TidalAuthRequiredError):
-            # The client raises this pre-raise_for_status; classifying it
-            # here (Discogs/Apple precedent) keeps retry/give-up logging
-            # from reading a dead grant as retryable.
-            return ("permanent", "auth", str(exception))
-
         if isinstance(exception, TokenRefreshContendedError):
             # A waiter timed out on the single-flight refresh lock — the
             # winner is still mid-POST. Purely transient: retry.
             return ("temporary", "contended", str(exception))
 
         # Kept alongside the client's own pre-raise_for_status 401 →
-        # TidalAuthRequiredError conversion, mirroring the Discogs
+        # ConnectorAuthRequiredError conversion, mirroring the Discogs
         # precedent: any 401 that reaches a classifier through a path
         # without that conversion must still read as permanent auth.
         if (

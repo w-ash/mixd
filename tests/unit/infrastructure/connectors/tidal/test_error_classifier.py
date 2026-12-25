@@ -13,7 +13,7 @@ fix that by reconnecting.
 import httpx2
 import pytest
 
-from src.domain.exceptions import TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors.tidal.error_classifier import TidalErrorClassifier
 from src.infrastructure.persistence.repositories.token_refresh_lock import (
     TokenRefreshContendedError,
@@ -55,7 +55,7 @@ class TestAuthClassification:
         # classifier still owns its category (Discogs/Apple precedent) so
         # retry/give-up logging never reads a dead grant as retryable.
         error_type, error_code, _ = classifier.classify_error(
-            TidalAuthRequiredError("reconnect Tidal")
+            ConnectorAuthRequiredError("tidal")
         )
 
         assert error_type == "permanent"

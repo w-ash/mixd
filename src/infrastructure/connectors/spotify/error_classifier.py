@@ -6,7 +6,6 @@ from typing import cast, override
 import httpx2
 
 from src.config import get_logger
-from src.domain.exceptions import SpotifyReauthRequiredError
 from src.infrastructure.connectors._shared.error_classifier import (
     HTTPErrorClassifier,
 )
@@ -25,7 +24,7 @@ def is_quota_exhausted_response(response: httpx2.Response) -> bool:
 
     Module-level, not classifier-private: the client's suppression seam asks
     the same question to decide whether an exhausted-retries 429 escapes as
-    ``SpotifyQuotaExhaustedError`` instead of dissolving into ``None``.
+    ``ConnectorQuotaExhaustedError`` instead of dissolving into ``None``.
     """
     body = parse_json_body(response)
     if body is None:
@@ -65,14 +64,9 @@ class SpotifyErrorClassifier(HTTPErrorClassifier):
     def _classify_service_error(
         self, exception: Exception
     ) -> tuple[str, str, str] | None:
-        """Recognize expired refresh grants, token-expiry 401s, and
-        quota-exhaustion 429s before the generic status-code mapping runs.
+        """Recognize token-expiry 401s and quota-exhaustion 429s before the
+        generic status-code mapping runs.
         """
-        if isinstance(exception, SpotifyReauthRequiredError):
-            # The refresh grant is dead and the token already deleted —
-            # no retry can ever succeed (mirrors the Apple Music classifier).
-            return ("permanent", "auth", str(exception))
-
         if not isinstance(exception, httpx2.HTTPStatusError):
             return None
 

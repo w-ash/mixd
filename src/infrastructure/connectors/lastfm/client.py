@@ -24,6 +24,7 @@ from tenacity import AsyncRetrying
 from src.config import get_logger, settings
 from src.config.constants import LastFMConstants
 from src.domain.entities.shared import JsonValue
+from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import parse_json_response
 from src.infrastructure.connectors._shared.retry_policies import (
     RetryPolicyFactory,
@@ -41,6 +42,9 @@ from src.infrastructure.connectors.lastfm.models import (
     LastFMTrackEntry,
     LastFMTrackInfoData,
 )
+
+# The user has revoked the session, or changed the password.
+INVALID_SESSION_KEY: Final = "9"
 
 logger = get_logger(__name__).bind(service="lastfm_client")
 
@@ -240,6 +244,12 @@ class LastFMAPIClient(BaseAPIClient):
 
         if "error" in data:
             error_code = data["error"]
+            if authenticated and str(error_code) == INVALID_SESSION_KEY:
+                self._session_key = None
+                await self._storage.mark_rejected(
+                    "lastfm", self.user_id, base_params["sk"]
+                )
+                raise sign_in_required("lastfm")
             raise LastFMAPIError(
                 int(error_code)
                 if isinstance(error_code, int | float)
@@ -264,7 +274,9 @@ class LastFMAPIClient(BaseAPIClient):
         Session keys are valid indefinitely per Last.fm API.
 
         Raises:
-            RuntimeError: If credentials for auth are not configured.
+            ConnectorAuthRequiredError: If Last.fm refused the stored sign-in, or
+                there is none and the server has no password for one. The password
+                is the server owner's, so it never replaces a user's own sign-in.
             LastFMAPIError: If session key acquisition fails.
         """
         async with self._session_lock:
@@ -278,22 +290,26 @@ class LastFMAPIClient(BaseAPIClient):
                 self._session_key = stored_key
                 logger.debug("Last.fm session key loaded from storage")
                 return self._session_key
+            if stored is not None:
+                raise sign_in_required("lastfm")
+        return await self.sign_in_with_password()
 
-            if not (self.api_key and self.api_secret and self.lastfm_username):
-                raise RuntimeError(
-                    "Last.fm write operations require api_key, api_secret, and username"
-                )
+    async def sign_in_with_password(self) -> str:
+        """Get and store a session key for the account in the server's settings.
 
-            lastfm_password = (
-                settings.credentials.lastfm_password.get_secret_value()
-                if settings.credentials.lastfm_password
-                else None
-            )
-            if not lastfm_password:
-                raise RuntimeError(
-                    "Last.fm write operations require a password in credentials "
-                    "or a session key stored via web auth"
-                )
+        Raises:
+            ConnectorAuthRequiredError: If the settings hold no full account.
+            LastFMAPIError: If Last.fm refuses it.
+        """
+        async with self._session_lock:
+            lastfm_password = settings.credentials.lastfm_password.get_secret_value()
+            if not (
+                self.api_key
+                and self.api_secret
+                and self.lastfm_username
+                and lastfm_password
+            ):
+                raise sign_in_required("lastfm", "not_connected")
 
             # auth.getMobileSession signature: Last.fm mobile auth uses md5(username + md5(password))
             password_hash = hashlib.md5(

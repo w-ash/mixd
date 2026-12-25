@@ -29,10 +29,8 @@ from src.domain.entities.schedule import Schedule
 from src.domain.entities.shared import JsonDict
 from src.domain.repositories.play import (
     RECENTLY_PLAYED_PAGE_LIMIT,
-    RECENTLY_PLAYED_SCOPE,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.oauth_grant import missing_from_grant
 from src.domain.services.play_poll_decision import (
     BASE_INTERVAL_SECONDS,
     CLAIM_TTL,
@@ -71,16 +69,13 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
 
     One transaction, one read of everything the decision needs — this runs on
     every play-surface read, so a second round trip here is a second reason to
-    wake a suspended database. The grant check reads through the UoW's
-    ``ConnectorGrantProvider`` for that reason: it used to open its own token
-    session before this transaction even started.
+    wake a suspended database.
     """
 
     async def _decide(uow: UnitOfWorkProtocol) -> PollClaim:
-        scopes = await uow.get_connector_grant_provider().granted_scopes(
-            _SERVICE, context.user_id
+        connection = await uow.get_connection_provider().connection(
+            _SERVICE, context.user_id, "history_import_api"
         )
-        has_scope = RECENTLY_PLAYED_SCOPE in scopes
 
         async with uow:
             repo = uow.get_checkpoint_repository()
@@ -93,7 +88,7 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
                 trigger=context.trigger,
                 last_polled_at=own.last_polled_at if own else None,
                 state=state,
-                has_scope=has_scope,
+                sign_in_usable=connection.usable,
                 lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
             )
             decision = decide_poll(inputs)
@@ -320,8 +315,8 @@ async def set_play_polling(user_id: str, *, enabled: bool) -> PlayPollingState:
     return await get_play_polling_state(user_id)
 
 
-async def sync_play_polling_after_auth(user_id: str, granted_scope: str | None) -> None:
-    """Enable polling if a fresh grant covers recently-played. Never raises.
+async def sync_play_polling_after_auth(user_id: str) -> None:
+    """Enable polling if the new sign-in can read recent plays. Never raises.
 
     Called from the OAuth callback and the CLI auth flow. Swallowing is the point:
     the user has just authorised successfully, and failing that flow over a
@@ -329,9 +324,14 @@ async def sync_play_polling_after_auth(user_id: str, granted_scope: str | None) 
     connect, or the user enabling it from the Sync page, recovers.
     """
     try:
-        if missing_from_grant(granted_scope, (RECENTLY_PLAYED_SCOPE,)):
-            return
-        await enable_play_polling(user_id)
+        connection = await execute_use_case(
+            lambda uow: uow.get_connection_provider().connection(
+                _SERVICE, user_id, "history_import_api"
+            ),
+            user_id=user_id,
+        )
+        if connection.usable:
+            await enable_play_polling(user_id)
     except Exception:
         logger.warning(
             "Could not enable play polling after auth", user_id=user_id, exc_info=True
@@ -343,7 +343,7 @@ async def stop_play_polling_after_disconnect(user_id: str) -> None:
 
     Same reasoning inverted: the token is already gone, so the disconnect itself
     has succeeded. A poller left enabled without a token vetoes every tick on the
-    missing scope anyway — untidy, not harmful.
+    dead sign-in anyway — untidy, not harmful.
     """
     try:
         await disable_play_polling(user_id)

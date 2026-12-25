@@ -1,9 +1,4 @@
-"""Unit tests for the Spotify connector status probe.
-
-``get_spotify_status`` scope read-back (v0.10.1): a stored grant narrower
-than ``SPOTIFY_SCOPES`` surfaces as ``auth_error="scope_missing"`` while the
-connection stays usable (``connected=True``), and ``refresh_failed`` keeps
-precedence.
+"""Unit tests for bringing Spotify's stored sign-in up to date.
 
 ``fetch_spotify_profile`` (v0.11.2 P S4): parses ``GET /me`` into
 ``(display_name, account_id)``. Development-mode payloads never carry
@@ -16,24 +11,19 @@ lazily, reused across probes, closed by ``aclose_profile_client``.
 
 import asyncio
 import time
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import httpx2
 import pytest
 
-from src.domain.entities.connector import derive_status_state
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.infrastructure.connectors.spotify.auth import (
-    SPOTIFY_SCOPES,
-    SpotifyTokenManager,
-)
+from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
 import src.infrastructure.connectors.spotify.status as spotify_status
 from src.infrastructure.connectors.spotify.status import (
     fetch_spotify_profile,
-    get_spotify_status,
+    refresh_sign_in,
 )
-
-FULL_SCOPE = " ".join(SPOTIFY_SCOPES)
 
 _SVC = "src.infrastructure.connectors.spotify.status"
 
@@ -189,90 +179,60 @@ def make_token(
     return token
 
 
-class TestScopeGapDetection:
-    async def test_stale_scope_reports_scope_missing_but_stays_connected(self) -> None:
-        token = make_token(scope="user-library-read playlist-read-private")
-        status = await get_spotify_status("u1", storage=make_storage(token))
+class TestRefreshSignIn:
+    """The card of an expired access token is the first to ask Spotify."""
 
-        assert status.auth_error == "scope_missing"
-        assert status.connected is True
-        assert status.account_name == "testuser"
-
-    async def test_legacy_token_without_scope_key_reports_scope_missing(self) -> None:
-        status = await get_spotify_status("u1", storage=make_storage(make_token()))
-
-        assert status.auth_error == "scope_missing"
-        assert status.connected is True
-
-    async def test_full_scope_token_is_clean(self) -> None:
-        token = make_token(scope=FULL_SCOPE)
-        status = await get_spotify_status("u1", storage=make_storage(token))
-
-        assert status.auth_error is None
-        assert status.connected is True
-
-    async def test_no_token_is_disconnected_without_error(self) -> None:
-        status = await get_spotify_status("u1", storage=make_storage(None))
-
-        assert status.connected is False
-        assert status.auth_error is None
-
-    async def test_token_without_refresh_token_is_disconnected(self) -> None:
-        # No refresh_token means the connection can't be sustained.
-        token = StoredToken(access_token="access", expires_at=int(time.time()) + 3600)
-        status = await get_spotify_status("u1", storage=make_storage(token))
-
-        assert status.connected is False
-
-
-class TestRefreshInteraction:
-    async def test_expired_grant_surfaces_reauth_required(self) -> None:
-        # Spotify's 6-month refresh grant aged out: the silent refresh raises
-        # SpotifyReauthRequiredError (token already deleted at the detection
-        # site). Mirrors Apple Music's convention for expected credential
-        # aging — connected=True + reauth_required derives to needs_reauth
-        # ("one click to fix"), never refresh_failed or "expired".
-        from src.domain.exceptions import SpotifyReauthRequiredError
-
-        token = make_token(expires_at=int(time.time()) - 3600, scope=FULL_SCOPE)
-        with patch.object(
-            SpotifyTokenManager,
-            "try_silent_refresh",
-            AsyncMock(side_effect=SpotifyReauthRequiredError()),
+    async def _refresh(
+        self, token: StoredToken | None, outcome: AsyncMock
+    ) -> AsyncMock:
+        storage = make_storage(token)
+        with (
+            patch.object(SpotifyTokenManager, "try_silent_refresh", outcome),
+            patch(
+                f"{_SVC}.fetch_spotify_profile",
+                AsyncMock(return_value=("Fresh Name", "acct-999")),
+            ) as fetch,
         ):
-            status = await get_spotify_status("u1", storage=make_storage(token))
+            await refresh_sign_in("u1", storage)
+        self.asked_for_profile = [c.args for c in fetch.await_args_list]
+        return storage
 
-        assert status.auth_error == "reauth_required"
-        assert status.connected is True
-        assert derive_status_state(status) == "needs_reauth"
+    async def test_an_expired_token_is_refreshed_and_the_new_one_used(self) -> None:
+        refreshed = AsyncMock(return_value={"access_token": "new", "expires_at": 1})
 
-    async def test_refresh_failure_takes_precedence_over_scope_gap(self) -> None:
-        token = make_token(expires_at=int(time.time()) - 3600, scope="old-scope")
-        with patch.object(
-            SpotifyTokenManager, "try_silent_refresh", AsyncMock(return_value=None)
-        ):
-            status = await get_spotify_status("u1", storage=make_storage(token))
+        await self._refresh(make_token(expires_at=int(time.time()) - 60), refreshed)
 
-        assert status.auth_error == "refresh_failed"
-        assert status.connected is False
+        refreshed.assert_awaited_once_with()
+        assert self.asked_for_profile == [("new",)]
 
-    async def test_refreshed_scope_is_authoritative_for_gap_check(self) -> None:
-        # Stored token has a stale scope, but Spotify echoes the real grant
-        # on refresh — the refreshed scope must win the comparison.
-        token = make_token(expires_at=int(time.time()) - 3600, scope="old-scope")
-        refreshed = {
-            "access_token": "new-access",
-            "refresh_token": "refresh",
-            "expires_at": int(time.time()) + 3600,
-            "scope": FULL_SCOPE,
-        }
-        with patch.object(
-            SpotifyTokenManager, "try_silent_refresh", AsyncMock(return_value=refreshed)
-        ):
-            status = await get_spotify_status("u1", storage=make_storage(token))
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            AsyncMock(side_effect=ConnectorAuthRequiredError("spotify")),
+            AsyncMock(return_value=None),
+        ],
+        ids=["dead", "no answer"],
+    )
+    async def test_a_failed_refresh_breaks_no_card(self, outcome: AsyncMock) -> None:
+        """A dead sign-in is marked by then; the card reads the mark."""
+        await self._refresh(make_token(expires_at=int(time.time()) - 60), outcome)
 
-        assert status.auth_error is None
-        assert status.connected is True
+        assert self.asked_for_profile == []
+
+    @pytest.mark.parametrize(
+        "token",
+        [None, StoredToken(account_name="ash", extra_data={"reauth_required": True})],
+        ids=["never signed in", "rejected"],
+    )
+    async def test_nothing_is_asked_without_a_sign_in_to_renew(
+        self, token: StoredToken | None
+    ) -> None:
+        refresh = AsyncMock()
+
+        await self._refresh(token, refresh)
+
+        refresh.assert_not_awaited()
+        assert self.asked_for_profile == []
 
 
 class TestAccountIdBackfill:
@@ -291,9 +251,8 @@ class TestAccountIdBackfill:
             f"{_SVC}.fetch_spotify_profile",
             AsyncMock(return_value=("Fresh Name", "acct-999")),
         ):
-            status = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
-        assert status.account_name == "Fresh Name"
         # Narrow write: only the delta travels, token columns untouched.
         storage.update_extra_data.assert_awaited_once_with(
             "spotify", "u1", {"account_id": "acct-999"}, account_name="Fresh Name"
@@ -314,10 +273,9 @@ class TestAccountIdBackfill:
             f"{_SVC}.fetch_spotify_profile",
             AsyncMock(return_value=("testuser", "acct-abc")),
         ) as mock_fetch:
-            status = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
         mock_fetch.assert_awaited_once_with("access")
-        assert status.account_name == "testuser"
         # The name is already cached, so only account_id is written.
         storage.update_extra_data.assert_awaited_once_with(
             "spotify", "u1", {"account_id": "acct-abc"}, account_name=None
@@ -334,12 +292,10 @@ class TestAccountIdBackfill:
         )
         storage = make_storage(token)
         with patch(f"{_SVC}.fetch_spotify_profile", AsyncMock()) as mock_fetch:
-            status = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
-        mock_fetch.assert_not_awaited()
-        storage.save_token.assert_not_awaited()
-        storage.update_extra_data.assert_not_awaited()
-        assert status.account_name == "testuser"
+        assert mock_fetch.await_args_list == []
+        assert storage.update_extra_data.await_args_list == []
 
     async def test_marker_short_circuits_probe_with_cached_name(self) -> None:
         # A prior probe already asked /me and got no account_id back — the
@@ -354,12 +310,10 @@ class TestAccountIdBackfill:
         )
         storage = make_storage(token)
         with patch(f"{_SVC}.fetch_spotify_profile", AsyncMock()) as mock_fetch:
-            status = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
-        mock_fetch.assert_not_awaited()
-        storage.save_token.assert_not_awaited()
-        storage.update_extra_data.assert_not_awaited()
-        assert status.account_name == "testuser"
+        assert mock_fetch.await_args_list == []
+        assert storage.update_extra_data.await_args_list == []
 
     async def test_fetch_without_account_id_stamps_unavailable_marker(self) -> None:
         # /me answered but carried no account_id (older payload shape): stamp
@@ -375,7 +329,7 @@ class TestAccountIdBackfill:
             f"{_SVC}.fetch_spotify_profile",
             AsyncMock(return_value=("testuser", None)),
         ):
-            _ = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
         storage.update_extra_data.assert_awaited_once_with(
             "spotify", "u1", {"account_id_unavailable": True}, account_name=None
@@ -395,12 +349,10 @@ class TestAccountIdBackfill:
             f"{_SVC}.fetch_spotify_profile",
             AsyncMock(return_value=(None, None)),
         ) as mock_fetch:
-            status = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
-        mock_fetch.assert_awaited_once()
-        storage.save_token.assert_not_awaited()
-        storage.update_extra_data.assert_not_awaited()
-        assert status.account_name is None
+        assert mock_fetch.await_args_list == [call("access")]
+        assert storage.update_extra_data.await_args_list == []
 
     async def test_backfill_sends_only_the_delta(self) -> None:
         # Sibling extra_data keys (authorized_at, ...) are preserved by the
@@ -418,7 +370,7 @@ class TestAccountIdBackfill:
             f"{_SVC}.fetch_spotify_profile",
             AsyncMock(return_value=("testuser", "acct-xyz")),
         ):
-            _ = await get_spotify_status("u1", storage=storage)
+            await refresh_sign_in("u1", storage)
 
         storage.update_extra_data.assert_awaited_once_with(
             "spotify", "u1", {"account_id": "acct-xyz"}, account_name=None

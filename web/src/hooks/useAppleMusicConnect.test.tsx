@@ -50,7 +50,7 @@ function stubConnectRoutes() {
     ),
     http.get("*/api/v1/connectors", () =>
       HttpResponse.json([
-        makeConnectorMetadata({ name: "apple", connected: true }),
+        makeConnectorMetadata({ name: "apple", status: "connected" }),
       ]),
     ),
   );

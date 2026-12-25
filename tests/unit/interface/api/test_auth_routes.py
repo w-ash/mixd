@@ -86,17 +86,21 @@ class TestCompleteSpotifyAuthAccountId:
         assert saved["extra_data"]["authorized_at"] == 1_700_000_000
 
 
-async def test_web_disconnect_withdraws_playlist_access() -> None:
+async def test_disconnect_withdraws_playlist_access() -> None:
     """The next account must not see the old one's playlists."""
-    from src.interface.api.routes import connectors
+    from src.interface._shared import disconnect as shared
 
     storage = AsyncMock()
     with (
-        patch.object(connectors, "get_token_storage", return_value=storage),
-        patch.object(connectors, "stop_play_polling_after_disconnect", AsyncMock()),
-        patch.object(connectors, "forget_playlist_access", AsyncMock()) as forget,
+        patch(
+            "src.infrastructure.connectors._shared.token_storage.get_token_storage",
+            return_value=storage,
+        ),
+        patch.object(shared, "stop_play_polling_after_disconnect", AsyncMock()) as stop,
+        patch.object(shared, "forget_playlist_access", AsyncMock()) as forget,
     ):
-        await connectors.delete_connector_token("spotify", user_id="user-1")
+        await shared.disconnect("spotify", "user-1")
 
     forget.assert_awaited_once_with("spotify", user_id="user-1")
     storage.delete_token.assert_awaited_once_with("spotify", "user-1")
+    stop.assert_awaited_once_with("user-1")

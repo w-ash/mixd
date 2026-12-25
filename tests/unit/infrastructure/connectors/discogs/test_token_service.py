@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
-from src.domain.exceptions import DiscogsAuthRequiredError, DiscogsInvalidTokenError
+from src.domain.exceptions import ConnectorAuthRequiredError, InvalidConnectorTokenError
 from src.infrastructure.connectors.discogs.models import (
     DiscogsCollectionPage,
     DiscogsIdentity,
@@ -84,11 +84,11 @@ class TestValidateAndBuildToken:
         # The connect-time type — the middleware maps it to a 400
         # DISCOGS_INVALID_TOKEN envelope, distinct from the parent's 409.
         client = _mock_client(
-            None, identity_error=DiscogsAuthRequiredError("401 from client")
+            None, identity_error=ConnectorAuthRequiredError("discogs")
         )
         with (
             patch(f"{_SVC}.DiscogsAPIClient", return_value=client),
-            pytest.raises(DiscogsInvalidTokenError, match="rejected"),
+            pytest.raises(InvalidConnectorTokenError, match="rejected"),
         ):
             await validate_and_build_token("bad-token")
         client.aclose.assert_awaited_once()
@@ -98,7 +98,7 @@ class TestValidateAndBuildToken:
         client = _mock_client(None)
         with (
             patch(f"{_SVC}.DiscogsAPIClient", return_value=client),
-            pytest.raises(DiscogsInvalidTokenError, match="reach"),
+            pytest.raises(InvalidConnectorTokenError, match="reach"),
         ):
             await validate_and_build_token("tok-123")
         client.aclose.assert_awaited_once()

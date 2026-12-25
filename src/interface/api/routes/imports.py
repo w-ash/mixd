@@ -114,7 +114,7 @@ async def import_apple_recent(
 
     Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
     carry no OAuth scopes, so token presence is the whole precondition — which
-    is what the target's empty ``required_scopes`` says.
+    is what the connector declares.
     """
 
     async def _import(emitter: OperationBoundEmitter) -> object:

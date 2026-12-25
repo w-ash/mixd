@@ -72,7 +72,7 @@ describe("TokenConnectDialog", () => {
             error: {
               // The real backend envelope: middleware maps the connector's
               // invalid-token error to a 400.
-              code: "DISCOGS_INVALID_TOKEN",
+              code: "CONNECTOR_INVALID_TOKEN",
               message: "Discogs rejected the token",
             },
           },

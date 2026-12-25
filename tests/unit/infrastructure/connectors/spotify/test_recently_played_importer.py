@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.domain.entities.operations import SyncCheckpoint
-from src.domain.exceptions import SpotifyAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
     LastfmImportParams,
@@ -32,7 +32,7 @@ from src.infrastructure.connectors.spotify.recently_played_importer import (
 from tests.fixtures.mocks import make_mock_uow
 
 _TOKEN_STORAGE_PATH = (
-    "src.infrastructure.connectors.spotify.recently_played_importer.get_token_storage"
+    "src.infrastructure.connectors._shared.connections.get_token_storage"
 )
 _ALL_SCOPES = (
     "playlist-modify-public playlist-modify-private playlist-read-private "
@@ -111,7 +111,7 @@ class TestAuthPrecheck:
         uow, _ = _uow_with_checkpoint(None)
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
-            with pytest.raises(SpotifyAuthRequiredError, match="not connected"):
+            with pytest.raises(ConnectorAuthRequiredError, match="not connected"):
                 await importer.import_plays(
                     uow, SpotifyRecentImportParams(), user_id="user-1"
                 )
@@ -119,18 +119,22 @@ class TestAuthPrecheck:
     async def test_grant_without_recently_played_scope_raises(self):
         """A pre-v0.10.1 grant still works for likes, so it must fail loudly here."""
         importer, storage = self._importer_with_token({
-            "scope": "playlist-read-private user-library-read"
+            "access_token": "at",
+            "scope": "playlist-read-private user-library-read",
         })
         uow, _ = _uow_with_checkpoint(None)
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
-            with pytest.raises(SpotifyAuthRequiredError, match="re-connecting"):
+            with pytest.raises(ConnectorAuthRequiredError, match="new permission"):
                 await importer.import_plays(
                     uow, SpotifyRecentImportParams(), user_id="user-1"
                 )
 
     async def test_wrong_params_type_raises_before_any_token_read(self):
-        importer, storage = self._importer_with_token({"scope": _ALL_SCOPES})
+        importer, storage = self._importer_with_token({
+            "access_token": "at",
+            "scope": _ALL_SCOPES,
+        })
         uow, _ = _uow_with_checkpoint(None)
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
@@ -432,7 +436,9 @@ class TestTwoPollFlow:
         importer = SpotifyRecentlyPlayedImporter(client=client)
         uow, repo = _uow_with_checkpoint(None)
         storage = AsyncMock()
-        storage.load_token = AsyncMock(return_value={"scope": _ALL_SCOPES})
+        storage.load_token = AsyncMock(
+            return_value={"access_token": "at", "scope": _ALL_SCOPES}
+        )
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
             await importer.import_plays(

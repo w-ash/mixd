@@ -11,6 +11,7 @@ import httpx2
 
 from src.config import get_logger
 from src.config.constants import HTTPStatus as HTTPStatusCode
+from src.domain.exceptions import ConnectorActionRequiredError
 
 logger = get_logger(__name__).bind(service="connectors")
 
@@ -245,17 +246,22 @@ class HTTPErrorClassifier(ABC):
         """Classify an exception for retry/give-up decisions.
 
         Dispatch order:
-        1. ``_classify_service_error`` — service-specific hook (override in subclass)
-        2. ``httpx2.HTTPStatusError`` — HTTP status code lookup then text patterns
-        3. ``httpx2.RequestError`` — network errors (always temporary)
-        4. Text pattern fallback for non-httpx2 exceptions
-        5. Unknown fallback
+        1. ``ConnectorActionRequiredError`` — permanent
+        2. ``_classify_service_error`` — service-specific hook (override in subclass)
+        3. ``httpx2.HTTPStatusError`` — HTTP status code lookup then text patterns
+        4. ``httpx2.RequestError`` — network errors (always temporary)
+        5. Text pattern fallback for non-httpx2 exceptions
+        6. Unknown fallback
 
         Returns:
             ``(error_type, error_code, error_description)`` where error_type is
             one of: ``"permanent"``, ``"temporary"``, ``"rate_limit"``,
             ``"not_found"``, ``"unknown"``.
         """
+        if isinstance(exception, ConnectorActionRequiredError):
+            # Somebody has to act first, so no retry can succeed.
+            return ("permanent", "auth", str(exception))
+
         if result := self._classify_service_error(exception):
             return result
 

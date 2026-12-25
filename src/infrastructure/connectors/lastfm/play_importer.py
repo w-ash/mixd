@@ -19,13 +19,13 @@ from src.domain.entities import (
     SyncCheckpoint,
 )
 from src.domain.entities.progress import ProgressEmitter, create_progress_event
-from src.domain.exceptions import LastfmAuthRequiredError
 from src.domain.repositories.play import (
     LastfmImportParams,
     PlayImporterProtocol,
     PlayImportParams,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
     get_token_storage,
@@ -137,7 +137,7 @@ class LastfmPlayImporter(
 
         # Resolve the Last.fm account ONCE, token-first, and pass the concrete
         # name down so the per-window fetch + checkpoint never fall back to env for
-        # a web user (the cross-tenant leak). Raises LastfmAuthRequiredError if
+        # a web user (the cross-tenant leak). Raises ConnectorAuthRequiredError if
         # nothing resolves (web user with no connected account and no env).
         resolved_username = await self._resolve_username(params.username, user_id)
 
@@ -187,7 +187,7 @@ class LastfmPlayImporter(
         3. The ``LASTFM_USERNAME`` env fallback (CLI / local-dev only, where
            ``user_id`` is the ``DEFAULT_USER_ID`` sentinel and holds no token).
 
-        Raises ``LastfmAuthRequiredError`` when nothing resolves (a web user with no
+        Raises ``ConnectorAuthRequiredError`` when nothing resolves (a web user with no
         connected Last.fm account and no env) — surfaced as a clean terminal error.
         """
         token = await self._token_storage.load_token("lastfm", user_id)
@@ -203,7 +203,7 @@ class LastfmPlayImporter(
         if env_username:
             return env_username
 
-        raise LastfmAuthRequiredError()
+        raise sign_in_required("lastfm", "not_connected")
 
     @staticmethod
     def _require_resolved_username(params: LastfmImportParams) -> str:

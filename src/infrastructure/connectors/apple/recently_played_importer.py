@@ -115,7 +115,7 @@ class AppleMusicRecentlyPlayedImporter(
 
     # import_plays comes from BasePlayImporter's shared shell: it narrows
     # params to this type, runs the pipeline, and closes an owned client.
-    # AppleMusicAuthRequiredError is raised through the client when no Music
+    # ConnectorAuthRequiredError is raised through the client when no Music
     # User Token is stored or Apple rejected it — there is no cheaper
     # precheck than the call itself (MUTs carry no scopes).
     _params_type = AppleRecentImportParams

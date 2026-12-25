@@ -9,7 +9,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 
-from src.domain.exceptions import SpotifyQuotaExhaustedError
+from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.infrastructure.connectors._shared import rate_limiting
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from tests.fixtures.connector_transport import recording_client
@@ -118,7 +118,7 @@ class TestGetAlbumsBatched:
             lambda _: httpx2.Response(429, json={"reason": "QUOTA_EXCEEDED"})
         )
 
-        with pytest.raises(SpotifyQuotaExhaustedError):
+        with pytest.raises(ConnectorQuotaExhaustedError):
             _ = await client.get_albums_batched(["al-1"])
 
 

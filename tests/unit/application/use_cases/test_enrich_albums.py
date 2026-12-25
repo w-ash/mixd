@@ -21,7 +21,7 @@ from src.application.use_cases.enrich_albums import (
 )
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
-from src.domain.exceptions import SpotifyQuotaExhaustedError
+from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
     AlbumPayload,
     AlbumQuery,
@@ -343,7 +343,7 @@ class TestOutage:
     @pytest.mark.parametrize(
         "spotify",
         [
-            SpotifyQuotaExhaustedError(),
+            ConnectorQuotaExhaustedError("spotify"),
             RuntimeError("no such connector"),
             BatchAnswers(unanswered=frozenset({"al-1"})),
         ],

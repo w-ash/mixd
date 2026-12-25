@@ -57,7 +57,6 @@ vi.mock("#/lib/toasts", async () => {
 
 const SPOTIFY_CONNECTOR = makeConnectorMetadata({
   name: "spotify",
-  connected: true,
   status: "connected",
 });
 

@@ -187,7 +187,7 @@ class TestQuotaExhaustionPropagates:
     machinery grinding through calls that are all doomed the same way."""
 
     async def test_quota_error_reraised_not_converted_to_error_result(self) -> None:
-        from src.domain.exceptions import SpotifyQuotaExhaustedError
+        from src.domain.exceptions import ConnectorQuotaExhaustedError
 
         class _QuotaImporter(_StubImporter):
             @override
@@ -202,12 +202,12 @@ class TestQuotaExhaustionPropagates:
                 progress_emitter: ProgressEmitter | None = None,
                 operation_id: str | None = None,
             ) -> list[ConnectorTrackPlay]:
-                raise SpotifyQuotaExhaustedError
+                raise ConnectorQuotaExhaustedError("spotify")
 
         uow = _uow_with_ledger(inserted=0, duplicates=0)
         importer = _QuotaImporter(persists_during_fetch=False)
 
-        with pytest.raises(SpotifyQuotaExhaustedError):
+        with pytest.raises(ConnectorQuotaExhaustedError):
             _ = await importer.import_data(LastfmImportParams(), uow=uow, user_id="u1")
 
 

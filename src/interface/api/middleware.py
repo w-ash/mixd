@@ -33,23 +33,18 @@ from sqlalchemy.exc import DatabaseError
 from src.application.workflows.definition.validation import ConnectorNotAvailableError
 from src.config import get_logger
 from src.domain.exceptions import (
-    AppleMusicAuthRequiredError,
     ConfirmationRequiredError,
-    ConnectorNotConnectedError,
-    ConnectorScopeMissingError,
-    DiscogsAuthRequiredError,
-    DiscogsInvalidTokenError,
+    ConnectorAuthRequiredError,
+    ConnectorInstanceError,
+    ConnectorQuotaExhaustedError,
     InvalidApiKeyError,
-    LastfmAuthRequiredError,
+    InvalidConnectorTokenError,
     NotFoundError,
     OptimisticLockError,
     PlaylistTracksUnavailableError,
     ScheduleAlreadyExistsError,
     ScheduleInvariantError,
     ServiceUnavailableError,
-    SpotifyAuthRequiredError,
-    SpotifyQuotaExhaustedError,
-    TidalAuthRequiredError,
     ToolExecutionError,
     TrackStillReferencedError,
     WorkflowAlreadyRunningError,
@@ -57,25 +52,6 @@ from src.domain.exceptions import (
 from src.interface.api.error_codes import CHAT_ERROR_CODES
 
 logger = get_logger(__name__)
-
-# Connector credential errors → code+status envelopes, registered in a loop
-# via ``_simple_handler`` (the CHAT_ERROR_CODES pattern). The 409 auth family:
-# not-connected is a precondition the user must resolve (connect the service),
-# not a server fault — surface the connect hint instead of an opaque 500.
-# Tidal's not-connected and dead-grant (the reauth subclass) both resolve with
-# the same reconnect remedy. ``DiscogsInvalidTokenError`` is the one 400:
-# connect-time token validation failure (PUT /connectors/discogs/token) the
-# token form renders inline, distinct from the parent class's 409 "stored
-# credential unusable" — Starlette dispatches on the most specific registered
-# class, so the subclass handler wins.
-CONNECTOR_AUTH_ERROR_CODES: dict[type[Exception], tuple[str, int]] = {
-    SpotifyAuthRequiredError: ("SPOTIFY_AUTH_REQUIRED", 409),
-    LastfmAuthRequiredError: ("LASTFM_AUTH_REQUIRED", 409),
-    AppleMusicAuthRequiredError: ("APPLE_MUSIC_AUTH_REQUIRED", 409),
-    DiscogsAuthRequiredError: ("DISCOGS_AUTH_REQUIRED", 409),
-    TidalAuthRequiredError: ("TIDAL_AUTH_REQUIRED", 409),
-    DiscogsInvalidTokenError: ("DISCOGS_INVALID_TOKEN", 400),
-}
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -222,57 +198,22 @@ def register_exception_handlers(app: FastAPI) -> None:
             },
         )
 
-    async def spotify_quota_exhausted_handler(
-        _request: Request, exc: Exception
-    ) -> JSONResponse:
-        # PDR-003 quota exhaustion is a service-wide outage of the pooled
-        # developer account — not a caller fault, not per-user rate limiting,
-        # and not fixable by the 409 auth family's reconnect remedy. 503 tells
-        # clients the service is temporarily unable; the distinct code lets
-        # the frontend say why without parsing the message.
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": {
-                    "code": "SPOTIFY_QUOTA_EXHAUSTED",
-                    "message": str(exc),
-                }
-            },
-        )
-
-    async def connector_not_connected_handler(
+    async def connector_auth_required_handler(
         _request: Request, exc: Exception
     ) -> JSONResponse:
         if not isinstance(
-            exc, ConnectorNotConnectedError
+            exc, ConnectorAuthRequiredError
         ):  # pragma: no cover — dispatch guarantees the type
             return await generic_error_handler(_request, exc)
         return JSONResponse(
             status_code=409,
             content={
                 "error": {
-                    "code": "CONNECTOR_NOT_CONNECTED",
-                    "message": str(exc),
-                    "details": {"connector": exc.connector},
-                }
-            },
-        )
-
-    async def connector_scope_missing_handler(
-        _request: Request, exc: Exception
-    ) -> JSONResponse:
-        if not isinstance(
-            exc, ConnectorScopeMissingError
-        ):  # pragma: no cover — dispatch guarantees the type
-            return await generic_error_handler(_request, exc)
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": {
-                    "code": "CONNECTOR_SCOPE_MISSING",
+                    # CONNECTOR_NOT_CONNECTED, _RECONNECT or _SCOPE_MISSING.
+                    "code": f"CONNECTOR_{exc.reason.upper()}",
                     "message": str(exc),
                     "details": {
-                        "connector": exc.connector,
+                        "connector": exc.service,
                         "missing_scopes": exc.missing_scopes,
                     },
                 }
@@ -396,19 +337,19 @@ def register_exception_handlers(app: FastAPI) -> None:
         ConnectorNotAvailableError, connector_not_available_handler
     )
     app.add_exception_handler(
-        SpotifyQuotaExhaustedError, spotify_quota_exhausted_handler
+        ConnectorAuthRequiredError, connector_auth_required_handler
     )
-    # Connector credential errors — see CONNECTOR_AUTH_ERROR_CODES for the
-    # status/code rationale per entry.
-    for exc_type, (code, status_code) in CONNECTOR_AUTH_ERROR_CODES.items():
-        app.add_exception_handler(
-            exc_type, _simple_handler(exc_type, status_code, code)
-        )
+    # Neither is the caller's fault, and signing in to the service helps with
+    # neither: its quota for this server is used up, or it refused the server's
+    # own credentials.
+    for exc_type, code in (
+        (ConnectorQuotaExhaustedError, "CONNECTOR_QUOTA_EXHAUSTED"),
+        (ConnectorInstanceError, "CONNECTOR_INSTANCE_FAULT"),
+    ):
+        app.add_exception_handler(exc_type, _simple_handler(exc_type, 503, code))
     app.add_exception_handler(
-        ConnectorNotConnectedError, connector_not_connected_handler
-    )
-    app.add_exception_handler(
-        ConnectorScopeMissingError, connector_scope_missing_handler
+        InvalidConnectorTokenError,
+        _simple_handler(InvalidConnectorTokenError, 400, "CONNECTOR_INVALID_TOKEN"),
     )
     app.add_exception_handler(RequestValidationError, request_validation_handler)
     app.add_exception_handler(ValueError, value_error_handler)

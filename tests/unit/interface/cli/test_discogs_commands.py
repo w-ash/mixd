@@ -23,7 +23,7 @@ from src.application.use_cases.get_discogs_snapshot import (
     DiscogsSnapshotItem,
     GetDiscogsSnapshotResult,
 )
-from src.domain.exceptions import DiscogsAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, InvalidConnectorTokenError
 import src.infrastructure.connectors._shared.token_storage as storage_mod
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 import src.infrastructure.connectors.discogs.token_service as token_service_mod
@@ -90,10 +90,7 @@ class TestConnect:
     ) -> None:
         save = _mock_storage(monkeypatch)
         validate = AsyncMock(
-            side_effect=DiscogsAuthRequiredError(
-                "Discogs rejected that personal access token — check it was "
-                "copied in full."
-            )
+            side_effect=InvalidConnectorTokenError("Discogs rejected that token")
         )
         monkeypatch.setattr(token_service_mod, "validate_and_build_token", validate)
 
@@ -151,11 +148,11 @@ class TestSnapshot:
     def test_disconnected_exits_nonzero_with_connect_hint(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        run = AsyncMock(side_effect=DiscogsAuthRequiredError())
+        run = AsyncMock(side_effect=ConnectorAuthRequiredError("discogs"))
         monkeypatch.setattr(snapshot_mod, "run_get_discogs_snapshot", run)
 
         result = runner.invoke(app, ["discogs", "snapshot"])
 
         assert result.exit_code != 0
-        assert "connect" in result.output.lower()
+        assert "mixd discogs connect" in result.output
         assert "Traceback" not in result.output

@@ -19,6 +19,7 @@ optional_config  # Pydantic field on NodeTypeInfoSchema
 connector_links  # @computed_field on PlaylistDetailSchema
 connector_names  # @computed_field on TrackDetailSchema
 last_synced_at  # Pydantic ConnectorMetadataSchema field
+sign_in_ends_at  # Pydantic ConnectorMetadataSchema field
 explicit  # Pydantic field on SpotifyTrack — stored through model_dump and read from there as a metric
 issue_count  # Pydantic field on OperationRunSummarySchema (audit-log list)
 retryable  # Pydantic field on OperationRun schemas — read by the frontend retry UI
@@ -28,7 +29,6 @@ release_name  # ListenBrainz SpotifyIdLookupQuery/Result wire field — rows pai
 iss  # JWTClaims TypedDict
 aud  # JWTClaims TypedDict
 capabilities  # ConnectorConfig TypedDict + ConnectorMetadataSchema
-status_fn  # ConnectorConfig TypedDict — registry lookup by key
 
 # --- Rich renderable protocol ---
 render  # Rich __rich_console__ / render protocol
@@ -210,7 +210,6 @@ self_managed  # SyncTargetSchema field — serialized to /sync/targets, read by 
 # asserted by tests/integration/characterization/test_healing_and_promotion.py.
 metric_freshness_hours  # ConnectorConfig key — read by string in discovery.py
 cross_discovery_factory  # ConnectorConfig key — read by string in lastfm/factory.py
-play_service_name  # ConnectorConfig key — read by string in play_import_registry.py
 play_importer_factories  # ConnectorConfig key — read by string in play_import_registry.py
 play_resolver_factory  # ConnectorConfig key — read by string in play_import_registry.py
 supports_play_polling  # ConnectorConfig key — read by string in routes/connectors.py

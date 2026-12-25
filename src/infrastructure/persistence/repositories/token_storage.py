@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import get_logger
 from src.infrastructure.connectors._shared.token_storage import (
     OAUTH2_CREDENTIAL_KIND,
+    REJECTED_MARKER,
     StoredToken,
 )
 from src.infrastructure.persistence.database.db_connection import get_session
@@ -213,6 +214,36 @@ class DatabaseTokenStorage:
                     )
                     .values(**values)
                 )
+
+    async def mark_rejected(self, service: str, user_id: str, secret: str) -> None:
+        with user_context(user_id):
+            async with get_session() as session:
+                row = await session.scalar(
+                    select(DBOAuthToken)
+                    .where(
+                        DBOAuthToken.service == service,
+                        DBOAuthToken.user_id == user_id,
+                    )
+                    .with_for_update()
+                )
+                if row is None:
+                    return
+                stored = _row_to_stored_token(row)
+                if secret not in {
+                    stored.get("refresh_token"),
+                    stored.get("access_token"),
+                }:
+                    logger.info(
+                        "Refused token is not the stored one; a newer sign-in stays",
+                        connector=service,
+                    )
+                    return
+                row.access_token = None
+                row.refresh_token = None
+                row.session_key = None
+                row.expires_at = None
+                row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
+                row.updated_at = datetime.now(UTC)
 
     async def delete_token(self, service: str, user_id: str) -> None:
         with user_context(user_id):

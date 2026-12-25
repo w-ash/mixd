@@ -143,33 +143,32 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ---
 
-### 1.3 Reconnecting Spotify After Grant Expiry (v0.11.2)
+### 1.3 Reconnecting a Service
 
-**Trigger**: The user's Spotify refresh grant has aged out. Spotify refresh tokens expire 6 months after the original authorization, and refreshing does not extend the window. Expiry surfaces as HTTP 400 `invalid_grant` on the refresh POST.
+**Trigger**: The user's sign-in to a service has ended. A Spotify sign-in ends 180 days after the user gave it, and a refresh does not extend it. An Apple Music sign-in ends after about six months. A user can also revoke any of them at the service.
 
 **Steps**:
 
-1. Any token refresh (a background sync, a status probe, an API call after a 401) receives `invalid_grant`.
-   - Backend deletes the dead token — it can never succeed again — and raises the re-auth signal.
-   - The connector status reports `connected: true` with `auth_error: "reauth_required"`.
+1. The service refuses the sign-in (a background sync, the visit to the cards, any API call).
+   - Backend marks the stored sign-in, clears its tokens, and keeps the account's name. A newer sign-in that was stored meanwhile is not touched.
 
-2. The Spotify connector card renders the **needs_reauth** state with a **Reconnect** button. `mixd connector status` shows the matching re-auth wording in the CLI.
+2. The service's card shows the account's name and **Reconnect**, on every visit until the user does it. The Sync page says "Reconnect *service*", and `mixd connectors` shows the same state.
 
-3. User clicks **Reconnect**. This is the standard connect flow (1.1): fetch the auth URL, approve on Spotify, land back on `/settings/integrations` with a success toast.
+3. User clicks **Reconnect**. This is the standard connect flow (1.1): sign in at the service, land back on `/settings/integrations` with a success toast.
 
-4. The new grant is stamped with `extra_data.authorized_at` (Unix timestamp of the authorization), and every later refresh carries it forward unchanged — so grant age stays knowable for the next 6-month window.
+4. The new sign-in is stamped with `extra_data.authorized_at` (Unix timestamp), and every later refresh carries it forward unchanged. In the last 14 days before the end the card says "Reconnect by *date*".
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 1–2 | `GET /connectors` | Status probe surfaces `reauth_required` | ✅ Implemented (v0.11.2) |
+| 1–2 | `GET /connectors` | `status: "needs_reauth"`, and `sign_in_ends_at` where the end is known | ✅ Implemented (v0.13.0) |
 | 3 | `GET /connectors/spotify/auth-url` → `GET /auth/spotify/callback` | Standard connect flow | ✅ Implemented (v0.5.x) |
 
 **Edge cases**:
-- The status probe that detects expiry renders **Reconnect**; once the dead token is deleted, later probes render **Not Connected** with a **Connect** button — same remedy, one click either way.
-- **After v0.13.0**, for every service: the card keeps the account's name and **Reconnect** until the user reconnects, says "Reconnect by *date*" in the last 14 days where the end is known, and a sync with a dead sign-in is refused before it starts.
-- A non-grant refresh failure (network error, 500) is not expiry: the card keeps the `refresh_failed` error state instead of the reconnect affordance.
-- In-flight operations fail permanently (no retry loop) with the reconnect message — an expired grant cannot succeed on retry.
+- A sync with a dead sign-in answers 409 `CONNECTOR_RECONNECT` and starts nothing.
+- A missing permission is not a dead sign-in: the card stays **Connected**, and only the feature that needs the permission asks for it (409 `CONNECTOR_SCOPE_MISSING`).
+- A refresh that fails for another reason (network error, 500, a refusal of mixd's own app) is not the user's to fix: the card doesn't change.
+- In-flight operations fail permanently (no retry loop) with the reconnect message — a dead sign-in cannot succeed on retry.
 - Local dev: `SPOTIFY_REDIRECT_URI` must point at the web callback (`http://localhost:5173/auth/spotify/callback`, registered in the Spotify app dashboard; the Vite `/auth` proxy forwards it) — the CLI flow's one-shot `127.0.0.1:8888` listener dead-ends the web Connect button after approval.
 
 ---

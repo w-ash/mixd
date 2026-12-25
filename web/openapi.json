@@ -4571,7 +4571,7 @@
           "connectors"
         ],
         "summary": "Get Connectors",
-        "description": "Return rich metadata for every registered connector.\n\nMerges static registry data (display_name, category, capabilities,\nauth_method) with the live status probe (connected, account_name,\ntoken_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``\n(last_synced_at), and derives the UI-facing ``status`` enum.",
+        "description": "Return rich metadata for every registered connector.\n\nMerges static registry data (display_name, category, capabilities,\nauth_method) with the state of the user's sign-in and freshness data from\n``DBSyncCheckpoint`` (last_synced_at).",
         "operationId": "get_connectors_api_v1_connectors_get",
         "responses": {
           "200": {
@@ -4641,7 +4641,7 @@
           "connectors"
         ],
         "summary": "Delete Connector Token",
-        "description": "Remove a connector's stored credential, disconnecting it.\n\nOnly connectors that store a per-user credential\n(``CREDENTIAL_AUTH_METHODS``) can be disconnected; anything else\n(public APIs, coming-soon stubs) returns 400. Cleanup is config-driven:\nthe connector's ``on_disconnect`` hook runs when declared, and a polled\nplay channel (``supports_play_polling``) gets its heartbeat stopped here\nbecause that teardown is application-owned \u2014 connector configs cannot\nreference it.",
+        "description": "Remove a connector's stored credential, disconnecting it.\n\nA connector that stores none (public APIs, coming-soon stubs) returns 400.",
         "operationId": "delete_connector_token_api_v1_connectors__service__token_delete",
         "parameters": [
           {
@@ -4963,7 +4963,7 @@
           "imports"
         ],
         "summary": "Import Apple Recent",
-        "description": "Poll Apple Music's recently-played API for new plays.\n\nConnection-gated rather than scope-gated: Apple's browser-bridge MUTs\ncarry no OAuth scopes, so token presence is the whole precondition \u2014 which\nis what the target's empty ``required_scopes`` says.",
+        "description": "Poll Apple Music's recently-played API for new plays.\n\nConnection-gated rather than scope-gated: Apple's browser-bridge MUTs\ncarry no OAuth scopes, so token presence is the whole precondition \u2014 which\nis what the connector declares.",
         "operationId": "import_apple_recent_api_v1_imports_apple_recent_post",
         "requestBody": {
           "content": {
@@ -7543,12 +7543,13 @@
         "title": "ConnectKeyResponse",
         "description": "Confirmation that the key was validated and stored (never echoes the key)."
       },
-      "ConnectorAuthError": {
+      "ConnectionState": {
         "type": "string",
         "enum": [
-          "refresh_failed",
-          "scope_missing",
-          "reauth_required"
+          "usable",
+          "not_connected",
+          "reconnect",
+          "scope_missing"
         ]
       },
       "ConnectorAuthMethod": {
@@ -7560,13 +7561,6 @@
           "device_code",
           "none",
           "coming_soon"
-        ]
-      },
-      "ConnectorBlockedReason": {
-        "type": "string",
-        "enum": [
-          "CONNECTOR_NOT_CONNECTED",
-          "CONNECTOR_SCOPE_MISSING"
         ]
       },
       "ConnectorCategory": {
@@ -7698,10 +7692,6 @@
           "status": {
             "$ref": "#/components/schemas/ConnectorStatusState"
           },
-          "connected": {
-            "type": "boolean",
-            "title": "Connected"
-          },
           "account_name": {
             "anyOf": [
               {
@@ -7713,16 +7703,17 @@
             ],
             "title": "Account Name"
           },
-          "token_expires_at": {
+          "sign_in_ends_at": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string",
+                "format": "date-time"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Token Expires At"
+            "title": "Sign In Ends At"
           },
           "capabilities": {
             "items": {
@@ -7730,16 +7721,6 @@
             },
             "type": "array",
             "title": "Capabilities"
-          },
-          "auth_error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectorAuthError"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "last_synced_at": {
             "anyOf": [
@@ -7772,11 +7753,10 @@
           "category",
           "auth_method",
           "status",
-          "connected",
           "capabilities"
         ],
         "title": "ConnectorMetadataSchema",
-        "description": "Descriptor for a registered music service connector.\n\nCarries identity, category, authentication method, runtime status, and\nthe capability set \u2014 everything the frontend needs to render a connector\ngenerically. The ``status`` field is backend-computed from ``connected``\n+ ``token_expires_at`` + ``auth_method`` so the frontend renders a single\nenum instead of recomputing the state client-side."
+        "description": "Descriptor for a registered music service connector.\n\nCarries identity, category, authentication method, runtime status, and\nthe capability set \u2014 everything the frontend needs to render a connector\ngenerically. ``status`` is the one answer to \"does this connection work?\"."
       },
       "ConnectorPlaylistBrowseResponse": {
         "properties": {
@@ -7921,8 +7901,6 @@
         "enum": [
           "connected",
           "disconnected",
-          "expired",
-          "error",
           "needs_reauth",
           "public_api",
           "coming_soon"
@@ -11710,19 +11688,8 @@
             "type": "boolean",
             "title": "Self Managed"
           },
-          "available": {
-            "type": "boolean",
-            "title": "Available"
-          },
-          "blocked_reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectorBlockedReason"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionState"
           }
         },
         "type": "object",
@@ -11731,10 +11698,10 @@
           "label",
           "service",
           "self_managed",
-          "available"
+          "connection"
         ],
         "title": "SyncTargetSchema",
-        "description": "One dispatchable sync target: its id, label, cadence owner, and readiness.\n\n``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,\nwhich would reintroduce inside the backend the mirror this endpoint deletes\nfrom the frontend. ``available`` and ``blocked_reason`` are per user and come\nfrom the same predicate the trigger routes 409 on, so a card the web renders\nas runnable always is."
+        "description": "One dispatchable sync target: its id, label, cadence owner, and readiness.\n\n``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,\nwhich would reintroduce inside the backend the mirror this endpoint deletes\nfrom the frontend. ``connection`` is per user and comes from the same rule the\ntrigger routes 409 on: a target runs when it is ``usable``."
       },
       "TagOperationResult": {
         "properties": {

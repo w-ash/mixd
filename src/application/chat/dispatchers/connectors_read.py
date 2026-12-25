@@ -24,7 +24,7 @@ async def handle_get_discogs_snapshot(
 
     An empty collection is a normal answer (total_items 0, recent []) — the
     zero-state invitation, not an error. A missing Discogs connection raises
-    ``DiscogsAuthRequiredError``, which the loop surfaces with its reconnect
+    ``ConnectorAuthRequiredError``, which the loop surfaces with its reconnect
     remedy.
     """
     recent_limit = opt_int(tool_input, "recent_limit", default=10, maximum=50)
@@ -66,7 +66,7 @@ async def handle_get_tidal_snapshot(
 
     An empty collection is a normal answer (total_items 0, recent []) — the
     zero-state invitation, not an error. A missing Tidal connection raises
-    ``TidalAuthRequiredError``, which the loop surfaces with its reconnect
+    ``ConnectorAuthRequiredError``, which the loop surfaces with its reconnect
     remedy. ``recent_limit`` is capped low: each recent row costs one
     per-track Tidal lookup (the relationship serves identifiers only).
     """

@@ -8,10 +8,12 @@ has to go by one name.
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 import inspect
+import time
 from typing import get_args
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+from attrs import evolve
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,13 +21,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.connector_protocols import CAPABILITY_BACKING
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.workflows.context import ConnectorRegistryImpl
+from src.config import settings
+from src.config.settings import CredentialsConfig
 from src.domain.entities import Track
-from src.domain.entities.connector import Capability
+from src.domain.entities.connector import (
+    CREDENTIAL_AUTH_METHODS,
+    Capability,
+    ConnectionState,
+)
+from src.domain.exceptions import ConnectorAuthRequiredError
+from src.infrastructure.connectors._shared import connections
+from src.infrastructure.connectors._shared.connector_status import get_connector_status
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
     WritePlanningResolver,
 )
 from src.infrastructure.connectors._shared.matching_provider import BaseMatchingProvider
+from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import ConnectorConfig
 from src.infrastructure.persistence.database.user_context import user_context
@@ -36,6 +48,11 @@ from tests.fixtures.service_songs import SERVICE_SONGS, Song
 from tests.fixtures.tenants import TEST_USER_ID, acting_as
 
 _CONNECTORS = sorted(discover_connectors())
+_WITH_SIGN_IN = [
+    name
+    for name in _CONNECTORS
+    if discover_connectors()[name]["auth_method"] in CREDENTIAL_AUTH_METHODS
+]
 
 
 @pytest.fixture(autouse=True)
@@ -130,7 +147,7 @@ class TestOneNamePerConnector:
         for name, config in discover_connectors().items():
             storage = _RecordingStorage()
 
-            status = await config["status_fn"]("test-user", storage)
+            status = await get_connector_status(name, config, "test-user", storage)
 
             assert status.name == name
             assert storage.asked <= {name}, name
@@ -157,6 +174,116 @@ class TestOneNamePerConnector:
         assert {"apple", "lastfm", "spotify", "tidal"} == set(resolvers)
         assert all(package == name for package, name in providers.items())
         assert all(package == name for package, name in resolvers.items())
+
+
+# ── One answer to "does this connection work?" ───────────────────────────────
+
+_HOUR = 3600
+_LIVE = {"access_token": "at", "refresh_token": "rt"}
+
+# What is stored → the verdict on the sign-in as such.
+_SIGN_INS: dict[str, tuple[StoredToken | None, ConnectionState]] = {
+    "none": (None, "not_connected"),
+    "fresh": (StoredToken(**_LIVE, expires_at=int(time.time()) + _HOUR), "usable"),
+    "expired, renewable": (StoredToken(**_LIVE, expires_at=1), "usable"),
+    "expired": (StoredToken(access_token="at", expires_at=1), "reconnect"),
+    "without an end": (StoredToken(session_key="sk"), "usable"),
+    "refused": (
+        StoredToken(account_name="ash", extra_data={"reauth_required": True}),
+        "reconnect",
+    ),
+}
+_CARDS = {
+    "not_connected": "disconnected",
+    "reconnect": "needs_reauth",
+    "usable": "connected",
+}
+
+
+class TestOneAnswerPerConnection:
+    """The card, the check before a sync and the poller agree for every service."""
+
+    @pytest.fixture
+    def stored(self, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+        """The user's sign-in; the server itself has no account of its own."""
+        monkeypatch.setattr(settings, "credentials", CredentialsConfig())
+        storage = AsyncMock()
+        monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
+        return storage.load_token
+
+    @pytest.mark.parametrize("sign_in", _SIGN_INS)
+    @pytest.mark.parametrize("name", _WITH_SIGN_IN)
+    async def test_card_check_and_poller_agree(
+        self, stored: AsyncMock, name: str, sign_in: str
+    ):
+        config = discover_connectors()[name]
+        token, verdict = _SIGN_INS[sign_in]
+        rules = connections.sign_in_rules(name)
+        every_scope = frozenset().union(*rules.scopes.values())
+        stored.return_value = token and {**token, "scope": " ".join(every_scope)}
+        # A refresh asks the service, and only marks what is stored here.
+        without_request = {**config, "sign_in": evolve(rules, refresh=None)}
+
+        card = await get_connector_status(
+            name, without_request, "u1", AsyncMock(load_token=stored)
+        )
+
+        assert card.state == _CARDS[verdict]
+        for capability in [None, *config["capabilities"]]:
+            poller = await connections.StoredConnections().connection(
+                name, "u1", capability
+            )
+            assert poller.state == verdict
+            if verdict == "usable":
+                await connections.require_connection(name, "u1", capability)
+                continue
+            with pytest.raises(ConnectorAuthRequiredError) as refused:
+                await connections.require_connection(name, "u1", capability)
+            assert (refused.value.service, refused.value.reason) == (name, verdict)
+
+    async def test_a_missing_permission_stops_only_its_feature(self, stored: AsyncMock):
+        for name in _WITH_SIGN_IN:
+            stored.return_value = StoredToken(access_token="at", scope="")
+            needed = connections.sign_in_rules(name).scopes
+
+            assert (await connections.load_connection(name, "u1")).state == "usable"
+            for capability in discover_connectors()[name]["capabilities"]:
+                verdict = await connections.load_connection(name, "u1", capability)
+                assert verdict.missing_scopes == needed.get(capability, frozenset())
+                assert verdict.usable == (capability not in needed)
+
+    async def test_the_end_of_a_spotify_sign_in_is_known(self, stored: AsyncMock):
+        """180 days after the user signed in; a refresh does not extend it."""
+        stored.return_value = StoredToken(
+            **_LIVE,
+            expires_at=1_700_003_600,
+            extra_data={"authorized_at": 1_700_000_000},
+        )
+
+        verdict = await connections.load_connection("spotify", "u1")
+
+        assert verdict.ends_at == 1_715_552_000
+
+    @pytest.mark.parametrize(
+        ("user_id", "state"), [("default", "usable"), ("u1", "not_connected")]
+    )
+    async def test_the_servers_own_lastfm_account_is_the_local_users_only(
+        self,
+        stored: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+        user_id: str,
+        state: str,
+    ):
+        monkeypatch.setattr(
+            settings,
+            "credentials",
+            CredentialsConfig(
+                lastfm_key="k", lastfm_username="owner", lastfm_password="p"
+            ),
+        )
+        stored.return_value = None
+
+        assert (await connections.load_connection("lastfm", user_id)).state == state
 
 
 # ── A service's songs become library tracks ──────────────────────────────────

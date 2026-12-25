@@ -57,7 +57,6 @@ dependencies = [
 mixd = "src.interface.cli.app:main"
 mixd-api = "src.interface.api.app:run_server"
 export-openapi = "scripts.export_openapi:main"
-export-status-matrix = "scripts.export_status_matrix:main"
 
 [project.urls]
 Homepage = "https://github.com/w-ash/mixd"
@@ -631,7 +630,6 @@ ignored_imports = [
     "src.interface.cli.tidal_commands -> src.infrastructure.connectors.tidal.device_auth",
     "src.interface.cli.connector_commands -> src.infrastructure.connectors._shared.connector_status",
     "src.interface.cli.connector_commands -> src.infrastructure.connectors._shared.token_storage",
-    "src.interface.cli.connector_commands -> src.infrastructure.connectors.discovery",
     "src.interface.cli.connector_commands -> src.infrastructure.connectors.lastfm.client",
     "src.interface.cli.connector_commands -> src.infrastructure.connectors.spotify.auth",
     "src.interface.cli.connector_commands -> src.infrastructure.connectors.spotify.status",
@@ -643,12 +641,12 @@ ignored_imports = [
     # catches rows that expired while the server was down.
     "src.interface.api.app -> src.infrastructure.persistence.repositories.oauth_states",
     # Same carve-out, factored into the FastAPI dependency module that the
-    # OAuth/assistant-key routes above depend on.
-    "src.interface.api.deps -> src.infrastructure.connectors._shared.token_storage",
-    # Same carve-out, narrowed: `connector_access` is the pure verdict predicate
-    # both `deps` and the schedule schemas read, so it names `StoredToken` (the
-    # credential TypedDict) and nothing else from infrastructure.
-    "src.interface.api.connector_access -> src.infrastructure.connectors._shared.token_storage",
+    # OAuth/assistant-key routes above depend on: the check before a sync reads
+    # the verdict on the stored sign-in, never the token.
+    "src.interface.api.deps -> src.infrastructure.connectors._shared.connections",
+    # Same carve-out: the one disconnect that the web route and the CLI share.
+    "src.interface._shared.disconnect -> src.infrastructure.connectors._shared.token_storage",
+    "src.interface._shared.disconnect -> src.infrastructure.connectors.discovery",
     "src.interface.api.deps -> src.infrastructure.chat.credentials",
     "src.interface.api.deps -> src.infrastructure.chat.anthropic_adapter",
     # interface-patterns.md, v0.9.0 assistant API-key carve-out — the acting

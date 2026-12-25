@@ -53,12 +53,6 @@ class SpotifyImportParams:
 # params type it bounds, so the application clamp and the HTTP client agree.
 RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
 
-# The one scope the recently-played poller gates on (v0.10.1) — a grant can be
-# short only this and still serve likes/playlists. Declared here for the same
-# reason as the page limit: the poll policy, the pre-flight dependency, and the
-# connector all have to agree on it, and they sit in three different layers.
-RECENTLY_PLAYED_SCOPE: Final = "user-read-recently-played"
-
 
 @define(frozen=True, slots=True)
 class SpotifyRecentImportParams:

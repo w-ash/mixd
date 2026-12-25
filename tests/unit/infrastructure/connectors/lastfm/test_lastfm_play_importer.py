@@ -15,7 +15,7 @@ import pytest
 
 from src.config.constants import BusinessLimits, LastFMConstants
 from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
-from src.domain.exceptions import LastfmAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.repositories.play import LastfmImportParams
 from src.infrastructure.connectors.lastfm.client import LastFMPartialFetchError
 from src.infrastructure.connectors.lastfm.play_importer import (
@@ -945,5 +945,5 @@ class TestUsernameResolution:
 
     async def test_raises_when_nothing_resolves(self):
         importer, _ = self._build(env_username=None, token=None)
-        with pytest.raises(LastfmAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await importer._resolve_username(None, "user-1")

@@ -19,24 +19,24 @@ import { WF_A } from "./workflows";
 const CONNECTORS: ConnectorMetadataSchema[] = [
   makeConnectorMetadata({
     name: "spotify",
-    connected: true,
+    status: "connected",
     account_name: "listener",
     last_synced_at: hoursAgo(3),
   }),
   makeConnectorMetadata({
     name: "lastfm",
-    connected: true,
+    status: "connected",
     account_name: "listener_fm",
     last_synced_at: hoursAgo(9),
   }),
   makeConnectorMetadata({
     name: "apple",
-    connected: true,
-    auth_error: "reauth_required",
+    status: "needs_reauth",
+    account_name: "listener",
   }),
   makeConnectorMetadata({ name: "tidal" }),
   makeConnectorMetadata({ name: "discogs" }),
-  makeConnectorMetadata({ name: "musicbrainz", connected: true }),
+  makeConnectorMetadata({ name: "musicbrainz" }),
 ];
 
 const SYNC_TARGETS: SyncTargetListResponse = {
@@ -55,8 +55,7 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       label,
       service,
       self_managed: id === "spotify:plays",
-      available: true,
-      blocked_reason: null,
+      connection: "usable" as const,
     };
   }),
 };

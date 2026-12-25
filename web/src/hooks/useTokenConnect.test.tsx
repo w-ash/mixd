@@ -76,7 +76,7 @@ describe("useTokenConnect", () => {
         HttpResponse.json(
           {
             error: {
-              code: "DISCOGS_INVALID_TOKEN",
+              code: "CONNECTOR_INVALID_TOKEN",
               message: "Discogs rejected the token",
             },
           },

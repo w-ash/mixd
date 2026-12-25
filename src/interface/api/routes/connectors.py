@@ -6,18 +6,14 @@ and status determination to the connector_status application service.
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.application.runner import execute_use_case
-from src.application.services.connector_playlist_sync_service import (
-    forget_playlist_access,
-)
 from src.application.services.play_poll_policy import (
     get_play_polling_state,
     set_play_polling,
-    stop_play_polling_after_disconnect,
 )
 from src.application.services.progress_broker import get_progress_broker
 from src.application.use_cases.import_connector_playlist_as_canonical import (
@@ -30,9 +26,7 @@ from src.application.use_cases.list_connector_playlists import (
 )
 from src.application.use_cases.sync_likes import get_all_checkpoint_statuses
 from src.domain.entities.connector import (
-    CREDENTIAL_AUTH_METHODS,
     Capability,
-    derive_status_state,
 )
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
@@ -45,6 +39,7 @@ from src.infrastructure.connectors._shared.token_storage import (
 )
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.interface._shared.disconnect import disconnect
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.rate_limit import InMemoryRateLimiter
 from src.interface.api.schemas.connectors import (
@@ -102,9 +97,8 @@ async def get_connectors(
     """Return rich metadata for every registered connector.
 
     Merges static registry data (display_name, category, capabilities,
-    auth_method) with the live status probe (connected, account_name,
-    token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
-    (last_synced_at), and derives the UI-facing ``status`` enum.
+    auth_method) with the state of the user's sign-in and freshness data from
+    ``DBSyncCheckpoint`` (last_synced_at).
     """
     registry = discover_connectors()
     # Probes hit TokenStorage; checkpoint fetch hits the UoW-managed session.
@@ -121,11 +115,13 @@ async def get_connectors(
             display_name=config["display_name"],
             category=config["category"],
             auth_method=config["auth_method"],
-            status=derive_status_state(by_name[name]),
-            connected=by_name[name].connected,
-            account_name=by_name[name].account_name,
-            token_expires_at=by_name[name].token_expires_at,
-            auth_error=by_name[name].auth_error,
+            status=by_name[name].state,
+            account_name=by_name[name].connection.account_name,
+            sign_in_ends_at=(
+                datetime.fromtimestamp(ends_at, UTC)
+                if (ends_at := by_name[name].connection.ends_at)
+                else None
+            ),
             last_synced_at=last_synced.get(name),
             detail=by_name[name].detail,
             capabilities=sorted(config["capabilities"]),
@@ -199,25 +195,10 @@ async def delete_connector_token(
 ) -> None:
     """Remove a connector's stored credential, disconnecting it.
 
-    Only connectors that store a per-user credential
-    (``CREDENTIAL_AUTH_METHODS``) can be disconnected; anything else
-    (public APIs, coming-soon stubs) returns 400. Cleanup is config-driven:
-    the connector's ``on_disconnect`` hook runs when declared, and a polled
-    play channel (``supports_play_polling``) gets its heartbeat stopped here
-    because that teardown is application-owned — connector configs cannot
-    reference it.
+    A connector that stores none (public APIs, coming-soon stubs) returns 400.
     """
-    config = _require_connector(service)
-    if config["auth_method"] not in CREDENTIAL_AUTH_METHODS:
-        raise HTTPException(status_code=400, detail=f"Cannot disconnect {service}")
-    await forget_playlist_access(service, user_id=user_id)
-    await get_token_storage().delete_token(service, user_id)
-    if (on_disconnect := config.get("on_disconnect")) is not None:
-        await on_disconnect(user_id)
-    if config.get("supports_play_polling", False):
-        # Without this the poller keeps firing against a token that no longer
-        # exists — harmless (every tick vetoes) but it clutters the run log.
-        await stop_play_polling_after_disconnect(user_id)
+    _ = _require_connector(service)
+    await disconnect(service, user_id)
 
 
 def _require_play_polling(service: str) -> None:

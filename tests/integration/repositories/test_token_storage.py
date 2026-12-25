@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.infrastructure.connectors._shared.connections import load_connection
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.repositories.token_refresh_lock import (
     single_flight_token_refresh,
@@ -166,3 +167,52 @@ class TestLoadTokens:
         storage = DatabaseTokenStorage()
 
         assert await storage.load_tokens([], user_id) == {}
+
+
+class TestMarkRejected:
+    """A sign-in that the service refused, and one that replaced it."""
+
+    @pytest.mark.usefixtures("seeded_token")
+    async def test_it_keeps_the_account_and_forgets_the_tokens(
+        self, user_id: str
+    ) -> None:
+        storage = DatabaseTokenStorage()
+        await storage.update_extra_data(SERVICE, user_id, {}, account_name="ash")
+
+        await storage.mark_rejected(SERVICE, user_id, "rt-0")
+
+        stored = await storage.load_token(SERVICE, user_id)
+        assert stored is not None
+        assert stored.get("account_name") == "ash"
+        assert stored.get("extra_data") == {
+            "authorized_at": 1700000000,
+            "reauth_required": True,
+        }
+        assert stored.keys().isdisjoint({
+            "access_token",
+            "refresh_token",
+            "session_key",
+        })
+        # Every later look gives the same answer.
+        for _ in range(2):
+            verdict = await load_connection(SERVICE, user_id)
+            assert (verdict.state, verdict.account_name) == ("reconnect", "ash")
+
+    @pytest.mark.usefixtures("seeded_token")
+    async def test_a_newer_sign_in_is_not_touched(self, user_id: str) -> None:
+        """A long-lived client can hold a token that the user has replaced."""
+        storage = DatabaseTokenStorage()
+        await storage.save_token(SERVICE, user_id, dict(ROTATED_TOKEN))
+
+        await storage.mark_rejected(SERVICE, user_id, "rt-0")
+
+        assert (await load_connection(SERVICE, user_id)).state == "usable"
+
+    @pytest.mark.usefixtures("seeded_token")
+    async def test_signing_in_again_ends_it(self, user_id: str) -> None:
+        storage = DatabaseTokenStorage()
+        await storage.mark_rejected(SERVICE, user_id, "rt-0")
+
+        await storage.save_token(SERVICE, user_id, dict(ROTATED_TOKEN))
+
+        assert (await load_connection(SERVICE, user_id)).state == "usable"

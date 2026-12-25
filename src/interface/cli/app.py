@@ -78,6 +78,8 @@ def whoami_command() -> None:
         return await get_all_connector_statuses(user_id)
 
     def _print_connector_status_table() -> None:
+        from src.interface.cli.connector_commands import STATUS_TEXT
+
         statuses = run_async(_status())
         table = Table(title="Connectors", show_header=True)
         table.add_column("Service", style="cyan")
@@ -85,10 +87,9 @@ def whoami_command() -> None:
         table.add_column("Account", style="dim")
 
         for s in statuses:
-            status_str = (
-                "[green]Connected[/green]" if s.connected else "[red]Disconnected[/red]"
+            table.add_row(
+                s.name, STATUS_TEXT[s.state], s.connection.account_name or "—"
             )
-            table.add_row(s.name, status_str, s.account_name or "—")
 
         console.print(table)
 

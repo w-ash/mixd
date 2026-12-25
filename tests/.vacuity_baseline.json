@@ -57,8 +57,6 @@
       "tests/unit/infrastructure/connectors/_shared/test_http_client.py::TestLogResponseError::test_boundary_399_is_success",
       "tests/unit/infrastructure/connectors/_shared/test_http_client.py::TestLogResponseError::test_boundary_400_is_error",
       "tests/unit/infrastructure/connectors/_shared/test_http_client.py::TestLogResponseError::test_error_response_logs_at_warning",
-      "tests/unit/infrastructure/connectors/_shared/test_oauth.py::TestDeleteGrantIfUnchanged::test_no_stored_token_deletes_nothing",
-      "tests/unit/infrastructure/connectors/_shared/test_oauth.py::TestDeleteGrantIfUnchanged::test_rotated_stored_token_is_spared",
       "tests/unit/infrastructure/connectors/_shared/test_retry_policies.py::TestBackoffHandlerBrakesTheLimiter::test_non_rate_limit_error_does_not_pause",
       "tests/unit/infrastructure/connectors/_shared/test_successor_resolution.py::TestRecordSubstitutions::test_empty_assertions_touch_nothing",
       "tests/unit/infrastructure/connectors/apple/test_play_resolver.py::TestLifecycle::test_aclose_closes_the_client_pool",

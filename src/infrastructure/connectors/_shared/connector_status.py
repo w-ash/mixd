@@ -1,125 +1,61 @@
-"""Shared connector-status primitives.
-
-Each connector owns its ``get_<service>_status`` probe in its own
-``<service>/status.py`` — auth semantics diverge per service (Spotify's
-silent OAuth refresh, Last.fm's api-key + session-key fallback, stubs that
-skip auth entirely). This module keeps only what is genuinely shared: the
-stored-token probe shape (:func:`stored_token_status`) and the registry
-fan-out (:func:`get_all_connector_statuses`).
-"""
+"""What each service's card says about a user's connection."""
 
 import asyncio
-import time
-from typing import Literal
 
-from src.domain.entities.connector import (
-    ConnectorAuthError,
-    ConnectorAuthMethod,
-    ConnectorStatus,
-)
+from src.domain.entities.connector import CREDENTIAL_AUTH_METHODS, ConnectorStatus
+from src.infrastructure.connectors._shared.connections import connection_of
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     TokenStorage,
     get_token_storage,
 )
-
-type ReauthRule = Literal["never", "marker_or_expired", "expired_without_refresh"]
-"""When a stored token derives ``auth_error="reauth_required"``.
-
-``never`` — the credential does not age (Discogs personal access token).
-``marker_or_expired`` — a recorded ``extra_data["reauth_required"]`` marker
-or a passed ``expires_at`` (Apple's Music User Token: unrefreshable, and the
-API client stamps the marker on a 403 rejection).
-``expired_without_refresh`` — a passed ``expires_at`` with no refresh token
-to renew it (Tidal: an expired access token *beside* a refresh token is
-routine — the bearer auth rotates it on next use — and no Tidal path records
-a marker, so a stray one is ignored).
-"""
+from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
 
 
-def _needs_reauth(
-    rule: ReauthRule,
-    token_data: StoredToken,
-    extra_data: dict[str, object],
-    expired: bool,
-) -> bool:
-    """Apply ``rule`` to the stored token: does it need reauthorization?"""
-    if rule == "marker_or_expired":
-        return bool(extra_data.get("reauth_required")) or expired
-    if rule == "expired_without_refresh":
-        return expired and not token_data.get("refresh_token")
-    return False
+def _cached_count(
+    count: tuple[str, str] | None, token: StoredToken | None
+) -> str | None:
+    """The count that the connector caches on the sign-in, "1,204 releases".
 
-
-async def stored_token_status(
-    service: str,
-    auth_method: ConnectorAuthMethod,
-    user_id: str,
-    storage: TokenStorage | None,
-    *,
-    reauth_rule: ReauthRule = "never",
-    detail_key: str | None = None,
-    detail_noun: str = "",
-) -> ConnectorStatus:
-    """Status of a connector probed from its stored token alone — no network.
-
-    Loads the token, applies ``reauth_rule``, and renders the cached integer
-    count ``extra_data[detail_key]`` as ``"<count:,> <detail_noun>"`` — a
-    count of 0 still renders (the zero-state invitation, not an error); a
-    missing or non-integer count yields ``detail=None``. ``reauth_required``
-    keeps ``connected=True`` so the UI derives ``needs_reauth`` (one-click
-    fix), never ``expired``.
+    Zero still shows: it invites the user to start, and is no error.
     """
-    storage = storage or get_token_storage()
-    token_data = await storage.load_token(service, user_id)
+    if count is None or token is None:
+        return None
+    key, noun = count
+    value = (token.get("extra_data") or {}).get(key)
+    return f"{value:,} {noun}" if isinstance(value, int) else None
 
-    if token_data is None:
-        return ConnectorStatus(name=service, auth_method=auth_method, connected=False)
 
-    expires_at = token_data.get("expires_at", 0) or 0
-    extra_data = token_data.get("extra_data") or {}
+async def get_connector_status(
+    name: str, config: ConnectorConfig, user_id: str, storage: TokenStorage
+) -> ConnectorStatus:
+    """One service's status, from the stored sign-in.
 
-    expired = expires_at <= time.time()
-    auth_error: ConnectorAuthError | None = (
-        "reauth_required"
-        if _needs_reauth(reauth_rule, token_data, extra_data, expired)
-        else None
-    )
-
-    detail: str | None = None
-    if detail_key is not None:
-        count = extra_data.get(detail_key)
-        if isinstance(count, int):
-            detail = f"{count:,} {detail_noun}"
-
+    Only a connector that declares a ``refresh`` can cost a request here,
+    because this runs on every visit to the page of the cards.
+    """
+    rules = config.get("sign_in") or SignInRules()
+    token: StoredToken | None = None
+    if config["auth_method"] in CREDENTIAL_AUTH_METHODS:
+        if rules.refresh:
+            await rules.refresh(user_id, storage)
+        token = await storage.load_token(name, user_id)
     return ConnectorStatus(
-        name=service,
-        auth_method=auth_method,
-        connected=True,
-        account_name=token_data.get("account_name"),
-        token_expires_at=int(expires_at) if expires_at else None,
-        auth_error=auth_error,
-        detail=detail,
+        name=name,
+        auth_method=config["auth_method"],
+        connection=connection_of(name, user_id, token),
+        detail=_cached_count(rules.cached_count, token),
     )
 
 
 async def get_all_connector_statuses(user_id: str) -> list[ConnectorStatus]:
-    """Probe every registered connector concurrently and return their statuses.
-
-    Iterates the discovery registry so adding a connector only requires
-    registering a new module — no edits here. Uses ``asyncio.TaskGroup`` for
-    structured cancellation: a single status-probe failure surfaces cleanly
-    instead of leaking orphaned tasks.
-    """
+    """The status of every registered connector, in the registry's order."""
     from src.infrastructure.connectors.discovery import discover_connectors
 
-    registry = discover_connectors()
     storage = get_token_storage()
-
     async with asyncio.TaskGroup() as tg:
-        tasks: dict[str, asyncio.Task[ConnectorStatus]] = {
-            name: tg.create_task(config["status_fn"](user_id, storage))
-            for name, config in registry.items()
-        }
-
-    return [tasks[name].result() for name in registry]
+        tasks = [
+            tg.create_task(get_connector_status(name, config, user_id, storage))
+            for name, config in discover_connectors().items()
+        ]
+    return [task.result() for task in tasks]

@@ -44,9 +44,6 @@ class AppleMusicConnector:
 def get_connector_config() -> ConnectorConfig:
     """Apple Music connector configuration."""
     from src.infrastructure.connectors.apple import factory as play_factory
-    from src.infrastructure.connectors.apple.status import (
-        get_apple_status,
-    )
 
     return {
         "factory": AppleMusicConnector,
@@ -56,7 +53,6 @@ def get_connector_config() -> ConnectorConfig:
         "category": "streaming",
         "auth_method": "browser_bridge",
         "capabilities": frozenset({"history_import_api"}),
-        "status_fn": get_apple_status,
         # In-app MusicKit connect — no redirect URL exists for this method.
         "build_auth_url": None,
         "play_importer_factories": {

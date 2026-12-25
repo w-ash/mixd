@@ -147,7 +147,7 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
 
 describe("connectErrorMessage", () => {
   it("uses the ApiError message", () => {
-    const err = new ApiError(400, "DISCOGS_INVALID_TOKEN", "Bad token");
+    const err = new ApiError(400, "CONNECTOR_INVALID_TOKEN", "Bad token");
     expect(connectErrorMessage(err)).toBe("Bad token");
   });
 

@@ -35,7 +35,7 @@ def _inputs(**overrides: object) -> PollDecisionInputs:
         "trigger": "schedule",
         "last_polled_at": None,
         "state": PollState(),
-        "has_scope": True,
+        "sign_in_usable": True,
         "lastfm_last_timestamp": None,
     }
     return PollDecisionInputs(**(base | overrides))  # pyright: ignore[reportArgumentType]
@@ -76,9 +76,9 @@ class TestRedundancy:
 class TestDecideVetoes:
     def test_missing_scope_vetoes_every_trigger(self) -> None:
         for trigger in ("schedule", "demand"):
-            decision = decide_poll(_inputs(trigger=trigger, has_scope=False))
+            decision = decide_poll(_inputs(trigger=trigger, sign_in_usable=False))
             assert decision.should_poll is False
-            assert decision.veto_reason == "scope_missing"
+            assert decision.veto_reason == "sign_in_unusable"
 
     def test_schedule_not_yet_due_is_vetoed(self) -> None:
         decision = decide_poll(

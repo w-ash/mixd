@@ -23,8 +23,6 @@ import type { AlbumTrackSchema } from "#/api/generated/model/albumTrackSchema";
 import type { ArtistSummarySchema } from "#/api/generated/model/artistSummarySchema";
 import { connectorBrand } from "#/lib/connector-brand";
 
-import { expiredAt, statusStateFor } from "./status-matrix";
-
 export function makeConnectorPlaylistBrowse(
   overrides: Partial<ConnectorPlaylistBrowseSchema> = {},
 ): ConnectorPlaylistBrowseSchema {
@@ -102,25 +100,14 @@ export function makeConnectorMetadata(
 ): ConnectorMetadataSchema {
   const d = connectorDefaults[overrides.name];
   const display_name = connectorBrand[overrides.name]?.label ?? overrides.name;
-  const connected = overrides.connected ?? false;
-  // Read, not re-implemented: a test that omits ``status`` still has to land in
-  // the right RowAction branch, and a hand-written copy of the backend rule
-  // drifts green — the factory keeps passing while the real UI goes wrong.
-  const defaultStatus = statusStateFor({
-    auth_method: d.auth_method,
-    auth_error: overrides.auth_error ?? null,
-    connected,
-    expired: expiredAt(overrides.token_expires_at ?? null),
-  });
   return {
     display_name,
     category: d.category,
     auth_method: d.auth_method,
     capabilities: d.capabilities,
-    status: defaultStatus,
-    connected,
+    status: d.auth_method === "none" ? "public_api" : "disconnected",
     account_name: null,
-    token_expires_at: null,
+    sign_in_ends_at: null,
     detail: null,
     ...overrides,
   };

@@ -260,7 +260,7 @@ async def _complete_spotify_auth(
 
     # A grant covering recently-played is the user opting into live play history,
     # so start the poller here rather than making them find a separate switch.
-    await sync_play_polling_after_auth(user_id, token_info.get("scope"))
+    await sync_play_polling_after_auth(user_id)
 
     logger.info("Spotify web auth completed successfully", user_id=user_id)
     return _callback_redirect("spotify", "success")

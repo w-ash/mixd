@@ -20,7 +20,7 @@ from src.application.use_cases.get_tidal_snapshot import (
     GetTidalSnapshotCommand,
     GetTidalSnapshotUseCase,
 )
-from src.domain.exceptions import ConnectorSyncError, TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorSyncError
 from tests.fixtures import make_mock_connector_provider, make_mock_uow
 
 _USER = "default"
@@ -243,9 +243,11 @@ class TestErrors:
         # No token stored: the client's token manager raises before any
         # request is sent — the use case lets it propagate untouched.
         connector = _make_connector()
-        connector.get_collection_items_page.side_effect = TidalAuthRequiredError
+        connector.get_collection_items_page.side_effect = ConnectorAuthRequiredError(
+            "tidal"
+        )
 
-        with pytest.raises(TidalAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             await _execute(connector)
 
         connector.aclose.assert_not_awaited()

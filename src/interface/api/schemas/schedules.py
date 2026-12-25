@@ -21,7 +21,7 @@ from src.application.use_cases._shared.sync_targets import (
     SyncTarget,
     sync_target_service,
 )
-from src.interface.api.connector_access import ConnectorAccess, ConnectorBlockedReason
+from src.domain.entities.connector import Connection, ConnectionState
 
 # Every cadence a schedule can HAVE. "interval" is read-only over the API: it
 # belongs to self-managed targets that rewrite their own cadence, so it appears
@@ -142,9 +142,8 @@ class SyncTargetSchema(BaseModel):
 
     ``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,
     which would reintroduce inside the backend the mirror this endpoint deletes
-    from the frontend. ``available`` and ``blocked_reason`` are per user and come
-    from the same predicate the trigger routes 409 on, so a card the web renders
-    as runnable always is.
+    from the frontend. ``connection`` is per user and comes from the same rule the
+    trigger routes 409 on: a target runs when it is ``usable``.
     """
 
     id: SyncTarget
@@ -155,15 +154,14 @@ class SyncTargetSchema(BaseModel):
     # poller — see the sync_targets module docstring). The web renders these
     # with a read-only cadence line and a toggle, not the daily/weekly picker.
     self_managed: bool
-    available: bool
-    blocked_reason: ConnectorBlockedReason | None = None
+    connection: ConnectionState
 
 
 class SyncTargetListResponse(BaseModel):
     data: list[SyncTargetSchema]
 
     @classmethod
-    def from_registry(cls, access: Mapping[str, ConnectorAccess]) -> Self:
+    def from_registry(cls, access: Mapping[str, Connection]) -> Self:
         """Project the dispatch table into wire rows for one user."""
         return cls(
             data=[
@@ -173,8 +171,7 @@ class SyncTargetListResponse(BaseModel):
                     label=spec.label,
                     service=sync_target_service(target),
                     self_managed=not spec.user_schedulable,
-                    available=access[target].available,
-                    blocked_reason=access[target].blocked_reason,
+                    connection=access[target].state,
                 )
                 for target, spec in sorted(SYNC_TARGETS.items())
             ]

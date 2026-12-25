@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-from src.domain.entities.connector import ConnectorStatus
+from src.domain.entities.connector import Connection, ConnectorStatus
 from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
 from src.interface.cli.app import app
 
@@ -15,30 +15,25 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def forget_access():
     """The database write that withdraws the user's playlist access."""
-    with patch(
-        "src.interface.cli.connector_commands.forget_playlist_access", AsyncMock()
-    ) as forget:
+    forget = AsyncMock()
+    with (
+        patch("src.interface.cli.connector_commands.forget_playlist_access", forget),
+        patch("src.interface._shared.disconnect.forget_playlist_access", forget),
+    ):
         yield forget
 
 
 class TestConnectorsStatusCommand:
-    def test_shows_connector_table(self):
+    def test_shows_each_service_with_its_state(self):
         statuses = [
             ConnectorStatus(
-                name="spotify",
-                auth_method="oauth",
-                connected=True,
-                account_name="testuser",
-                token_expires_at=1700000000,
+                "spotify",
+                "oauth",
+                Connection(state="usable", account_name="testuser", ends_at=1700000000),
             ),
-            ConnectorStatus(
-                name="lastfm",
-                auth_method="oauth",
-                connected=True,
-                account_name="lfmuser",
-            ),
-            ConnectorStatus(name="musicbrainz", auth_method="none", connected=True),
-            ConnectorStatus(name="apple", auth_method="coming_soon", connected=False),
+            ConnectorStatus("tidal", "oauth", Connection(state="reconnect")),
+            ConnectorStatus("discogs", "token", Connection(state="not_connected")),
+            ConnectorStatus("musicbrainz", "none", Connection(state="not_connected")),
         ]
 
         with patch(
@@ -48,48 +43,18 @@ class TestConnectorsStatusCommand:
         ):
             result = runner.invoke(app, ["connectors"])
 
-            assert result.exit_code == 0
-            assert "spotify" in result.output
-            assert "lastfm" in result.output
-            assert "Connected" in result.output
-            assert "Disconnected" in result.output
-            assert "testuser" in result.output
-
-    def test_shows_reauth_required_status(self):
-        statuses = [
-            ConnectorStatus(
-                name="spotify",
-                auth_method="oauth",
-                connected=True,
-                auth_error="reauth_required",
-            ),
-        ]
-
-        with patch(
-            "src.infrastructure.connectors._shared.connector_status.get_all_connector_statuses",
-            new_callable=AsyncMock,
-            return_value=statuses,
-        ):
-            result = runner.invoke(app, ["connectors"])
-
-            assert result.exit_code == 0
-            assert "Re-connect needed (session expired)" in result.output
-            assert "Error" not in result.output
-
-    def test_shows_disconnected_status(self):
-        statuses = [
-            ConnectorStatus(name="spotify", auth_method="oauth", connected=False),
-        ]
-
-        with patch(
-            "src.infrastructure.connectors._shared.connector_status.get_all_connector_statuses",
-            new_callable=AsyncMock,
-            return_value=statuses,
-        ):
-            result = runner.invoke(app, ["connectors"])
-
-            assert result.exit_code == 0
-            assert "Disconnected" in result.output
+        assert result.exit_code == 0
+        rows = {
+            cells[1]: cells[2:5]
+            for line in result.output.splitlines()
+            if len(cells := [cell.strip() for cell in line.split("│")]) > 4
+        }
+        assert rows == {
+            "spotify": ["Connected", "testuser", "2023-11-14"],
+            "tidal": ["Reconnect needed", "—", "—"],
+            "discogs": ["Disconnected", "—", "—"],
+            "musicbrainz": ["No sign-in needed", "—", "—"],
+        }
 
 
 class TestDisconnectCommand:

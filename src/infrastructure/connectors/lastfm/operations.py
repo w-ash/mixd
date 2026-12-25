@@ -23,6 +23,7 @@ from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.conversions import (
@@ -320,7 +321,8 @@ class LastFMOperations:
         """Love every ``(artist, title)`` pair with bounded concurrency.
 
         Results keep input order. A per-item failure becomes ``False`` so one
-        bad track never abandons the batch.
+        bad track never abandons the batch. A dead sign-in does: no track can be
+        loved before the user signs in again.
         """
         if not items:
             return []
@@ -329,6 +331,8 @@ class LastFMOperations:
             artist, title = item
             try:
                 return await self.client.love_track(artist, title)
+            except ConnectorActionRequiredError:
+                raise
             except Exception as exc:
                 logger.warning(
                     "Failed to love track on Last.fm",
@@ -344,6 +348,7 @@ class LastFMOperations:
             items,
             _love,
             concurrency=min(settings.api.lastfm.concurrency, _LOVE_WRITE_CONCURRENCY),
+            unwrap=(ConnectorActionRequiredError,),
         )
 
     async def enrich_track_with_lastfm_metadata(self, track: Track) -> Track:

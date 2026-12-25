@@ -5,7 +5,6 @@ Modern hook pattern: overrides only ``service_name`` and
 ``classify_error()`` handles HTTP status dispatch, RequestError → temporary,
 and text-pattern fallbacks. The hook adds the Apple-specific rules:
 
-- ``AppleMusicAuthRequiredError`` → permanent auth error (no retry).
 - 403 on a ``/v1/me/*`` request → permanent auth error (Music User Token
   rejected; MUTs cannot refresh, so re-authorization is the fix). Apple
   answers a dead/invalid MUT with 403 and the JSON:API body ``{code:
@@ -31,7 +30,6 @@ from typing import override
 
 import httpx2
 
-from src.domain.exceptions import AppleMusicAuthRequiredError
 from src.infrastructure.connectors._shared.error_classifier import (
     HTTPErrorClassifier,
 )
@@ -87,9 +85,6 @@ class AppleMusicErrorClassifier(HTTPErrorClassifier):
         self, exception: Exception
     ) -> tuple[str, str, str] | None:
         """Apple-specific classification; None falls through to the template."""
-        if isinstance(exception, AppleMusicAuthRequiredError):
-            return ("permanent", "auth", str(exception))
-
         error_text = str(exception).lower()
         parsed_error: JsonApiError | None = None
         status: int | None = None

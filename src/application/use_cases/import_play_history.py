@@ -21,10 +21,7 @@ from src.config.logging import logging_context
 from src.domain.entities import OperationResult
 from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.exceptions import (
-    AppleMusicAuthRequiredError,
-    LastfmAuthRequiredError,
-    SpotifyAuthRequiredError,
-    SpotifyQuotaExhaustedError,
+    ConnectorActionRequiredError,
 )
 from src.domain.repositories.play import (
     RECENTLY_PLAYED_PAGE_LIMIT,
@@ -207,12 +204,7 @@ class ImportTracksUseCase:
                     execution_time_ms=timer.stop(),
                 )
 
-            except (
-                AppleMusicAuthRequiredError,
-                LastfmAuthRequiredError,
-                SpotifyAuthRequiredError,
-                SpotifyQuotaExhaustedError,
-            ):
+            except ConnectorActionRequiredError:
                 # Connector-not-connected is a clean precondition, not a soft
                 # failure — let it propagate so the SSE seam emits a terminal
                 # error (and the 409 middleware handler maps it for sync callers).

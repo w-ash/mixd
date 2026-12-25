@@ -12,11 +12,12 @@ import httpx2
 import pytest
 
 from src.config import settings
-from src.domain.exceptions import AppleMusicAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorInstanceError
 from tests.fixtures.connector_transport import FakeTokenStorage, recording
 from tests.integration.connectors.apple.conftest import (
     DEV_TOKEN,
     MUSIC_USER_TOKEN,
+    TEST_USER_ID,
     invalid_mut_error_body,
     song_payload,
     songs_response,
@@ -88,7 +89,7 @@ class TestAuthHeaders:
         handler, requests = recording(routed_handler)
         client = make_client(handler)
 
-        with pytest.raises(AppleMusicAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_storefront()
 
         assert requests == []
@@ -107,12 +108,12 @@ class TestAuthFailures:
         )
         client = make_client(handler)
 
-        with pytest.raises(AppleMusicAuthRequiredError, match="developer token"):
+        with pytest.raises(ConnectorInstanceError):
             _ = await client.get_songs_by_ids("us", ["catalog-1"])
 
         assert len(requests) == 1
         assert storage.saved == []
-        assert storage.extra_updates == []
+        assert storage.rejected == []
 
     async def test_403_with_real_invalid_mut_body_raises_and_marks_reauth(
         self, make_client, storage: FakeTokenStorage
@@ -125,15 +126,14 @@ class TestAuthFailures:
         client = make_client(handler)
         client.cached_storefront = "us"
 
-        with pytest.raises(AppleMusicAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_storefront()
 
         assert len(requests) == 1
         assert storage.token is not None
-        extra_data = storage.token.get("extra_data")
-        assert extra_data is not None
-        assert extra_data["reauth_required"] is True
-        # Narrow write: token columns never rewritten from a stale load.
+        assert storage.rejected == [
+            ("apple", TEST_USER_ID, storage.token["access_token"])
+        ]
         assert storage.saved == []
         # The storefront memo rides on the rejected MUT — dropped with it.
         assert client.cached_storefront is None
@@ -148,20 +148,20 @@ class TestAuthFailures:
         )
         client = make_client(handler)
 
-        with pytest.raises(AppleMusicAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_storefront()
 
         assert storage.token is not None
-        extra_data = storage.token.get("extra_data")
-        assert extra_data is not None
-        assert extra_data["reauth_required"] is True
+        assert storage.rejected == [
+            ("apple", TEST_USER_ID, storage.token["access_token"])
+        ]
         assert storage.saved == []
 
     async def test_catalog_403_is_not_reauth_and_writes_no_marker(
         self, make_client, storage: FakeTokenStorage
     ):
         # The catalog surface carries no Music User Token, so a 403 there
-        # cannot mean "re-authorize": no AppleMusicAuthRequiredError, no
+        # cannot mean "re-authorize": no ConnectorAuthRequiredError, no
         # reauth marker — the chunk fails and is reported as failed values.
         handler, requests = recording(
             lambda _request: httpx2.Response(403, json=invalid_mut_error_body())
@@ -173,7 +173,7 @@ class TestAuthFailures:
         assert result.songs == []
         assert result.failed_values == ["catalog-1"]
         assert storage.saved == []
-        assert storage.extra_updates == []
+        assert storage.rejected == []
         # Permanent classification: no retry churn on a catalog 403.
         assert len(requests) == 1
 
@@ -186,7 +186,7 @@ class TestAuthFailures:
         )
         client = make_client(handler)
 
-        with pytest.raises(AppleMusicAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_storefront()
 
         assert storage.saved == []

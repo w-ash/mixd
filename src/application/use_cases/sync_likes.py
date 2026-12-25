@@ -927,7 +927,7 @@ def _poll_status(
             trigger="schedule",
             last_polled_at=checkpoint.last_polled_at,
             state=state,
-            has_scope=True,
+            sign_in_usable=True,
             lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
         )
     )

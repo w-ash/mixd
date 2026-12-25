@@ -16,7 +16,7 @@ leaks a stack trace.
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Never
+from typing import Final, Never
 from uuid import UUID
 
 from attrs import define, field
@@ -38,6 +38,7 @@ from src.domain.entities.preference import PREFERENCE_ORDER, PreferenceState
 from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.entities.schedule import Schedule, validate_time_of_day
 from src.domain.entities.tag import normalize_tag
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.repositories.track import DEFAULT_TRACK_SORT, TRACK_SORTS, TrackSortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.interface.cli.async_runner import run_async
@@ -62,6 +63,15 @@ def get_cli_user_id() -> str:
     return settings.cli.user_id or BusinessLimits.DEFAULT_USER_ID
 
 
+# Where a service can be signed in to from the terminal.
+SIGN_IN_COMMANDS: Final[Mapping[str, str]] = {
+    "discogs": "mixd discogs connect",
+    "lastfm": "mixd connectors auth lastfm",
+    "spotify": "mixd connectors auth spotify",
+    "tidal": "mixd tidal auth",
+}
+
+
 def handle_cli_error(e: Exception, message: str) -> Never:
     """Print error message and exit with code 1.
 
@@ -80,6 +90,10 @@ def handle_cli_error(e: Exception, message: str) -> Never:
         err_console.print(f"[dim]{info.detail}[/dim]")
     else:
         err_console.print(f"[red]Error: {message}: {e}[/red]")
+        if isinstance(e, ConnectorAuthRequiredError) and (
+            command := SIGN_IN_COMMANDS.get(e.service)
+        ):
+            err_console.print(f"[dim]Or here: {command}[/dim]")
     raise typer.Exit(1) from e
 
 

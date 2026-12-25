@@ -517,7 +517,7 @@ describe("PlaylistDetail — browse-to-link", () => {
     server.use(
       http.get("*/api/v1/connectors", () =>
         HttpResponse.json(
-          [makeConnectorMetadata({ name: "spotify", connected: true })],
+          [makeConnectorMetadata({ name: "spotify", status: "connected" })],
           { status: 200 },
         ),
       ),

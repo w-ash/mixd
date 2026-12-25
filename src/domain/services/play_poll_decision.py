@@ -95,7 +95,7 @@ type PollTrigger = Literal["schedule", "demand"]
 # decide_poll, but it is the most frequent veto in practice and belongs in the
 # same vocabulary — a consumer matching exhaustively must see it.
 type VetoReason = Literal[
-    "scope_missing", "not_due", "recently_polled", "claimed_elsewhere"
+    "sign_in_unusable", "not_due", "recently_polled", "claimed_elsewhere"
 ]
 
 
@@ -168,8 +168,8 @@ class PollDecisionInputs:
     # None when this channel has never been polled.
     last_polled_at: datetime | None
     state: PollState
-    # False when the stored OAuth grant lacks the recently-played scope.
-    has_scope: bool
+    # False when the stored sign-in can't read recent plays.
+    sign_in_usable: bool
     # Newest Last.fm scrobble we know of, or None if that channel is unused.
     lastfm_last_timestamp: datetime | None = None
 
@@ -225,13 +225,13 @@ def decide_poll(inputs: PollDecisionInputs) -> PollDecision:
     cap = cap_for(inputs)
     interval = inputs.state.effective_interval_seconds(cap_seconds=cap)
 
-    if not inputs.has_scope:
+    if not inputs.sign_in_usable:
         return PollDecision(
             should_poll=False,
             max_age=DEMAND_MAX_AGE,
             effective_interval_seconds=interval,
             cap_seconds=cap,
-            veto_reason="scope_missing",
+            veto_reason="sign_in_unusable",
         )
 
     if inputs.trigger == "demand":

@@ -45,7 +45,7 @@ from typing import override
 from src.config import get_logger, settings
 from src.config.telemetry import phase
 from src.domain.entities import Track
-from src.domain.exceptions import TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
@@ -131,7 +131,7 @@ class TidalInwardResolver(WritePlanningResolver):
         a hundred-id pass a hundred round trips. Only cache misses are fetched,
         so a repeated id costs nothing. No ``phase("api")`` here — phases are
         additive, so wrapping the fan-out would count the wall time on top of
-        every request ``_fetch_detail`` already times. ``TidalAuthRequiredError``
+        every request ``_fetch_detail`` already times. ``ConnectorAuthRequiredError``
         re-raises bare so every catch site (the middleware's 409, the CLI's
         reconnect prompt) sees the exception type it knows.
         """
@@ -144,7 +144,7 @@ class TidalInwardResolver(WritePlanningResolver):
             missing,
             self._fetch_detail,
             concurrency=settings.api.tidal.concurrency,
-            unwrap=(TidalAuthRequiredError,),
+            unwrap=(ConnectorAuthRequiredError,),
         )
 
     async def resolve_successors(

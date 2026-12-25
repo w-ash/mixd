@@ -8,11 +8,15 @@ mixd's own and never in a provider response).
 """
 
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
+import httpx2
+import pytest
+
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorInstanceError
 from src.infrastructure.connectors._shared.oauth import (
     carry_forward_token_fields,
-    delete_grant_if_unchanged,
+    raise_for_refused_refresh,
     token_expired,
 )
 from src.infrastructure.connectors._shared.token_storage import StoredToken
@@ -43,35 +47,42 @@ class TestTokenExpired:
         assert token_expired(StoredToken(access_token="at"))
 
 
-class TestDeleteGrantIfUnchanged:
-    def _storage(self, stored: StoredToken | None) -> AsyncMock:
+class TestRaiseForRefusedRefresh:
+    async def _refuse(self, status: int, body: dict[str, str]) -> AsyncMock:
         storage = AsyncMock()
-        storage.load_token = AsyncMock(return_value=stored)
-        storage.delete_token = AsyncMock()
+        response = httpx2.Response(
+            status, json=body, request=httpx2.Request("POST", "https://auth.example")
+        )
+        try:
+            await raise_for_refused_refresh(
+                response, storage, _SERVICE, _UID, "rt-refused"
+            )
+        finally:
+            self.marked = storage.mark_rejected.await_args_list
         return storage
 
-    async def test_matching_refresh_token_is_deleted(self) -> None:
-        storage = self._storage(StoredToken(refresh_token="rt-dead"))
+    async def test_a_dead_sign_in_is_marked_and_asked_for_again(self) -> None:
+        with pytest.raises(ConnectorAuthRequiredError) as raised:
+            await self._refuse(400, {"error": "invalid_grant"})
 
-        await delete_grant_if_unchanged(storage, _SERVICE, _UID, "rt-dead")
+        assert (raised.value.service, raised.value.reason) == ("spotify", "reconnect")
+        assert self.marked == [call("spotify", "user-1", "rt-refused")]
 
-        storage.load_token.assert_awaited_once_with(_SERVICE, _UID)
-        storage.delete_token.assert_awaited_once_with(_SERVICE, _UID)
+    @pytest.mark.parametrize("status", [400, 401])
+    async def test_a_refusal_of_our_own_app_leaves_the_sign_in(
+        self, status: int
+    ) -> None:
+        with pytest.raises(ConnectorInstanceError):
+            await self._refuse(status, {"error": "invalid_client"})
 
-    async def test_rotated_stored_token_is_spared(self) -> None:
-        """A stale manager must not destroy a NEWER grant that landed since."""
-        storage = self._storage(StoredToken(refresh_token="rt-newer"))
+        assert self.marked == []
 
-        await delete_grant_if_unchanged(storage, _SERVICE, _UID, "rt-dead")
+    @pytest.mark.parametrize("status", [400, 503])
+    async def test_any_other_failure_leaves_the_sign_in(self, status: int) -> None:
+        with pytest.raises(httpx2.HTTPStatusError):
+            await self._refuse(status, {"error": "temporarily_unavailable"})
 
-        storage.delete_token.assert_not_awaited()
-
-    async def test_no_stored_token_deletes_nothing(self) -> None:
-        storage = self._storage(None)
-
-        await delete_grant_if_unchanged(storage, _SERVICE, _UID, "rt-dead")
-
-        storage.delete_token.assert_not_awaited()
+        assert self.marked == []
 
 
 class TestCarryForwardTokenFields:

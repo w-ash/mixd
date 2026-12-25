@@ -22,7 +22,7 @@ canonical-data capabilities, and the snapshot writes none.
 from attrs import define, field
 
 from src.domain.entities.shared import JsonDict, JsonValue
-from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
 from src.infrastructure.connectors.tidal.client import (
     TIDAL_COUNTRY_CODE,
     TidalAPIClient,
@@ -106,7 +106,6 @@ class TidalConnector:
 def get_connector_config() -> ConnectorConfig:
     """Tidal connector configuration."""
     from src.infrastructure.connectors.tidal.auth import build_auth_url
-    from src.infrastructure.connectors.tidal.status import get_tidal_status
 
     return {
         "factory": TidalConnector,
@@ -119,7 +118,7 @@ def get_connector_config() -> ConnectorConfig:
         # capability literals are all canonical-data capabilities, so the
         # set stays empty until a later epic adds one.
         "capabilities": frozenset(),
-        "status_fn": get_tidal_status,
+        "sign_in": SignInRules(cached_count=("favorites_count", "favorites")),
         "build_auth_url": build_auth_url,
         # Mappings store the numeric Tidal track id (conversions.py).
         "track_url": lambda track_id: f"https://tidal.com/browse/track/{track_id}",

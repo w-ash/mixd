@@ -76,13 +76,10 @@ export function formatApiError(err: unknown): {
           description: err.message,
         };
       case "CONNECTOR_NOT_CONNECTED":
-        return {
-          title: "Not connected",
-          description: `${err.message} Connect it in Integrations first.`,
-        };
-      case "LASTFM_AUTH_REQUIRED":
-      case "SPOTIFY_AUTH_REQUIRED":
         return { title: "Not connected", description: err.message };
+      case "CONNECTOR_RECONNECT":
+      case "CONNECTOR_SCOPE_MISSING":
+        return { title: "Reconnect needed", description: err.message };
       case "VALIDATION_ERROR":
       case "VALIDATION_FAILED":
         return { title: "Invalid input", description: err.message };

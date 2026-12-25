@@ -4,10 +4,7 @@ import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import type {
-  ConnectorMetadataSchema,
-  SyncTargetSchema,
-} from "#/api/generated/model";
+import type { SyncTargetSchema } from "#/api/generated/model";
 import { createTestQueryClient } from "#/test/query-utils";
 import { server } from "#/test/setup";
 
@@ -19,37 +16,16 @@ function target(overrides: Partial<SyncTargetSchema> = {}): SyncTargetSchema {
     label: "Spotify recent plays",
     service: "spotify",
     self_managed: true,
-    available: true,
-    blocked_reason: null,
+    connection: "usable",
     ...overrides,
   };
 }
 
-function connector(
-  overrides: Partial<ConnectorMetadataSchema> = {},
-): ConnectorMetadataSchema {
-  return {
-    name: "spotify",
-    display_name: "Spotify",
-    category: "streaming",
-    auth_method: "oauth",
-    status: "connected",
-    connected: true,
-    capabilities: [],
-    auth_error: null,
-    ...overrides,
-  };
-}
-
-function mockApis(
-  targets: SyncTargetSchema[],
-  connectors: ConnectorMetadataSchema[],
-) {
+function mockTargets(...targets: SyncTargetSchema[]) {
   server.use(
     http.get("*/api/v1/sync/targets", () =>
       HttpResponse.json({ data: targets }),
     ),
-    http.get("*/api/v1/connectors", () => HttpResponse.json(connectors)),
   );
 }
 
@@ -67,108 +43,52 @@ function renderBlock() {
 }
 
 describe("useSyncTargetBlock", () => {
-  it("blocks a revoked token the credential check still calls available", async () => {
-    // The stored token is present and correctly scoped, so `/sync/targets` says
-    // available; only the live probe knows the grant was revoked. Gating on the
-    // target alone would enable a run that fails inside the importer.
-    mockApis(
-      [target()],
-      [connector({ connected: false, auth_error: "refresh_failed" })],
-    );
+  it.each([
+    ["not_connected", "Connect Spotify in Integrations to import."],
+    ["reconnect", "Reconnect Spotify in Integrations to import."],
+    [
+      "scope_missing",
+      "Reconnect Spotify in Integrations to give the permission to import.",
+    ],
+  ] as const)("says what unblocks a target that is %s", async (state, text) => {
+    mockTargets(target({ connection: state }));
 
     const { result } = renderBlock();
 
-    await waitFor(() =>
-      expect(result.current?.text).toBe(
-        "Connect Spotify in Integrations to import.",
-      ),
-    );
+    await waitFor(() => expect(result.current?.text).toBe(text));
   });
 
-  it("asks for a reconnect when the grant is missing a scope", async () => {
-    // scope_missing leaves the connector connected — the remedy is a new grant,
-    // not a first connection, so the copy and the colour both differ.
-    mockApis(
-      [target({ available: false, blocked_reason: "CONNECTOR_SCOPE_MISSING" })],
-      [connector()],
-    );
-
-    const { result } = renderBlock();
-
-    await waitFor(() =>
-      expect(result.current?.text).toBe(
-        "Reconnect Spotify in Integrations to grant recently-played access.",
-      ),
-    );
-    expect(result.current?.className).toBe("text-status-expired");
-  });
-
-  it("does not block a connected, available target", async () => {
-    mockApis(
-      [
-        target(),
-        target({
-          id: "lastfm:plays",
-          service: "lastfm",
-          available: false,
-          blocked_reason: "CONNECTOR_NOT_CONNECTED",
-        }),
-      ],
-      [connector()],
+  it("blocks neither a usable target nor one the server does not list", async () => {
+    mockTargets(
+      target(),
+      target({
+        id: "lastfm:plays",
+        service: "lastfm",
+        connection: "not_connected",
+      }),
     );
 
     const { result } = renderHook(
       () => ({
-        block: useSyncTargetBlock("spotify:plays", "import").block,
-        // A blocked sibling proves both queries resolved, so the null above is a
-        // verdict rather than an unanswered one.
-        other: useSyncTargetBlock("lastfm:plays", "import").block,
+        usable: useSyncTargetBlock("spotify:plays", "import").block,
+        unlisted: useSyncTargetBlock("spotify:likes", "import").block,
+        // A blocked sibling proves that the list has arrived, so the nulls are
+        // verdicts.
+        blocked: useSyncTargetBlock("lastfm:plays", "import").block,
       }),
       { wrapper: wrapper() },
     );
 
-    await waitFor(() => expect(result.current.other).not.toBeNull());
-    expect(result.current.block).toBeNull();
+    await waitFor(() => expect(result.current.blocked).not.toBeNull());
+    expect(result.current.usable).toBeNull();
+    expect(result.current.unlisted).toBeNull();
   });
 
   it("blocks nothing while the target list is still loading", () => {
-    mockApis([target({ available: false })], [connector()]);
+    mockTargets(target({ connection: "not_connected" }));
 
     const { result } = renderBlock();
 
     expect(result.current).toBeNull();
-  });
-
-  it("blocks nothing for a target the server does not list", async () => {
-    // The only listed target is blocked, so borrowing its verdict for the
-    // unlisted one would show a hint.
-    mockApis(
-      [
-        target({
-          id: "lastfm:plays",
-          service: "lastfm",
-          available: false,
-          blocked_reason: "CONNECTOR_NOT_CONNECTED",
-        }),
-      ],
-      [connector()],
-    );
-
-    const { result } = renderHook(
-      () => ({
-        unlisted: useSyncTargetBlock("spotify:plays", "import").block,
-        // A blocked sibling proves the list resolved, so the null below is a
-        // verdict rather than the loading state.
-        listed: useSyncTargetBlock("lastfm:plays", "import").block,
-      }),
-      { wrapper: wrapper() },
-    );
-
-    await waitFor(() =>
-      expect(result.current.listed?.text).toBe(
-        "Connect Last.fm in Integrations to import.",
-      ),
-    );
-    expect(result.current.unlisted).toBeNull();
   });
 });

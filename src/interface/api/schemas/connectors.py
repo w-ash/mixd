@@ -12,7 +12,6 @@ from src.application.use_cases._shared.connector_catalog import (
 )
 from src.domain.entities.connector import (
     Capability,
-    ConnectorAuthError,
     ConnectorAuthMethod,
     ConnectorCategory,
     ConnectorStatusState,
@@ -31,9 +30,7 @@ class ConnectorMetadataSchema(BaseModel):
 
     Carries identity, category, authentication method, runtime status, and
     the capability set — everything the frontend needs to render a connector
-    generically. The ``status`` field is backend-computed from ``connected``
-    + ``token_expires_at`` + ``auth_method`` so the frontend renders a single
-    enum instead of recomputing the state client-side.
+    generically. ``status`` is the one answer to "does this connection work?".
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -43,13 +40,10 @@ class ConnectorMetadataSchema(BaseModel):
     category: ConnectorCategory
     auth_method: ConnectorAuthMethod
     status: ConnectorStatusState
-    connected: bool
     account_name: str | None = None
-    token_expires_at: int | None = None
+    # When the user has to sign in again, where the service says so.
+    sign_in_ends_at: datetime | None = None
     capabilities: list[Capability]
-    # Server-observed auth failure code. Populated only when the probe
-    # detected an unusable credential; ``None`` otherwise.
-    auth_error: ConnectorAuthError | None = None
     # Most recent successful per-service sync across all entity types, sourced
     # from ``DBSyncCheckpoint``. Lets the UI render contextual status like
     # "Synced 2h ago" instead of a bare connected indicator.

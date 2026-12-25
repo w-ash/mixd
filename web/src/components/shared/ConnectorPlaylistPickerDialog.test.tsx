@@ -65,7 +65,6 @@ function mockList(
 
 const SPOTIFY_CONNECTOR = makeConnectorMetadata({
   name: "spotify",
-  connected: true,
   status: "connected",
 });
 

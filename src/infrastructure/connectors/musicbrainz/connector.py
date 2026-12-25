@@ -110,10 +110,6 @@ def _album_url(album: ConnectorAlbum) -> str:
 
 def get_connector_config() -> ConnectorConfig:
     """MusicBrainz connector configuration."""
-    from src.infrastructure.connectors.musicbrainz.status import (
-        get_musicbrainz_status,
-    )
-
     return {
         "factory": MusicBrainzConnector,
         "metrics": {},  # No specific metrics
@@ -123,7 +119,6 @@ def get_connector_config() -> ConnectorConfig:
         # ISRC/recording resolution only: no TrackMetadataConnector implementation,
         # so no workflow enricher capability is declared.
         "capabilities": frozenset(),
-        "status_fn": get_musicbrainz_status,
         "build_auth_url": None,
         # Mappings store the recording MBID, which addresses this page directly.
         "track_url": lambda mbid: f"https://musicbrainz.org/recording/{mbid}",

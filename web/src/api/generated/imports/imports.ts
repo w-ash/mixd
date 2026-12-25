@@ -341,7 +341,7 @@ export const getImportAppleRecentApiV1ImportsAppleRecentPostUrl = () => {
  *
  * Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
  * carry no OAuth scopes, so token presence is the whole precondition — which
- * is what the target's empty ``required_scopes`` says.
+ * is what the connector declares.
  * @summary Import Apple Recent
  */
 export const importAppleRecentApiV1ImportsAppleRecentPost = async (importAppleRecentRequest: ImportAppleRecentRequest, options?: Parameters<typeof customFetch>[1]): Promise<importAppleRecentApiV1ImportsAppleRecentPostResponse> => {
@@ -398,7 +398,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * Connection-gated rather than scope-gated: Apple's browser-bridge MUTs
  * carry no OAuth scopes, so token presence is the whole precondition — which
- * is what the target's empty ``required_scopes`` says.
+ * is what the connector declares.
  * @summary Import Apple Recent
  */
 export const useImportAppleRecentApiV1ImportsAppleRecentPost = <TError = HTTPValidationError,

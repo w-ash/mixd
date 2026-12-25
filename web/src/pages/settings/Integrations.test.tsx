@@ -17,18 +17,15 @@ import { Integrations } from "./Integrations";
 const allConnectors = [
   makeConnectorMetadata({
     name: "spotify",
-    connected: true,
     account_name: "testuser",
-    token_expires_at: Math.floor(Date.now() / 1000) + 3600,
     status: "connected",
   }),
   makeConnectorMetadata({
     name: "lastfm",
-    connected: true,
     account_name: "lfmuser",
     status: "connected",
   }),
-  makeConnectorMetadata({ name: "musicbrainz", connected: true }),
+  makeConnectorMetadata({ name: "musicbrainz", status: "connected" }),
   makeConnectorMetadata({ name: "apple" }),
 ];
 
@@ -124,7 +121,6 @@ describe("Integrations", () => {
           [
             makeConnectorMetadata({
               name: "apple",
-              connected,
               status: connected ? "connected" : "disconnected",
             }),
           ],
@@ -171,7 +167,7 @@ describe("Integrations", () => {
             ...allConnectors,
             makeConnectorMetadata({
               name: "discogs",
-              connected: true,
+              status: "connected",
               detail: "3 releases",
             }),
           ],
@@ -213,7 +209,7 @@ describe("Integrations", () => {
           [
             makeConnectorMetadata({
               name: "discogs",
-              connected,
+              status: connected ? "connected" : "disconnected",
               detail: connected ? "3 releases" : undefined,
             }),
           ],

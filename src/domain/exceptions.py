@@ -6,6 +6,7 @@ specific HTTP status codes without parsing error message text.
 """
 
 from collections.abc import Iterable
+from typing import Literal
 from uuid import UUID
 
 
@@ -223,232 +224,82 @@ class EmptyOverwriteError(DomainError):
         self.target = target
 
 
-class SpotifyAuthRequiredError(DomainError):
-    """Raised when a Spotify access token is needed but none is stored.
+class ConnectorActionRequiredError(DomainError):
+    """A service refused, and a retry can't help before somebody acts.
 
-    ``SpotifyTokenManager.get_valid_token`` is server-safe by construction: it
-    never launches the interactive browser OAuth flow (an ``HTTPServer`` on
-    127.0.0.1:8888 that would block the FastAPI worker forever and leak threads,
-    since it runs inside the per-request auth flow). Instead it raises this, which
-    the SSE seam surfaces as a clean terminal error and the CLI prints with a
-    connect hint. Interactive connect (CLI ``mixd connectors auth spotify`` /
-    the web OAuth callback) calls ``run_browser_auth`` / ``exchange_code`` directly.
-
-    Also raised when a grant exists but lacks a scope the operation needs (a
-    v0.10.1 recently-played poll on a pre-scope token). Both cases have the same
-    remedy — re-run the connect flow — so they share the error; ``message``
-    overrides the default text to say which one happened.
+    A running import re-raises these instead of reporting a failed import, so
+    that the user reads what to do.
     """
 
-    def __init__(self, message: str | None = None) -> None:
+    def __init__(self, service: str, message: str) -> None:
+        super().__init__(message)
+        self.service = service
+
+
+class ConnectorAuthRequiredError(ConnectorActionRequiredError):
+    """The user has to sign in to a service, once more or for the first time.
+
+    ``reason`` is the verdict of ``judge_connection``. The API answers 409: the
+    caller's own session is fine, so a 401 or 403 would send a client to sign in
+    to mixd, which fixes nothing. ``label`` is the service's display name.
+    """
+
+    def __init__(
+        self,
+        service: str,
+        reason: Literal["not_connected", "reconnect", "scope_missing"] = "reconnect",
+        *,
+        label: str | None = None,
+        missing_scopes: Iterable[str] = (),
+    ) -> None:
+        self.reason = reason
+        self.missing_scopes = sorted(missing_scopes)
+        label = label or service
         super().__init__(
-            message
-            or "Spotify is not connected. Connect it in the web UI or run "
-            "`mixd connectors auth spotify`."
+            service,
+            {
+                "not_connected": f"{label} is not connected. Connect it in "
+                "Settings → Integrations.",
+                "reconnect": f"Your {label} sign-in no longer works. Reconnect "
+                "it in Settings → Integrations.",
+                "scope_missing": f"{label} needs a new permission for this. "
+                "Reconnect it in Settings → Integrations.",
+            }[reason],
         )
 
 
-class SpotifyReauthRequiredError(SpotifyAuthRequiredError):
-    """Raised when the Spotify refresh grant itself has expired or been revoked.
+class ConnectorQuotaExhaustedError(ConnectorActionRequiredError):
+    """A service's request quota is used up for this mixd server.
 
-    Spotify refresh tokens expire six months after the *original* authorization,
-    and refreshing does not extend the window (policy 2026-06-18). Expiry
-    surfaces as HTTP 400 ``invalid_grant`` on the refresh POST — the one place
-    it can appear — so detection lives in ``SpotifyTokenManager._refresh_token``,
-    which deletes the dead token (it can never succeed again) before raising.
-
-    Subclasses ``SpotifyAuthRequiredError`` because the remedy is the same
-    connect flow, so every existing catch site (the 409 API envelope, the play
-    importers' auth-error paths) keeps working unchanged. The distinct type
-    exists for the surfaces that must tell expected credential aging apart from
-    "never connected": the connector status probe renders it as
-    ``auth_error="reauth_required"`` (one-click Reconnect), and the error
-    classifier marks it permanent so no retry loop chews on a dead grant.
+    Not ordinary rate limiting: the quota is shared by all users of the server,
+    and it doesn't come back after a ``Retry-After`` (PDR-003). There is nothing
+    that the user can sign in to.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, service: str, *, label: str | None = None) -> None:
         super().__init__(
-            "Spotify authorization expired — reconnect Spotify in the web UI "
-            "or run `mixd connectors auth spotify`."
+            service,
+            f"This server has used up its {label or service} requests for now. "
+            "Try again later.",
         )
 
 
-class SpotifyQuotaExhaustedError(DomainError):
-    """Raised when Spotify answers 429 with ``reason: "QUOTA_EXCEEDED"`` (PDR-003).
+class ConnectorInstanceError(ConnectorActionRequiredError):
+    """A service refused mixd's own app credentials, not the user's sign-in.
 
-    This is NOT ordinary per-user rate limiting: the quota is pooled across
-    every user of the developer account, and Spotify does not clear it on
-    ``Retry-After`` timescales — waiting and retrying only burns more of the
-    pool. The error classifier marks the shape permanent so the retry loop
-    fails fast, and the Spotify client raises this instead of suppressing the
-    429 to ``None``, so batch operations abort on the first quota failure and
-    the API/CLI surfaces can say what actually happened. Deliberately not a
-    subclass of ``SpotifyAuthRequiredError`` — the reconnect remedy those
-    carry does not apply; there is nothing the user can click to fix this.
-    See docs/decisions/PDR-003-spotify-dev-mode-batch-endpoints.md.
+    Only the person who runs the server can fix it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, service: str, *, label: str | None = None) -> None:
         super().__init__(
-            "Spotify API quota exhausted — the quota is pooled across all "
-            "users of this developer account and will not clear on "
-            "Retry-After timescales (PDR-003). Try again after the quota "
-            "window resets."
+            service,
+            f"{label or service} refused this server's own credentials. "
+            "The person who runs it has to check them.",
         )
 
 
-class LastfmAuthRequiredError(DomainError):
-    """Raised when a Last.fm import is requested but no account is resolvable.
-
-    The Last.fm username is resolved token-first: the stored OAuth token's
-    ``account_name`` for *this* user wins over an explicit request username, which
-    wins over the ``LASTFM_USERNAME`` env fallback (CLI/local-dev only). A web user
-    with no connected Last.fm account and no env must fail cleanly here rather than
-    silently importing whatever ``LASTFM_USERNAME`` points at — a cross-tenant leak.
-    Surfaced as a clean terminal SSE error (via the seam) and a CLI connect hint.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Last.fm is not connected. Connect it in the web UI or run "
-            "`mixd connectors auth lastfm`."
-        )
-
-
-class AppleMusicAuthRequiredError(DomainError):
-    """Raised when an Apple Music call cannot authenticate and needs user action.
-
-    Two shapes share the error because both have a re-connect (or re-configure)
-    remedy, mirroring ``SpotifyAuthRequiredError``:
-
-    - No Music User Token is stored for the user, or Apple answered 403 with a
-      body indicating the user token expired or was revoked. MUTs cannot be
-      refreshed — the only fix is the browser MusicKit re-authorization flow,
-      so the client also records ``extra_data["reauth_required"]`` on the
-      stored token for the connector status surface.
-    - Apple answered 401, which rejects the instance's developer token — a
-      server configuration problem (``APPLE_TEAM_ID``/``APPLE_KEY_ID``/
-      ``APPLE_PRIVATE_KEY``), surfaced with its own message.
-    """
-
-    def __init__(self, message: str | None = None) -> None:
-        super().__init__(
-            message
-            or "Apple Music is not connected. Re-authorize it from the "
-            "Integrations page."
-        )
-
-
-class TidalAuthRequiredError(DomainError):
-    """Raised when a Tidal access token is needed but none is stored.
-
-    Mirrors ``SpotifyAuthRequiredError``: ``TidalTokenManager.get_valid_token``
-    is server-safe — it never launches an interactive flow, it raises this so
-    the API surfaces map it to the 409 connect-hint envelope. Interactive
-    connect is the web OAuth callback (``/auth/tidal/callback``).
-    """
-
-    def __init__(self, message: str | None = None) -> None:
-        super().__init__(
-            message or "Tidal is not connected. Connect it from the Integrations page."
-        )
-
-
-class TidalReauthRequiredError(TidalAuthRequiredError):
-    """Raised when the Tidal refresh grant is dead — expired or revoked.
-
-    Tidal rotates refresh tokens on every refresh, and the provider treats a
-    replayed (already-rotated) or revoked token as ``invalid_grant`` on the
-    refresh POST — the one place grant death can appear. Detection lives in
-    ``TidalTokenManager``: the dead token is compare-and-deleted (only if the
-    stored refresh token is still the one that failed, so a stale flight
-    never destroys a newer grant — the v0.11.2 Spotify pattern) before
-    raising.
-
-    Subclasses ``TidalAuthRequiredError`` because the remedy is the same
-    reconnect flow; the distinct type lets the status probe and error
-    classifier tell expected credential aging apart from "never connected".
-    """
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Tidal authorization expired — reconnect Tidal from the Integrations page."
-        )
-
-
-class DiscogsAuthRequiredError(DomainError):
-    """Raised when a Discogs call cannot authenticate and needs user action.
-
-    Two shapes share the error, mirroring the other connectors'
-    ``*AuthRequiredError`` types because the remedy is the same one-step
-    reconnect:
-
-    - No personal access token is stored for the user — Discogs has never
-      been connected (or the token was deleted).
-    - Discogs answered 401: the stored token was revoked or mistyped.
-
-    Discogs auth is BYO personal access token (v0.11.1), so "reconnect"
-    means entering a valid token from discogs.com/settings/developers.
-    """
-
-    def __init__(self, message: str | None = None) -> None:
-        super().__init__(
-            message
-            or "Discogs is not connected. Connect it from the Integrations "
-            "page with a personal access token."
-        )
-
-
-class DiscogsInvalidTokenError(DiscogsAuthRequiredError):
-    """Raised when a submitted Discogs personal access token fails live validation.
-
-    The connect-time twin of ``InvalidApiKeyError`` (the assistant BYO-key):
-    the PUT route and ``mixd discogs connect`` submit a candidate token, the
-    token service probes it against ``/oauth/identity``, and a rejection (or
-    an unreachable Discogs) raises this. The API layer maps it to a 400
-    ``DISCOGS_INVALID_TOKEN`` envelope so the token form can surface the
-    message inline — distinct from the parent's 409
-    ``DISCOGS_AUTH_REQUIRED``, which means an *already-stored* credential is
-    missing or expired. Subclasses ``DiscogsAuthRequiredError`` because the
-    remedy is the same (enter a valid token), so existing catch sites — the
-    CLI connect command's hint path — keep working unchanged.
-    """
-
-
-class ConnectorNotConnectedError(DomainError):
-    """Raised by the import-route pre-flight when a connector has no stored token.
-
-    A token-presence gate (HTTP 409 ``CONNECTOR_NOT_CONNECTED``) so a token-less
-    user gets an immediate, actionable error instead of a background operation that
-    starts and then fails. The frontend also gates the trigger button on connected
-    state; this is the server-side backstop.
-    """
-
-    def __init__(self, connector: str) -> None:
-        super().__init__(f"{connector.title()} is not connected.")
-        self.connector = connector
-
-
-class ConnectorScopeMissingError(DomainError):
-    """Raised by an import-route pre-flight when a grant lacks a required scope.
-
-    Deliberately 409 ``CONNECTOR_SCOPE_MISSING``, not the RFC 6750 403
-    ``insufficient_scope``: that status describes *the caller's* token being
-    short, and here the caller's session is perfectly valid — what is short is
-    the third-party grant mixd holds on their behalf. A 403 with a
-    ``WWW-Authenticate`` challenge would tell a spec-aware client to
-    re-authenticate against mixd, which fixes nothing. This is a precondition on
-    the state of the user's connected account, the same class of problem as
-    ``ConnectorNotConnectedError``, with the same remedy: re-run connect.
-    """
-
-    def __init__(self, connector: str, missing: Iterable[str]) -> None:
-        self.connector = connector
-        self.missing_scopes = sorted(missing)
-        super().__init__(
-            f"{connector.title()} needs re-connecting to grant new permissions "
-            f"({', '.join(self.missing_scopes)})."
-        )
+class InvalidConnectorTokenError(DomainError):
+    """A pasted access token failed its live check. It is not stored."""
 
 
 class ConnectorSyncError(DomainError):

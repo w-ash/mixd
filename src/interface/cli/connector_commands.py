@@ -1,7 +1,8 @@
 """CLI commands for checking connector authentication status."""
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Final
 
 from rich.table import Table
 import typer
@@ -10,14 +11,23 @@ from src.application.services.connector_playlist_sync_service import (
     forget_playlist_access,
 )
 from src.application.services.play_poll_policy import (
-    stop_play_polling_after_disconnect,
     sync_play_polling_after_auth,
 )
+from src.domain.entities.connector import ConnectorStatusState
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import get_cli_user_id, handle_cli_error
 from src.interface.cli.console import get_console
 
 console = get_console()
+
+# Each state of a service's card, as the terminal shows it.
+STATUS_TEXT: Final[Mapping[ConnectorStatusState, str]] = {
+    "connected": "[green]Connected[/green]",
+    "disconnected": "[red]Disconnected[/red]",
+    "needs_reauth": "[yellow]Reconnect needed[/yellow]",
+    "public_api": "[green]No sign-in needed[/green]",
+    "coming_soon": "Coming soon",
+}
 
 app = typer.Typer(
     help="Manage music service connectors",
@@ -43,29 +53,17 @@ def connectors_status(ctx: typer.Context) -> None:
         table.add_column("Name", style="cyan")
         table.add_column("Status")
         table.add_column("Account", style="dim")
-        table.add_column("Token Expiry", style="dim")
+        table.add_column("Sign In Again By", style="dim")
 
         for s in statuses:
-            if s.auth_error == "scope_missing":
-                status_str = "[yellow]Re-connect needed (new permissions)[/yellow]"
-            elif s.auth_error == "reauth_required":
-                status_str = "[yellow]Re-connect needed (session expired)[/yellow]"
-            elif s.auth_error == "refresh_failed":
-                status_str = "[red]Error: session refresh failed[/red]"
-            elif s.connected:
-                status_str = "[green]Connected[/green]"
-            else:
-                status_str = "[red]Disconnected[/red]"
-            expiry_str = "—"
-            if s.token_expires_at:
-                expiry_dt = datetime.fromtimestamp(s.token_expires_at, tz=UTC)
-                expiry_str = expiry_dt.strftime("%Y-%m-%d %H:%M UTC")
-
+            ends_at = s.connection.ends_at
             table.add_row(
                 s.name,
-                status_str,
-                s.account_name or "—",
-                expiry_str,
+                STATUS_TEXT[s.state],
+                s.connection.account_name or "—",
+                datetime.fromtimestamp(ends_at, tz=UTC).strftime("%Y-%m-%d")
+                if ends_at
+                else "—",
             )
 
         console.print(table)
@@ -128,7 +126,7 @@ def auth_spotify() -> None:
 
         # Same hook as the web callback — a grant covering recently-played means
         # the user wants live play history, whichever surface they authorised on.
-        await sync_play_polling_after_auth(user_id, token_info.get("scope"))
+        await sync_play_polling_after_auth(user_id)
 
         return display_name
 
@@ -156,11 +154,11 @@ def auth_lastfm() -> None:
 
         user_id = get_cli_user_id()
         async with LastFMAPIClient(user_id=user_id) as client:
-            session_key = await client.get_session_key()
-            return session_key, client.lastfm_username
+            await client.sign_in_with_password()
+            return client.lastfm_username
 
     try:
-        _, username = run_async(_auth())
+        username = run_async(_auth())
         console.print(f"[green]Last.fm connected as {username}[/green]")
     except Exception as e:
         handle_cli_error(e, "Last.fm authentication failed")
@@ -181,27 +179,10 @@ def disconnect_connector(
     only full-removal path). Syncing stops until the user reconnects.
     """
 
-    async def _disconnect() -> None:
-        from src.domain.entities.connector import CREDENTIAL_AUTH_METHODS
-        from src.infrastructure.connectors._shared.token_storage import (
-            get_token_storage,
-        )
-        from src.infrastructure.connectors.discovery import discover_connectors
-
-        config = discover_connectors().get(service)
-        if config is None:
-            raise ValueError(f"Unknown connector: {service}")
-        if config["auth_method"] not in CREDENTIAL_AUTH_METHODS:
-            raise ValueError(f"{service} does not store credentials to disconnect")
-
-        user_id = get_cli_user_id()
-        await forget_playlist_access(service, user_id=user_id)
-        await get_token_storage().delete_token(service, user_id)
-        if service == "spotify":
-            await stop_play_polling_after_disconnect(user_id)
+    from src.interface._shared.disconnect import disconnect
 
     try:
-        run_async(_disconnect())
+        run_async(disconnect(service, get_cli_user_id()))
         console.print(
             f"[green]Disconnected {service}.[/green] Your credentials are "
             "removed; imported likes, plays, playlists, and mappings stay. "

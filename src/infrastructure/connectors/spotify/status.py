@@ -1,7 +1,6 @@
-"""Spotify connector status probe and profile identity fetch.
+"""Spotify's stored sign-in, brought up to date, and profile identity fetch.
 
-``get_spotify_status`` reads the stored grant and silently refreshes an
-expired access token. ``fetch_spotify_profile`` is the best-effort
+``refresh_sign_in`` silently refreshes an expired access token. ``fetch_spotify_profile`` is the best-effort
 ``GET /me`` identity fetch shared by the probe's backfill and the auth
 callbacks (web + CLI).
 """
@@ -13,17 +12,12 @@ from typing import cast
 import httpx2
 
 from src.config import get_logger
-from src.domain.entities.connector import ConnectorAuthError, ConnectorStatus
-from src.domain.exceptions import SpotifyReauthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     TokenStorage,
-    get_token_storage,
 )
-from src.infrastructure.connectors.spotify.auth import (
-    SpotifyTokenManager,
-    missing_scopes,
-)
+from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
 
 logger = get_logger(__name__).bind(service="connector_status")
 
@@ -118,10 +112,7 @@ async def _backfill_profile(
     user_id: str,
     base_token: StoredToken,
     access_token: str,
-    *,
-    display_name: str | None,
-    has_account_id: bool,
-) -> str | None:
+) -> None:
     """Best-effort ``GET /me`` to fill a missing display name or account_id.
 
     Only fetches when the cache is actually incomplete — a token stored
@@ -142,14 +133,14 @@ async def _backfill_profile(
     invalidate what this call learned.
     """
     extra_data = base_token.get("extra_data") or {}
-    needs_account_id = not has_account_id and not extra_data.get(
-        "account_id_unavailable"
+    needs_name = not base_token.get("account_name")
+    needs_account_id = not (
+        extra_data.get("account_id") or extra_data.get("account_id_unavailable")
     )
-    if display_name and not needs_account_id:
-        return display_name
+    if not (needs_name or needs_account_id):
+        return
 
     fetched_name, account_id = await fetch_spotify_profile(access_token)
-    resolved_name = display_name or fetched_name
 
     updates: dict[str, object] = {}
     if needs_account_id:
@@ -159,105 +150,35 @@ async def _backfill_profile(
             # /me answered (a successful fetch always yields a name) but
             # carried no account_id — this token will never produce one.
             updates["account_id_unavailable"] = True
-    new_name = (
-        resolved_name
-        if resolved_name and resolved_name != base_token.get("account_name")
-        else None
-    )
+    new_name = fetched_name if needs_name else None
     if not updates and new_name is None:
-        return resolved_name
+        return
     try:
         await storage.update_extra_data(
             "spotify", user_id, updates, account_name=new_name
         )
     except Exception:
         logger.warning("Failed to persist Spotify profile backfill", exc_info=True)
-    return resolved_name
 
 
-async def get_spotify_status(
-    user_id: str,
-    storage: TokenStorage | None = None,
-) -> ConnectorStatus:
-    """Check Spotify auth by reading token from storage.
+async def refresh_sign_in(user_id: str, storage: TokenStorage) -> None:
+    """Bring the stored sign-in up to date before the card shows it.
 
-    If the cached token is expired but a refresh_token exists, attempts
-    a silent refresh so the frontend sees a fresh expires_at.
+    An access token lives for an hour, so its card is the first to find out that
+    Spotify has ended the sign-in: the refresh marks it. Also fills in the
+    account's name and id where they are missing.
     """
-    storage = storage or get_token_storage()
-    token_data = await storage.load_token("spotify", user_id)
-
-    if token_data is None:
-        return ConnectorStatus(name="spotify", auth_method="oauth", connected=False)
-
-    has_refresh = bool(token_data.get("refresh_token"))
-    expires_at = token_data.get("expires_at", 0) or 0
-    display_name = token_data.get("account_name")
-    has_account_id = bool((token_data.get("extra_data") or {}).get("account_id"))
-    auth_error: ConnectorAuthError | None = None
-    access_token = token_data.get("access_token")
-    granted_scope = token_data.get("scope")
-
-    # Two mutually-exclusive paths: expired-needs-refresh vs valid-token-profile-backfill.
-    if has_refresh and expires_at < time.time():
-        mgr = SpotifyTokenManager(storage=storage, user_id=user_id)
+    token = await storage.load_token("spotify", user_id)
+    if token is None or not token.get("refresh_token"):
+        return
+    if (token.get("expires_at") or 0) <= time.time():
+        manager = SpotifyTokenManager(storage=storage, user_id=user_id)
         try:
-            refreshed = await mgr.try_silent_refresh()
-        except SpotifyReauthRequiredError:
-            # The refresh grant itself aged out (6-month window) or was
-            # revoked; the dead token is already deleted. Expected credential
-            # aging, fixed with one click — mirrors the Apple Music probe:
-            # connected=True + reauth_required derives to needs_reauth,
-            # never refresh_failed.
-            return ConnectorStatus(
-                name="spotify",
-                auth_method="oauth",
-                connected=True,
-                account_name=display_name,
-                auth_error="reauth_required",
-            )
+            refreshed = await manager.try_silent_refresh()
+        except ConnectorAuthRequiredError:
+            return
         if refreshed is None:
-            # Refresh failed — refresh_token likely revoked or invalid.
-            # Surface as an error rather than silently claiming "connected."
-            auth_error = "refresh_failed"
-        else:
-            expires_at = refreshed.get("expires_at", 0)
-            # Spotify echoes the original grant on refresh — the refreshed
-            # scope is the authoritative one for the gap check below.
-            granted_scope = refreshed.get("scope", granted_scope)
-            display_name = await _backfill_profile(
-                storage,
-                user_id,
-                cast("StoredToken", refreshed),
-                refreshed["access_token"],
-                display_name=display_name,
-                has_account_id=has_account_id,
-            )
-    elif (
-        has_refresh
-        and (not display_name or not has_account_id)
-        and isinstance(access_token, str)
-        and expires_at > time.time()
-    ):
-        display_name = await _backfill_profile(
-            storage,
-            user_id,
-            token_data,
-            access_token,
-            display_name=display_name,
-            has_account_id=has_account_id,
-        )
-
-    if auth_error is None and missing_scopes(granted_scope):
-        auth_error = "scope_missing"
-
-    return ConnectorStatus(
-        name="spotify",
-        auth_method="oauth",
-        # scope_missing is a narrower-grant signal, not a broken session —
-        # the connection stays usable for everything already granted.
-        connected=has_refresh and auth_error != "refresh_failed",
-        account_name=display_name,
-        token_expires_at=int(expires_at) if expires_at else None,
-        auth_error=auth_error,
-    )
+            return
+        token = cast("StoredToken", refreshed)
+    if access_token := token.get("access_token"):
+        await _backfill_profile(storage, user_id, token, access_token)

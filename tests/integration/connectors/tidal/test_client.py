@@ -1,7 +1,7 @@
 """Tidal API client behavior at the transport boundary (MockTransport).
 
 Covers: the bearer header on every request (real ``TidalBearerAuth`` over a
-fake token store), 401-after-replay surfacing as ``TidalAuthRequiredError``
+fake token store), 401-after-replay surfacing as ``ConnectorAuthRequiredError``
 (the bearer auth already forced one refresh, so a surviving 401 is real),
 429 + ``Retry-After`` honored via recorded tenacity sleeps (Retry-After is
 Tidal's ONLY rate signal — no invented backoff numbers), 429 without the
@@ -18,7 +18,7 @@ import httpx2
 import pytest
 
 from src.config import settings
-from src.domain.exceptions import TidalAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from tests.fixtures.connector_transport import recording
 from tests.integration.connectors.tidal.conftest import (
     TIDAL_ACCESS_TOKEN,
@@ -65,7 +65,7 @@ class TestBearerAuth:
         )
         client = make_client(handler)
 
-        with pytest.raises(TidalAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_track("12345", "US")
 
         # Original request + the bearer auth's one forced-refresh replay —

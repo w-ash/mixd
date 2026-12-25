@@ -35,7 +35,7 @@ from src.domain.repositories.artist import (
 from src.domain.repositories.chat_feedback import ChatFeedbackRepositoryProtocol
 from src.domain.repositories.checkpoint import CheckpointRepositoryProtocol
 from src.domain.repositories.connector import (
-    ConnectorGrantProvider,
+    ConnectionProvider,
     ConnectorPlaylistRepositoryProtocol,
     ConnectorRepositoryProtocol,
     ServiceConnectorProvider,
@@ -483,14 +483,13 @@ class DatabaseUnitOfWork:
 
         return PendingActionRepository(self._session)
 
-    def get_connector_grant_provider(self) -> ConnectorGrantProvider:
-        """Get the read-only view of scopes on users' stored connector grants."""
-        from src.infrastructure.connectors._shared.token_storage import (
-            TokenStorageGrantProvider,
-            get_token_storage,
+    def get_connection_provider(self) -> ConnectionProvider:
+        """Get the verdicts on users' stored sign-ins to services."""
+        from src.infrastructure.connectors._shared.connections import (
+            StoredConnections,
         )
 
-        return TokenStorageGrantProvider(get_token_storage())
+        return StoredConnections()
 
     def _musicbrainz_client(self) -> MusicBrainzAPIClient:
         """The one MusicBrainz client of this unit of work.

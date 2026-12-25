@@ -1,11 +1,7 @@
 """Exception-handler mapping tests for the API middleware.
 
-Pins that a ``SpotifyAuthRequiredError`` (a ``DomainError``) surfaces as a clean
-409 carrying the connect hint, instead of falling through to the generic
-``Exception`` handler as an opaque 500 — the gap before a dedicated handler was
-registered for synchronous (non-SSE) Spotify routes. Same coverage for
-``AppleMusicAuthRequiredError`` (v0.11.0) — a dead MUT surfacing through any
-route must yield the same actionable 409 shape, not a 500.
+An error that the user or the server's owner can act on reaches the client with
+its own status, code and message, instead of the generic handler's opaque 500.
 """
 
 from fastapi import FastAPI
@@ -13,13 +9,12 @@ from fastapi.testclient import TestClient
 import pytest
 
 from src.domain.exceptions import (
-    AppleMusicAuthRequiredError,
-    DiscogsAuthRequiredError,
-    DiscogsInvalidTokenError,
+    ConnectorAuthRequiredError,
+    ConnectorInstanceError,
+    ConnectorQuotaExhaustedError,
+    InvalidConnectorTokenError,
     PlaylistTracksUnavailableError,
     ServiceUnavailableError,
-    SpotifyAuthRequiredError,
-    SpotifyQuotaExhaustedError,
     ToolExecutionError,
 )
 from src.interface.api.middleware import register_exception_handlers
@@ -29,13 +24,12 @@ def _app() -> FastAPI:
     app = FastAPI()
     register_exception_handlers(app)
 
-    @app.get("/boom")
-    async def _boom() -> None:
-        raise SpotifyAuthRequiredError
-
-    @app.get("/apple-boom")
-    async def _apple_boom() -> None:
-        raise AppleMusicAuthRequiredError
+    @app.get("/auth-boom/{reason}")
+    async def _auth_boom(reason: str) -> None:
+        missing = ["read-plays"] if reason == "scope_missing" else []
+        raise ConnectorAuthRequiredError(
+            "lastfm", reason, label="Last.fm", missing_scopes=missing
+        )
 
     @app.get("/tool-boom")
     async def _tool_boom() -> None:
@@ -51,83 +45,60 @@ def _app() -> FastAPI:
 
     @app.get("/quota-boom")
     async def _quota_boom() -> None:
-        raise SpotifyQuotaExhaustedError
+        raise ConnectorQuotaExhaustedError("spotify", label="Spotify")
 
-    @app.get("/discogs-boom")
-    async def _discogs_boom() -> None:
-        raise DiscogsAuthRequiredError
+    @app.get("/instance-boom")
+    async def _instance_boom() -> None:
+        raise ConnectorInstanceError("apple", label="Apple Music")
 
-    @app.get("/discogs-token-boom")
-    async def _discogs_token_boom() -> None:
-        raise DiscogsInvalidTokenError("Discogs rejected that personal access token")
+    @app.get("/token-boom")
+    async def _token_boom() -> None:
+        raise InvalidConnectorTokenError("Discogs rejected that personal access token")
 
     return app
 
 
-class TestSpotifyAuthRequiredHandler:
-    def test_maps_to_409_with_connect_hint(self):
+class TestConnectorSignInHandler:
+    """The user has to act at the service, so it is a 409 and never a 500."""
+
+    @pytest.mark.parametrize(
+        ("reason", "code", "missing"),
+        [
+            ("not_connected", "CONNECTOR_NOT_CONNECTED", []),
+            ("reconnect", "CONNECTOR_RECONNECT", []),
+            ("scope_missing", "CONNECTOR_SCOPE_MISSING", ["read-plays"]),
+        ],
+    )
+    def test_each_reason_has_its_own_code(self, reason, code, missing):
         client = TestClient(_app(), raise_server_exceptions=False)
-        resp = client.get("/boom")
+        resp = client.get(f"/auth-boom/{reason}")
 
         assert resp.status_code == 409
-        body = resp.json()
-        assert body["error"]["code"] == "SPOTIFY_AUTH_REQUIRED"
-        assert "connect" in body["error"]["message"].lower()
+        error = resp.json()["error"]
+        assert error["code"] == code
+        assert "Last.fm" in error["message"]
+        assert error["details"] == {"connector": "lastfm", "missing_scopes": missing}
 
 
-class TestAppleMusicAuthRequiredHandler:
-    def test_maps_to_409_with_reauth_hint(self):
+class TestServiceRefusalHandlers:
+    """Nothing that the user can sign in to would help with these."""
+
+    @pytest.mark.parametrize(
+        ("path", "status", "code", "names"),
+        [
+            ("/token-boom", 400, "CONNECTOR_INVALID_TOKEN", "Discogs"),
+            ("/quota-boom", 503, "CONNECTOR_QUOTA_EXHAUSTED", "Spotify"),
+            ("/instance-boom", 503, "CONNECTOR_INSTANCE_FAULT", "Apple Music"),
+        ],
+    )
+    def test_each_refusal_has_its_own_code(self, path, status, code, names):
         client = TestClient(_app(), raise_server_exceptions=False)
-        resp = client.get("/apple-boom")
+        resp = client.get(path)
 
-        assert resp.status_code == 409
-        body = resp.json()
-        assert body["error"]["code"] == "APPLE_MUSIC_AUTH_REQUIRED"
-        assert "apple music" in body["error"]["message"].lower()
-
-
-class TestDiscogsAuthRequiredHandler:
-    """A missing/revoked Discogs personal access token (v0.11.1) is a user-
-    resolvable precondition — same actionable 409 shape as its auth peers."""
-
-    def test_maps_to_409_with_connect_hint(self):
-        client = TestClient(_app(), raise_server_exceptions=False)
-        resp = client.get("/discogs-boom")
-
-        assert resp.status_code == 409
-        body = resp.json()
-        assert body["error"]["code"] == "DISCOGS_AUTH_REQUIRED"
-        assert "connect" in body["error"]["message"].lower()
-
-
-class TestDiscogsInvalidTokenHandler:
-    """A connect-time token rejection (PUT /connectors/discogs/token) is a 400
-    the token form renders inline — the subclass handler must win over the
-    parent's 409 DISCOGS_AUTH_REQUIRED."""
-
-    def test_maps_to_400_with_distinct_code(self):
-        client = TestClient(_app(), raise_server_exceptions=False)
-        resp = client.get("/discogs-token-boom")
-
-        assert resp.status_code == 400
-        body = resp.json()
-        assert body["error"]["code"] == "DISCOGS_INVALID_TOKEN"
-        assert "rejected" in body["error"]["message"].lower()
-
-
-class TestSpotifyQuotaExhaustedHandler:
-    """PDR-003 quota exhaustion (v0.11.2): a pooled developer-account outage,
-    not a caller fault — 503 with its own code, distinct from the 409
-    auth-required family whose remedy (reconnect) does not apply here."""
-
-    def test_maps_to_503_with_distinct_code(self):
-        client = TestClient(_app(), raise_server_exceptions=False)
-        resp = client.get("/quota-boom")
-
-        assert resp.status_code == 503
-        body = resp.json()
-        assert body["error"]["code"] == "SPOTIFY_QUOTA_EXHAUSTED"
-        assert "quota" in body["error"]["message"].lower()
+        assert resp.status_code == status
+        error = resp.json()["error"]
+        assert error["code"] == code
+        assert names in error["message"]
 
 
 class TestServiceAnswerHandlers:

@@ -127,9 +127,8 @@ export const getGetConnectorsApiV1ConnectorsGetUrl = () => {
  * Return rich metadata for every registered connector.
  *
  * Merges static registry data (display_name, category, capabilities,
- * auth_method) with the live status probe (connected, account_name,
- * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
- * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * auth_method) with the state of the user's sign-in and freshness data from
+ * ``DBSyncCheckpoint`` (last_synced_at).
  * @summary Get Connectors
  */
 export const getConnectorsApiV1ConnectorsGet = async ( options?: Parameters<typeof customFetch>[1]): Promise<getConnectorsApiV1ConnectorsGetResponse> => {
@@ -181,9 +180,8 @@ export type GetConnectorsApiV1ConnectorsGetQueryError = unknown
  * Return rich metadata for every registered connector.
  *
  * Merges static registry data (display_name, category, capabilities,
- * auth_method) with the live status probe (connected, account_name,
- * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
- * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * auth_method) with the state of the user's sign-in and freshness data from
+ * ``DBSyncCheckpoint`` (last_synced_at).
  * @summary Get Connectors
  */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
@@ -200,9 +198,8 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
  * Return rich metadata for every registered connector.
  *
  * Merges static registry data (display_name, category, capabilities,
- * auth_method) with the live status probe (connected, account_name,
- * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
- * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * auth_method) with the state of the user's sign-in and freshness data from
+ * ``DBSyncCheckpoint`` (last_synced_at).
  * @summary Get Connectors
  */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
@@ -219,9 +216,8 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
  * Return rich metadata for every registered connector.
  *
  * Merges static registry data (display_name, category, capabilities,
- * auth_method) with the live status probe (connected, account_name,
- * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
- * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * auth_method) with the state of the user's sign-in and freshness data from
+ * ``DBSyncCheckpoint`` (last_synced_at).
  * @summary Get Connectors
  */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
@@ -232,9 +228,8 @@ export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<ty
  * Return rich metadata for every registered connector.
  *
  * Merges static registry data (display_name, category, capabilities,
- * auth_method) with the live status probe (connected, account_name,
- * token_expires_at, auth_error), freshness data from ``DBSyncCheckpoint``
- * (last_synced_at), and derives the UI-facing ``status`` enum.
+ * auth_method) with the state of the user's sign-in and freshness data from
+ * ``DBSyncCheckpoint`` (last_synced_at).
  * @summary Get Connectors
  */
 export function useGetConnectorsApiV1ConnectorsGet<TData = Awaited<ReturnType<typeof getConnectorsApiV1ConnectorsGet>>, TError = unknown>(
@@ -395,13 +390,7 @@ export const getDeleteConnectorTokenApiV1ConnectorsServiceTokenDeleteUrl = (serv
 /**
  * Remove a connector's stored credential, disconnecting it.
  *
- * Only connectors that store a per-user credential
- * (``CREDENTIAL_AUTH_METHODS``) can be disconnected; anything else
- * (public APIs, coming-soon stubs) returns 400. Cleanup is config-driven:
- * the connector's ``on_disconnect`` hook runs when declared, and a polled
- * play channel (``supports_play_polling``) gets its heartbeat stopped here
- * because that teardown is application-owned — connector configs cannot
- * reference it.
+ * A connector that stores none (public APIs, coming-soon stubs) returns 400.
  * @summary Delete Connector Token
  */
 export const deleteConnectorTokenApiV1ConnectorsServiceTokenDelete = async (service: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteConnectorTokenApiV1ConnectorsServiceTokenDeleteResponse> => {
@@ -456,13 +445,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Remove a connector's stored credential, disconnecting it.
  *
- * Only connectors that store a per-user credential
- * (``CREDENTIAL_AUTH_METHODS``) can be disconnected; anything else
- * (public APIs, coming-soon stubs) returns 400. Cleanup is config-driven:
- * the connector's ``on_disconnect`` hook runs when declared, and a polled
- * play channel (``supports_play_polling``) gets its heartbeat stopped here
- * because that teardown is application-owned — connector configs cannot
- * reference it.
+ * A connector that stores none (public APIs, coming-soon stubs) returns 400.
  * @summary Delete Connector Token
  */
 export const useDeleteConnectorTokenApiV1ConnectorsServiceTokenDelete = <TError = HTTPValidationError,

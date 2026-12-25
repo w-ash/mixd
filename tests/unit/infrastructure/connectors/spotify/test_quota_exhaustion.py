@@ -3,7 +3,7 @@
 A 429 whose body carries ``reason: "QUOTA_EXCEEDED"`` is the pooled
 developer-account quota emptying out. The classifier already marks it
 permanent (no retries) — these tests pin the next link: the client must
-RAISE ``SpotifyQuotaExhaustedError`` instead of suppressing the
+RAISE ``ConnectorQuotaExhaustedError`` instead of suppressing the
 ``HTTPStatusError`` to ``None``, and a multi-chunk batch must abort on the
 first quota error rather than keep firing doomed calls. Plain 429s keep
 today's suppressed-to-None behavior.
@@ -15,7 +15,7 @@ import httpx2
 import pytest
 
 from src.config.constants import SpotifyConstants
-from src.domain.exceptions import SpotifyQuotaExhaustedError
+from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 
 
@@ -31,7 +31,7 @@ def _quota_429() -> httpx2.HTTPStatusError:
 
 
 class TestClientRaisesOnQuota429:
-    async def test_quota_429_raises_the_typed_error_naming_pdr_003(
+    async def test_quota_429_raises_the_typed_error(
         self, spotify_client: SpotifyAPIClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         async def _impl(*_args: object) -> None:
@@ -39,7 +39,9 @@ class TestClientRaisesOnQuota429:
 
         monkeypatch.setattr(SpotifyAPIClient, "_request_json", _impl)
 
-        with pytest.raises(SpotifyQuotaExhaustedError, match="PDR-003"):
+        with pytest.raises(
+            ConnectorQuotaExhaustedError, match="used up its Spotify requests"
+        ):
             _ = await spotify_client.search_track("artist:x track:y")
 
     @pytest.mark.parametrize(
@@ -80,7 +82,7 @@ class TestBatchAbortsOnQuota:
 
         monkeypatch.setattr(SpotifyAPIClient, "_get_tracks_batch_impl", _impl)
 
-        with pytest.raises(SpotifyQuotaExhaustedError):
+        with pytest.raises(ConnectorQuotaExhaustedError):
             _ = await spotify_client.get_tracks_batched(track_ids)
 
     async def test_plain_429_batch_still_degrades_to_unanswered(

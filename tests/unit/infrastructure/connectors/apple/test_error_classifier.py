@@ -14,7 +14,7 @@ Apple-specific rules verified against the live API (probe 2026-08-22):
 - 401 → developer-token (instance) problem; classified by the template as
   permanent ``401``, never the user-token ``auth`` arm.
 - Messages explicitly naming the developer token → permanent ``token``.
-- x-rate-limit signals → rate_limit; ``AppleMusicAuthRequiredError`` →
+- x-rate-limit signals → rate_limit; ``ConnectorAuthRequiredError`` →
   permanent auth.
 """
 
@@ -24,7 +24,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from src.domain.exceptions import AppleMusicAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors._shared.json_api import JsonApiError
 from src.infrastructure.connectors.apple.error_classifier import (
     AppleMusicErrorClassifier,
@@ -125,7 +125,7 @@ class TestUserTokenRejection:
         self, classifier: AppleMusicErrorClassifier
     ):
         error_type, error_code, _ = classifier.classify_error(
-            AppleMusicAuthRequiredError()
+            ConnectorAuthRequiredError("apple")
         )
 
         assert error_type == "permanent"

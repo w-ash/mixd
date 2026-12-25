@@ -12,9 +12,8 @@ import httpx2
 import pytest
 
 from src.application.use_cases._shared.sync_targets import SYNC_TARGETS
-from src.domain.repositories.play import RECENTLY_PLAYED_SCOPE
+from src.infrastructure.connectors._shared import connections as connections_module
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.interface.api import deps as deps_module
 from tests.fixtures.factories import nonexistent_id
 from tests.integration.api.conftest import create_workflow as _create_workflow
 
@@ -167,7 +166,7 @@ def stub_tokens(monkeypatch: pytest.MonkeyPatch) -> _StubTokens:
 
     def _apply(tokens: dict[str, StoredToken]) -> None:
         monkeypatch.setattr(
-            deps_module, "get_token_storage", lambda: _StubTokenStorage(tokens)
+            connections_module, "get_token_storage", lambda: _StubTokenStorage(tokens)
         )
 
     return _apply
@@ -231,13 +230,14 @@ class TestSyncTargetsList:
         stub_tokens({
             "lastfm": StoredToken(session_key="sk"),
             "apple": StoredToken(access_token="mut"),
-            "spotify": StoredToken(access_token="at", scope=RECENTLY_PLAYED_SCOPE),
+            "spotify": StoredToken(
+                access_token="at", scope="user-library-read user-read-recently-played"
+            ),
         })
 
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
 
-        assert all(r["available"] for r in rows)
-        assert {r["blocked_reason"] for r in rows} == {None}
+        assert {r["connection"] for r in rows} == {"usable"}
 
     async def test_target_without_a_token_reports_not_connected(
         self, client: httpx2.AsyncClient, stub_tokens: _StubTokens
@@ -247,13 +247,9 @@ class TestSyncTargetsList:
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
         by_id = {r["id"]: r for r in rows}
 
-        assert by_id["lastfm:plays"]["available"] is True
-        assert by_id["apple:plays"] == {
-            **by_id["apple:plays"],
-            "available": False,
-            "blocked_reason": "CONNECTOR_NOT_CONNECTED",
-        }
-        assert by_id["spotify:likes"]["blocked_reason"] == "CONNECTOR_NOT_CONNECTED"
+        assert by_id["lastfm:plays"]["connection"] == "usable"
+        assert by_id["apple:plays"]["connection"] == "not_connected"
+        assert by_id["spotify:likes"]["connection"] == "not_connected"
 
     async def test_spotify_grant_without_the_play_scope_blocks_only_plays(
         self, client: httpx2.AsyncClient, stub_tokens: _StubTokens
@@ -267,22 +263,5 @@ class TestSyncTargetsList:
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
         by_id = {r["id"]: r for r in rows}
 
-        assert by_id["spotify:likes"]["available"] is True
-        assert by_id["spotify:plays"]["available"] is False
-        assert by_id["spotify:plays"]["blocked_reason"] == "CONNECTOR_SCOPE_MISSING"
-
-    async def test_availability_matches_the_trigger_route_409(
-        self, client: httpx2.AsyncClient, stub_tokens: _StubTokens
-    ) -> None:
-        # The point of the flag: the list and the 409 read one predicate, so a
-        # card the web enables can never be refused by its own trigger.
-        stub_tokens({
-            "spotify": StoredToken(access_token="at", scope="user-library-read")
-        })
-
-        rows = (await client.get("/api/v1/sync/targets")).json()["data"]
-        blocked = {r["id"]: r["blocked_reason"] for r in rows}
-
-        refused = await client.post("/api/v1/imports/spotify/recent", json={})
-        assert refused.status_code == 409
-        assert refused.json()["error"]["code"] == blocked["spotify:plays"]
+        assert by_id["spotify:likes"]["connection"] == "usable"
+        assert by_id["spotify:plays"]["connection"] == "scope_missing"

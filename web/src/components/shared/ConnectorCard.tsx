@@ -18,11 +18,26 @@ import {
   humanizeAuthError,
   isConnectable,
 } from "#/lib/connectors";
-import { formatRelativeTime } from "#/lib/format";
+import { formatDate, formatRelativeTime } from "#/lib/format";
 import { cn } from "#/lib/utils";
 
 /** The backend's ``ConnectorMetadataSchemaStatus`` literal union. */
-type CardState = ConnectorMetadataSchema["status"];
+/** `error`: the sign-in that just came back from the service failed. */
+type CardState = ConnectorMetadataSchema["status"] | "error";
+
+/** How long before its end a card starts to ask for a new sign-in. */
+const RECONNECT_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** What a working connection's line says after the account's name. */
+function connectedNote(connector: ConnectorMetadataSchema): string | null {
+  const endsAt = connector.sign_in_ends_at;
+  if (endsAt && Date.parse(endsAt) - Date.now() < RECONNECT_NOTICE_MS) {
+    return `Reconnect by ${formatDate(endsAt)}`;
+  }
+  return connector.last_synced_at
+    ? `Synced ${formatRelativeTime(connector.last_synced_at)}`
+    : null;
+}
 
 function StatusLine({
   state,
@@ -37,69 +52,40 @@ function StatusLine({
 }) {
   switch (state) {
     case "connected": {
-      // Connectors with a generic status suffix (e.g. Discogs' collection
-      // count) render it in place of the signed-in/freshness copy — there's
-      // often no account_name for a token-auth connector, and the detail is
-      // the more useful thing to show.
-      if (connector.detail) {
-        return (
-          <span className="text-text-muted">{`connected · ${connector.detail}`}</span>
-        );
-      }
-      const freshness = connector.last_synced_at
-        ? `Synced ${formatRelativeTime(connector.last_synced_at)}`
-        : connector.token_expires_at
-          ? "Token refreshes automatically"
-          : "Permanent session";
+      const note = connectedNote(connector);
+      // A count is more useful than a name, and a token sign-in often has none.
+      const who = connector.detail
+        ? `connected · ${connector.detail}`
+        : connector.account_name
+          ? `Signed in as ${connector.account_name}`
+          : "Signed in";
       return (
         <span className="text-text-muted">
-          {connector.account_name
-            ? `Signed in as ${connector.account_name}`
-            : "Signed in"}
-          <span className="mx-1.5 text-border">·</span>
-          <span className="text-text-faint">{freshness}</span>
+          {who}
+          {note && (
+            <>
+              <span className="mx-1.5 text-border">·</span>
+              <span className="text-text-faint">{note}</span>
+            </>
+          )}
         </span>
       );
     }
-    case "expired":
+    case "needs_reauth":
       return (
         <span className="text-status-expired">
           {connector.account_name
-            ? `${connector.account_name} — session expired`
-            : "Session expired"}
+            ? `${connector.account_name} — sign-in ended, reconnect`
+            : "Sign-in ended, reconnect"}
         </span>
       );
-    case "needs_reauth": {
-      // scope_missing: session still works — the stored grant just predates
-      // a scope the app now requests (e.g. listening history). One-time
-      // re-consent, not a session problem.
-      // reauth_required: the session itself aged out or was revoked
-      // (Spotify's 6-month refresh grant, Apple's Music User Token) — a
-      // different situation from a permissions gap, so it gets its own copy.
-      const sessionExpired = connector.auth_error === "reauth_required";
-      const suffix = sessionExpired
-        ? "session expired, reconnect"
-        : "new permissions needed";
-      return (
-        <span className="text-status-expired">
-          {connector.account_name
-            ? `${connector.account_name} — ${suffix}`
-            : sessionExpired
-              ? "Session expired, reconnect"
-              : "New permissions needed"}
-        </span>
-      );
-    }
-    case "error": {
-      // Backend-observed auth errors win over transient callback-URL errors.
-      const reason = connector.auth_error ?? authError;
+    case "error":
       return (
         <span className="text-destructive">
           Connection failed
-          {reason ? `: ${humanizeAuthError(reason)}` : ""}
+          {authError ? `: ${humanizeAuthError(authError)}` : ""}
         </span>
       );
-    }
     case "coming_soon":
     case "public_api":
     case "disconnected":
@@ -292,7 +278,6 @@ function RowAction({
           {gear}
         </div>
       );
-    case "expired":
     case "needs_reauth":
       return (
         <div className="flex items-center gap-2">
@@ -324,7 +309,9 @@ interface ConnectorCardProps {
 
 export function ConnectorCard({ connector, authError }: ConnectorCardProps) {
   const state: CardState =
-    authError && !connector.connected ? "error" : connector.status;
+    authError && connector.status === "disconnected"
+      ? "error"
+      : connector.status;
   // Connect-capable methods store a disconnectable per-user credential via
   // some connect flow (oauth redirect, MusicKit bridge, token, device code).
   const connectable = isConnectable(connector.auth_method);
@@ -339,8 +326,7 @@ export function ConnectorCard({ connector, authError }: ConnectorCardProps) {
 
   const brand = connectorBrand[connector.name];
   const label = connector.display_name;
-  const isActive =
-    state === "connected" || state === "expired" || state === "needs_reauth";
+  const isActive = state === "connected" || state === "needs_reauth";
   const isMuted = state === "coming_soon";
   const hasSettings = connectable && isActive;
 

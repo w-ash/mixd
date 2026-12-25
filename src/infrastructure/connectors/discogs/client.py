@@ -20,9 +20,9 @@ Authentication is an injected ``httpx2.Auth`` strategy seam:
   lazily from token storage (service key ``"discogs"``, ``access_token``
   field) on the first call — mirroring the Apple Music MUT helper — and
   wrapped in ``DiscogsTokenAuth``. No stored token raises
-  ``DiscogsAuthRequiredError`` before any request is sent.
+  ``ConnectorAuthRequiredError`` before any request is sent.
 
-A 401 response raises ``DiscogsAuthRequiredError`` with an actionable
+A 401 response raises ``ConnectorAuthRequiredError`` with an actionable
 reconnect message instead of dissolving into a suppressed ``None`` — the
 token is BYO, so only the user can fix it.
 """
@@ -37,8 +37,11 @@ from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import DiscogsAuthRequiredError
 from src.infrastructure.connectors._shared.boundary import validated
+from src.infrastructure.connectors._shared.connections import (
+    load_required_access_token,
+    sign_in_required,
+)
 from src.infrastructure.connectors._shared.http_client import (
     make_discogs_client,
     parse_json_response,
@@ -52,7 +55,6 @@ from src.infrastructure.connectors._shared.retry_policies import (
 )
 from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
-    load_required_access_token,
 )
 from src.infrastructure.connectors.base import BaseAPIClient
 from src.infrastructure.connectors.discogs.auth import DiscogsTokenAuth
@@ -97,6 +99,8 @@ class DiscogsAPIClient(BaseAPIClient):
     )
 
     _auth: httpx2.Auth | None = field(default=None, repr=False)
+    # The token read from storage; None when the caller brought its own.
+    _stored_token: str | None = field(default=None, init=False, repr=False)
     _retry_policy: AsyncRetrying = field(init=False, repr=False)
     _client: httpx2.AsyncClient = field(init=False, repr=False)
     _storage: TokenStorage = field(init=False, repr=False)
@@ -135,17 +139,15 @@ class DiscogsAPIClient(BaseAPIClient):
         """The auth strategy for this call; lazily loads the stored token.
 
         Raises:
-            DiscogsAuthRequiredError: No auth strategy was injected and no
+            ConnectorAuthRequiredError: No auth strategy was injected and no
                 personal access token is stored for this user.
         """
         auth = self._auth
         if auth is None:
             token = await load_required_access_token(
-                self._storage,
-                DISCOGS_SERVICE,
-                self._user_id,
-                missing_error=DiscogsAuthRequiredError,
+                self._storage, DISCOGS_SERVICE, self._user_id
             )
+            self._stored_token = token
             auth = DiscogsTokenAuth(token)
             self._auth = auth
         return auth
@@ -221,11 +223,11 @@ class DiscogsAPIClient(BaseAPIClient):
         )
         apply_rate_headers(response, DISCOGS_SERVICE)
         if response.status_code == HTTPStatus.UNAUTHORIZED:
-            raise DiscogsAuthRequiredError(
-                "Discogs rejected the personal access token (401) — "
-                "reconnect Discogs from the Integrations page, or check "
-                "that your personal access token is still valid."
-            )
+            if self._stored_token:
+                await self._storage.mark_rejected(
+                    DISCOGS_SERVICE, self._user_id, self._stored_token
+                )
+            raise sign_in_required(DISCOGS_SERVICE)
         _ = response.raise_for_status()
         return parse_json_response(response)
 

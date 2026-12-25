@@ -13,7 +13,7 @@ Authentication is two-layered:
   ``Music-User-Token`` header on ``/v1/me/*`` endpoints only. MUTs cannot be
   refreshed: when Apple rejects one — HTTP 403 on a ``/v1/me/*`` request,
   body ``{code: "40300", title: "Forbidden", detail: "Invalid
-  authentication"}`` — the client raises ``AppleMusicAuthRequiredError`` and
+  authentication"}`` — the client raises ``ConnectorAuthRequiredError`` and
   best-effort records ``extra_data["reauth_required"]`` on the stored token
   so the connector status surface can prompt re-authorization. A 403 on a
   catalog request carried no MUT and stays an instance-flavored permanent
@@ -31,7 +31,12 @@ from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import AppleMusicAuthRequiredError
+from src.domain.exceptions import ConnectorInstanceError
+from src.infrastructure.connectors._shared.connections import (
+    load_required_access_token,
+    service_label,
+    sign_in_required,
+)
 from src.infrastructure.connectors._shared.http_client import (
     make_apple_client,
     parse_json_response,
@@ -41,7 +46,6 @@ from src.infrastructure.connectors._shared.retry_policies import (
 )
 from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
-    load_required_access_token,
 )
 from src.infrastructure.connectors.apple.auth import (
     AppleMusicDeveloperAuth,
@@ -154,17 +158,13 @@ class AppleMusicAPIClient(BaseAPIClient):
         """Header block for ``/v1/me/*`` calls; loads and caches the stored MUT.
 
         Raises:
-            AppleMusicAuthRequiredError: No Music User Token is stored for
-                this user — the MusicKit browser authorization has never run
-                (or the token was deleted).
+            ConnectorAuthRequiredError: No working Music User Token is stored
+                for this user.
         """
         token = self._music_user_token
         if token is None:
             token = await load_required_access_token(
-                self._storage,
-                APPLE_SERVICE,
-                self._user_id,
-                missing_error=AppleMusicAuthRequiredError,
+                self._storage, APPLE_SERVICE, self._user_id
             )
             self._music_user_token = token
         return {"Music-User-Token": token}
@@ -177,18 +177,16 @@ class AppleMusicAPIClient(BaseAPIClient):
         on a ``/v1/me/*`` request is Apple rejecting the Music User Token —
         the body is ``code "40300" / "Invalid authentication"`` with no
         token-marker string, and dev-token failures use 401 instead — so the
-        user must re-authorize (MUTs cannot refresh); the stored token gets
-        a best-effort ``reauth_required`` marker so status surfaces can
-        prompt for it. Exempt 403s: one on a catalog request (it carried no
+        user must re-authorize (MUTs cannot refresh), and the stored sign-in is
+        marked as rejected. Exempt 403s: one on a catalog request (it carried no
         MUT — an instance problem, left to ``raise_for_status`` and the
         classifier), and one explicitly naming the developer token. Any
         other status falls through to ``raise_for_status`` and the ordinary
         classifier path.
         """
         if response.status_code == HTTPStatus.UNAUTHORIZED:
-            raise AppleMusicAuthRequiredError(
-                "Apple Music rejected the developer token (401). Check "
-                "APPLE_TEAM_ID, APPLE_KEY_ID, and APPLE_PRIVATE_KEY."
+            raise ConnectorInstanceError(
+                APPLE_SERVICE, label=service_label(APPLE_SERVICE)
             )
         if response.status_code != HTTPStatus.FORBIDDEN:
             return
@@ -200,35 +198,15 @@ class AppleMusicAPIClient(BaseAPIClient):
         # it, so a later call reloads storage.
         self._music_user_token = None
         self._storefront = None
-        await self._mark_reauth_required()
-        raise AppleMusicAuthRequiredError(
-            "Apple Music user authorization expired or was revoked — "
-            "re-authorize it from the Integrations page."
-        )
+        await self._mark_rejected(response.request.headers["Music-User-Token"])
+        raise sign_in_required(APPLE_SERVICE)
 
-    async def _mark_reauth_required(self) -> None:
-        """Best-effort ``extra_data["reauth_required"]`` marker on the stored token.
-
-        A storage failure must not mask the auth error being raised — log and
-        move on.
-        """
+    async def _mark_rejected(self, token: str) -> None:
+        """Best-effort: a storage failure must not mask the error being raised."""
         try:
-            await self._write_reauth_marker()
+            await self._storage.mark_rejected(APPLE_SERVICE, self._user_id, token)
         except Exception:
-            logger.warning(
-                "Failed to record Apple Music reauth_required marker",
-                exc_info=True,
-            )
-
-    async def _write_reauth_marker(self) -> None:
-        """Set the reauth marker via the narrow ``update_extra_data`` write.
-
-        Touches only the ``extra_data`` column — never rewrites token
-        columns from a stale load. No-op when no token row exists.
-        """
-        await self._storage.update_extra_data(
-            APPLE_SERVICE, self._user_id, {"reauth_required": True}
-        )
+            logger.warning("Failed to mark the Apple Music sign-in", exc_info=True)
 
     # -------------------------------------------------------------------------
     # Storefront

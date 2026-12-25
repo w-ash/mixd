@@ -42,18 +42,6 @@ describe("isConnectable", () => {
 });
 
 describe("humanizeAuthError", () => {
-  it("maps reauth_required to a session-expired reconnect message", () => {
-    expect(humanizeAuthError("reauth_required")).toBe(
-      "Session expired — reconnect to continue",
-    );
-  });
-
-  it("maps scope_missing to a permissions reconnect message", () => {
-    expect(humanizeAuthError("scope_missing")).toBe(
-      "New permissions needed — reconnect to enable listening history",
-    );
-  });
-
   it("falls back to the raw reason code for unknown codes", () => {
     expect(humanizeAuthError("some_unknown_code")).toBe("some_unknown_code");
   });

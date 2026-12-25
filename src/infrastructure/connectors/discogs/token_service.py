@@ -15,7 +15,10 @@ instance-wide Discogs budget on status polls.
 import time
 
 from src.config import get_logger
-from src.domain.exceptions import DiscogsAuthRequiredError, DiscogsInvalidTokenError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    InvalidConnectorTokenError,
+)
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.discogs.auth import DiscogsTokenAuth
 from src.infrastructure.connectors.discogs.client import DiscogsAPIClient
@@ -40,24 +43,24 @@ async def validate_and_build_token(token: str) -> StoredToken:
     count rather than failing the connect — the token is already proven).
 
     Raises:
-        DiscogsInvalidTokenError: Discogs rejected the token (401), or the
+        InvalidConnectorTokenError: Discogs rejected the token (401), or the
             identity probe could not reach Discogs at all. The API layer maps
-            it to a 400 ``DISCOGS_INVALID_TOKEN`` envelope for inline display.
+            it to a 400 ``CONNECTOR_INVALID_TOKEN`` envelope for inline display.
     """
     client = DiscogsAPIClient(DiscogsTokenAuth(token))
     try:
         try:
             identity = await client.get_identity()
-        except DiscogsAuthRequiredError:
+        except ConnectorAuthRequiredError:
             logger.info("Discogs rejected the submitted personal access token")
-            raise DiscogsInvalidTokenError(
+            raise InvalidConnectorTokenError(
                 "Discogs rejected that personal access token — check it was "
                 "copied in full from Settings → Developers on discogs.com."
             ) from None
         if identity is None:
             # Transport failures are suppressed to None by the client; a
             # token can't be judged without an answer.
-            raise DiscogsInvalidTokenError(
+            raise InvalidConnectorTokenError(
                 "Could not reach Discogs to validate the token — try again in a moment."
             )
         extra_data: dict[str, object] = {"validated_at": int(time.time())}

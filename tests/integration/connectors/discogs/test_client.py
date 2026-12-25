@@ -13,10 +13,11 @@ import httpx2
 import pytest
 
 from src import __version__
-from src.domain.exceptions import ConnectorSyncError, DiscogsAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorSyncError
 from tests.fixtures.connector_transport import FakeTokenStorage, recording
 from tests.integration.connectors.discogs.conftest import (
     DISCOGS_TOKEN,
+    TEST_USER_ID,
     TEST_USERNAME,
     collection_page_payload,
     empty_collection_page_payload,
@@ -78,7 +79,7 @@ class TestAuth:
         handler, requests = recording(routed_handler)
         client = make_client(handler)
 
-        with pytest.raises(DiscogsAuthRequiredError):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_identity()
 
         assert requests == []
@@ -102,16 +103,19 @@ class TestAuth:
         assert requests[0].headers["Authorization"] == "OAuth stub-signature"
         assert storage.loads == []
 
-    async def test_401_raises_actionable_auth_error_without_retry(self, make_client):
+    async def test_401_marks_the_sign_in_without_retry(
+        self, make_client, storage: FakeTokenStorage
+    ):
         handler, requests = recording(
             lambda _request: httpx2.Response(401, json={"message": "bad token"})
         )
         client = make_client(handler)
 
-        with pytest.raises(DiscogsAuthRequiredError, match="personal access token"):
+        with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_identity()
 
         assert len(requests) == 1
+        assert storage.rejected == [("discogs", TEST_USER_ID, DISCOGS_TOKEN)]
 
 
 class TestUserAgent:

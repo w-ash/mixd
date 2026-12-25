@@ -19,7 +19,7 @@ inward resolver fails its batch without writing backoff entries.
 """
 
 from src.config import get_logger
-from src.domain.exceptions import AppleMusicAuthRequiredError
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
 from src.infrastructure.connectors.apple.client import (
     APPLE_SERVICE,
@@ -67,7 +67,7 @@ async def resolve_storefront(
 
     try:
         live = await client.get_storefront()
-    except AppleMusicAuthRequiredError:
+    except ConnectorActionRequiredError:
         logger.info("No Apple Music storefront: user authorization missing/expired")
         return None
     if live is None:
@@ -90,7 +90,7 @@ async def _persist_storefront(
     path. The narrow ``update_extra_data`` write touches only the cache
     column — never token columns from a stale load. A storage failure must
     not fail the resolution that already succeeded — log and move on (same
-    shape as the client's ``_mark_reauth_required``).
+    shape as the client's ``_mark_rejected``).
     """
     try:
         await storage.update_extra_data(

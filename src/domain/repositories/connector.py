@@ -17,7 +17,7 @@ from src.domain.entities import (
     Track,
     TrackMapping,
 )
-from src.domain.entities.connector import ConnectorDescriptor
+from src.domain.entities.connector import Capability, Connection, ConnectorDescriptor
 from src.domain.entities.playlist import (
     ConnectorPlaylistLabel,
     ConnectorPlaylistSummary,
@@ -751,16 +751,14 @@ class ServiceConnectorProvider(Protocol):
         ...
 
 
-class ConnectorGrantProvider(Protocol):
-    """Read-only view of what a user's stored OAuth grant still permits.
+class ConnectionProvider(Protocol):
+    """Says whether a user's stored sign-in to a service works.
 
-    Narrower than handing out ``TokenStorage``: callers get the *scopes* on a
-    stored token and nothing else, so an access-token secret never reaches a
-    caller that only wants to know whether a capability is still authorised.
-    Returns an empty set when no token is stored — a missing grant permits
-    nothing, which is the same answer a revoked one gives.
+    Narrower than the token store: a caller gets the verdict and never a secret.
     """
 
-    def granted_scopes(self, service: str, user_id: str) -> Awaitable[frozenset[str]]:
-        """Scopes on the stored token for ``service``/``user_id``."""
+    def connection(
+        self, service: str, user_id: str, capability: Capability | None = None
+    ) -> Awaitable[Connection]:
+        """The verdict for one use, or for the sign-in as such."""
         ...

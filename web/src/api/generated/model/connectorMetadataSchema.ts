@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.12.2.8
  */
 import type { Capability } from './capability.ts';
-import type { ConnectorAuthError } from './connectorAuthError.ts';
 import type { ConnectorAuthMethod } from './connectorAuthMethod.ts';
 import type { ConnectorCategory } from './connectorCategory.ts';
 import type { ConnectorMetadataSchemaName } from './connectorMetadataSchemaName.ts';
@@ -17,9 +16,7 @@ import type { ConnectorStatusState } from './connectorStatusState.ts';
  *
  * Carries identity, category, authentication method, runtime status, and
  * the capability set — everything the frontend needs to render a connector
- * generically. The ``status`` field is backend-computed from ``connected``
- * + ``token_expires_at`` + ``auth_method`` so the frontend renders a single
- * enum instead of recomputing the state client-side.
+ * generically. ``status`` is the one answer to "does this connection work?".
  */
 export interface ConnectorMetadataSchema {
   name: ConnectorMetadataSchemaName;
@@ -27,11 +24,9 @@ export interface ConnectorMetadataSchema {
   category: ConnectorCategory;
   auth_method: ConnectorAuthMethod;
   status: ConnectorStatusState;
-  connected: boolean;
   account_name?: string | null;
-  token_expires_at?: number | null;
+  sign_in_ends_at?: string | null;
   capabilities: Capability[];
-  auth_error?: ConnectorAuthError | null;
   last_synced_at?: string | null;
   detail?: string | null;
 }

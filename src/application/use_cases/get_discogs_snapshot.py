@@ -138,7 +138,7 @@ class GetDiscogsSnapshotUseCase:
         """Execute the snapshot read.
 
         Raises:
-            DiscogsAuthRequiredError: Discogs has never been connected (no
+            ConnectorAuthRequiredError: Discogs has never been connected (no
                 stored token), or the stored token is rejected.
             ConnectorSyncError: the collection page (or the fallback identity
                 probe) could not be fetched.

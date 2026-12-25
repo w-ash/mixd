@@ -5,7 +5,7 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.12.2.8
  */
-import type { ConnectorBlockedReason } from './connectorBlockedReason.ts';
+import type { ConnectionState } from './connectionState.ts';
 import type { SyncTargetSchemaId } from './syncTargetSchemaId.ts';
 
 /**
@@ -13,15 +13,13 @@ import type { SyncTargetSchemaId } from './syncTargetSchemaId.ts';
  *
  * ``id`` reuses the application's ``SyncTarget`` alias rather than a wire copy,
  * which would reintroduce inside the backend the mirror this endpoint deletes
- * from the frontend. ``available`` and ``blocked_reason`` are per user and come
- * from the same predicate the trigger routes 409 on, so a card the web renders
- * as runnable always is.
+ * from the frontend. ``connection`` is per user and comes from the same rule the
+ * trigger routes 409 on: a target runs when it is ``usable``.
  */
 export interface SyncTargetSchema {
   id: SyncTargetSchemaId;
   label: string;
   service: string;
   self_managed: boolean;
-  available: boolean;
-  blocked_reason?: ConnectorBlockedReason | null;
+  connection: ConnectionState;
 }

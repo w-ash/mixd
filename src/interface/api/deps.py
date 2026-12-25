@@ -4,7 +4,7 @@ Provides dependency functions for extracting user identity and other
 request-scoped context from the ASGI scope.
 """
 
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Literal, cast
 
 from fastapi import Depends, Request
@@ -16,14 +16,15 @@ from src.application.use_cases._shared.sync_targets import (
     sync_target_service,
 )
 from src.config.constants import BusinessLimits
+from src.domain.entities.connector import Connection
 from src.domain.exceptions import (
     ChatUnavailableError,
-    ConnectorNotConnectedError,
-    ConnectorScopeMissingError,
 )
-from src.infrastructure.connectors._shared.token_storage import get_token_storage
+from src.infrastructure.connectors._shared.connections import (
+    load_connections,
+    require_connection,
+)
 from src.interface.api.auth_gate import JWTClaims
-from src.interface.api.connector_access import ConnectorAccess, token_access
 
 
 def get_current_user_id(request: Request) -> str:
@@ -46,61 +47,34 @@ def get_current_user_id(request: Request) -> str:
     return BusinessLimits.DEFAULT_USER_ID
 
 
-async def check_connector_access(
-    service: str, user_id: str, required_scopes: Collection[str] = ()
-) -> ConnectorAccess:
-    """Load ``service``'s stored token for ``user_id`` and judge it."""
-    token = await get_token_storage().load_token(service, user_id)
-    return token_access(token, required_scopes)
-
-
-def _raise_if_blocked(service: str, access: ConnectorAccess) -> None:
-    """Turn a blocked verdict into the 409 the frontend's connect prompt reads."""
-    if access.blocked_reason == "CONNECTOR_NOT_CONNECTED":
-        raise ConnectorNotConnectedError(service)
-    if access.blocked_reason == "CONNECTOR_SCOPE_MISSING":
-        raise ConnectorScopeMissingError(service, access.missing_scopes)
-
-
 def require_sync_target_access(target_id: SyncTarget) -> Callable[..., Awaitable[None]]:
     """Build a pre-flight dependency that 409s unless ``target_id`` can run.
 
-    Its scope demands come from ``SYNC_TARGETS[target_id]``, the same spec
-    ``sync_target_access`` judges the list endpoint's availability
-    flag from, so a target can never advertise itself as runnable and then be
-    refused at its own trigger route. A token-less (or under-scoped) user gets
-    an immediate, actionable error instead of a background operation that starts
-    and then fails inside the importer.
+    The verdict is the one that ``sync_target_access`` gives the list endpoint, so
+    a target can never advertise itself as runnable and then be refused at its own
+    trigger route. The user gets an immediate, actionable error instead of a
+    background operation that starts and then fails inside the importer.
     """
     service = sync_target_service(target_id)
-    required_scopes = SYNC_TARGETS[target_id].required_scopes
+    capability = SYNC_TARGETS[target_id].capability
 
     async def _dep(user_id: str = Depends(get_current_user_id)) -> None:
-        access = await check_connector_access(service, user_id, required_scopes)
-        _raise_if_blocked(service, access)
+        _ = await require_connection(service, user_id, capability)
 
     return _dep
 
 
 async def sync_target_access(
     user_id: str = Depends(get_current_user_id),
-) -> Mapping[str, ConnectorAccess]:
-    """Verdict per sync target for this user, in one token read.
-
-    Two targets can share a connector with different scope demands, so every
-    service the registry names is read in one query and the pure predicate is
-    applied per target. One batched read, not one per connector: this runs on
-    every Sync page load, and a session per service would size the pool by the
-    connector count.
-    """
-    services = sorted({sync_target_service(target) for target in SYNC_TARGETS})
-    tokens = await get_token_storage().load_tokens(services, user_id)
-    return {
-        target: token_access(
-            tokens.get(sync_target_service(target)), spec.required_scopes
-        )
-        for target, spec in SYNC_TARGETS.items()
-    }
+) -> Mapping[str, Connection]:
+    """Verdict per sync target for this user, in one token read."""
+    return await load_connections(
+        {
+            target: (sync_target_service(target), spec.capability)
+            for target, spec in SYNC_TARGETS.items()
+        },
+        user_id,
+    )
 
 
 async def trigger_play_refresh(user_id: str = Depends(get_current_user_id)) -> None:

@@ -105,7 +105,7 @@ class GetTidalSnapshotUseCase:
         """Execute the snapshot read.
 
         Raises:
-            TidalAuthRequiredError: Tidal has never been connected (no stored
+            ConnectorAuthRequiredError: Tidal has never been connected (no stored
                 token), or the stored grant is dead.
             ConnectorSyncError: a favorites page could not be fetched.
         """

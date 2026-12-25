@@ -38,7 +38,7 @@ def connect(
     ),
 ) -> None:
     """Validate and store your Discogs personal access token."""
-    from src.domain.exceptions import DiscogsAuthRequiredError
+    from src.domain.exceptions import InvalidConnectorTokenError
 
     access_token = (
         token or typer.prompt("Discogs personal access token", hide_input=True)
@@ -56,7 +56,7 @@ def connect(
 
     try:
         stored = run_async(_connect())
-    except DiscogsAuthRequiredError as e:
+    except InvalidConnectorTokenError as e:
         console.print(f"[red]{e}[/red]")
         console.print(f"[dim]{_CONNECT_HINT}[/dim]")
         raise typer.Exit(1) from None
@@ -83,7 +83,6 @@ def snapshot(
     from src.application.use_cases.get_discogs_snapshot import (
         GetDiscogsSnapshotResult,
     )
-    from src.domain.exceptions import DiscogsAuthRequiredError
 
     async def _snapshot() -> GetDiscogsSnapshotResult:
         from src.application.use_cases import get_discogs_snapshot
@@ -94,10 +93,6 @@ def snapshot(
 
     try:
         result = run_async(_snapshot())
-    except DiscogsAuthRequiredError as e:
-        console.print(f"[red]{e}[/red]")
-        console.print("[dim]Connect first: mixd discogs connect[/dim]")
-        raise typer.Exit(1) from None
     except Exception as e:
         handle_cli_error(e, "Failed to fetch the Discogs snapshot")
 

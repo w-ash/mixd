@@ -24,9 +24,9 @@ from src.application.use_cases._shared.sync_targets import (
     PollOutcome,
     TriggerContext,
 )
+from src.domain.entities.connector import Connection
 from src.domain.entities.operations import OperationResult, SyncCheckpoint
 from src.domain.entities.schedule import Schedule
-from src.domain.repositories.play import RECENTLY_PLAYED_SCOPE
 from src.domain.services.play_poll_decision import (
     BASE_INTERVAL_SECONDS,
     MIN_INTERVAL_SECONDS,
@@ -56,14 +56,12 @@ def _checkpoint(**kwargs: object) -> SyncCheckpoint:
 def _uow_with(
     checkpoints: dict[tuple[str, str], SyncCheckpoint | None],
     *,
-    has_scope: bool = True,
+    usable: bool = True,
     **repo_kw,
 ):
     """A mock UoW whose checkpoint repo answers per (service, entity_type).
 
-    ``has_scope`` drives the grant provider the policy now reads through, so
-    the scope gate is exercised on the same UoW as the rest of the decision
-    rather than as a separate patched call.
+    ``usable`` is the verdict on the user's sign-in.
     """
     uow = make_mock_uow()
     repo = uow.get_checkpoint_repository()
@@ -76,11 +74,11 @@ def _uow_with(
     for k, v in repo_kw.items():
         setattr(repo, k, v)
 
-    grants = MagicMock()
-    grants.granted_scopes = AsyncMock(
-        return_value=frozenset({RECENTLY_PLAYED_SCOPE}) if has_scope else frozenset()
+    connections = MagicMock()
+    connections.connection = AsyncMock(
+        return_value=Connection(state="usable" if usable else "reconnect")
     )
-    uow.get_connector_grant_provider = MagicMock(return_value=grants)
+    uow.get_connection_provider = MagicMock(return_value=connections)
     return uow
 
 
@@ -129,16 +127,18 @@ class TestTryBeginPoll:
         assert claim.granted is True
         assert claim.payload.resumed is False  # pyright: ignore[reportAttributeAccessIssue]
 
-    async def test_missing_scope_vetoes_without_touching_the_lease(self) -> None:
+    async def test_a_sign_in_that_cannot_read_plays_vetoes_without_touching_the_lease(
+        self,
+    ) -> None:
         # A scope gap already surfaces as "re-connect needed" on the connector
         # card; claiming and failing here would add nothing but noise.
         claim_mock = AsyncMock(return_value=True)
-        uow = _uow_with({}, has_scope=False, try_claim_poll=claim_mock)
+        uow = _uow_with({}, usable=False, try_claim_poll=claim_mock)
         with _run_with(uow):
             claim = await try_begin_poll(_ctx())
 
         assert claim.granted is False
-        assert claim.veto_reason == "scope_missing"
+        assert claim.veto_reason == "sign_in_unusable"
         claim_mock.assert_not_awaited()
 
     async def test_losing_the_lease_is_a_veto_not_an_error(self) -> None:
@@ -396,34 +396,37 @@ class TestAuthHooks:
     """Never-raise wrappers: a scheduling side effect must not fail an auth flow."""
 
     async def test_a_grant_with_the_scope_enables_polling(self) -> None:
-        with patch.object(
-            play_poll_policy, "enable_play_polling", AsyncMock()
-        ) as m_enable:
-            await play_poll_policy.sync_play_polling_after_auth(
-                "u1", "user-library-read user-read-recently-played"
-            )
+        with (
+            _run_with(_uow_with({})),
+            patch.object(
+                play_poll_policy, "enable_play_polling", AsyncMock()
+            ) as m_enable,
+        ):
+            await play_poll_policy.sync_play_polling_after_auth("u1")
         m_enable.assert_awaited_once_with("u1")
 
     async def test_a_grant_without_the_scope_does_nothing(self) -> None:
-        with patch.object(
-            play_poll_policy, "enable_play_polling", AsyncMock()
-        ) as m_enable:
-            await play_poll_policy.sync_play_polling_after_auth(
-                "u1", "user-library-read"
-            )
+        with (
+            _run_with(_uow_with({}, usable=False)),
+            patch.object(
+                play_poll_policy, "enable_play_polling", AsyncMock()
+            ) as m_enable,
+        ):
+            await play_poll_policy.sync_play_polling_after_auth("u1")
         m_enable.assert_not_awaited()
 
     async def test_a_failure_never_breaks_the_auth_flow(self) -> None:
         # The user has just authorised successfully. Failing that over a
         # scheduling side effect is strictly worse than not polling.
-        with patch.object(
-            play_poll_policy,
-            "enable_play_polling",
-            AsyncMock(side_effect=RuntimeError("db down")),
+        with (
+            _run_with(_uow_with({})),
+            patch.object(
+                play_poll_policy,
+                "enable_play_polling",
+                AsyncMock(side_effect=RuntimeError("db down")),
+            ),
         ):
-            await play_poll_policy.sync_play_polling_after_auth(
-                "u1", "user-read-recently-played"
-            )
+            await play_poll_policy.sync_play_polling_after_auth("u1")
 
     async def test_a_failure_never_breaks_the_disconnect_flow(self) -> None:
         with patch.object(

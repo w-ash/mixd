@@ -2,8 +2,8 @@
 
 Covers ``GET /auth/tidal/callback`` (state validation with the service
 predicate, token persistence, redirect targets), the auth-url gate for the
-registered Tidal connector, and the ``TidalAuthRequiredError`` /
-``TidalReauthRequiredError`` → 409 middleware envelope. The token exchange
+registered Tidal connector, and the ``ConnectorAuthRequiredError`` /
+``ConnectorAuthRequiredError`` → 409 middleware envelope. The token exchange
 itself is patched — no Tidal network calls happen anywhere.
 """
 
@@ -13,17 +13,14 @@ import hashlib
 from unittest.mock import AsyncMock, patch
 import urllib.parse
 
-from fastapi import FastAPI
 import httpx2
 import pytest
 
 from src.config.settings import CredentialsConfig, settings
-from src.domain.exceptions import TidalReauthRequiredError
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
-from src.interface.api.middleware import register_exception_handlers
 from tests.fixtures.tenants import TEST_USER_ID
 
 TEST_USER = TEST_USER_ID
@@ -196,25 +193,3 @@ class TestTidalCallback:
 
         assert "reason=exchange_failed" in resp.headers["location"]
         assert await load_tidal_token() is None
-
-
-class TestMiddleware:
-    """TidalReauthRequiredError → 409 TIDAL_AUTH_REQUIRED envelope."""
-
-    async def test_reauth_error_maps_to_409(self) -> None:
-        app = FastAPI()
-        register_exception_handlers(app)
-
-        async def boom() -> None:
-            raise TidalReauthRequiredError
-
-        app.add_api_route("/boom", boom)
-
-        transport = httpx2.ASGITransport(app=app)
-        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as c:
-            resp = await c.get("/boom")
-
-        assert resp.status_code == 409
-        body = resp.json()
-        assert body["error"]["code"] == "TIDAL_AUTH_REQUIRED"
-        assert "reconnect" in body["error"]["message"].lower()
