@@ -168,8 +168,9 @@ class CredentialsConfig(BaseModel):
     )
     apple_origin: str = Field(
         default="",
-        description="Optional web origin embedded in the developer token's "
-        "'origin' claim — restricts where the token is accepted from.",
+        description="Web origin embedded in the developer token's 'origin' "
+        "claim — restricts where the token is accepted from. Required for Apple "
+        "Music features when NEON_AUTH_URL is set.",
     )
 
     tidal_client_id: str = Field(
@@ -1086,6 +1087,23 @@ def get_sync_database_url() -> str:
     return url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
+def apple_credentials_set() -> dict[str, bool]:
+    """Say for each environment variable that Apple Music needs whether it is set.
+
+    A server that other people sign in to also needs the web origin: each browser
+    gets the developer token, and a token without an origin works on any site.
+    """
+    credentials = settings.credentials
+    needed = {
+        "APPLE_TEAM_ID": bool(credentials.apple_team_id),
+        "APPLE_KEY_ID": bool(credentials.apple_key_id),
+        "APPLE_PRIVATE_KEY": bool(credentials.apple_private_key.get_secret_value()),
+    }
+    if settings.server.neon_auth_url:
+        needed["APPLE_ORIGIN"] = bool(credentials.apple_origin)
+    return needed
+
+
 def log_startup_warnings() -> None:
     """Log warnings for unconfigured services. Called once at startup."""
     from src.config.logging import get_logger
@@ -1098,16 +1116,10 @@ def log_startup_warnings() -> None:
         logger.warning(
             "Last.fm not configured — scrobble and play count features will be unavailable"
         )
-    apple_parts = (
-        settings.credentials.apple_team_id,
-        settings.credentials.apple_key_id,
-        settings.credentials.apple_private_key.get_secret_value(),
-    )
-    if any(apple_parts) and not all(apple_parts):
-        logger.warning(
-            "Apple Music partially configured — set all of APPLE_TEAM_ID, "
-            "APPLE_KEY_ID, and APPLE_PRIVATE_KEY (or none)"
-        )
+    apple_parts = apple_credentials_set()
+    if any(apple_parts.values()) and not all(apple_parts.values()):
+        missing = ", ".join(name for name, is_set in apple_parts.items() if not is_set)
+        logger.warning(f"Apple Music partially configured — missing {missing}")
     tidal_parts = (
         settings.credentials.tidal_client_id,
         settings.credentials.tidal_redirect_uri,

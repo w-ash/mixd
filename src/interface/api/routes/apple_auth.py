@@ -77,10 +77,7 @@ async def get_musickit_config(
         logger.error("Apple Music developer token unavailable", exc_info=True)
         raise HTTPException(
             status_code=503,
-            detail=(
-                "Apple Music is not configured on this server. "
-                "Set APPLE_TEAM_ID, APPLE_KEY_ID, and APPLE_PRIVATE_KEY."
-            ),
+            detail=str(err),
         ) from err
     return MusicKitConfigResponse(developer_token=developer_token)
 

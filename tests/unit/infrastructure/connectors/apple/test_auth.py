@@ -186,6 +186,25 @@ class TestMissingConfig:
         ):
             _ = DeveloperTokenProvider().get_token()
 
+    def test_a_shared_server_without_an_origin_signs_nothing(
+        self, configured: None, monkeypatch: pytest.MonkeyPatch
+    ):
+        """An operator who still sets the old variable name must notice."""
+        monkeypatch.setattr(settings.server, "neon_auth_url", "https://auth.example")
+
+        with pytest.raises(RuntimeError, match="missing APPLE_ORIGIN"):
+            _ = DeveloperTokenProvider().get_token()
+
+    def test_a_shared_server_with_an_origin_signs_it_into_the_token(
+        self, key_pair: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(settings.server, "neon_auth_url", "https://auth.example")
+        creds = _credentials(key_pair[0], origin=ORIGIN)
+        with patch.object(settings, "credentials", creds):
+            token = DeveloperTokenProvider().get_token()
+
+        assert _decode(token, key_pair[1])["origin"] == ["https://mixd.example.com"]
+
 
 class TestNoKeyLeak:
     """The private key never appears in repr/str of the provider."""

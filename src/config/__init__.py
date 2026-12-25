@@ -50,6 +50,7 @@ from .logging import (
     setup_script_logger,
 )
 from .settings import (
+    apple_credentials_set,
     get_database_url,
     get_owner_database_url,
     get_sync_database_url,
@@ -68,6 +69,7 @@ __all__ = [
     "SSEConstants",
     "SpotifyConstants",
     "WorkflowConstants",
+    "apple_credentials_set",
     "create_evaluation_service",
     "create_matching_config",
     "enable_unified_console_output",

@@ -18,7 +18,7 @@ from attrs import define, field
 import httpx2
 import jwt
 
-from src.config import get_logger, settings
+from src.config import apple_credentials_set, get_logger, settings
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
 
 logger = get_logger(__name__).bind(service="apple_auth")
@@ -37,9 +37,9 @@ class DeveloperTokenProvider:
 
     Credentials come from ``settings.credentials`` (instance-level, not
     per-user): ``apple_team_id`` (iss claim), ``apple_key_id`` (kid header),
-    and ``apple_private_key`` (the signing key). The optional
-    ``apple_origin`` restricts where the token is accepted from via
-    the ``origin`` claim (an array, per Apple's format).
+    and ``apple_private_key`` (the signing key). ``apple_origin`` restricts
+    where the token is accepted from via the ``origin`` claim (an array, per
+    Apple's format). Only a local server may leave it out.
 
     Example:
         >>> provider = DeveloperTokenProvider()
@@ -69,26 +69,15 @@ class DeveloperTokenProvider:
 
     def _mint(self, now: datetime) -> str:
         """Sign a fresh developer token and cache it."""
-        credentials = settings.credentials
-        # The SecretStr is unwrapped only here, passed straight to jwt.encode,
-        # and never stored on the provider or logged.
-        private_key = credentials.apple_private_key.get_secret_value()
         missing = [
-            name
-            for name, value in (
-                ("APPLE_TEAM_ID", credentials.apple_team_id),
-                ("APPLE_KEY_ID", credentials.apple_key_id),
-                ("APPLE_PRIVATE_KEY", private_key),
-            )
-            if not value
+            name for name, is_set in apple_credentials_set().items() if not is_set
         ]
         if missing:
             raise RuntimeError(
-                "Apple Music is not configured — missing "
-                f"{', '.join(missing)}. Set APPLE_TEAM_ID, APPLE_KEY_ID, and "
-                "APPLE_PRIVATE_KEY (the .p8 file's PEM content)."
+                f"Apple Music is not configured — missing {', '.join(missing)}."
             )
 
+        credentials = settings.credentials
         exp = now + _DEVELOPER_TOKEN_TTL
         claims: dict[str, object] = {
             "iss": credentials.apple_team_id,
@@ -100,7 +89,8 @@ class DeveloperTokenProvider:
 
         token = jwt.encode(
             claims,
-            private_key,
+            # Unwrapped only here: never stored on the provider or logged.
+            credentials.apple_private_key.get_secret_value(),
             algorithm="ES256",
             headers={"kid": credentials.apple_key_id},
         )

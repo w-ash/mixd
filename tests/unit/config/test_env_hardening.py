@@ -331,6 +331,24 @@ class TestLogStartupWarnings:
             log_startup_warnings()
         assert len(capture_logs) == 0
 
+    def test_warns_when_a_shared_server_has_no_apple_origin(
+        self, capture_logs, monkeypatch
+    ):
+        from src.config.settings import CredentialsConfig
+
+        creds = CredentialsConfig(
+            spotify_client_id="some_id",
+            lastfm_key="some_key",
+            apple_team_id="TEAM123456",
+            apple_key_id="KEYID12345",
+            apple_private_key="-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----",
+        )
+        monkeypatch.setattr(settings.server, "neon_auth_url", "https://auth.example")
+        with patch.object(settings, "credentials", creds):
+            log_startup_warnings()
+        events = [e["event"] for e in capture_logs]
+        assert "Apple Music partially configured — missing APPLE_ORIGIN" in events
+
     def test_warns_when_tidal_partially_configured(self, capture_logs):
         from src.config.settings import CredentialsConfig
 
