@@ -1,6 +1,6 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.12.2.7
+**Current Version**: 0.12.2.8
 
 **Next**: **[v0.13.0 — Sign-In and Shared Seams](v0.13.x.md#v0130-sign-in-and-shared-seams)**. It starts with a check whether Apple's feed loses plays. Then the sign-in page moves to a package that gets fixes and gains Sign in with Apple, and every service gets the same seams: one name, one conversion, one credential rule, declared syncs, one play import, one port for likes, a contract suite, and a check in CI that keeps service names in their packages. Apple Music likes follow in v0.13.1. Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.2); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
@@ -8,6 +8,7 @@
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.12.2.8** (2026-12-25) — No installed package has a known security hole any more, the list of dead Spotify ids holds only ids that Spotify doesn't know, and the plan for v0.13 is ready. [changelog](../../CHANGELOG.md#01228--2026-12-25)
 - **v0.12.2.7** (2026-12-25) — An act with two Spotify pages is shown as one artist, by itself when MusicBrainz proves it and by your answer when it doesn't; different acts that share a name are told apart; every answer can be undone, and nothing is merged. [changelog](../../CHANGELOG.md#01227--2026-12-25)
 - **v0.12.2.6** (2026-12-25) — An artist's page shows all of that artist's songs: about 12,500 songs that only named their artists get linked at the end of the next import, and seven artists that had another artist's name get their own. [changelog](../../CHANGELOG.md#01226--2026-12-25)
 - **v0.12.2.5** (2026-12-24) — `orjson`, which has four open security advisories and no fixed version, is gone; Python's own `json` writes every JSON value that mixd stores. [changelog](../../CHANGELOG.md#01225--2026-12-24)

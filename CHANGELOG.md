@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.8] — 2026-12-25
+
+**mixd no longer installs a package with a known security hole.** GitHub had 16 open alerts, all about packages that others bring in, for the sign-in page and for a test tool. mixd used none of the faulty parts, and signing in works as before.
+
+- **Sign-in** uses the same version of its library as the server that it talks to. E-mail templates that came along and that nothing used are gone.
+- **Dead ids.** `mixd tracks dead-ids` and "Ids that look dead" in the matching report count only ids that Spotify doesn't know. A song that Spotify still has, but describes without its artists' ids, no longer counts.
+- **Same name.** An artist that was stored in the minutes while v0.12.2.7 was being installed is now found when others have its name.
+- **Workflow editor.** The filter by artist ids says where to find an id: at the end of the address of the artist's page.
+- **What comes next.** [v0.13](docs/backlog/v0.13.x.md) is planned: first Sign in with Apple and one way to connect every service, then likes on Apple Music.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.7] — 2026-12-25
 
 **An act with two Spotify pages is now one artist in mixd.** Its songs, albums, plays and favorite are counted together. Different acts that share a name stay apart, and a line under the name says which is which.
