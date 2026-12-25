@@ -1,4 +1,5 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
+import { act } from "react";
 import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
@@ -122,6 +123,34 @@ describe("AuthGuard", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
+  });
+
+  it("keeps that notice when the user comes back to the tab", async () => {
+    const onAsk = vi.fn();
+    server.use(
+      http.get("*/api/v1/settings", async () => {
+        onAsk();
+        if (onAsk.mock.calls.length > 1) await delay("infinite");
+        return HttpResponse.json(
+          { error: { code: "FORBIDDEN", message: "Not authorized" } },
+          { status: 403 },
+        );
+      }),
+    );
+    await answerSession(signedIn);
+    renderGuardedApp();
+    await screen.findByText(/mixd isn't open to/);
+
+    // A new read of the settings would bring the page back until it ends.
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await delay(0);
+    });
+
+    expect(screen.getByText(/mixd isn't open to/)).toBeInTheDocument();
+    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
   it("keeps the page when mixd's API has a problem", async () => {

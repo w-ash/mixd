@@ -47,6 +47,10 @@ function AllowedOnly({
     query: {
       queryKey: [...getGetSettingsApiV1SettingsGetQueryKey(), user.id],
       staleTime: Number.POSITIVE_INFINITY,
+      // A query without data drops its error while it reads again, and the
+      // notice below with it.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     },
   });
   // Only the allowlist answers this read with a 403.
