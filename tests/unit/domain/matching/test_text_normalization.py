@@ -10,6 +10,7 @@ import pytest
 
 from src.domain.matching.text_normalization import (
     are_phonetic_matches,
+    comparison_key,
     normalize_for_comparison,
     phonetic_key,
     strip_diacritics,
@@ -313,3 +314,16 @@ class TestStripParentheticals:
     )
     def test_strips_parentheticals(self, input_text: str, expected: str):
         assert strip_parentheticals(input_text) == expected
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("The Beatles", "BEATLES"), ("!!!", "!!!"), ("\u24b6", "\u24d0")],
+    ids=["words", "symbols", "symbols-with-a-case"],
+)
+def test_a_name_of_symbols_has_a_key_too(one: str, other: str) -> None:
+    assert comparison_key(one) == comparison_key(other) != ""
+
+
+def test_two_names_of_other_symbols_are_two_names() -> None:
+    assert comparison_key("!!!") != comparison_key("???")

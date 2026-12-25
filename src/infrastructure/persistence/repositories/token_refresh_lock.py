@@ -47,7 +47,6 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import time
 from typing import Final
-import zlib
 
 from attrs import define
 from sqlalchemy import text
@@ -60,30 +59,23 @@ from src.domain.exceptions import TokenRefreshContendedError
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.user_context import user_context
+from src.infrastructure.persistence.repositories._shared.advisory_lock import (
+    advisory_lock_keys,
+    take_advisory_lock,
+)
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
 
 logger = get_logger(__name__)
 
-_INT4_SIGN = 2**31
-_INT4_WRAP = 2**32
-
 # Postgres SQLSTATE for ``lock_timeout`` expiry (lock_not_available).
 _LOCK_NOT_AVAILABLE_SQLSTATE: Final = "55P03"
 
 
 def refresh_lock_keys(service: str, user_id: str) -> tuple[int, int]:
-    """Derive the advisory-lock key pair for one (service, user).
-
-    Pure and deterministic. The class half is the fixed token-seam
-    constant; the obj half is ``crc32("service:user_id")`` coerced into
-    signed int4 range, matching the two-int overload of
-    ``pg_advisory_xact_lock``.
-    """
-    raw = zlib.crc32(f"{service}:{user_id}".encode())
-    obj_id = raw - _INT4_WRAP if raw >= _INT4_SIGN else raw
-    return (TokenConstants.REFRESH_LOCK_CLASS, obj_id)
+    """The advisory-lock key pair for one (service, user)."""
+    return advisory_lock_keys(TokenConstants.REFRESH_LOCK_CLASS, f"{service}:{user_id}")
 
 
 def _is_lock_timeout(error: DBAPIError) -> bool:
@@ -173,7 +165,6 @@ async def single_flight_token_refresh(
     Commit on clean exit and rollback on exception both release the
     lock, so a failed flight never strands later entrants.
     """
-    class_id, obj_id = refresh_lock_keys(service, user_id)
     storage = DatabaseTokenStorage()
     entered_at = time.time()
     with user_context(user_id):
@@ -183,10 +174,7 @@ async def single_flight_token_refresh(
                 {"timeout_ms": str(int(lock_timeout_seconds * 1000))},
             )
             try:
-                _ = await session.execute(
-                    text("SELECT pg_advisory_xact_lock(:class_id, :obj_id)"),
-                    {"class_id": class_id, "obj_id": obj_id},
-                )
+                await take_advisory_lock(session, refresh_lock_keys(service, user_id))
             except DBAPIError as error:
                 if _is_lock_timeout(error):
                     raise TokenRefreshContendedError(service) from error

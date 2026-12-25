@@ -97,6 +97,17 @@ def normalize_for_comparison(text: str) -> str:
     return " ".join(result.split())
 
 
+def comparison_key(text: str) -> str:
+    """The normalized text, or the text itself when it is only symbols.
+
+    >>> comparison_key("The Beatles")
+    'beatles'
+    >>> comparison_key("!!!")
+    '!!!'
+    """
+    return normalize_for_comparison(text) or text.lower()
+
+
 def phonetic_key(text: str) -> str:
     """Generate a Metaphone phonetic key for text.
 

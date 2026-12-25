@@ -48,7 +48,7 @@ from src.domain.matching.minting import (
     ServiceIdRules,
     price_evidence,
 )
-from src.domain.matching.text_normalization import normalize_for_comparison
+from src.domain.matching.text_normalization import comparison_key
 from src.domain.matching.types import AlbumEvidence
 
 _COLLECTORS: Final = r"collector\W?s"
@@ -118,11 +118,6 @@ def strip_edition_qualifiers(title: str) -> str:
     spaced = " ".join(title.split())
     without_brackets = _BRACKETED_RUN.sub(_without_bracketed_qualifier, spaced)
     return _without_dashed_qualifier(without_brackets).strip() or spaced
-
-
-def _comparable(text: str) -> str:
-    """The normalized text, or the text itself when it is only symbols."""
-    return normalize_for_comparison(text) or text.lower()
 
 
 @define(frozen=True, slots=True)
@@ -250,7 +245,7 @@ def _whole_credit(names: Iterable[str]) -> tuple[str, ...]:
     names = tuple(names)
     if any(is_various_artists(name) for name in names):
         return ()
-    return tuple(_comparable(name) for name in names)
+    return tuple(comparison_key(name) for name in names)
 
 
 def _album_name(title: str, credit: tuple[str, ...]) -> AlbumName:
@@ -264,7 +259,7 @@ def _title_is_reused(title: str, credit: tuple[str, ...]) -> bool:
     again.
     """
     plain = strip_edition_qualifiers(title)
-    return _comparable(plain) in {*credit, " and ".join(credit)} or bool(
+    return comparison_key(plain) in {*credit, " and ".join(credit)} or bool(
         _REUSED_TITLE.search(plain)
     )
 
@@ -422,7 +417,7 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
     groups: dict[tuple[str, str], list[ShelvedAlbum]] = defaultdict(list)
     for one in shelved:
         if mbid := one.album.release_group_mbid:
-            title = _comparable(work_title(one.album.title))
+            title = comparison_key(work_title(one.album.title))
             groups[mbid, title].append(one)
     joined: dict[UUID, UUID] = {}
     for group in groups.values():
@@ -452,8 +447,8 @@ def with_stated_credit(album: Album, stated: Sequence[ConnectorArtistCredit]) ->
         return album
     if is_various_artists(stated[0].credited_name):
         return album if album.is_various else evolve(album, artists=(), is_various=True)
-    if [_comparable(credit.credited_name) for credit in album.artists] == [
-        _comparable(credit.credited_name) for credit in stated
+    if [comparison_key(credit.credited_name) for credit in album.artists] == [
+        comparison_key(credit.credited_name) for credit in stated
     ]:
         return album
     return evolve(album, artists=_canonical_credits(stated), is_various=False)
@@ -513,7 +508,7 @@ def _stated_format(title: str) -> str | None:
 
 def titles_agree(one: str, other: str) -> bool:
     """Whether two titles name one work, once both are normalized."""
-    return _comparable(work_title(one)) == _comparable(work_title(other))
+    return comparison_key(work_title(one)) == comparison_key(work_title(other))
 
 
 def _calls_it_otherwise(formats: frozenset[str], group_type: str | None) -> bool:
@@ -537,7 +532,9 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
     """
     if description.primary_artist is None or group.primary_credit is None:
         return False
-    if _comparable(description.primary_artist) != _comparable(group.primary_credit):
+    if comparison_key(description.primary_artist) != comparison_key(
+        group.primary_credit
+    ):
         return False
     if _unstated_version(description, group.secondary_types):
         return False
@@ -571,7 +568,7 @@ def release_group_by_barcode(
             or (
                 artist is not None
                 and hit.primary_credit is not None
-                and _comparable(artist) == _comparable(hit.primary_credit)
+                and comparison_key(artist) == comparison_key(hit.primary_credit)
             )
         ),
         None,
@@ -731,13 +728,13 @@ def _majority_credit(
     """
     alone: dict[str, ConnectorArtistCredit] = {}
     for credit in primaries:
-        _ = alone.setdefault(_comparable(credit.credited_name), credit)
+        _ = alone.setdefault(comparison_key(credit.credited_name), credit)
 
     def counted_as(name: str) -> str:
         leading = (
-            _comparable(name[: join.start()]) for join in _CREDIT_JOIN.finditer(name)
+            comparison_key(name[: join.start()]) for join in _CREDIT_JOIN.finditer(name)
         )
-        return next((lead for lead in leading if lead in alone), _comparable(name))
+        return next((lead for lead in leading if lead in alone), comparison_key(name))
 
     tally = Counter(counted_as(credit.credited_name) for credit in primaries)
     return tuple(

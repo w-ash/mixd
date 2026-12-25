@@ -14,29 +14,18 @@ a deadlock to form on: the loser queues at the lock instead of inside the
 index, and enters once the winner's transaction ends.
 """
 
-from typing import Final
-import zlib
-
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.constants import TrackConstants
-
-_INT4_SIGN: Final = 2**31
-_INT4_WRAP: Final = 2**32
+from src.infrastructure.persistence.repositories._shared.advisory_lock import (
+    advisory_lock_keys,
+    take_advisory_lock,
+)
 
 
 def ingest_lock_keys(user_id: str) -> tuple[int, int]:
-    """Derive the advisory-lock key pair for one user's track ingest.
-
-    Pure and deterministic, mirroring ``refresh_lock_keys``: the class half
-    is the fixed ingest-seam constant, the obj half is ``crc32(user_id)``
-    coerced into signed int4 range for the two-int overload of
-    ``pg_advisory_xact_lock``.
-    """
-    raw = zlib.crc32(user_id.encode())
-    obj_id = raw - _INT4_WRAP if raw >= _INT4_SIGN else raw
-    return (TrackConstants.INGEST_LOCK_CLASS, obj_id)
+    """The advisory-lock key pair for one user's track ingest."""
+    return advisory_lock_keys(TrackConstants.INGEST_LOCK_CLASS, user_id)
 
 
 async def acquire_user_track_ingest_lock(session: AsyncSession, user_id: str) -> None:
@@ -51,8 +40,4 @@ async def acquire_user_track_ingest_lock(session: AsyncSession, user_id: str) ->
     A caller that waits longer than the connection's ``lock_timeout`` fails
     with 55P03, the same classification the seam already handles.
     """
-    class_id, obj_id = ingest_lock_keys(user_id)
-    _ = await session.execute(
-        text("SELECT pg_advisory_xact_lock(:class_id, :obj_id)"),
-        {"class_id": class_id, "obj_id": obj_id},
-    )
+    await take_advisory_lock(session, ingest_lock_keys(user_id))
