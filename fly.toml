@@ -40,6 +40,9 @@ kill_timeout = '300s'
   FILE_LOG_LEVEL = 'INFO'
   NEON_AUTH_URL = 'https://ep-super-glade-ak6se863.neonauth.c-3.us-west-2.aws.neon.tech/neondb/auth'
   NEON_AUTH_JWKS_URL = 'https://ep-super-glade-ak6se863.neonauth.c-3.us-west-2.aws.neon.tech/neondb/auth/.well-known/jwks.json'
+  # The one web address that may use Apple's developer token: scheme and host,
+  # without a path or a slash at the end.
+  APPLE_ORIGIN = 'https://mixd.me'
 
 [http_service]
   internal_port = 8000
