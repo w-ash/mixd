@@ -14,7 +14,7 @@ from typing import ClassVar
 from unittest.mock import AsyncMock, Mock, patch
 
 from attrs import define
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 import pytest
 from structlog.testing import capture_logs
 
@@ -865,6 +865,7 @@ class TestTheCheckpointHidesNothing:
 
     @settings(deadline=None)
     @given(runs=_RUNS)
+    @example([_Run(hours_later=205, until=-144)])
     def test_whatever_ranges_are_asked_for(self, runs: list[_Run]):
         now, checkpoint, begins = _FIRST_RUN, None, None
         ledger: set[datetime] = set()
@@ -888,8 +889,9 @@ class TestTheCheckpointHidesNothing:
             }
             assert behind_it <= ledger
 
-        # The last import was an ordinary one, so nothing waits any more.
-        assert checkpoint.last_timestamp == now
+        # The last import was an ordinary one, so nothing waits any more. A scrobble
+        # has whole seconds, and the day that begins now has none before it.
+        assert now - checkpoint.last_timestamp < timedelta(seconds=1)
 
     async def test_an_import_that_cant_read_it_reads_nothing(self, mock_uow):
         """It would begin 30 days ago, and hide what is between that and the last one."""

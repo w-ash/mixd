@@ -13,6 +13,11 @@ import { authClient } from "#/api/auth";
 
 import { server } from "./setup";
 
+// A second after its last reader has gone, the client takes its listeners off the
+// window. The window of a finished test file can be gone by then, and that error
+// fails the run. With this reader the client never lets go.
+authClient?.$store.atoms.session.listen(() => {});
+
 /** Answers one endpoint of the service, such as `/sign-in/email`. */
 export function answerAuth(path: string, resolver: HttpResponseResolver) {
   server.use(http.all(`http://auth.test/auth${path}`, resolver));
