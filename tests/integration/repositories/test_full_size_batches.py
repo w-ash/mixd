@@ -8,7 +8,7 @@ service playlist has up to 10,000.
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.track_resolution import TrackResolutionService
@@ -29,7 +29,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from tests.fixtures import make_connector_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_playlist, seed_many_tracks
-from tests.fixtures.tenants import TEST_USER_ID
+from tests.fixtures.tenants import TEST_USER_ID, acting_as, as_owner
 
 _WORKFLOW_TRACKS = 50_000
 _PLAYLIST_TRACKS = 10_000
@@ -86,6 +86,46 @@ async def test_playlist_of_new_tracks(
 
     replaced = [DBTrackMapping.is_primary, DBTrackMapping.confidence == 71]
     assert await count(*replaced) == 10_000
+
+
+async def test_album_credits_of_a_new_user(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
+) -> None:
+    """The planner has seen only another user's rows, so it expects one row."""
+
+    async def ingest(count: int, user_id: str) -> None:
+        await TrackResolutionService().ingest(
+            "spotify",
+            [
+                make_connector_track(
+                    f"{user_id}{n}",
+                    artist=f"Artist {n}",
+                    connector_artist_identifier=f"artist{n}",
+                    album=f"Album {n}",
+                    album_identifier=f"album{n}",
+                )
+                for n in range(count)
+            ],
+            real_unit_of_work,
+            user_id=user_id,
+        )
+
+    async with acting_as(db_session, "an-older-user"):
+        await ingest(300, "an-older-user")
+    async with as_owner(db_session):
+        await db_session.execute(text("ANALYZE"))
+    await ingest(4_000, TEST_USER_ID)
+    unlinked = await db_session.scalars(
+        update(DBAlbumArtist).values(artist_id=None).returning(DBAlbumArtist.album_id)
+    )
+
+    # The joins take a tenth of this, and nested loops several times as long.
+    await db_session.execute(text("SET LOCAL statement_timeout = '1s'"))
+    linked = await real_unit_of_work.get_album_repository().link_credit_artists(
+        list(unlinked), user_id=TEST_USER_ID
+    )
+
+    assert linked == 4_000
 
 
 async def test_likes(

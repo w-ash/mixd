@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     DateTime,
+    Result,
     Select,
     String,
     Subquery,
@@ -108,6 +109,27 @@ from src.infrastructure.persistence.repositories.track.mapper import (
 
 # Twice the largest box that a list shows a cover in.
 _THUMBNAIL_PX: Final = 128
+
+# For so few albums, the joins that the planner picks are fast enough in any case.
+_FEW_ALBUMS: Final = 500
+
+
+async def _read_with_hash_joins(
+    session: AsyncSession, query: Select[UUID, UUID]
+) -> Result[UUID, UUID]:
+    """Run a read whose joins may not be nested loops.
+
+    Until the statistics know a new user's rows, the planner expects one row in
+    each table. Its nested loops then read all of them again for each credit, and
+    10,000 credits take longer than a statement may. The shape of the query does
+    not prevent it: the policies put ``user_id`` on each table, and the index on it
+    looks as cheap as the one on the id. An error needs no reset: the rollback
+    takes the setting back.
+    """
+    _ = await session.execute(select(func.set_config("enable_nestloop", "off", True)))
+    rows = await session.execute(query)
+    _ = await session.execute(select(func.set_config("enable_nestloop", "on", True)))
+    return rows
 
 
 def _library_tracks(
@@ -656,7 +678,12 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             return 0
         found = _evidenced_artists(user_id, album_ids)
         # Read first: joined into the update, the evidence is worked out per credit.
-        rows = await self.session.execute(select(found.c.credit_id, found.c.artist_id))
+        read = select(found.c.credit_id, found.c.artist_id)
+        rows = (
+            await _read_with_hash_joins(self.session, read)
+            if len(album_ids) > _FEW_ALBUMS
+            else await self.session.execute(read)
+        )
         evidence = uuid_pairs(
             "evidence", "credit_id", "artist_id", dict(rows.tuples().all())
         )
