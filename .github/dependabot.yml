@@ -35,6 +35,11 @@ updates:
       # visual baselines inside the new image, as one unit (web/e2e/README.md).
       # A lone lockfile PR would break the e2e gate.
       - dependency-name: "@playwright/test"
+      # With jsdom 31.3, Vitest 5.1.2 cannot read a Blob, and the tests that make
+      # one fail (vitest-dev/vitest#12288, fixed there after 5.1.2). Remove this
+      # when Vitest has a release with the fix.
+      - dependency-name: "jsdom"
+        versions: ["31.3.x"]
     groups:
       js-minor-patch:
         update-types: ["minor", "patch"]
