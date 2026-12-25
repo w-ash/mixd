@@ -85,10 +85,10 @@ def handle_cli_error(e: Exception, message: str) -> Never:
         )
 
         info = classify_database_error(e)
-        err_console.print(f"[red]{message}: {info.user_message}[/red]")
-        err_console.print(f"[dim]{info.detail}[/dim]")
+        err_console.print(f"[red]{escape(f'{message}: {info.user_message}')}[/red]")
+        err_console.print(f"[dim]{escape(info.detail)}[/dim]")
     else:
-        err_console.print(f"[red]Error: {message}: {e}[/red]")
+        err_console.print(f"[red]Error: {escape(f'{message}: {e}')}[/red]")
         if isinstance(e, ConnectorAuthRequiredError) and (
             command := SIGN_IN_COMMANDS.get(e.service)
         ):

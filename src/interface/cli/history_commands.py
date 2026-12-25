@@ -72,7 +72,7 @@ def _import_single_spotify_file(file_path: Path) -> None:
             f"[yellow]Large file detected ({file_size_mb:.1f}MB). This may take several minutes.[/yellow]"
         )
 
-    console.print(f"[cyan]Processing:[/cyan] {file_path.name}")
+    console.print(f"[cyan]Processing:[/cyan] {escape(file_path.name)}")
 
     # Execute import with unified progress context
     result = run_import_with_progress(
@@ -80,7 +80,7 @@ def _import_single_spotify_file(file_path: Path) -> None:
     )
 
     display_sync_result(result)
-    console.print(f"[bold green]✓ Imported {file_path.name}[/bold green]")
+    console.print(f"[bold green]✓ Imported {escape(file_path.name)}[/bold green]")
 
 
 def _import_all_spotify_files() -> None:
@@ -109,7 +109,7 @@ def _import_all_spotify_files() -> None:
     # Display files to be imported
     print_brand_title(f"Found {len(pending_files)} file(s) to import")
     for idx, file_path in enumerate(pending_files, 1):
-        console.print(f"  {idx}. {file_path.name}")
+        console.print(f"  {idx}. {escape(file_path.name)}")
 
     console.print()
 
@@ -137,7 +137,7 @@ def _import_all_spotify_files() -> None:
         if files:
             console.print(f"\n[bold]{heading}:[/bold]")
         for name, reason in files.items():
-            console.print(f"  [red]• {name}[/red]: {escape(reason)}")
+            console.print(f"  [red]• {escape(name)}[/red]: {escape(reason)}")
     if result.failed_files or result.incomplete_files:
         raise typer.Exit(1)
     console.print("[bold green]✓ Batch import completed![/bold green]")

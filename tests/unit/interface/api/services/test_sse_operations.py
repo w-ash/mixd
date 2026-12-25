@@ -585,6 +585,33 @@ class TestRunSseOperationCancellation:
 
         assert recorded == ["error"]
 
+    async def test_a_shutdown_while_a_finished_run_is_recorded_is_not_lost(self):
+        """Else the task waits out the read window, longer than the drain waits."""
+        write_started = asyncio.Event()
+
+        async def slow_finalize(*_, **__) -> None:
+            write_started.set()
+            await asyncio.sleep(0.05)
+
+        async def coro() -> OperationResult:
+            return OperationResult(operation_name="Import")
+
+        with (
+            patch.object(operation_run_recorder, "finalize_run", new=slow_finalize),
+            patch.object(
+                sse_operations, "finalize_sse_operation", new=AsyncMock()
+            ) as finalize_sse,
+        ):
+            task = asyncio.create_task(
+                _run_op(_op_id(), coro(), run_id=uuid4(), user_id="u1")
+            )
+            await write_started.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        assert finalize_sse.await_args.kwargs["grace_period_seconds"] == 0.0
+
     async def test_audit_write_failure_does_not_break_cleanup(self, captured_finalize):
         # A failed audit write must not swallow the terminal event or the
         # cancellation — the live client still needs to be told.

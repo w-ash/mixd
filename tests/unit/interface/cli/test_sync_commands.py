@@ -99,6 +99,17 @@ class TestSyncRun:
         said = " ".join(plain(result.output).split())
         assert "1 of 9 plays failed (e.g. Foo [feat. Baz] [/b])" in said
 
+    def test_a_sync_that_raises_says_why_word_for_word(self, ran: AsyncMock) -> None:
+        """An error can name a song, and Rich reads its brackets as a style."""
+        error = RuntimeError("Can't store Foo [feat. Baz] [/b]")
+        ran.return_value = SyncTargetRunOutcome(status="failed", error=error)
+
+        result = runner.invoke(app, ["sync", "run", "spotify:likes"])
+
+        assert result.exit_code == 1
+        said = " ".join(plain(result.output).split())
+        assert "Can't store Foo [feat. Baz] [/b]" in said
+
 
 class TestSyncSchedule:
     def test_valid_target_forwards_options(self) -> None:

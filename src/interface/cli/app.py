@@ -3,6 +3,7 @@
 import sys
 from typing import Annotated
 
+from rich.markup import escape
 import typer
 
 from src import __version__
@@ -334,8 +335,8 @@ def main() -> int:
         else:
             import traceback
 
-            console.print(f"[red]Unhandled exception occurred: {e}[/red]")
-            console.print("[dim]" + traceback.format_exc() + "[/dim]")
+            console.print(f"[red]Unhandled exception occurred: {escape(str(e))}[/red]")
+            console.print(f"[dim]{escape(traceback.format_exc())}[/dim]")
         return 1
 
 

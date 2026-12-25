@@ -277,13 +277,15 @@ async def run_sse_operation(
             issues = failure_issues(result)
     finally:
         if run_id is not None and user_id is not None:
-            _ = await finalize_run_despite_cancellation(
+            interrupted = await finalize_run_despite_cancellation(
                 run_id,
                 user_id=user_id,
                 status=status,
                 counts=counts,
                 issues=issues,
             )
+            if interrupted and cancellation is None:
+                cancellation = CancelledError()
         await _push_terminal_event(operation_id, status, counts, run_id, operation_type)
         await safe_complete_operation(operation_id, status)
         if occupies_slot:
