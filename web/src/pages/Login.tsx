@@ -11,17 +11,12 @@ import { authPath, returnPath } from "#/lib/return-path";
 const NOT_KEPT =
   "You signed in, but this browser did not keep the sign-in. Update it (Safari needs version 26.2 or later), or allow cookies from other sites for mixd.";
 
-const LINK_EXPIRED =
-  "The link in that email no longer works. Sign in, and we'll send you a new one if you still need it.";
-
 /** What went wrong on the way here, from what `landingUrl` put in the address. */
 function arrivalProblem(address: URLSearchParams, sessionError: unknown) {
   if (address.has("signedIn")) {
     return sessionError ? authErrorMessage(sessionError) : NOT_KEPT;
   }
-  const error = address.get("error");
-  if (address.has("confirmed")) return error && LINK_EXPIRED;
-  return address.has("apple") ? appleErrorMessage(error) : null;
+  return address.has("apple") ? appleErrorMessage(address.get("error")) : null;
 }
 
 /** The pages at /auth/…: sign in, sign up, forgotten password, new password. */
@@ -46,7 +41,7 @@ export function Login() {
   const { lead, View } = AUTH_VIEWS[pathname];
   const isArriving = searchParams.has("signedIn") && !lastRead;
   const problem = !isArriving && arrivalProblem(searchParams, lastRead?.error);
-  const isConfirmed = searchParams.has("confirmed") && !problem;
+  const isConfirmed = searchParams.has("confirmed");
 
   return (
     <div className="flex min-h-screen justify-center bg-background pt-[12vh]">

@@ -86,6 +86,30 @@ describe("AuthGuard", () => {
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
+  it("doesn't take a refused link to Apple for a signed-out user", async () => {
+    await answerSession(() =>
+      HttpResponse.json({ code: "LINK_SESSION_NOT_FOUND" }, { status: 401 }),
+    );
+    renderGuardedApp("/?neon_auth_session_verifier=v1");
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Apple isn't linked yet" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Sign-in page/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't bring a used link to Apple back after the sign-in", async () => {
+    await answerSession(signedOut);
+    renderGuardedApp("/?neon_auth_session_verifier=v1");
+
+    expect(
+      await screen.findByText("Sign-in page?redirectTo=%2F"),
+    ).toBeInTheDocument();
+  });
+
   it("shows the page to a signed-in user", async () => {
     await answerSession(signedIn);
     renderGuardedApp();

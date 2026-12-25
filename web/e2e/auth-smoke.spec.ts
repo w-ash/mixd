@@ -49,6 +49,9 @@ const USER = {
 };
 const NEXT_USER = { ...USER, id: "u2", email: "next@example.com", name: "Next" };
 const PASSWORD = "a-password-1";
+const CODE = "123456";
+/** The service adds it to the address on the way back from Apple. */
+const VERIFIER = "neon_auth_session_verifier";
 
 type SessionRead = "session" | "empty" | "error";
 
@@ -58,6 +61,12 @@ interface ServiceOptions {
   readInMemory?: SessionRead;
   /** A browser that drops the cookie never gives the session back. */
   keepsSession?: boolean;
+  /** An address that isn't confirmed can't be linked, and CODE confirms it. */
+  isConfirmed?: boolean;
+  /** Whether a password opens an account with an address that isn't confirmed. */
+  needsConfirmed?: boolean;
+  /** Whether the right code also signs in, as it does in production. */
+  codeSignsIn?: boolean;
 }
 
 /** Stands in for the auth service, which is on another origin than the app. */
@@ -67,14 +76,18 @@ async function authService(
     signedIn = false,
     readInMemory = "session",
     keepsSession = true,
+    isConfirmed = true,
+    needsConfirmed = false,
+    codeSignsIn = true,
   }: ServiceOptions = {},
 ) {
   let signedInHere = false;
+  let isLinked = false;
   let user = signedIn ? USER : null;
   /** What the app posted, by path. */
   const posted: Record<string, Record<string, unknown>> = {};
   const sessionOf = (user: typeof USER) => ({
-    user,
+    user: { ...user, emailVerified: isConfirmed },
     session: {
       id: `session-${user.id}`,
       token: `token-${user.id}`,
@@ -91,6 +104,11 @@ async function authService(
     switch (path) {
       case "/get-session": {
         if (!user || !keepsSession) return [200, null];
+        const verifier = new URL(request.url()).searchParams.get(VERIFIER);
+        if (verifier === "refused") {
+          return [401, { code: "LINK_SESSION_NOT_FOUND" }];
+        }
+        if (verifier) isLinked = true;
         const hasLanded = page.url().includes("signedIn=1");
         const gives = signedInHere && !hasLanded ? readInMemory : "session";
         if (gives === "error") return [500, null];
@@ -99,6 +117,9 @@ async function authService(
       case "/sign-in/email":
         if (posted[path].password !== PASSWORD) {
           return [401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid" }];
+        }
+        if (needsConfirmed && !isConfirmed) {
+          return [403, { code: "EMAIL_NOT_VERIFIED", message: "Not verified" }];
         }
         user = posted[path].email === NEXT_USER.email ? NEXT_USER : USER;
         signedInHere = true;
@@ -112,8 +133,37 @@ async function authService(
           },
         ];
       case "/sign-up/email":
+        if (needsConfirmed) return [200, { token: null, user: USER }];
         user = USER;
         return [200, { token: "token", user }];
+      case "/email-otp/send-verification-otp":
+        return [200, { success: true }];
+      case "/email-otp/verify-email":
+        if (posted[path].otp !== CODE) {
+          return [400, { code: "INVALID_OTP", message: "Invalid OTP" }];
+        }
+        isConfirmed = true;
+        if (codeSignsIn) user = USER;
+        return [
+          200,
+          { status: true, token: codeSignsIn ? "token" : null, user: USER },
+        ];
+      case "/list-accounts": {
+        const accounts = [{ id: "a1", providerId: "credential" }];
+        if (isLinked) accounts.push({ id: "a2", providerId: "apple" });
+        return [200, accounts];
+      }
+      case "/link-social":
+        if (!isConfirmed) {
+          return [403, { code: "EMAIL_NOT_VERIFIED", message: "Not verified" }];
+        }
+        return [
+          200,
+          {
+            url: "https://appleid.apple.com/auth/authorize?client_id=mixd",
+            redirect: true,
+          },
+        ];
       case "/sign-out":
       case "/delete-user":
         user = null;
@@ -149,6 +199,15 @@ async function signIn(page: Page, password = PASSWORD, { email } = USER) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+async function signUp(page: Page) {
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await page.getByLabel("Name").fill(USER.name);
+  await page.getByLabel("Email").fill(USER.email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
 }
 
 test.describe("Signed out", () => {
@@ -221,6 +280,11 @@ test.describe("With Apple", () => {
       route.fulfill({ json: { status: "ok", apple_sign_in: isOn } }),
     );
 
+  const standInForApple = (page: Page) =>
+    page.route("https://appleid.apple.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<h1>Apple</h1>" }),
+    );
+
   test("there is no button until mixd is set up for it", async ({ page }) => {
     await authService(page);
     await offerApple(page, false);
@@ -235,9 +299,7 @@ test.describe("With Apple", () => {
   }) => {
     const posted = await authService(page);
     await offerApple(page, true);
-    await page.route("https://appleid.apple.com/**", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<h1>Apple</h1>" }),
-    );
+    await standInForApple(page);
     await page.goto("/library?q=eno");
     await page.getByRole("button", { name: "Sign in with Apple" }).click();
     await expect(page.getByRole("heading", { name: "Apple" })).toBeVisible();
@@ -246,6 +308,77 @@ test.describe("With Apple", () => {
     await authService(page, { signedIn: true });
     await page.goto(String(posted["/sign-in/social"].callbackURL));
     await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
+  });
+
+  test("linking confirms the address, goes there and back, and is kept", async ({
+    page,
+  }) => {
+    const posted = await authService(page, {
+      signedIn: true,
+      isConfirmed: false,
+    });
+    await offerApple(page, true);
+    await standInForApple(page);
+    await page.goto("/settings/account");
+    await expect(page.getByText("Address not confirmed")).toBeVisible({
+      timeout: 15000,
+    });
+
+    await test.step("confirm the address", async () => {
+      await page.getByRole("button", { name: "Link Apple" }).click();
+      await page.getByLabel("Code").fill("000000");
+      await page.getByRole("button", { name: "Confirm address" }).click();
+      await expect(page.getByRole("alert")).toContainText("isn't the code");
+      await page.getByLabel("Code").fill(CODE);
+      await page.getByRole("button", { name: "Confirm address" }).click();
+      await expect(page).toHaveURL(/^https:\/\/appleid\.apple\.com\//);
+    });
+
+    // The service stores the link only when the app reads the session with this.
+    await test.step("come back linked", async () => {
+      const back = new URL(String(posted["/link-social"].callbackURL));
+      back.searchParams.set(VERIFIER, "v1");
+      await page.goto(back.href);
+      await expect(page.getByText("Apple is linked")).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page).toHaveURL(/\/settings\/account$/);
+      await expect(page.getByText("Address confirmed")).toBeVisible();
+    });
+  });
+
+  test("a user who leaves the page meanwhile isn't taken to Apple", async ({
+    page,
+  }) => {
+    await authService(page, { signedIn: true });
+    await offerApple(page, true);
+    await standInForApple(page);
+    const answered = Promise.withResolvers<void>();
+    await page.route("**/auth/link-social", async (route) => {
+      await answered.promise;
+      await route.fallback();
+    });
+    await page.goto("/settings/account");
+    const asked = page.waitForRequest("**/auth/link-social");
+    await page.getByRole("button", { name: "Link Apple" }).click();
+    const request = await asked;
+    const isOver = page.waitForEvent("requestfailed", (r) => r === request);
+    await page.getByRole("link", { name: "Dashboard" }).click();
+    await isOver;
+    answered.resolve();
+    await expect(page).toHaveURL("/");
+  });
+
+  test("a link that the service refuses leaves the user signed in", async ({
+    page,
+  }) => {
+    await authService(page, { signedIn: true });
+    await offerApple(page, true);
+    await page.goto(`/settings/account?${VERIFIER}=refused`);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("button", { name: "Link Apple" })).toBeVisible({
+      timeout: 15000,
+    });
   });
 
   test("cancelling there comes back without a message", async ({ page }) => {
@@ -262,15 +395,28 @@ test.describe("With Apple", () => {
 test("signing up opens the page the user came for", async ({ page }) => {
   await authService(page);
   await page.goto("/library?q=eno");
-  await page.getByRole("link", { name: "Create an account" }).click();
-  await page.getByLabel("Name").fill(USER.name);
-  await page.getByLabel("Email").fill(USER.email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Confirm password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await signUp(page);
 
   await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
 });
+
+for (const codeSignsIn of [true, false]) {
+  test(`a new user confirms the address with a code that ${codeSignsIn ? "signs in" : "doesn't sign in"}`, async ({
+    page,
+  }) => {
+    await authService(page, {
+      isConfirmed: false,
+      needsConfirmed: true,
+      codeSignsIn,
+    });
+    await page.goto("/library?q=eno");
+    await signUp(page);
+    await page.getByLabel("Code").fill(CODE);
+    await page.getByRole("button", { name: "Confirm address" }).click();
+
+    await expect(page).toHaveURL(/\/library\?q=eno$/, { timeout: 15000 });
+  });
+}
 
 test("a forgotten password is replaced by a new one", async ({ page }) => {
   const posted = await authService(page);

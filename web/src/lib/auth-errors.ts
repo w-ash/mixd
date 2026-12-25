@@ -7,6 +7,13 @@ const MESSAGES: Record<string, string> = {
     "That address already has an account. Sign in, or reset the password.",
   PASSWORD_TOO_SHORT: "That password is too short. Use at least 8 characters.",
   PASSWORD_TOO_LONG: "That password is too long. Use at most 128 characters.",
+  INVALID_OTP:
+    "That isn't the code from our last email. Check it, or send a new one.",
+  OTP_EXPIRED: "That code has expired. Send a new one.",
+  TOO_MANY_ATTEMPTS:
+    "That was too many wrong codes, so this one no longer works. Send a new one.",
+  EMAIL_NOT_VERIFIED:
+    "The sign-in service still counts your address as not confirmed. Sign out, sign in again, then try once more.",
 };
 
 /**
@@ -28,9 +35,10 @@ const CANCELLED = ["user_cancelled_authorize", "access_denied"];
 /** What went wrong at Apple, from the `error` on the page's address. */
 export function appleErrorMessage(code: string | null): string | null {
   if (code === null || CANCELLED.includes(code)) return null;
-  return Object.hasOwn(APPLE_MESSAGES, code)
-    ? APPLE_MESSAGES[code]
-    : "Something went wrong between Apple and mixd. Try again, or use your password.";
+  if (Object.hasOwn(APPLE_MESSAGES, code)) return APPLE_MESSAGES[code];
+  // Anyone can write an address, so only what looks like a code is shown.
+  const shown = /^\w{1,64}$/.test(code) ? ` (${code})` : "";
+  return `Something went wrong between Apple and mixd. Try again, or use your password.${shown}`;
 }
 
 /** What the sign-in service answered to a failed call, if it did answer. */
@@ -39,7 +47,20 @@ export function authAnswer(error: unknown) {
     ?.error;
 }
 
-/** One sentence on a failed call to the sign-in service, with what to do. */
+const logged = new WeakSet<object>();
+
+/** Logs an answer that mixd has no words for. It names nobody and no secret. */
+function logOnce(answer: { code?: string; status?: number }) {
+  if (logged.has(answer)) return;
+  logged.add(answer);
+  const { code, status } = answer;
+  console.error("Unknown answer from the sign-in service", { code, status });
+}
+
+/**
+ * One sentence on a failed call to the sign-in service, with what to do. It runs
+ * on each render, so it logs an unknown answer only the first time.
+ */
 export function authErrorMessage(error: unknown): string {
   const answer = authAnswer(error);
   if (!answer) {
@@ -51,5 +72,7 @@ export function authErrorMessage(error: unknown): string {
   if (answer.status === 429) {
     return "That was too many tries. Wait a minute, then try again.";
   }
-  return "The sign-in service had a problem. Try again in a moment.";
+  logOnce(answer);
+  const shown = [answer.code, answer.status].filter(Boolean).join(", ");
+  return `The sign-in service had a problem. Try again in a moment. (${shown})`;
 }

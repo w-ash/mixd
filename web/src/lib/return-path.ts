@@ -25,13 +25,13 @@ export function authPath(view: string, redirectTo: string | null): string {
 }
 
 /**
- * An address on the sign-in page that the sign-in service sends the user back
- * to. With a session, the page opens the one that the user came for. Without,
- * `after` tells it what to say:
+ * An address on the sign-in page for a user who comes back to it, from the
+ * sign-in service or by a page load. With a session, the page opens the one that
+ * the user came for. Without, `after` tells it what to say:
  *
  * - `signedIn`: a sign-in that worked, so the browser dropped the session.
  * - `apple`: a sign-in that failed at Apple.
- * - `confirmed`: the link in the email to a new user.
+ * - `confirmed`: a confirmed address, but no sign-in after it.
  */
 export function landingUrl(
   after: "signedIn" | "apple" | "confirmed",

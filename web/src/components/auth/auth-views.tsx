@@ -1,15 +1,15 @@
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { authService } from "#/api/auth";
+import { authService, sendConfirmationCode } from "#/api/auth";
 import { authAnswer } from "#/lib/auth-errors";
+import { MAIL_HINT } from "#/lib/auth-mail";
 import { loadPage } from "#/lib/page-load";
 import { authPath, landingUrl } from "#/lib/return-path";
 
 import { AppleSignIn } from "./AppleSignIn";
-import { AuthField, AuthForm, FormMistake } from "./AuthForm";
-
-const text = (fields: FormData, name: string) => String(fields.get(name));
+import { AuthField, AuthForm, FormMistake, text } from "./AuthForm";
+import { ConfirmAddress } from "./ConfirmAddress";
 
 /** The password that the user typed twice. */
 function newPassword(fields: FormData): string {
@@ -20,9 +20,16 @@ function newPassword(fields: FormData): string {
   return password;
 }
 
-function EmailField() {
+/** The first field of a view. It takes the focus of a user who comes back. */
+function EmailField({ autoFocus = false }: { autoFocus?: boolean }) {
   return (
-    <AuthField label="Email" name="email" type="email" autoComplete="email" />
+    <AuthField
+      label="Email"
+      name="email"
+      type="email"
+      autoComplete="email"
+      autoFocus={autoFocus}
+    />
   );
 }
 
@@ -58,44 +65,109 @@ function ViewLink({ view, children }: { view: string; children: ReactNode }) {
  * Leaves the sign-in views with a page load. The session in memory can still be
  * empty after a sign-in, and nothing reads it again.
  */
-function leave(redirectTo: string | null) {
+function leave(
+  after: "signedIn" | "confirmed",
+  redirectTo: string | null,
+  signal: AbortSignal,
+) {
   // The sign-in page can see the session first, and has then left already.
-  if (window.location.pathname.startsWith("/auth/")) {
-    loadPage(landingUrl("signedIn", redirectTo));
-  }
+  if (!signal.aborted) loadPage(landingUrl(after, redirectTo));
+}
+
+interface Credentials {
+  email: string;
+  password: string;
+}
+
+/** Confirms the address of a user who gave the right password, and signs in. */
+function ConfirmThenSignIn({
+  credentials,
+  onCancel,
+}: {
+  credentials: Credentials;
+  onCancel: () => void;
+}) {
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get("redirectTo");
+  return (
+    <ConfirmAddress
+      email={credentials.email}
+      onCancel={onCancel}
+      onConfirmed={async (signal) => {
+        // The code is used up, so a failed sign-in goes on from the form.
+        const after = await authService()
+          .signIn.email({ ...credentials, fetchOptions: { signal } })
+          .then(
+            () => "signedIn" as const,
+            () => "confirmed" as const,
+          );
+        leave(after, redirectTo, signal);
+      }}
+    />
+  );
+}
+
+/**
+ * Signs in with a password. When the address isn't confirmed, `step` takes the
+ * place of the view. The service says so only after the right password, so no
+ * code confirms an account that somebody else made with this address.
+ */
+function useSignIn() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [unconfirmed, setUnconfirmed] = useState<Credentials | null>(null);
+  const [isBack, setIsBack] = useState(false);
+
+  const signIn = async (credentials: Credentials, signal: AbortSignal) => {
+    const redirectTo = searchParams.get("redirectTo");
+    try {
+      await authService().signIn.email({
+        ...credentials,
+        fetchOptions: { signal },
+      });
+    } catch (error) {
+      if (authAnswer(error)?.code !== "EMAIL_NOT_VERIFIED") throw error;
+      await sendConfirmationCode(credentials.email);
+      // What the page says about the way here no longer counts.
+      setSearchParams(redirectTo ? { redirectTo } : {}, { replace: true });
+      setUnconfirmed(credentials);
+      return;
+    }
+    leave("signedIn", redirectTo, signal);
+  };
+
+  const step = unconfirmed && (
+    <ConfirmThenSignIn
+      credentials={unconfirmed}
+      onCancel={() => {
+        setIsBack(true);
+        setUnconfirmed(null);
+      }}
+    />
+  );
+  return { signIn, step, isBack };
 }
 
 function SignIn() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { signIn, step, isBack } = useSignIn();
+
+  if (step) return step;
+
   return (
     <>
       <AuthForm
         submitLabel="Sign in"
-        onSubmit={async (fields) => {
-          const redirectTo = searchParams.get("redirectTo");
-          const email = text(fields, "email");
-          try {
-            await authService().signIn.email({
-              email,
+        onSubmit={async (fields, signal) => {
+          await signIn(
+            {
+              email: text(fields, "email"),
               password: text(fields, "password"),
-            });
-          } catch (error) {
-            if (authAnswer(error)?.code !== "EMAIL_NOT_VERIFIED") throw error;
-            await authService().sendVerificationEmail({
-              email,
-              callbackURL: landingUrl("confirmed", redirectTo),
-            });
-            // What the page says about an older link no longer counts.
-            setSearchParams(redirectTo ? { redirectTo } : {}, {
-              replace: true,
-            });
-            return `Your address isn't confirmed yet. Open the link in the email we just sent to ${email}, then sign in.`;
-          }
-          leave(redirectTo);
+            },
+            signal,
+          );
           return undefined;
         }}
       >
-        <EmailField />
+        <EmailField autoFocus={isBack} />
         <AuthField
           label="Password"
           name="password"
@@ -114,28 +186,34 @@ function SignIn() {
 
 function SignUp() {
   const [searchParams] = useSearchParams();
+  const { signIn, step, isBack } = useSignIn();
+
+  if (step) return step;
+
   return (
     <>
       <AuthForm
         submitLabel="Create account"
-        onSubmit={async (fields) => {
-          const redirectTo = searchParams.get("redirectTo");
-          const email = text(fields, "email");
+        onSubmit={async (fields, signal) => {
+          const credentials = {
+            email: text(fields, "email"),
+            password: newPassword(fields),
+          };
           const { data } = await authService().signUp.email({
             name: text(fields, "name"),
-            email,
-            password: newPassword(fields),
-            callbackURL: landingUrl("confirmed", redirectTo),
+            ...credentials,
+            fetchOptions: { signal },
           });
-          if (!data?.token) {
-            return `Almost there: open the link in the email we sent to ${email}, then sign in.`;
+          if (data?.token) {
+            leave("signedIn", searchParams.get("redirectTo"), signal);
+          } else {
+            await signIn(credentials, signal);
           }
-          leave(redirectTo);
           return undefined;
         }}
       >
         <AuthField label="Name" name="name" autoComplete="name" />
-        <EmailField />
+        <EmailField autoFocus={isBack} />
         <NewPasswordFields label="Password" />
       </AuthForm>
       <AppleSignIn />
@@ -157,7 +235,7 @@ function ForgotPassword() {
             email,
             redirectTo: `${window.location.origin}/auth/reset-password`,
           });
-          return `If ${email} has an account, a link to set a new password is on its way. It works for one hour.`;
+          return `If ${email} has an account, a link to set a new password is on its way. It works for one hour. ${MAIL_HINT}`;
         }}
       >
         <EmailField />

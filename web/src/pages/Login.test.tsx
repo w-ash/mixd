@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -21,6 +21,10 @@ import {
 import { Login } from "./Login";
 
 vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
+
+// jsdom can't load a page. That the page load comes is tested in the browser.
+const loadPage = vi.hoisted(() => vi.fn());
+vi.mock("#/lib/page-load", () => ({ loadPage }));
 
 function renderLogin(path: string) {
   return renderWithProviders(
@@ -48,7 +52,10 @@ const UNREACHABLE =
   "mixd can't reach its sign-in service. Check your connection and try again.";
 
 describe("Login", () => {
-  beforeEach(() => answerSession(signedOut));
+  beforeEach(async () => {
+    loadPage.mockReset();
+    await answerSession(signedOut);
+  });
 
   it("sends a signed-in user to the page they came for", async () => {
     await answerSession(signedIn);
@@ -128,85 +135,260 @@ describe("Login", () => {
     expect(calls).toBe(0);
   });
 
-  it("sends a new user without a session to their email", async () => {
-    let sent: unknown;
-    answerAuth("/sign-up/email", async ({ request }) => {
-      sent = await request.json();
-      return HttpResponse.json({ token: null, user: { id: "u" } });
-    });
-    renderLogin("sign-up?redirectTo=%2Flibrary");
+  describe("when the address isn't confirmed", () => {
+    /** Refuses the password until the right code has come. */
+    function confirmsByCode() {
+      const calls: [string, unknown][] = [];
+      let isConfirmed = false;
+      const record = async (path: string, request: Request) => {
+        const body = await request.json();
+        calls.push([path, body]);
+        return body;
+      };
+      answerAuth("/sign-in/email", async ({ request }) => {
+        await record("sign-in", request);
+        return isConfirmed
+          ? HttpResponse.json({ token: "t", user: { id: "u" } })
+          : HttpResponse.json({ code: "EMAIL_NOT_VERIFIED" }, { status: 403 });
+      });
+      answerAuth("/email-otp/send-verification-otp", async ({ request }) => {
+        await record("send", request);
+        return HttpResponse.json({ success: true });
+      });
+      answerAuth("/email-otp/verify-email", async ({ request }) => {
+        const { otp } = await record("verify", request);
+        isConfirmed = otp === "123456";
+        return isConfirmed
+          ? HttpResponse.json({ status: true, token: null })
+          : HttpResponse.json({ code: "INVALID_OTP" }, { status: 400 });
+      });
+      return calls;
+    }
+    const ADA = { email: "ada@example.com", password: "a-password-1" };
 
-    await type("Name", "Ada");
-    await type("Email", "ada@example.com");
-    await type("Password", "a-password-1");
-    await type("Confirm password", "a-password-1");
-    await submit("Create account");
+    async function signInAsAda() {
+      const view = renderLogin("sign-in");
+      await type("Email", ADA.email);
+      await type("Password", ADA.password);
+      await submit("Sign in");
+      return view;
+    }
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Almost there: open the link in the email we sent to ada@example.com, then sign in.",
-    );
-    expect(sent).toMatchObject({
-      callbackURL:
-        "http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2Flibrary",
-    });
-  });
+    it("emails a code, takes it, and signs in", async () => {
+      const calls = confirmsByCode();
+      await signInAsAda();
 
-  it("sends a new link to a user whose address isn't confirmed", async () => {
-    answerAuth("/sign-in/email", () =>
-      HttpResponse.json({ code: "EMAIL_NOT_VERIFIED" }, { status: 403 }),
-    );
-    let sent: unknown;
-    answerAuth("/send-verification-email", async ({ request }) => {
-      sent = await request.json();
-      return HttpResponse.json({ status: true });
-    });
-    renderLogin(
-      "sign-in?confirmed=1&redirectTo=%2Flibrary&error=TOKEN_EXPIRED",
-    );
-    await screen.findByRole("alert");
-
-    await type("Email", "ada@example.com");
-    await type("Password", "a-password-1");
-    await submit("Sign in");
-
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Your address isn't confirmed yet. Open the link in the email we just sent to ada@example.com, then sign in.",
-    );
-    expect(sent).toEqual({
-      email: "ada@example.com",
-      callbackURL:
-        "http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2Flibrary",
-    });
-    // The message about the old link has gone.
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  describe("after the link in the email to a new user", () => {
-    it("asks for the first sign-in", async () => {
-      renderLogin("sign-in?confirmed=1&redirectTo=%2Flibrary");
-
+      const field = await screen.findByLabelText("Code");
+      expect(field).toHaveFocus();
+      expect(field).toHaveAccessibleDescription(
+        /^We sent a code to ada@example\.com\./,
+      );
+      // A phone offers the code from the email.
+      expect(field).toHaveAttribute("autocomplete", "one-time-code");
       expect(
-        await screen.findByText(
-          "Your address is confirmed. Sign in to continue.",
+        screen.getByText(/comes from auth@mail\.myneon\.app.*spam folder/),
+      ).toBeInTheDocument();
+      await type("Code", "123 456");
+      await submit("Confirm address");
+
+      await waitFor(() =>
+        expect(calls).toEqual([
+          ["sign-in", ADA],
+          ["send", { email: ADA.email, type: "email-verification" }],
+          ["verify", { email: ADA.email, otp: "123456" }],
+          ["sign-in", ADA],
+        ]),
+      );
+      await waitFor(() =>
+        expect(loadPage.mock.calls).toEqual([
+          ["http://localhost:3000/auth/sign-in?signedIn=1&redirectTo=%2F"],
+        ]),
+      );
+    });
+
+    async function signUpAsAda() {
+      answerAuth("/sign-up/email", () =>
+        HttpResponse.json({ token: null, user: { id: "u" } }),
+      );
+      renderLogin("sign-up");
+      await type("Name", "Ada");
+      await type("Email", ADA.email);
+      await type("Password", ADA.password);
+      await type("Confirm password", ADA.password);
+      await submit("Create account");
+    }
+
+    it("emails a code to a new user too", async () => {
+      const calls = confirmsByCode();
+      await signUpAsAda();
+      await userEvent.type(await screen.findByLabelText("Code"), "123456");
+      await submit("Confirm address");
+
+      await waitFor(() =>
+        expect(calls).toEqual([
+          ["sign-in", ADA],
+          ["send", { email: ADA.email, type: "email-verification" }],
+          ["verify", { email: ADA.email, otp: "123456" }],
+          ["sign-in", ADA],
+        ]),
+      );
+    });
+
+    // The service answers a sign-up the same way when somebody has the address.
+    // A code would confirm that account, which another password opens.
+    it("emails no code when another password opens the account", async () => {
+      const calls = confirmsByCode();
+      answerAuth("/sign-in/email", () =>
+        HttpResponse.json(
+          { code: "INVALID_EMAIL_OR_PASSWORD" },
+          { status: 401 },
         ),
-      ).toBeInTheDocument();
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Sign in" }),
-      ).toBeInTheDocument();
-    });
-
-    it("says how to get a new link when that one has expired", async () => {
-      renderLogin(
-        "sign-in?confirmed=1&redirectTo=%2Flibrary&error=TOKEN_EXPIRED",
       );
+      await signUpAsAda();
 
-      // One alert: it says nothing of Apple or of the browser.
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "The link in that email no longer works. Sign in, and we'll send you a new one if you still need it.",
+        "That email and password don't match an account.",
       );
-      expect(screen.queryByText(/is confirmed/)).not.toBeInTheDocument();
+      expect(calls).toEqual([]);
     });
+
+    it("goes on from the form when the sign-in after the code fails", async () => {
+      const calls = confirmsByCode();
+      await signInAsAda();
+      await userEvent.type(await screen.findByLabelText("Code"), "123456");
+      answerAuth("/sign-in/email", () =>
+        HttpResponse.json({}, { status: 429 }),
+      );
+      await submit("Confirm address");
+
+      await waitFor(() =>
+        expect(loadPage.mock.calls).toEqual([
+          ["http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2F"],
+        ]),
+      );
+      expect(calls.at(-1)?.[0]).toBe("verify");
+    });
+
+    it("opens the page asked for when the code signs in by itself", async () => {
+      confirmsByCode();
+      renderLogin("sign-in?redirectTo=%2Flibrary");
+      await type("Email", ADA.email);
+      await type("Password", ADA.password);
+      await submit("Sign in");
+      await userEvent.type(await screen.findByLabelText("Code"), "123456");
+      answerAuth("/email-otp/verify-email", () => {
+        answerAuth("/get-session", signedIn);
+        return HttpResponse.json({ status: true, token: "t", user: {} });
+      });
+      // The page has opened before this sign-in ends.
+      answerAuth("/sign-in/email", async () => {
+        await delay(200);
+        return HttpResponse.json({ token: "t2", user: { id: "u" } });
+      });
+      await submit("Confirm address");
+
+      expect(await screen.findByText("Library page")).toBeInTheDocument();
+      await delay(250);
+      expect(loadPage).not.toHaveBeenCalled();
+    });
+
+    it("signs nobody in when the user leaves while the code is checked", async () => {
+      const calls = confirmsByCode();
+      const { unmount } = await signInAsAda();
+      await userEvent.type(await screen.findByLabelText("Code"), "123456");
+      const answered = Promise.withResolvers<void>();
+      const checked = vi.fn();
+      answerAuth("/email-otp/verify-email", async () => {
+        checked();
+        await answered.promise;
+        return HttpResponse.json({ status: true, token: null });
+      });
+      await submit("Confirm address");
+      await waitFor(() => expect(checked).toHaveBeenCalled());
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Send a new code" }),
+      ).toBeDisabled();
+
+      unmount();
+      answered.resolve();
+      await delay(100);
+
+      expect(calls.map(([path]) => path)).toEqual(["sign-in", "send"]);
+      expect(loadPage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["confirmed=1", /Your address is confirmed/],
+      ["apple=1&error=account_not_linked", /Sign in with your password/],
+      ["signedIn=1", /did not keep the sign-in/],
+    ])("drops what %s said above the form", async (query, message) => {
+      confirmsByCode();
+      renderLogin(`sign-in?${query}&redirectTo=%2Flibrary`);
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      await type("Email", ADA.email);
+      await type("Password", ADA.password);
+      await submit("Sign in");
+
+      await screen.findByLabelText("Code");
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it("says when a new code can't be sent", async () => {
+      confirmsByCode();
+      await signInAsAda();
+      await screen.findByLabelText("Code");
+      answerAuth("/email-otp/send-verification-otp", () =>
+        HttpResponse.json({}, { status: 429 }),
+      );
+      await submit("Send a new code");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "That was too many tries. Wait a minute, then try again.",
+      );
+    });
+
+    it("starts over with a new code after a wrong one", async () => {
+      const calls = confirmsByCode();
+      await signInAsAda();
+      await userEvent.type(await screen.findByLabelText("Code"), "000000");
+      await submit("Confirm address");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "That isn't the code from our last email. Check it, or send a new one.",
+      );
+
+      await submit("Send a new code");
+
+      expect(
+        await screen.findByText(/We sent a new code to ada@example.com/),
+      ).toBeInTheDocument();
+      expect(calls.filter(([path]) => path === "send")).toHaveLength(2);
+      expect(screen.getByLabelText("Code")).toHaveValue("");
+      expect(screen.getByLabelText("Code")).toHaveFocus();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("goes back to the form for another address", async () => {
+      confirmsByCode();
+      await signInAsAda();
+      await screen.findByLabelText("Code");
+
+      await submit("Cancel");
+
+      expect(screen.getByLabelText("Email")).toHaveFocus();
+    });
+  });
+
+  it("asks for the sign-in that did not follow a confirmed address", async () => {
+    renderLogin("sign-in?confirmed=1&redirectTo=%2Flibrary");
+
+    expect(
+      await screen.findByText(
+        "Your address is confirmed. Sign in to continue.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("offers a new link when a password link has no token", () => {

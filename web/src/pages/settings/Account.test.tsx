@@ -1,4 +1,4 @@
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toasts } from "#/lib/toasts";
@@ -94,7 +94,7 @@ describe("Account", () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith("Failed to sign out", {
         description:
-          "The sign-in service had a problem. Try again in a moment.",
+          "The sign-in service had a problem. Try again in a moment. (500)",
       }),
     );
     expect(loadPage).not.toHaveBeenCalled();
@@ -187,6 +187,171 @@ describe("Account", () => {
           errorCallbackURL: "http://localhost:3000/settings/account",
         }),
       );
+    });
+
+    describe("on an address that isn't confirmed", () => {
+      /** The service: a session, one code, and a link only when confirmed. */
+      function service({ token = null }: { token?: string | null } = {}) {
+        let isConfirmed = false;
+        const calls: string[] = [];
+        answerAuth("/get-session", async (info) => {
+          // The client reads its old copy by itself in this time.
+          await delay(50);
+          return sessionOf({ emailVerified: isConfirmed })(info);
+        });
+        answerAuth("/email-otp/send-verification-otp", () => {
+          calls.push("send");
+          return HttpResponse.json({ success: true });
+        });
+        answerAuth("/email-otp/verify-email", async ({ request }) => {
+          const { otp } = (await request.json()) as { otp: string };
+          calls.push(`verify ${otp}`);
+          isConfirmed = true;
+          return HttpResponse.json({ status: true, token });
+        });
+        answerAuth("/link-social", () => {
+          calls.push("link");
+          return HttpResponse.json(
+            { code: isConfirmed ? "ODD_ANSWER" : "EMAIL_NOT_VERIFIED" },
+            { status: isConfirmed ? 500 : 403 },
+          );
+        });
+        return calls;
+      }
+
+      const confirm = () =>
+        userEvent.click(
+          screen.getByRole("button", { name: "Confirm address" }),
+        );
+
+      /** Opens the code step and types the code. */
+      async function typeCode(options?: { token: string | null }) {
+        await answerSession(sessionOf({ emailVerified: false }));
+        offerApple(true);
+        linkedTo("credential");
+        const calls = service(options);
+        const { unmount } = renderAccount();
+        await userEvent.click(await screen.findByRole("button", button));
+        await userEvent.type(await screen.findByLabelText("Code"), "123456");
+        return { calls, unmount };
+      }
+
+      it.each([
+        ["keeps the session", null],
+        ["signs in by itself", "t2"],
+      ])(
+        "confirms it with a code that %s, then goes on to Apple",
+        async (_name, token) => {
+          const { calls } = await typeCode({ token });
+          expect(screen.getByText("Address not confirmed")).toBeInTheDocument();
+          await confirm();
+
+          expect(
+            await screen.findByText("Address confirmed"),
+          ).toBeInTheDocument();
+          await waitFor(() =>
+            expect(calls).toEqual(["send", "verify 123456", "link"]),
+          );
+          // The link failed for another reason. The next try needs no new code.
+          expect(await screen.findByRole("alert")).toHaveTextContent(
+            /^Apple wasn't linked\..*\(ODD_ANSWER, 500\)$/,
+          );
+          await userEvent.click(screen.getByRole("button", button));
+          await waitFor(() =>
+            expect(calls).toEqual(["send", "verify 123456", "link", "link"]),
+          );
+        },
+      );
+
+      it("asks for the code when only the service knows of it", async () => {
+        offerApple(true);
+        linkedTo("credential");
+        const calls = service();
+        renderAccount();
+        expect(screen.getByText("Address confirmed")).toBeInTheDocument();
+
+        await userEvent.click(await screen.findByRole("button", button));
+
+        expect(await screen.findByLabelText("Code")).toBeInTheDocument();
+        expect(calls).toEqual(["link", "send"]);
+      });
+
+      it("says so when the service still refuses after the code", async () => {
+        const { calls } = await typeCode();
+        answerAuth("/link-social", () =>
+          HttpResponse.json({ code: "EMAIL_NOT_VERIFIED" }, { status: 403 }),
+        );
+        await confirm();
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          /still counts your address as not confirmed. Sign out, sign in again/,
+        );
+        expect(calls).toEqual(["send", "verify 123456"]);
+      });
+
+      it("needs no second code when the session can't be read", async () => {
+        const { calls } = await typeCode();
+        answerAuth("/get-session", () =>
+          HttpResponse.json({}, { status: 500 }),
+        );
+        await confirm();
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          /\(ODD_ANSWER, 500\)$/,
+        );
+        await userEvent.click(screen.getByRole("button", button));
+
+        await waitFor(() =>
+          expect(calls).toEqual(["send", "verify 123456", "link", "link"]),
+        );
+      });
+
+      it.each(["/email-otp/verify-email", "/get-session"])(
+        "stays away from Apple when the user leaves during %s",
+        async (path) => {
+          const { calls, unmount } = await typeCode();
+          const answered = Promise.withResolvers<void>();
+          const asked = vi.fn();
+          answerAuth(path, async (info) => {
+            asked();
+            await answered.promise;
+            return signedIn(info);
+          });
+          await confirm();
+          await waitFor(() => expect(asked).toHaveBeenCalled());
+
+          unmount();
+          answered.resolve();
+          await delay(100);
+
+          expect(calls).not.toContain("link");
+        },
+      );
+
+      it("links nothing when somebody else is signed in by then", async () => {
+        const { calls } = await typeCode();
+        const asked = vi.fn();
+        answerAuth("/get-session", (info) => {
+          asked();
+          return sessionOf({ id: "user-456" })(info);
+        });
+        await confirm();
+        await waitFor(() => expect(asked).toHaveBeenCalled());
+        await delay(100);
+
+        expect(calls).toEqual(["send", "verify 123456"]);
+      });
+
+      it("goes back to the button, with the focus beside it", async () => {
+        const { calls } = await typeCode();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+        expect(await screen.findByRole("button", button)).toBeEnabled();
+        expect(screen.queryByLabelText("Code")).not.toBeInTheDocument();
+        expect(
+          screen.getByRole("region", { name: "Sign in with Apple" }),
+        ).toHaveFocus();
+        expect(calls).toEqual(["send"]);
+      });
     });
 
     it("says that Apple is linked", async () => {

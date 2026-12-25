@@ -1,7 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
-
 import { Button } from "#/components/ui/button";
-import { authErrorMessage } from "#/lib/auth-errors";
+
+import { AuthError } from "./AuthForm";
 
 /** Apple's logo, from Simple Icons (simpleicons.org). */
 const APPLE_PATH =
@@ -9,35 +8,33 @@ const APPLE_PATH =
 
 interface AppleButtonProps {
   label: string;
-  /** Asks the sign-in service for Apple's page. The client then opens it. */
-  onGo: () => Promise<unknown>;
+  /** The call that asks the sign-in service for Apple's page. The client opens it. */
+  call: { error: Error | null; isPending: boolean };
+  onClick: () => void;
+  /** What it means when the call fails. It goes before the reason. */
+  failure?: string;
 }
 
 /** A button that leaves for Apple, in the black or white that Apple asks for. */
-export function AppleButton({ label, onGo }: AppleButtonProps) {
-  const { mutate, error, isPending } = useMutation({
-    mutationFn: onGo,
-    // Offline, the call fails and says so. By default it would wait.
-    networkMode: "always",
-    meta: { suppressErrorToast: true },
-  });
+export function AppleButton({
+  label,
+  call,
+  onClick,
+  failure,
+}: AppleButtonProps) {
   return (
     <div className="space-y-2">
       <Button
         className="h-11 w-full bg-black text-white hover:bg-black/85 dark:bg-white dark:text-black dark:hover:bg-white/85"
-        disabled={isPending}
-        onClick={() => mutate()}
+        disabled={call.isPending}
+        onClick={onClick}
       >
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d={APPLE_PATH} />
         </svg>
         {label}
       </Button>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {authErrorMessage(error)}
-        </p>
-      )}
+      {call.error && <AuthError lead={failure} error={call.error} />}
     </div>
   );
 }

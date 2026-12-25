@@ -14,6 +14,9 @@ import { authErrorMessage } from "#/lib/auth-errors";
 import { authPath } from "#/lib/return-path";
 import { signOut } from "#/lib/sign-out";
 
+/** What the sign-in service puts in the address on the way back from Apple. */
+const SESSION_VERIFIER = "neon_auth_session_verifier";
+
 function GuardNotice({
   title,
   children,
@@ -87,15 +90,23 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  // A 401 is the answer for a signed-out user, not a fault.
-  if (error && error.status !== 401) {
+  // A 401 is the answer for a signed-out user, not a fault. But on the way back
+  // from linking Apple it can refuse the link of a user who is signed in.
+  const isBackFromLink = new URLSearchParams(search).has(SESSION_VERIFIER);
+  if (error && (error.status !== 401 || isBackFromLink)) {
     return (
-      <GuardNotice title="Authentication error">
+      <GuardNotice
+        title={
+          isBackFromLink ? "Apple isn't linked yet" : "Authentication error"
+        }
+      >
         <p>{authErrorMessage(error)}</p>
         <Button onClick={() => window.location.reload()}>Try again</Button>
       </GuardNotice>
     );
   }
 
-  return <Navigate to={authPath("sign-in", pathname + search)} replace />;
+  // A verifier works once, so nobody comes back to an address that has one.
+  const returnTo = isBackFromLink ? pathname : pathname + search;
+  return <Navigate to={authPath("sign-in", returnTo)} replace />;
 }

@@ -10,13 +10,13 @@
  *
  * A failed call throws, and the error's `error` is the server's answer.
  */
-import { createAuthClient } from "@neon/auth";
 import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
 const NEON_AUTH_URL = import.meta.env.VITE_NEON_AUTH_URL as string | undefined;
 
+// `createAuthClient` returns this same client, but its type leaves out `emailOtp`.
 export const authClient = NEON_AUTH_URL
-  ? createAuthClient(NEON_AUTH_URL, { adapter: BetterAuthReactAdapter() })
+  ? BetterAuthReactAdapter()(NEON_AUTH_URL).getBetterAuthInstance()
   : null;
 
 export const authEnabled = authClient !== null;
@@ -36,4 +36,29 @@ export async function getAuthToken(): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** Emails the user a code that confirms their address. */
+export async function sendConfirmationCode(email: string) {
+  await authService().emailOtp.sendVerificationOtp({
+    email,
+    type: "email-verification",
+  });
+}
+
+/**
+ * Reads the session anew, after a change that the service made to its user, and
+ * gives the id of the user who is signed in now.
+ *
+ * The client answers from its own copy until the token ends, and only this
+ * header takes it past that copy.
+ */
+export async function refreshSession(signal: AbortSignal) {
+  const client = authService();
+  const { data } = await client.getSession({
+    query: { disableCookieCache: true },
+    fetchOptions: { headers: { "X-Force-Fetch": "true" }, signal },
+  });
+  await client.$store.atoms.session.get().refetch();
+  return data?.user.id;
 }

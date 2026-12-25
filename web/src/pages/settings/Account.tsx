@@ -5,6 +5,7 @@ import { AppleLink } from "#/components/auth/AppleLink";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { DeleteAccountDialog } from "#/components/shared/DeleteAccountDialog";
 import { SectionHeader } from "#/components/shared/SectionHeader";
+import { StatusIndicator } from "#/components/shared/StatusIndicator";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
@@ -109,6 +110,14 @@ export function Account() {
                     <p className="truncate font-mono text-sm text-text-muted">
                       {user.email}
                     </p>
+                    <StatusIndicator
+                      variant={user.emailVerified ? "success" : "warning"}
+                      label={
+                        user.emailVerified
+                          ? "Address confirmed"
+                          : "Address not confirmed"
+                      }
+                    />
                   </div>
                 </div>
                 <Button
@@ -124,7 +133,7 @@ export function Account() {
             </div>
           </div>
 
-          <AppleLink userId={user.id} />
+          <AppleLink user={user} />
 
           {/* Danger Zone */}
           <div className="space-y-3">

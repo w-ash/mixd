@@ -1,8 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
+import { useAuthCall } from "#/hooks/useAuthCall";
 import { authErrorMessage } from "#/lib/auth-errors";
 
 interface AuthFieldProps extends ComponentProps<typeof Input> {
@@ -31,24 +31,43 @@ export function AuthField({ label, aside, ...input }: AuthFieldProps) {
 /** A mistake in what the user typed. Its message is shown as it is. */
 export class FormMistake extends Error {}
 
+/** What went wrong with a call to the sign-in service, and what to do. */
+export function AuthError({ lead, error }: { lead?: string; error: Error }) {
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {lead}{" "}
+      {error instanceof FormMistake ? error.message : authErrorMessage(error)}
+    </p>
+  );
+}
+
+/** What the user typed into one field. */
+export const text = (fields: FormData, name: string) =>
+  String(fields.get(name));
+
 interface AuthFormProps {
   submitLabel: string;
   /**
    * Sends the form. A text that it returns takes the place of the form; without
    * one, the page is about to change.
    */
-  onSubmit: (fields: FormData) => Promise<string | undefined>;
+  onSubmit: (
+    fields: FormData,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
+  /** Holds the form back while something else runs. */
+  disabled?: boolean;
   children: ReactNode;
 }
 
 /** The frame of the sign-in views: fields, one button, and what went wrong. */
-export function AuthForm({ submitLabel, onSubmit, children }: AuthFormProps) {
-  const { mutate, data, error, isPending, isSuccess } = useMutation({
-    mutationFn: onSubmit,
-    // Offline, the call fails and says so. By default it would wait.
-    networkMode: "always",
-    meta: { suppressErrorToast: true },
-  });
+export function AuthForm({
+  submitLabel,
+  onSubmit,
+  disabled = false,
+  children,
+}: AuthFormProps) {
+  const { mutate, data, error, isPending, isSuccess } = useAuthCall(onSubmit);
 
   if (data) {
     return (
@@ -67,17 +86,11 @@ export function AuthForm({ submitLabel, onSubmit, children }: AuthFormProps) {
       }}
     >
       {children}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error instanceof FormMistake
-            ? error.message
-            : authErrorMessage(error)}
-        </p>
-      )}
+      {error && <AuthError error={error} />}
       <Button
         type="submit"
         className="h-11 w-full"
-        disabled={isPending || isSuccess}
+        disabled={disabled || isPending || isSuccess}
       >
         {isPending || isSuccess ? "One moment…" : submitLabel}
       </Button>
