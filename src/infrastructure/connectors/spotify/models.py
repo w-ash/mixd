@@ -122,6 +122,25 @@ class SpotifyTrack(SpotifyBaseModel):
         return self.is_playable is False or self.restrictions is not None
 
 
+def _null_unreadable_tracks(v: object) -> object:
+    """Put null where a track can't be read, as Spotify does for an unknown id.
+
+    So one bad track costs its own id and not the whole answer, and every other
+    entry keeps the position that says which id it belongs to.
+    """
+    if not isinstance(v, list):
+        return v
+    entries: list[SpotifyTrack | None] = []
+    for entry in cast("list[object]", v):
+        try:
+            entries.append(
+                None if entry is None else SpotifyTrack.model_validate(entry)
+            )
+        except ValidationError:
+            entries.append(None)
+    return entries
+
+
 class SpotifyTracksResponse(SpotifyBaseModel):
     """Response body for GET /tracks?ids= — the batch form of GET /tracks/{id}.
 
@@ -130,12 +149,17 @@ class SpotifyTracksResponse(SpotifyBaseModel):
     alignment, so callers must correlate by index and never by the returned
     ``id``:
 
-    - ``null`` at position *i* — that id is dead (unknown to Spotify).
+    - ``null`` at position *i* — that id is dead (unknown to Spotify), or its
+      track can't be read.
     - an entry whose ``id`` differs from the requested one — Spotify relinked
       the old id to a new track.
     """
 
-    tracks: NullSafeList[SpotifyTrack | None] = Field(default_factory=list)
+    tracks: Annotated[
+        list[SpotifyTrack | None],
+        BeforeValidator(_null_unreadable_tracks),
+        BeforeValidator(_none_to_empty_list),
+    ] = Field(default_factory=list)
 
 
 class SpotifyPage(SpotifyBaseModel):

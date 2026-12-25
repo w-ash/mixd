@@ -188,6 +188,8 @@ class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
     _spotify_connector: SpotifyConnector
     _fallback_hints: dict[str, FallbackHint]
     _provenance: dict[str, Provenance]
+    # How many ids of this pass Spotify gave no answer about.
+    _unanswered: int
 
     def __init__(
         self,
@@ -198,6 +200,7 @@ class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
         self._spotify_connector = spotify_connector
         self._fallback_hints = {}
         self._provenance = {}
+        self._unanswered = 0
 
     def _ids_with(self, provenance: Provenance) -> set[str]:
         """The ids this pass recorded under one provenance label."""
@@ -253,6 +256,7 @@ class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
         super()._begin_resolution(hints)
         self._fallback_hints = dict(hints)
         self._provenance = {}
+        self._unanswered = 0
 
     @override
     def _decorate_metrics(
@@ -270,6 +274,7 @@ class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
             redirects=counts[Provenance.REDIRECT],
             fallbacks=counts[Provenance.FALLBACK],
             write_failed=counts[Provenance.WRITE_FAILED],
+            unanswered=self._unanswered,
         )
 
     @override
@@ -375,6 +380,7 @@ class SpotifyInwardResolver(WritePlanningResolver[FallbackHint]):
         async with phase("api"):
             fetch = await self._spotify_connector.get_tracks_by_ids(missing_ids)
         spotify_metadata = fetch.tracks
+        self._unanswered = len(fetch.unanswered)
 
         # An id whose chunk request failed has told us nothing, and every
         # conclusion this method draws from absence — no-match backoff, and a

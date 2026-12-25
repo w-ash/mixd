@@ -935,6 +935,7 @@ class TestResolverMetrics:
             "suppressed",
             "degraded_persists",
             "write_failed",
+            "unanswered",
             "isrc_suspect_deferred",
         }
         assert expected_keys == set(metrics.keys())

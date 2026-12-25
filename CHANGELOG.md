@@ -16,7 +16,7 @@ SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.
 - **Sign in with Apple** is built and stays hidden until it is set up at Apple and Neon.
 - **In a terminal**, `mixd sync run <target>` starts any sync, for example `mixd sync run lastfm:plays --since 2026-12-01`. It says why a sync failed, and the run is in Activity. It replaces `mixd history import-lastfm`, `mixd history import-spotify-recent`, `mixd likes import-spotify`, `mixd likes export-lastfm` and their menus.
 - **Last.fm.** "Full" reads your history from the first scrobble; it read 30 days. Reading an old range again no longer sets "Last sync" back. A play count comes from the account you connected; on a shared server it was the owner's.
-- **Files.** A Spotify export file whose plays could not all be saved stays in the folder for the next import, and `mixd history import-spotify` names each file that lost plays.
+- **Files.** A Spotify export file stays in the folder while another import could still bring something from it, for example after an outage at Spotify, and `mixd history import-spotify` names each file that lost plays.
 - **Deleting your account** says what it does: it deletes the sign-in, and your music data stays.
 
 **If you run mixd yourself:**

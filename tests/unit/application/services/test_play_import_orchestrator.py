@@ -7,14 +7,15 @@ short-circuit on empty ingestion, and error handling.
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import AsyncMock
-from uuid import UUID
+from unittest.mock import AsyncMock, patch
+from uuid import UUID, uuid7
 
 import pytest
 from structlog.testing import capture_logs
 
 from src.application.services import play_import_orchestrator
 from src.application.services.play_import_orchestrator import PlayImportOrchestrator
+from src.application.services.play_projection_service import PlayProjectionService
 from src.application.services.progress_broker import ProgressBroker
 from src.config.telemetry import ChunkProbe
 from src.domain.entities import ConnectorTrackPlay, OperationResult, TrackPlay
@@ -24,6 +25,7 @@ from src.domain.entities.progress import (
     ProgressEvent,
     ProgressOperation,
 )
+from src.domain.exceptions import ServiceUnavailableError
 from src.domain.repositories.play import (
     PlayImportRequest,
     PlayResolutionOutcome,
@@ -482,6 +484,7 @@ class TestSpotifyResolutionMetricsPropagation:
                 "reused_tracks": 6,
                 "degraded_persists": 7,
                 "write_failed": 8,
+                "unanswered": 9,
             },
             resolutions=(),
         )
@@ -498,6 +501,7 @@ class TestSpotifyResolutionMetricsPropagation:
         assert counts["reused_tracks"] == 6
         assert counts["degraded_persists"] == 7
         assert counts["write_failed"] == 8
+        assert counts["unanswered"] == 9
 
     async def test_two_phase_import_final_result_carries_spotify_counts(
         self, orchestrator, mock_resolver, mock_uow, mock_importer
@@ -606,6 +610,7 @@ class TestResolutionMetricTable:
             "redirect_resolved",
             "dead_ids_unresolved",
             "write_failed",
+            "unanswered",
             "isrc_suspect_deferred",
             "suppressed",
             "reused_tracks",
@@ -635,6 +640,7 @@ class TestResolutionMetricTable:
             "redirect_resolved",
             "dead_ids_unresolved",
             "write_failed",
+            "unanswered",
             "isrc_suspect_deferred",
         ]
 
@@ -648,6 +654,95 @@ class TestResolutionMetricTable:
         counts = result.to_counts()
         for key in ("suppressed", "reused_tracks", "degraded_persists"):
             assert key not in counts
+
+
+class TestOutage:
+    """A service that answers nothing any more ends the import of a file.
+
+    The file is still there for the next import. The plays that an API gave are not
+    read again, so their import goes on: a later part can get an answer.
+    """
+
+    @pytest.fixture
+    def outcomes(self, mock_resolver, mock_importer) -> list[int]:
+        """How many ids get no answer in each part of 50 plays."""
+        silent: list[int] = []
+
+        async def resolve(plays, _uow, *, user_id):
+            silence = silent[mock_resolver.resolve_connector_plays.await_count - 1]
+            answered = plays[silence:]
+            return PlayResolutionOutcome(
+                track_plays=[_make_resolved_track_play() for _ in answered],
+                metrics={"error_count": silence, "unanswered": silence},
+                resolutions=tuple((play, uuid7()) for play in answered),
+            )
+
+        async def fetch(*_, **__):
+            count = 50 * len(silent)
+            return (
+                _make_ingestion_result(imported=count, raw_plays=count, duplicates=0),
+                [_make_connector_play(f"Song {i}") for i in range(count)],
+            )
+
+        mock_resolver.resolve_connector_plays.side_effect = resolve
+        mock_importer.import_plays.side_effect = fetch
+        return silent
+
+    async def test_three_parts_without_an_answer_end_the_import_of_a_file(
+        self, orchestrator, mock_resolver, mock_uow, mock_importer, outcomes
+    ):
+        outcomes += [0, 50, 50, 50, 50, 50, 50]
+
+        with (
+            patch.object(
+                PlayProjectionService, "project_observed_days", return_value={}
+            ) as project,
+            pytest.raises(ServiceUnavailableError, match="stopped answering"),
+        ):
+            await orchestrator.import_plays_two_phase(
+                mock_importer,
+                mock_uow,
+                user_id="test-user",
+                request=PlayImportRequest(mode="file", file=Path("/fake.json")),
+            )
+
+        assert mock_resolver.resolve_connector_plays.await_count == 4
+        # What the first part found counts, also if nobody imports the file again.
+        assert len(project.await_args.kwargs["played_at"]) == 50
+        # The plays as the file has them, four parts, and then what was projected.
+        assert mock_uow.commit_batch.await_count == 6
+
+    @pytest.mark.parametrize(
+        ("file", "silent"),
+        [(None, [50] * 6), (Path("/fake.json"), [50, 50, 0, 50, 50, 0])],
+        ids=["an API", "a file, with answers in between"],
+    )
+    async def test_every_other_import_goes_on(
+        self,
+        orchestrator,
+        mock_resolver,
+        mock_uow,
+        mock_importer,
+        outcomes,
+        file: Path | None,
+        silent: list[int],
+    ):
+        outcomes += silent
+
+        with patch.object(
+            PlayProjectionService, "project_observed_days", return_value={}
+        ):
+            result = await orchestrator.import_plays_two_phase(
+                mock_importer,
+                mock_uow,
+                user_id="test-user",
+                request=PlayImportRequest(
+                    mode="file" if file else "incremental", file=file
+                ),
+            )
+
+        assert mock_resolver.resolve_connector_plays.await_count == 6
+        assert result.to_counts()["unanswered"] == sum(silent)
 
 
 class TestIncrementalCommit:

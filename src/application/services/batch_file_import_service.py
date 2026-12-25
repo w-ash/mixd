@@ -155,7 +155,7 @@ class BatchFileImportService:
 
             except Exception as e:
                 logger.error(f"Failed to import {file_path.name}: {e}")
-                failed_files[file_path.name] = str(e)
+                failed_files[file_path.name] = str(e) or type(e).__name__
                 # Continue with next file instead of failing entire batch
 
         return BatchImportResult(
@@ -177,24 +177,30 @@ class BatchFileImportService:
     ) -> tuple[Path, str | None]:
         """Import a single file, then archive it. Gives the new path, and what was lost.
 
-        Extracted from the per-file loop so the protective ``try`` clause stays
-        small; the same statements remain guarded by the caller's broad
-        ``except``.
+        A file is archived when another import of it could bring nothing more. So one
+        that could not be read stays, and one whose songs the service gave no answer
+        about. A song that can't be written, or that nobody knows, doesn't hold its
+        file: it would fail at every import. The plays of such a song are stored, as
+        unresolved.
+
+        Raises:
+            RuntimeError: If the file has to stay. It says why.
         """
         logger.info(f"Importing file: {file_path.name}")
+        request = PlayImportRequest(mode="file", file=file_path)
 
-        # Execute import
         result = self._import_executor(
-            service,
-            PlayImportRequest(mode="file", file=file_path),
-            progress_emitter=progress_emitter,
+            service, request, progress_emitter=progress_emitter
         )
+        if result.summary_metrics.get("write_failed") > 0:
+            # Another import can have written the same song first. The second try finds
+            # it, and what the first one stored costs no request.
+            result = self._import_executor(
+                service, request, progress_emitter=progress_emitter
+            )
         reason = result.failure_message or "the import failed"
-        another_import_helps = result.summary_metrics.get("write_failed") > 0
-        failed = result.is_failure and not result.is_partial_failure
-        if failed or another_import_helps:
-            # A failed import returns its failure. Its file has to stay. One that
-            # only lost plays that can't be resolved would lose the same ones again.
+        was_read = not result.is_failure or result.summary_metrics.get("raw_plays") > 0
+        if not was_read or result.summary_metrics.get("unanswered") > 0:
             raise RuntimeError(reason)
 
         # Archive file after successful import

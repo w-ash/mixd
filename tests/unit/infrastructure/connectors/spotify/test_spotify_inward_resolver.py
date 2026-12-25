@@ -1765,6 +1765,7 @@ class TestUnansweredIsNotDeath:
         assert metrics.created == 1
         # The unanswered id and the dead one both went unresolved…
         assert metrics.failed == 2
+        assert metrics.unanswered == 1
         # …but only the dead one earned a backoff clock.
         assert [
             side.identifier for side in recorder.remember_no_match.await_args.args[0]

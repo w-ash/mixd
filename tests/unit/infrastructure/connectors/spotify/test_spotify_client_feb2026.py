@@ -138,6 +138,20 @@ class TestGetTracksBatched:
         assert set(fetch.tracks) == {"bbb"}
         assert fetch.unanswered == frozenset()
 
+    async def test_a_track_that_cant_be_read_costs_only_its_own_id(self):
+        """Else its 49 neighbours go without an answer, at every import."""
+        impl = AsyncMock(
+            return_value={
+                "tracks": [{"id": "aaa", "name": None}, {"id": "bbb", "name": "Song B"}]
+            }
+        )
+
+        with _batch_client(impl) as client:
+            fetch = await client.get_tracks_batched(["aaa", "bbb"])
+
+        assert set(fetch.tracks) == {"bbb"}
+        assert fetch.unanswered == frozenset()
+
     async def test_short_array_correlates_the_prefix_and_leaves_the_tail_unanswered(
         self,
     ):

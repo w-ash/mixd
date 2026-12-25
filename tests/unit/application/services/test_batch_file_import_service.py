@@ -8,9 +8,19 @@ Tests cover:
 - Edge cases (no files, partial failures)
 """
 
-import pytest
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Literal
 
-from src.application.services.batch_file_import_service import BatchFileImportService
+from hypothesis import given, strategies as st
+import pytest
+from structlog.testing import capture_logs
+
+from src.application.services.batch_file_import_service import (
+    BatchFileImportService,
+    BatchImportResult,
+)
 from src.domain.entities import OperationResult
 from src.domain.entities.progress import NullProgressEmitter
 from src.domain.repositories.play import PlayImportRequest
@@ -159,38 +169,111 @@ class TestBatchImportErrors:
         assert (imports_dir / "file_2.json").exists()
         assert not (imported_dir / "file_2.json").exists()
 
-    @pytest.mark.parametrize(
-        ("rolled_back", "stays"),
-        [(0, False), (1, True)],
-        ids=["it would fail again", "the next import can store it"],
-    )
-    def test_a_file_that_lost_one_play(self, tmp_path, rolled_back, stays):
-        """It stays only if another import can bring the play. Either way it is said."""
+    def test_a_failure_without_a_message_says_what_it_is(self, tmp_path):
+        """Else the summary has the file's name and nothing after it."""
 
         def executor(service, request, **kwargs):
-            result = OperationResult(operation_name="Import")
-            result.summary_metrics.add("track_plays", 14_999, "Plays")
-            result.summary_metrics.add("errors", 1, "Errors")
-            result.summary_metrics.add("write_failed", rolled_back, "Rolled Back")
-            result.metadata["error"] = "1 of 15000 plays failed import"
-            return result
+            raise TimeoutError
 
         (tmp_path / "file.json").write_text("{}")
 
-        result = BatchFileImportService(import_executor=executor).import_files_batch(
-            service="spotify",
-            imports_dir=tmp_path,
-            imported_dir=tmp_path / "imported",
-            pattern="*.json",
-            progress_emitter=NullProgressEmitter(),
-        )
+        assert _run(executor, tmp_path).failed_files == {"file.json": "TimeoutError"}
 
-        assert (tmp_path / "file.json").exists() is stays
-        assert (tmp_path / "imported" / "file.json").exists() is not stays
-        said = {"file.json": "1 of 15000 plays failed import"}
-        assert (result.failed_files, result.incomplete_files) == (
-            (said, {}) if stays else ({}, said)
-        )
+
+type _Fate = Literal["stored", "race", "refused", "unknown"]
+
+
+def _result(plays: int, lost: list[_Fate], *, unanswered: int = 0) -> OperationResult:
+    """What an import that has read its file says about the plays in it."""
+    result = OperationResult(operation_name="Import")
+    metrics = result.summary_metrics
+    errors = len(lost) + unanswered
+    metrics.add("raw_plays", plays, "Raw Plays Found")
+    metrics.add("track_plays", plays - errors, "Track Plays Created")
+    if errors:
+        metrics.add("errors", errors, "Errors")
+        metrics.add("write_failed", len(lost) - lost.count("unknown"), "Rolled Back")
+        metrics.add("unanswered", unanswered, "No Answer")
+        result.metadata["error"] = f"{errors} of {plays} plays failed import"
+    return result
+
+
+def _run(executor, folder: Path) -> BatchImportResult:
+    return BatchFileImportService(import_executor=executor).import_files_batch(
+        service="spotify",
+        imports_dir=folder,
+        imported_dir=folder / "imported",
+        pattern="*.json",
+        progress_emitter=NullProgressEmitter(),
+    )
+
+
+class TestWhichFilesStay:
+    """A file leaves the folder when another import of it could bring nothing more."""
+
+    @given(
+        files=st.lists(
+            st.lists(st.sampled_from(["stored", "race", "refused", "unknown"])),
+            min_size=1,
+            max_size=4,
+        ),
+        runs=st.lists(st.sampled_from(["up", "down", "breaks"]), max_size=4),
+    )
+    def test_whatever_the_service_and_the_database_do(
+        self, files: list[list[_Fate]], runs: list[str]
+    ):
+        stored: set[tuple[str, int]] = set()
+        tried: Counter[str] = Counter()
+
+        def executor(_service, request, **_):
+            name, fates = request.file.name, files[int(request.file.stem)]
+            tried[name] += 1
+            if run == "breaks":
+                raise ConnectionError("The database is down")
+            if run == "down":
+                return _result(len(fates), [], unanswered=len(fates))
+            lost: list[_Fate] = []
+            for number, fate in enumerate(fates):
+                key = (name, number)
+                if fate == "stored" or key in stored:
+                    stored.add(key)
+                    continue
+                lost.append(fate)
+                if fate == "race":
+                    # Another import wrote it first. The next try finds it.
+                    stored.add(key)
+            return _result(len(fates), lost)
+
+        with TemporaryDirectory() as directory, capture_logs():
+            folder = Path(directory)
+            for number in range(len(files)):
+                (folder / f"{number}.json").write_text("[]")
+            for run in [*runs, "up"]:
+                waiting = {path.name for path in folder.glob("*.json")}
+                tried.clear()
+                result = _run(executor, folder)
+
+                left = {path.name for path in folder.glob("*.json")}
+                assert set(result.failed_files) == left
+                assert max(tried.values(), default=0) <= 2
+                assert set(tried) == waiting
+                if run == "up":
+                    # No play that can't be stored keeps its file here.
+                    assert left == set()
+                for name in waiting - left:
+                    fates = files[int(name.removesuffix(".json"))]
+                    lost = [f for f in fates if f in {"refused", "unknown"}]
+                    said = result.incomplete_files.get(name)
+                    assert said == (
+                        f"{len(lost)} of {len(fates)} plays failed import"
+                        if lost
+                        else None
+                    )
+
+        for number, fates in enumerate(files):
+            for position, fate in enumerate(fates):
+                can_be = fate in {"stored", "race"}
+                assert ((f"{number}.json", position) in stored) is can_be
 
 
 class TestBatchImportEdgeCases:
