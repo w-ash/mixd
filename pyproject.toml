@@ -519,11 +519,6 @@ forbidden_modules = [
     "src.interface",
     "src.config",
 ]
-ignored_imports = [
-    # domain-purity.md: TYPE_CHECKING-only import breaking a genuine circular
-    # import (`operations.py` → `spotify/personal_data`).
-    "src.domain.entities.operations -> src.infrastructure.connectors.spotify.personal_data",
-]
 
 [[tool.importlinter.contracts]]
 name = "Infrastructure depends inward only"

@@ -50,12 +50,10 @@ class LastFMTrackInfo:
     # Artist info
     lastfm_artist_name: str | None = field(default=None)
     lastfm_artist_mbid: str | None = field(default=None)
-    lastfm_artist_url: str | None = field(default=None)
 
     # Album info
     lastfm_album_name: str | None = field(default=None)
     lastfm_album_mbid: str | None = field(default=None)
-    lastfm_album_url: str | None = field(default=None)
 
     # Metrics - None means "unknown/not fetched", 0 means "zero plays"
     lastfm_user_playcount: int | None = field(default=None)
@@ -88,10 +86,8 @@ class LastFMTrackInfo:
             lastfm_duration=data.duration,
             lastfm_artist_name=data.artist.name or None,
             lastfm_artist_mbid=data.artist.mbid,
-            lastfm_artist_url=data.artist.url,
             lastfm_album_name=data.album.name if data.album else None,
             lastfm_album_mbid=data.album.mbid if data.album else None,
-            lastfm_album_url=data.album.url if data.album else None,
             lastfm_user_playcount=data.userplaycount if has_user_data else None,
             lastfm_global_playcount=data.playcount,
             lastfm_listeners=data.listeners,

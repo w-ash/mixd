@@ -25,7 +25,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 _FIRST = datetime(2024, 3, 9, 21, 4, 0, tzinfo=UTC)
@@ -36,7 +36,7 @@ def _export_rows(user_id: str) -> list[ConnectorTrackPlay]:
     """One parse of the export: two listens of the same track, fresh entity ids."""
     batch_id = f"TEST_{uuid4()}"
     return [
-        ConnectorTrackPlay(
+        make_connector_play(
             service="spotify",
             artist_name="Robert Johnson",
             track_name="Come On in My Kitchen",

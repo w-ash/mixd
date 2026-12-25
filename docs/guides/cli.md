@@ -178,9 +178,7 @@ Import play files, and see how far each sync got.
 | `mixd history import-spotify [FILE_PATH]` | Import play history from Spotify JSON export file(s) |
 | `mixd history checkpoints` | Show how far each sync got |
 
-**`history import-spotify` options:**
-- `FILE_PATH` (optional) — path to Spotify JSON export. Without it, processes all `Streaming_History_Audio_*.json` in `data/imports/`
-- `--batch-size` / `-b` — tracks per processing batch
+`FILE_PATH` is optional: without it, the command processes all `Streaming_History_Audio_*.json` in `data/imports/`.
 
 ```bash
 mixd history import-spotify                                         # all files in data/imports/
@@ -198,7 +196,7 @@ Sync plays and likes with your services. A target is `<service>:<kind>`, for exa
 | `mixd sync schedule [TARGET]` | Show, set, pause or remove its schedule (`--list` shows all) |
 
 **`sync run` options** (one that the target doesn't take is refused):
-- `--mode` — how far to read plays: `incremental`, `recent` or `full`
+- `--mode` — how far to read plays: `incremental` or `full`
 - `--since`, `--until` — plays between these days (YYYY-MM-DD)
 - `--limit` / `-l` — stop after this many
 - `--force` / `-f` — start again instead of going on from the last run

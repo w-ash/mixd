@@ -16,7 +16,7 @@ import pytest
 from src.config.constants import BusinessLimits, LastFMConstants
 from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
 from src.domain.exceptions import ConnectorAuthRequiredError
-from src.domain.repositories.play import LastfmImportParams
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors.lastfm.client import LastFMPartialFetchError
 from src.infrastructure.connectors.lastfm.play_importer import (
     _IMPORT_WINDOW_DAYS,
@@ -40,14 +40,13 @@ def importer():
 
 
 def _make_play_record(ts: datetime):
-    """Build a minimal PlayRecord for testing."""
-    from src.domain.entities import PlayRecord
+    """Build a minimal Scrobble for testing."""
+    from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 
-    return PlayRecord(
+    return Scrobble(
         artist_name="Test Artist",
         track_name="Test Track",
         played_at=ts,
-        service="lastfm",
     )
 
 
@@ -542,22 +541,21 @@ class TestImportPlaysTotals:
 
     @staticmethod
     def _importer(side_effect):
-        """Importer whose account resolves from env and whose windows are faked."""
-        connector = Mock()
-        connector.lastfm_username = "test_user"
+        """Importer with a connected account, whose windows are faked."""
+        connector = Mock(aclose=AsyncMock())
         storage = AsyncMock()
-        storage.load_token.return_value = None
+        storage.load_token.return_value = {"account_name": "test_user"}
         importer = LastfmPlayImporter(lastfm_connector=connector, token_storage=storage)
         importer._fetch_window_records = AsyncMock(side_effect=side_effect)
         return importer
 
     @staticmethod
     def _params():
-        from src.domain.repositories.play import LastfmImportParams
+        from src.domain.repositories.play import PlayImportRequest
 
-        return LastfmImportParams(
-            from_date=datetime(2024, 1, 1, tzinfo=UTC),
-            to_date=datetime(2024, 1, 3, 23, 59, 59, tzinfo=UTC),
+        return PlayImportRequest(
+            since=datetime(2024, 1, 1, tzinfo=UTC),
+            until=datetime(2024, 1, 3, 23, 59, 59, tzinfo=UTC),
         )
 
     async def test_multi_day_totals_and_tenancy(self, mock_uow):
@@ -685,15 +683,15 @@ class TestCheckpointDurabilityInvariant:
         connector = Mock()
         connector.lastfm_username = "test_user"
         storage = AsyncMock()
-        storage.load_token.return_value = None
+        storage.load_token.return_value = {"account_name": "test_user"}
         importer = LastfmPlayImporter(lastfm_connector=connector, token_storage=storage)
         importer._fetch_window_records = AsyncMock(side_effect=_fake_fetch_window(2))
 
         result, plays = await importer.import_plays(
             mock_uow,
-            LastfmImportParams(
-                from_date=datetime(2024, 1, 1, tzinfo=UTC),
-                to_date=datetime(2024, 1, 3, 23, 59, 59, tzinfo=UTC),
+            PlayImportRequest(
+                since=datetime(2024, 1, 1, tzinfo=UTC),
+                until=datetime(2024, 1, 3, 23, 59, 59, tzinfo=UTC),
             ),
             user_id="mixd-user-1",
         )
@@ -717,16 +715,16 @@ class TestReportedCountsAreLedgerTruth:
         connector = Mock()
         connector.lastfm_username = "test_user"
         storage = AsyncMock()
-        storage.load_token.return_value = None
+        storage.load_token.return_value = {"account_name": "test_user"}
         importer = LastfmPlayImporter(lastfm_connector=connector, token_storage=storage)
         importer._fetch_window_records = AsyncMock(side_effect=_fake_fetch_window(2))
         return importer
 
     @staticmethod
     def _params(last_day: int):
-        return LastfmImportParams(
-            from_date=datetime(2024, 1, 1, tzinfo=UTC),
-            to_date=datetime(2024, 1, last_day, 23, 59, 59, tzinfo=UTC),
+        return PlayImportRequest(
+            since=datetime(2024, 1, 1, tzinfo=UTC),
+            until=datetime(2024, 1, last_day, 23, 59, 59, tzinfo=UTC),
         )
 
     async def test_clean_run_counts_every_row_as_imported(self):
@@ -906,44 +904,71 @@ class TestUsernameResolution:
         importer = LastfmPlayImporter(lastfm_connector=connector, token_storage=storage)
         return importer, storage
 
-    async def test_stored_token_account_name_beats_request_and_env(self):
-        # The security assertion: a connected account always wins.
+    async def test_the_connected_account_wins(self):
         importer, storage = self._build(
-            env_username="env_user", token={"account_name": "alice"}
+            env_username="owner", token={"account_name": "alice"}
         )
-        result = await importer._resolve_username("bob", "user-1")
-        assert result == "alice"
-        storage.load_token.assert_awaited_once_with("lastfm", "user-1")
 
-    async def test_request_username_used_when_no_token(self):
-        importer, _ = self._build(env_username="env_user", token=None)
-        assert await importer._resolve_username("bob", "user-1") == "bob"
-
-    async def test_env_used_when_no_token_and_no_request(self):
-        importer, _ = self._build(env_username="env_user", token=None)
-        assert await importer._resolve_username(None, "user-1") == "env_user"
-
-    async def test_local_dev_sentinel_falls_through_to_env(self):
-        """CLI/local-dev keys on DEFAULT_USER_ID, which holds no token.
-
-        Replaces the old ``user_id=None`` case: ``import_plays`` now requires a
-        real ``user_id`` (v0.10.1), so the un-keyed branch is unreachable. The
-        sentinel is looked up like any other tenant and simply misses.
-        """
-        importer, storage = self._build(env_username="env_user")
-        resolved = await importer._resolve_username(
-            None, BusinessLimits.DEFAULT_USER_ID
+        assert await importer._resolve_username(BusinessLimits.DEFAULT_USER_ID) == (
+            "alice"
         )
-        assert resolved == "env_user"
         storage.load_token.assert_awaited_once_with(
             "lastfm", BusinessLimits.DEFAULT_USER_ID
         )
 
-    async def test_token_without_account_name_falls_through_to_env(self):
-        importer, _ = self._build(env_username="env_user", token={"session_key": "sk"})
-        assert await importer._resolve_username(None, "user-1") == "env_user"
+    async def test_the_servers_account_is_the_local_users(self):
+        importer, _ = self._build(env_username="owner")
 
-    async def test_raises_when_nothing_resolves(self):
-        importer, _ = self._build(env_username=None, token=None)
-        with pytest.raises(ConnectorAuthRequiredError):
-            await importer._resolve_username(None, "user-1")
+        assert await importer._resolve_username(BusinessLimits.DEFAULT_USER_ID) == (
+            "owner"
+        )
+
+    @pytest.mark.parametrize(
+        ("token", "reason"),
+        [(None, "not_connected"), ({"session_key": "sk"}, "reconnect")],
+    )
+    async def test_nobody_else_gets_the_owners_plays(self, token, reason):
+        """A schedule outlives the sign-in, so this runs without a check before it."""
+        importer, _ = self._build(env_username="owner", token=token)
+
+        with pytest.raises(ConnectorAuthRequiredError) as refusal:
+            await importer._resolve_username("user-1")
+        assert refusal.value.reason == reason
+
+
+class TestWholeHistory:
+    """A full import begins where the account does, whatever ran before."""
+
+    @pytest.mark.parametrize(
+        "request_",
+        [PlayImportRequest(mode="full"), PlayImportRequest(force=True)],
+        ids=["full", "start again"],
+    )
+    async def test_it_begins_at_the_first_scrobble(self, mock_uow, request_):
+        begin = datetime.now(UTC) - timedelta(days=100)
+        connector = Mock(get_first_scrobble_time=AsyncMock(return_value=begin))
+        storage = AsyncMock()
+        storage.load_token.return_value = {"account_name": "ash"}
+        mock_uow.get_checkpoint_repository().get_sync_checkpoint = AsyncMock(
+            return_value=SyncCheckpoint(
+                user_id="u1",
+                service="lastfm",
+                entity_type="plays",
+                last_timestamp=datetime.now(UTC),
+                cursor=f"{datetime.now(UTC).date().isoformat()}",
+            )
+        )
+        importer = LastfmPlayImporter(lastfm_connector=connector, token_storage=storage)
+        importer._fetch_window_records = AsyncMock(return_value=[])
+
+        await importer._fetch_data(
+            request_,
+            uow=mock_uow,
+            user_id="u1",
+            batch_id=_BATCH_ID,
+            import_timestamp=_IMPORT_TS,
+        )
+
+        connector.get_first_scrobble_time.assert_awaited_once_with("ash")
+        first_window = importer._fetch_window_records.await_args_list[0].kwargs
+        assert first_window["window_start"] == begin

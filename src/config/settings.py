@@ -437,10 +437,6 @@ class ImportConfig(BaseModel):
         default=100,
         description="Emit a warning if an import file exceeds this size in MB.",
     )
-    full_history_import_threshold: PositiveInt = Field(
-        default=10000,
-        description="Track count at which a Last.fm import switches to full-history mode with optimized batching.",
-    )
 
 
 class MatchingConfig(BaseModel):

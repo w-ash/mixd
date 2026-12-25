@@ -5,9 +5,9 @@ from typing import Annotated
 
 import typer
 
-from src.application.services.batch_file_import_service import ImportProgressSpec
 from src.config import settings
 from src.domain.entities import SyncCheckpointStatus
+from src.domain.repositories.play import PlayImportRequest
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     get_cli_user_id,
@@ -35,14 +35,6 @@ def import_spotify_cmd(
             help="Path to Spotify JSON export file. If not provided, processes all Streaming_History_Audio_*.json files in data/imports/"
         ),
     ] = None,
-    batch_size: Annotated[
-        int | None,
-        typer.Option(
-            "--batch-size",
-            "-b",
-            help="Number of tracks to process in each batch (larger = faster but more memory)",
-        ),
-    ] = None,
 ) -> None:
     """Import play history from Spotify JSON export file(s).
 
@@ -58,17 +50,16 @@ def import_spotify_cmd(
     With a file path: Processes the specified file only (does not move it).
 
     The import will create tracks in your local library and record when you played them.
-    Large files are processed in batches to manage memory usage efficiently.
     """
     if file_path:
         # Single file mode (original behavior)
-        _import_single_spotify_file(file_path, batch_size)
+        _import_single_spotify_file(file_path)
     else:
         # Batch mode: process all pending files
-        _import_all_spotify_files(batch_size)
+        _import_all_spotify_files()
 
 
-def _import_single_spotify_file(file_path: Path, batch_size: int | None) -> None:
+def _import_single_spotify_file(file_path: Path) -> None:
     """Import a single Spotify JSON file."""
     # Validate file
     validate_file_path(file_path)
@@ -84,12 +75,7 @@ def _import_single_spotify_file(file_path: Path, batch_size: int | None) -> None
 
     # Execute import with unified progress context
     result = run_import_with_progress(
-        ImportProgressSpec(
-            service="spotify",
-            mode="file",
-            file_path=file_path,
-            batch_size=batch_size,
-        )
+        "spotify", PlayImportRequest(mode="file", file=file_path)
     )
 
     console.print(f"[bold green]✓ Imported {file_path.name}[/bold green]")
@@ -97,7 +83,7 @@ def _import_single_spotify_file(file_path: Path, batch_size: int | None) -> None
         display_operation_result(result)
 
 
-def _import_all_spotify_files(batch_size: int | None) -> None:
+def _import_all_spotify_files() -> None:
     """Import all Spotify JSON files from the imports directory."""
     from src.application.services.batch_file_import_service import (
         BatchFileImportService,
@@ -136,7 +122,6 @@ def _import_all_spotify_files(batch_size: int | None) -> None:
         imports_dir=imports_dir,
         imported_dir=imported_dir,
         pattern=pattern,
-        batch_size=batch_size,
         progress_emitter=NullProgressEmitter(),
     )
 

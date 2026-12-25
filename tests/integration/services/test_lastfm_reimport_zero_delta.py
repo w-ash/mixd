@@ -27,6 +27,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures import make_connector_play
 from tests.fixtures.tenants import TEST_USER_ID
 
 _FIRST = datetime(2024, 3, 9, 21, 4, 0, tzinfo=UTC)
@@ -36,7 +37,7 @@ def _scrobble_rows(user_id: str) -> list[ConnectorTrackPlay]:
     """One fetch of the span: two scrobbles of one track, fresh entity ids."""
     batch_id = f"TEST_{uuid4()}"
     return [
-        ConnectorTrackPlay(
+        make_connector_play(
             service="lastfm",
             artist_name="carwash",
             track_name="striptease",

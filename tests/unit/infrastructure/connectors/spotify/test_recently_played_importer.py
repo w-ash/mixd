@@ -15,8 +15,7 @@ from src.domain.entities.operations import SyncCheckpoint
 from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
-    LastfmImportParams,
-    SpotifyRecentImportParams,
+    PlayImportRequest,
 )
 from src.infrastructure.connectors.spotify.models import (
     SpotifyAlbum,
@@ -112,9 +111,7 @@ class TestAuthPrecheck:
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
             with pytest.raises(ConnectorAuthRequiredError, match="not connected"):
-                await importer.import_plays(
-                    uow, SpotifyRecentImportParams(), user_id="user-1"
-                )
+                await importer.import_plays(uow, PlayImportRequest(), user_id="user-1")
 
     async def test_grant_without_recently_played_scope_raises(self):
         """A pre-v0.10.1 grant still works for likes, so it must fail loudly here."""
@@ -126,21 +123,7 @@ class TestAuthPrecheck:
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
             with pytest.raises(ConnectorAuthRequiredError, match="new permission"):
-                await importer.import_plays(
-                    uow, SpotifyRecentImportParams(), user_id="user-1"
-                )
-
-    async def test_wrong_params_type_raises_before_any_token_read(self):
-        importer, storage = self._importer_with_token({
-            "access_token": "at",
-            "scope": _ALL_SCOPES,
-        })
-        uow, _ = _uow_with_checkpoint(None)
-
-        with patch(_TOKEN_STORAGE_PATH, return_value=storage):
-            with pytest.raises(TypeError, match="requires SpotifyRecentImportParams"):
-                await importer.import_plays(uow, LastfmImportParams(), user_id="user-1")
-        storage.load_token.assert_not_awaited()
+                await importer.import_plays(uow, PlayImportRequest(), user_id="user-1")
 
 
 class TestFetchData:
@@ -152,7 +135,7 @@ class TestFetchData:
         uow, repo = _uow_with_checkpoint(None)
 
         await importer._fetch_data(
-            SpotifyRecentImportParams(), uow=uow, user_id="mixd-user-42", **_RUN
+            PlayImportRequest(), uow=uow, user_id="mixd-user-42", **_RUN
         )
 
         repo.get_sync_checkpoint.assert_awaited_once_with(
@@ -172,7 +155,7 @@ class TestFetchData:
         )
 
         await importer._fetch_data(
-            SpotifyRecentImportParams(), uow=uow, user_id="user-1", **_RUN
+            PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
         )
 
         assert client.get_recently_played.await_args.kwargs["after_ms"] is None
@@ -195,7 +178,7 @@ class TestFetchData:
         )
 
         await importer._fetch_data(
-            SpotifyRecentImportParams(force=True), uow=uow, user_id="user-1", **_RUN
+            PlayImportRequest(force=True), uow=uow, user_id="user-1", **_RUN
         )
 
         assert client.get_recently_played.await_args.kwargs["after_ms"] is None
@@ -215,7 +198,7 @@ class TestFetchData:
 
         with pytest.raises(RuntimeError, match="no recently-played response"):
             await importer._fetch_data(
-                SpotifyRecentImportParams(), uow=uow, user_id="user-1", **_RUN
+                PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
             )
 
 
@@ -389,7 +372,7 @@ class TestHandleCheckpoints:
         uow, repo = _uow_with_checkpoint(None)
 
         await importer._handle_checkpoints(
-            [], SpotifyRecentImportParams(), uow, user_id="user-1"
+            [], PlayImportRequest(), uow, user_id="user-1"
         )
 
         repo.save_sync_checkpoint.assert_not_awaited()
@@ -401,7 +384,7 @@ class TestHandleCheckpoints:
 
         await importer._handle_checkpoints(
             [_item(minute=0), _item(minute=9), _item(minute=4)],
-            SpotifyRecentImportParams(),
+            PlayImportRequest(),
             uow,
             user_id="user-1",
         )
@@ -415,7 +398,7 @@ class TestHandleCheckpoints:
         uow, repo = _uow_with_checkpoint(None)
 
         await importer._handle_checkpoints(
-            [_item()], SpotifyRecentImportParams(), uow, user_id="mixd-user-42"
+            [_item()], PlayImportRequest(), uow, user_id="mixd-user-42"
         )
 
         repo.get_or_create_sync_checkpoint.assert_awaited_once_with(
@@ -441,9 +424,7 @@ class TestTwoPollFlow:
         )
 
         with patch(_TOKEN_STORAGE_PATH, return_value=storage):
-            await importer.import_plays(
-                uow, SpotifyRecentImportParams(), user_id="user-1"
-            )
+            await importer.import_plays(uow, PlayImportRequest(), user_id="user-1")
 
             saved = repo.save_sync_checkpoint.await_args.args[0]
             assert client.get_recently_played.await_args.kwargs["after_ms"] is None
@@ -453,9 +434,7 @@ class TestTwoPollFlow:
             client.get_recently_played = AsyncMock(
                 return_value=SpotifyRecentlyPlayedResponse(items=[second])
             )
-            await importer.import_plays(
-                uow, SpotifyRecentImportParams(), user_id="user-1"
-            )
+            await importer.import_plays(uow, PlayImportRequest(), user_id="user-1")
 
         assert client.get_recently_played.await_args.kwargs["after_ms"] == int(
             first.played_at.timestamp() * 1000

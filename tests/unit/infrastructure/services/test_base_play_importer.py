@@ -8,14 +8,14 @@ import pytest
 from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.repositories.play import (
-    LastfmImportParams,
-    SpotifyRecentImportParams,
+    PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.services.base_play_importer import (
     BasePlayImporter,
     _require_uniform_tenancy,
 )
+from tests.fixtures import make_connector_play
 from tests.fixtures.mocks import make_mock_uow
 
 
@@ -25,7 +25,7 @@ def _make_play(track_name: str, user_id: str = "wrong-tenant") -> ConnectorTrack
     ``user_id`` defaults to a tenant that is not the importing user — the
     failure shape a chunked importer produces when it stamps a row wrongly.
     """
-    return ConnectorTrackPlay(
+    return make_connector_play(
         artist_name="Test Artist",
         track_name=track_name,
         played_at=datetime(2024, 6, 15, 14, 30, tzinfo=UTC),
@@ -68,11 +68,10 @@ class TestRequireUniformTenancy:
         assert "LastfmPlayImporter" in message
 
 
-class _StubImporter(BasePlayImporter[ConnectorTrackPlay, LastfmImportParams]):
+class _StubImporter(BasePlayImporter[ConnectorTrackPlay]):
     """Minimal importer whose fetch optionally persists its own chunk."""
 
     operation_name = "Stub Import"
-    _params_type = LastfmImportParams
 
     def __init__(self, *, persists_during_fetch: bool, user_id: str = "u1") -> None:
         self.persists_plays_during_fetch = persists_during_fetch
@@ -81,7 +80,7 @@ class _StubImporter(BasePlayImporter[ConnectorTrackPlay, LastfmImportParams]):
     @override
     async def _fetch_data(
         self,
-        params: LastfmImportParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -109,7 +108,7 @@ class _StubImporter(BasePlayImporter[ConnectorTrackPlay, LastfmImportParams]):
     async def _handle_checkpoints(
         self,
         raw_data: list[ConnectorTrackPlay],
-        params: LastfmImportParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -150,7 +149,7 @@ class TestPersistsPlaysDuringFetch:
         importer = _StubImporter(persists_during_fetch=True)
 
         result, plays = await importer.import_data(
-            LastfmImportParams(), uow=uow, user_id="u1"
+            PlayImportRequest(), uow=uow, user_id="u1"
         )
 
         assert _insert_calls(uow) == 1
@@ -161,7 +160,7 @@ class TestPersistsPlaysDuringFetch:
         importer = _StubImporter(persists_during_fetch=False)
 
         result, plays = await importer.import_data(
-            LastfmImportParams(), uow=uow, user_id="u1"
+            PlayImportRequest(), uow=uow, user_id="u1"
         )
 
         assert _insert_calls(uow) == 1
@@ -174,7 +173,7 @@ class TestPersistsPlaysDuringFetch:
         importer = _StubImporter(persists_during_fetch=True, user_id="someone-else")
 
         result, _plays = await importer.import_data(
-            LastfmImportParams(), uow=uow, user_id="u1"
+            PlayImportRequest(), uow=uow, user_id="u1"
         )
 
         assert result.is_failure
@@ -193,7 +192,7 @@ class TestQuotaExhaustionPropagates:
             @override
             async def _fetch_data(
                 self,
-                params: LastfmImportParams,
+                request: PlayImportRequest,
                 *,
                 uow: UnitOfWorkProtocol,
                 user_id: str,
@@ -208,7 +207,7 @@ class TestQuotaExhaustionPropagates:
         importer = _QuotaImporter(persists_during_fetch=False)
 
         with pytest.raises(ConnectorQuotaExhaustedError):
-            _ = await importer.import_data(LastfmImportParams(), uow=uow, user_id="u1")
+            _ = await importer.import_data(PlayImportRequest(), uow=uow, user_id="u1")
 
 
 class TestReportedCountsComeFromTheLedger:
@@ -224,7 +223,7 @@ class TestReportedCountsComeFromTheLedger:
         importer = _StubImporter(persists_during_fetch=True)
 
         result, plays = await importer.import_data(
-            LastfmImportParams(), uow=uow, user_id="u1"
+            PlayImportRequest(), uow=uow, user_id="u1"
         )
 
         assert len(plays) == 1  # the span was streamed...
@@ -247,9 +246,9 @@ class TestReportedCountsComeFromTheLedger:
         uow = _uow_with_ledger(inserted=1, duplicates=0)
         importer = _StubImporter(persists_during_fetch=True)
 
-        _ = await importer.import_data(LastfmImportParams(), uow=uow, user_id="u1")
+        _ = await importer.import_data(PlayImportRequest(), uow=uow, user_id="u1")
         result, _plays = await importer.import_data(
-            LastfmImportParams(), uow=uow, user_id="u1"
+            PlayImportRequest(), uow=uow, user_id="u1"
         )
 
         assert result.summary_metrics.get("imported") == 1
@@ -276,22 +275,12 @@ class _ClientedImporter(_StubImporter):
 class TestImportPlaysShell:
     """The shared shell: params narrowing, hook ordering, client release."""
 
-    async def test_wrong_params_type_raises(self) -> None:
-        importer = _ClientedImporter()
-
-        with pytest.raises(TypeError, match="requires LastfmImportParams"):
-            _ = await importer.import_plays(
-                _uow_with_ledger(inserted=0, duplicates=0),
-                SpotifyRecentImportParams(),
-                user_id="u1",
-            )
-
     async def test_owned_client_is_closed_after_import(self) -> None:
         importer = _ClientedImporter()
 
         _ = await importer.import_plays(
             _uow_with_ledger(inserted=1, duplicates=0),
-            LastfmImportParams(),
+            PlayImportRequest(),
             user_id="u1",
         )
 
@@ -304,7 +293,7 @@ class TestImportPlaysShell:
 
         _ = await importer.import_plays(
             _uow_with_ledger(inserted=1, duplicates=0),
-            LastfmImportParams(),
+            PlayImportRequest(),
             user_id="u1",
         )
 
@@ -316,7 +305,7 @@ class TestImportPlaysShell:
         class _FailingPrecheck(_ClientedImporter):
             @override
             async def _before_import(
-                self, params: LastfmImportParams, *, user_id: str
+                self, request: PlayImportRequest, *, user_id: str
             ) -> None:
                 raise RuntimeError("precheck failed")
 
@@ -325,7 +314,7 @@ class TestImportPlaysShell:
         with pytest.raises(RuntimeError, match="precheck failed"):
             _ = await importer.import_plays(
                 _uow_with_ledger(inserted=0, duplicates=0),
-                LastfmImportParams(),
+                PlayImportRequest(),
                 user_id="u1",
             )
 

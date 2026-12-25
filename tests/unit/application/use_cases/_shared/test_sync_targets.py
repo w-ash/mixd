@@ -23,6 +23,7 @@ from src.application.use_cases._shared.sync_targets import (
     validate_sync_target,
 )
 from src.domain.entities.connector import ConnectorDescriptor
+from src.domain.repositories.play import PlayImportRequest
 
 _PLAY_POLL = "spotify:plays"
 
@@ -61,13 +62,13 @@ class TestDerivation:
         [spec] = derive_sync_targets([
             _connector(
                 capabilities=frozenset({"history_import_api", "history_import_file"}),
-                import_modes=("recent", "incremental", "file"),
+                import_modes=("full", "incremental", "file"),
                 capability_notes={"history_import_api": "It keeps 50 plays."},
             )
         ]).values()
 
         # A file is uploaded: nothing can ask a sync for it.
-        assert spec.modes == ("recent", "incremental")
+        assert spec.modes == ("full", "incremental")
         assert spec.note == "It keeps 50 plays."
 
     async def test_every_kind_runs_for_the_service_of_its_target(self) -> None:
@@ -90,7 +91,7 @@ class TestDerivation:
             await targets["newfm:likes"].run("u1", SyncOptions(limit=5, force=True))
             await targets["newfm:likes_export"].run("u1", SyncOptions(limit=7))
 
-        assert plays.await_args.args == ("u1", "newfm", "incremental")
+        assert plays.await_args.args == ("u1", "newfm", PlayImportRequest())
         assert likes.await_args.kwargs | {"progress_emitter": None} == {
             "connector": "newfm",
             "max_imports": 5,
@@ -108,6 +109,9 @@ class TestOptions:
             ("spotify:likes", SyncOptions(mode="full"), "takes no mode"),
             ("lastfm:likes_export", SyncOptions(force=True), "takes no force"),
             ("spotify:plays", SyncOptions(mode="full"), "takes no mode 'full'"),
+            # What an import of plays can be told differs by service.
+            ("apple:plays", SyncOptions(limit=10), "takes no limit"),
+            ("lastfm:plays", SyncOptions(limit=10), "takes no limit"),
         ],
     )
     def test_an_option_that_would_do_nothing_is_refused(

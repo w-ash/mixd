@@ -30,7 +30,6 @@ export const IMPORT_MODE_COPY: Record<
   ImportMode,
   { label: string; describe: string }
 > = {
-  recent: { label: "Recent", describe: "Your latest plays" },
   incremental: {
     label: "Since last import",
     describe: "Everything new since your last import",

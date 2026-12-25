@@ -58,6 +58,7 @@ def get_connector_config() -> ConnectorConfig:
         "play_importer_factories": {
             "incremental": play_factory.create_recently_played_importer
         },
+        "import_options": frozenset({"force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
         "album_url": lambda album: (

@@ -65,9 +65,12 @@ Pydantic serialisation, and — via Orval — in the frontend's
 ``Array.prototype.includes`` calls. Adding a capability touches only this
 definition; existing consumers stay exhaustive."""
 
-type ImportMode = Literal["incremental", "recent", "full", "file"]
-"""How far a play import reads: what is new, the latest plays, the whole history,
-or an export file that the user uploads."""
+type ImportMode = Literal["incremental", "full", "file"]
+"""How far a play import reads: what is new, the whole history, or an export file
+that the user uploads."""
+
+type ImportOption = Literal["since", "until", "limit", "force"]
+"""What a play import can be told besides its mode."""
 
 
 type ConnectionState = Literal["usable", "not_connected", "reconnect", "scope_missing"]
@@ -175,6 +178,7 @@ class ConnectorDescriptor:
     capabilities: frozenset[Capability]
     # What a play import of this service can do, the default first.
     import_modes: tuple[ImportMode, ...] = ()
+    import_options: frozenset[ImportOption] = frozenset()
     # The server decides when to look for new plays, not a schedule of the user.
     supports_play_polling: bool = False
     # What a user should know before they use a capability, in one or two sentences.

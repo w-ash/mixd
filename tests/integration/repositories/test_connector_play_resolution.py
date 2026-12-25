@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 _PLAYED_AT = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
@@ -27,7 +27,7 @@ def _scrobble(
     track_name: str = "TEST_WriteBackTrack",
     user_id: str = TEST_USER_ID,
 ) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name="TEST_WriteBackArtist",
         track_name=track_name,
@@ -162,7 +162,7 @@ class TestBulkUpdateResolution:
         )
 
         def _apple_play(track_name: str, song_id: str) -> ConnectorTrackPlay:
-            return ConnectorTrackPlay(
+            return make_connector_play(
                 service="apple",
                 artist_name="TEST_AppleArtist",
                 track_name=track_name,

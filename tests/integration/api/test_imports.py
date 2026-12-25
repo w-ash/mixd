@@ -6,6 +6,7 @@ real FastAPI app with an isolated test database.
 """
 
 import asyncio
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import shutil
@@ -18,6 +19,7 @@ import pytest
 
 from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config.constants import SSEConstants
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
@@ -178,20 +180,27 @@ class TestRunSyncTarget:
         return factories
 
     @pytest.mark.parametrize(
-        ("target", "body", "use_case", "expected"),
+        ("target", "body", "use_case", "args", "options"),
         [
             pytest.param(
                 "lastfm:plays",
-                {"mode": "full", "limit": 7},
+                {"mode": "full", "since": "2025-03-01T00:00:00Z"},
                 "run_import",
-                {"args": ("lastfm", "full"), "limit": 7},
+                (
+                    "lastfm",
+                    PlayImportRequest(
+                        mode="full", since=datetime(2025, 3, 1, tzinfo=UTC)
+                    ),
+                ),
+                {},
                 id="plays-with-a-mode",
             ),
             pytest.param(
                 "spotify:plays",
                 {"limit": 50, "force": True},
                 "run_import",
-                {"args": ("spotify", "incremental"), "limit": 50, "force": True},
+                ("spotify", PlayImportRequest(limit=50, force=True)),
+                {},
                 id="plays",
             ),
             pytest.param(
@@ -199,21 +208,24 @@ class TestRunSyncTarget:
                 "apple:plays",
                 {"force": True},
                 "run_import",
-                {"args": ("apple", "incremental"), "force": True},
+                ("apple", PlayImportRequest(force=True)),
+                {},
                 id="plays-of-a-service-without-scopes",
             ),
             pytest.param(
                 "spotify:likes",
                 {"limit": 5, "force": True},
                 "run_likes_import",
-                {"args": (), "connector": "spotify", "max_imports": 5, "force": True},
+                (),
+                {"connector": "spotify", "max_imports": 5, "force": True},
                 id="likes",
             ),
             pytest.param(
                 "lastfm:likes_export",
                 {"limit": 5},
                 "run_loves_export",
-                {"args": (), "connector": "lastfm", "max_exports": 5},
+                (),
+                {"connector": "lastfm", "max_exports": 5},
                 id="likes-export",
             ),
         ],
@@ -225,7 +237,8 @@ class TestRunSyncTarget:
         target: str,
         body: dict,
         use_case: str,
-        expected: dict,
+        args: tuple,
+        options: dict,
     ):
         response = await client.post(f"/api/v1/sync/targets/{target}/run", json=body)
 
@@ -238,10 +251,8 @@ class TestRunSyncTarget:
         with patch(f"{_TARGETS}.{use_case}", AsyncMock(return_value=None)) as work:
             await launched[0]()
 
-        args = work.await_args.args
-        assert args[0] == TEST_USER_ID
-        given = {"args": args[1:], **work.await_args.kwargs}
-        assert {key: given[key] for key in expected} == expected
+        assert work.await_args.args == (TEST_USER_ID, *args)
+        assert options.items() <= work.await_args.kwargs.items()
 
     @pytest.mark.parametrize(
         ("target", "body", "status"),
@@ -302,8 +313,8 @@ class TestLastfmUsernameResolution:
         importer = LastfmPlayImporter(token_storage=DatabaseTokenStorage())
 
         # Each mixd user resolves THEIR connected account — per-user scoping, no env.
-        assert await importer._resolve_username(None, TEST_USER_ID) == "alice"
-        assert await importer._resolve_username(None, "other_user") == "mallory"
+        assert await importer._resolve_username(TEST_USER_ID) == "alice"
+        assert await importer._resolve_username("other_user") == "mallory"
 
     async def test_no_token_and_no_env_raises_clean_error(
         self, client: httpx2.AsyncClient, monkeypatch
@@ -317,7 +328,7 @@ class TestLastfmUsernameResolution:
         monkeypatch.setattr(settings.credentials, "lastfm_username", "")
         importer = LastfmPlayImporter(token_storage=DatabaseTokenStorage())
         with pytest.raises(ConnectorAuthRequiredError):
-            await importer._resolve_username(None, "user-with-no-token")
+            await importer._resolve_username("user-with-no-token")
 
 
 class TestConnectorConnectPreflight:

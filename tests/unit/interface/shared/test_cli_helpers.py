@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import typer
 
-from src.application.services.batch_file_import_service import ImportProgressSpec
+from src.domain.repositories.play import PlayImportRequest
 from src.interface.cli.cli_helpers import (
     console as cli_console,
     parse_date_string,
@@ -102,24 +102,13 @@ class TestValidateFilePath:
 
 
 class TestRunImportWithProgress:
-    """The import spec reaches the use case whole, under the live broker."""
+    """The request reaches the use case whole, under the live broker."""
 
-    def test_every_spec_field_and_the_broker_reach_run_import(self):
+    def test_the_request_and_the_broker_reach_run_import(self):
         broker = MagicMock()
         ctx = MagicMock()
         ctx.get_progress_broker.return_value = broker
-        from_date = datetime(2025, 1, 1, tzinfo=UTC)
-        to_date = datetime(2025, 6, 30, tzinfo=UTC)
-        spec = ImportProgressSpec(
-            service="lastfm",
-            mode="incremental",
-            limit=500,
-            username="rj",
-            file_path=Path("/exports/history.json"),
-            from_date=from_date,
-            to_date=to_date,
-            batch_size=200,
-        )
+        request = PlayImportRequest(mode="file", file=Path("/exports/history.json"))
         outcome = object()
         run_import = AsyncMock(return_value=outcome)
 
@@ -136,20 +125,11 @@ class TestRunImportWithProgress:
             ),
         ):
             mock_context.return_value.__aenter__.return_value = ctx
-            result = run_import_with_progress(spec)
+            result = run_import_with_progress("spotify", request)
 
         assert result is outcome
         run_import.assert_awaited_once_with(
-            user_id="cli-user",
-            service="lastfm",
-            mode="incremental",
-            limit=500,
-            username="rj",
-            file_path=Path("/exports/history.json"),
-            from_date=from_date,
-            to_date=to_date,
-            progress_emitter=broker,
-            batch_size=200,
+            "cli-user", "spotify", request, progress_emitter=broker
         )
 
 

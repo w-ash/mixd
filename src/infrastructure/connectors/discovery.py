@@ -106,6 +106,7 @@ def describe_connector(name: str) -> ConnectorDescriptor:
         auth_method=config["auth_method"],
         capabilities=config["capabilities"],
         import_modes=tuple(config.get("play_importer_factories", {})),
+        import_options=config.get("import_options", frozenset()),
         supports_play_polling=config.get("supports_play_polling", False),
         capability_notes=config.get("capability_notes", {}),
     )

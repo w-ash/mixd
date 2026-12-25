@@ -30,7 +30,7 @@ from src.domain.matching.play_projection import (
     normalized_start_time,
     project_ledger_entries,
 )
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_connector_play
 
 _BASE = datetime(2024, 11, 5, 9, 0, 0, tzinfo=UTC)
 _TRACK_A = UUID("00000000-0000-7000-8000-00000000000a")
@@ -45,7 +45,7 @@ def _lastfm_obs(
     title: str = "Striptease",
     loved: bool = False,
 ) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name=artist,
         track_name=title,
@@ -75,7 +75,7 @@ def _export_obs(
     Left unset by default so every case that does not speak to islands keeps
     testing the projection without one.
     """
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name=artist,
         track_name=title,
@@ -100,7 +100,7 @@ class TestChannelRegistry:
         assert channel_for(_export_obs(ended_at=_BASE)).name == "spotify_export"
 
     def test_unknown_channel_fails_loud(self):
-        stray = ConnectorTrackPlay(
+        stray = make_connector_play(
             service="tidal",
             artist_name="A",
             track_name="B",
@@ -712,7 +712,7 @@ def _api_obs(
     written before calibration).
     """
     shift = {START_SHIFT_MS_KEY: start_shift_ms} if start_shift_ms is not None else {}
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name=artist,
         track_name=title,
@@ -872,7 +872,7 @@ def _apple_obs(
     the play must have happened in. That is what the channel's wide tolerance
     and floor timestamp quality encode.
     """
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="apple",
         artist_name=artist,
         track_name=title,

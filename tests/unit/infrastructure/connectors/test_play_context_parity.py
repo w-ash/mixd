@@ -26,7 +26,7 @@ from src.domain.matching.play_projection import build_play_context
 from src.infrastructure.connectors.spotify.play_resolver import (
     SpotifyConnectorPlayResolver,
 )
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_connector_play
 
 _PLAYED_AT = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
 
@@ -34,7 +34,7 @@ _PLAYED_AT = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
 class TestSpotifyContextParity:
     def test_domain_builder_matches_resolver_builder(self):
         track_uri = "spotify:track:4iV5W9uYEdYUVa79Axb7Rh"
-        play = ConnectorTrackPlay(
+        play = make_connector_play(
             service="spotify",
             artist_name="Carwash",
             track_name="Striptease",
@@ -71,7 +71,7 @@ class TestSpotifyApiContextParity:
 
     @staticmethod
     def _api_play() -> ConnectorTrackPlay:
-        return ConnectorTrackPlay(
+        return make_connector_play(
             service="spotify",
             artist_name="Carwash",
             track_name="Striptease",

@@ -21,8 +21,9 @@ from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
+    RECENTLY_PLAYED_PAGE_LIMIT,
     PlayImporterProtocol,
-    SpotifyRecentImportParams,
+    PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.connections import require_connection
@@ -46,22 +47,26 @@ _MS_PER_SECOND = 1000
 _FULL_PLAY_TOLERANCE_MS = 15_000
 
 
+def _page_size(limit: int | None) -> int:
+    """How many plays to ask for, within what Spotify keeps and answers."""
+    return min(max(limit or RECENTLY_PLAYED_PAGE_LIMIT, 1), RECENTLY_PLAYED_PAGE_LIMIT)
+
+
 def _to_ms_epoch(moment: datetime) -> int:
     """Millisecond epoch, the unit Spotify's ``after`` cursor speaks."""
     return int(moment.timestamp() * _MS_PER_SECOND)
 
 
 class SpotifyRecentlyPlayedImporter(
-    BasePlayImporter[SpotifyPlayHistoryItem, SpotifyRecentImportParams],
+    BasePlayImporter[SpotifyPlayHistoryItem],
     PlayImporterProtocol,
 ):
     """Imports the trailing window of Spotify plays as ``spotify_api`` ledger rows."""
 
     operation_name: str
 
-    # import_plays comes from BasePlayImporter's shared shell: it narrows
-    # params to this type, runs the pipeline, and closes an owned client.
-    _params_type = SpotifyRecentImportParams
+    # import_plays comes from BasePlayImporter's shared shell: it runs the
+    # pipeline and closes an owned client.
 
     def __init__(self, client: SpotifyAPIClient | None = None) -> None:
         """Initialize with an optional injected client (tests supply a double)."""
@@ -69,9 +74,7 @@ class SpotifyRecentlyPlayedImporter(
         self._client = self._adopt_client(client, SpotifyAPIClient)
 
     @override
-    async def _before_import(
-        self, params: SpotifyRecentImportParams, *, user_id: str
-    ) -> None:
+    async def _before_import(self, request: PlayImportRequest, *, user_id: str) -> None:
         """Verify the grant before any pipeline work.
 
         The pipeline re-raises auth errors anyway, but failing here keeps the
@@ -83,12 +86,12 @@ class SpotifyRecentlyPlayedImporter(
                 can read recent plays.
         """
         _ = await require_connection("spotify", user_id, "history_import_api")
-        logger.info("Starting Spotify recently-played import", limit=params.limit)
+        logger.info("Starting Spotify recently-played import", limit=request.limit)
 
     @override
     async def _fetch_data(
         self,
-        params: SpotifyRecentImportParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -101,10 +104,10 @@ class SpotifyRecentlyPlayedImporter(
         _ = batch_id, import_timestamp, progress_emitter, operation_id
 
         after_ms = (
-            None if params.force else await self._resolve_after_cursor(user_id, uow)
+            None if request.force else await self._resolve_after_cursor(user_id, uow)
         )
         response = await self._client.get_recently_played(
-            after_ms=after_ms, limit=params.limit
+            after_ms=after_ms, limit=_page_size(request.limit)
         )
 
         if response is None:
@@ -168,6 +171,7 @@ class SpotifyRecentlyPlayedImporter(
                     played_at=item.played_at,
                     service="spotify",
                     user_id=user_id,
+                    connector_track_identifier=f"spotify:track:{item.track.id}",
                     album_name=item.track.album.name if item.track.album else None,
                     # The API reports no listening duration. Survivorship takes
                     # the first non-null ms_played, so a synthetic stand-in
@@ -198,9 +202,8 @@ class SpotifyRecentlyPlayedImporter(
     ) -> dict[str, JsonValue]:
         """Channel-native metadata.
 
-        ``track_uri`` is load-bearing: ``ConnectorTrackPlay`` derives its
-        connector identifier from it, which is what lets the existing Spotify
-        resolver handle these rows unchanged. ``duration_ms`` is the track's
+        ``track_uri`` is load-bearing: the resolver reads the song's id from it.
+        ``duration_ms`` is the track's
         length — data on the ledger, never a stand-in for ``ms_played``.
 
         ``start_shift_ms`` is present only when this play can be shown to have
@@ -254,7 +257,7 @@ class SpotifyRecentlyPlayedImporter(
     async def _handle_checkpoints(
         self,
         raw_data: list[SpotifyPlayHistoryItem],
-        params: SpotifyRecentImportParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -264,7 +267,7 @@ class SpotifyRecentlyPlayedImporter(
         No-op on an empty poll: there is nothing newer than the stored cursor,
         and rewriting it would only risk moving it backwards.
         """
-        _ = params
+        _ = request
         if not raw_data:
             return
 

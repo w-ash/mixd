@@ -20,7 +20,7 @@ On the pre-fix tree this test FAILS (track_plays == 0). After the lifecycle inve
 """
 
 from datetime import UTC, datetime
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -31,15 +31,16 @@ from src.application.use_cases.import_play_history import (
     ImportTracksCommand,
     ImportTracksUseCase,
 )
-from src.domain.entities import PlayRecord
 from src.domain.entities.operations import ConnectorTrackPlay, TrackPlay
-from src.domain.repositories.play import PlayResolutionOutcome
+from src.domain.repositories.play import PlayImportRequest, PlayResolutionOutcome
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
     DBTrackPlay,
 )
 from src.interface.api.services.progress import OperationBoundEmitter
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 
 class _FakeResolver:
@@ -79,8 +80,16 @@ class _FakeResolver:
         )
 
 
+@pytest.fixture(autouse=True)
+def _connected_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The user has connected their Last.fm account."""
+    monkeypatch.setattr(
+        "src.infrastructure.connectors.lastfm.play_importer.get_token_storage",
+        lambda: FakeTokenStorage(token={"account_name": "ash"}),
+    )
+
+
 @pytest.mark.slow
-@pytest.mark.usefixtures("app_database")
 class TestWebImportPersistsBothPlayKinds:
     """The data-loss regression for the v0.8.5 SSE-seam inversion."""
 
@@ -113,11 +122,10 @@ class TestWebImportPersistsBothPlayKinds:
             from_time = kwargs.get("from_time")
             if from_time and from_time.day == 1:
                 return [
-                    PlayRecord(
+                    Scrobble(
                         track_name="Seam Song",
                         artist_name="Seam Artist",
                         played_at=datetime(2024, 1, 1, 12, 0, tzinfo=UTC),
-                        service="lastfm",
                         service_metadata={},
                     )
                 ]
@@ -137,7 +145,7 @@ class TestWebImportPersistsBothPlayKinds:
                 new=fake_create_resolver,
             ),
         ):
-            mock_connector = Mock()
+            mock_connector = Mock(aclose=AsyncMock())
             mock_connector.lastfm_username = user_id
             mock_connector.get_recent_tracks = mock_get_recent_tracks
             mock_connector_class.return_value = mock_connector
@@ -150,10 +158,11 @@ class TestWebImportPersistsBothPlayKinds:
 
             command = ImportTracksCommand(
                 service="lastfm",
-                mode="incremental",
                 user_id=user_id,
-                from_date=datetime(2024, 1, 1, tzinfo=UTC),
-                to_date=datetime(2024, 1, 2, tzinfo=UTC),
+                request=PlayImportRequest(
+                    since=datetime(2024, 1, 1, tzinfo=UTC),
+                    until=datetime(2024, 1, 2, tzinfo=UTC),
+                ),
             )
 
             result = await ImportTracksUseCase().execute(
@@ -180,4 +189,4 @@ class TestWebImportPersistsBothPlayKinds:
             "the SSE-seam data-loss bug stranded connector_plays with no track_plays"
         )
         # And the run must not be reported as a soft failure.
-        assert result.operation_result.summary_metrics.get("errors") == 0
+        assert result.summary_metrics.get("errors") == 0

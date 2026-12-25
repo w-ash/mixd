@@ -6,13 +6,10 @@ from music services like Spotify and Last.fm.
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Final, Literal, Self
+from typing import Final, Literal, Self
 from uuid import UUID, uuid7
 
 from attrs import define, field
-
-if TYPE_CHECKING:
-    from src.infrastructure.connectors.spotify.personal_data import SpotifyPlayRecord
 
 from .shared import (
     JsonDict,
@@ -165,43 +162,6 @@ class TrackContextFields:
     INCOGNITO_MODE: Final[str] = "incognito_mode"
 
 
-@define(frozen=True, slots=True)
-class PlayRecord:
-    """Raw play data from a music service before normalization.
-
-    Stores track play information as received from service APIs with
-    service-specific metadata preserved for later processing.
-
-    Args:
-        artist_name: Track artist name
-        track_name: Track title
-        played_at: When the track was played/scrobbled
-        service: Source service ("spotify", "lastfm", etc.)
-        album_name: Album name if available
-        ms_played: Play duration in milliseconds (Spotify only)
-        service_metadata: Service-specific data as key-value pairs
-        api_page: Source API page number for debugging
-        raw_data: Complete API response for debugging
-    """
-
-    # Core fields (mandatory)
-    artist_name: str
-    track_name: str
-    played_at: datetime  # When track was played/scrobbled
-    service: str  # "spotify", "lastfm", etc.
-
-    # Optional core fields
-    album_name: str | None = None
-    ms_played: int | None = None  # Spotify has this, Last.fm doesn't
-
-    # Service-specific metadata stored as dict for flexibility
-    service_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
-
-    # Import tracking
-    api_page: int | None = None
-    raw_data: Mapping[str, JsonValue] = field(factory=empty_json_map)
-
-
 type PlayExclusionReason = Literal["too_short", "incognito", "unresolved"]
 """Why a ledger observation was left out of canonical play history.
 
@@ -243,7 +203,7 @@ class ConnectorTrackPlay:
     Unified entity for both Spotify and Last.fm play imports using deferred resolution pattern.
     Stores complete raw API data with resolution tracking for eventual conversion to TrackPlay.
 
-    This replaces the PlayRecord entity and implements the connector pattern for plays,
+    This implements the connector pattern for plays,
     following the same architecture as ConnectorTrack for consistent separation of
     ingestion and resolution concerns.
     """
@@ -254,6 +214,9 @@ class ConnectorTrackPlay:
     played_at: datetime = field(validator=validate_timezone_aware)
     service: str  # "spotify", "lastfm"
     user_id: str
+    # The service's own id of the song, as its importer states it. Part of the
+    # ledger's unique key: another spelling would import every play once more.
+    connector_track_identifier: str
     album_name: str | None = None
     ms_played: int | None = None
     service_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
@@ -267,10 +230,6 @@ class ConnectorTrackPlay:
     import_source: str | None = None  # "lastfm_api", "spotify_export"
     import_batch_id: str | None = None
 
-    # Connector identification (auto-derived in __attrs_post_init__)
-    connector_name: str = field(init=False)
-    connector_track_identifier: str = field(init=False)
-
     # Resolution tracking (nullable until resolved)
     resolved_track_id: UUID | None = None
     resolved_at: datetime | None = field(
@@ -282,87 +241,10 @@ class ConnectorTrackPlay:
     # Database persistence
     id: UUID = field(factory=uuid7)
 
-    def __attrs_post_init__(self) -> None:
-        """Auto-derive connector fields based on service type."""
-        # Set connector_name from service
-        object.__setattr__(self, "connector_name", self.service)
-
-        # Create service-specific track identifier
-        if self.service == "spotify":
-            # Use Spotify track URI if available, fallback to artist::title
-            track_uri = self.service_metadata.get("track_uri")
-            identifier = track_uri or f"{self.artist_name}::{self.track_name}"
-        elif self.service == "lastfm":
-            # Last.fm uses artist::title pattern (no stable IDs)
-            identifier = f"{self.artist_name}::{self.track_name}"
-        elif self.service == "apple":
-            # Apple catalog song id if available, fallback to artist::title —
-            # mirrors the Spotify branch so the ledger identifier is what the
-            # resolver resolves and the projection buckets on.
-            song_id = self.service_metadata.get("song_id")
-            identifier = song_id or f"{self.artist_name}::{self.track_name}"
-        else:
-            # Generic fallback for other services
-            identifier = f"{self.artist_name}::{self.track_name}"
-
-        object.__setattr__(self, "connector_track_identifier", identifier)
-
-    @classmethod
-    def create_from_spotify_record(
-        cls,
-        spotify_record: SpotifyPlayRecord,
-        *,
-        user_id: str,
-        import_timestamp: datetime | None = None,
-        import_batch_id: str | None = None,
-    ) -> Self:
-        """Create ConnectorTrackPlay from SpotifyPlayRecord for unified processing.
-
-        Args:
-            spotify_record: Parsed Spotify personal data record
-            user_id: The mixd user this ledger row belongs to. Required (not
-                defaulted) so tenancy is set at construction rather than by a
-                second pass over the whole import — a 198k-record export cannot
-                afford a rebuilt copy of every row just to stamp one field.
-            import_timestamp: When this import was initiated
-            import_batch_id: Batch identifier for bulk imports
-
-        Returns:
-            ConnectorTrackPlay object ready for deferred resolution
-        """
-        return cls(
-            artist_name=spotify_record.artist_name,
-            track_name=spotify_record.track_name,
-            played_at=spotify_record.timestamp,
-            service="spotify",
-            user_id=user_id,
-            album_name=spotify_record.album_name,
-            ms_played=spotify_record.ms_played,
-            service_metadata={
-                "track_uri": spotify_record.track_uri,
-                "platform": spotify_record.platform,
-                "country": spotify_record.country,
-                "reason_start": spotify_record.reason_start,
-                "reason_end": spotify_record.reason_end,
-                "shuffle": spotify_record.shuffle,
-                "skipped": spotify_record.skipped,
-                "offline": spotify_record.offline,
-                "incognito_mode": spotify_record.incognito_mode,
-            },
-            import_timestamp=import_timestamp,
-            import_source="spotify_export",
-            import_batch_id=import_batch_id,
-            raw_data={
-                "original_spotify_record": {
-                    "timestamp": spotify_record.timestamp.isoformat(),
-                    "track_uri": spotify_record.track_uri,
-                    "track_name": spotify_record.track_name,
-                    "artist_name": spotify_record.artist_name,
-                    "album_name": spotify_record.album_name,
-                    "ms_played": spotify_record.ms_played,
-                }
-            },
-        )
+    @property
+    def connector_name(self) -> str:
+        """The connector of the service, which has the same name."""
+        return self.service
 
 
 @define(frozen=True, slots=True)
@@ -643,66 +525,3 @@ class OperationResult:
             }
 
         return result
-
-
-# Factory function for creating Last.fm play records with proper metadata
-def create_lastfm_play_record(
-    artist_name: str,
-    track_name: str,
-    scrobbled_at: datetime,
-    album_name: str | None = None,
-    lastfm_track_url: str | None = None,
-    lastfm_artist_url: str | None = None,
-    lastfm_album_url: str | None = None,
-    mbid: str | None = None,
-    artist_mbid: str | None = None,
-    album_mbid: str | None = None,
-    streamable: bool = False,
-    loved: bool = False,
-    api_page: int | None = None,
-    raw_data: Mapping[str, JsonValue] | None = None,
-) -> PlayRecord:
-    """Creates Last.fm PlayRecord with service-specific metadata properly formatted.
-
-    Args:
-        artist_name: Track artist name
-        track_name: Track title
-        scrobbled_at: When track was scrobbled to Last.fm
-        album_name: Album name if available
-        lastfm_track_url: Last.fm track page URL
-        lastfm_artist_url: Last.fm artist page URL
-        lastfm_album_url: Last.fm album page URL
-        mbid: MusicBrainz track ID
-        artist_mbid: MusicBrainz artist ID
-        album_mbid: MusicBrainz album ID
-        streamable: Whether track is streamable on Last.fm
-        loved: Whether user has loved this track
-        api_page: Source API page number
-        raw_data: Complete API response for debugging
-
-    Returns:
-        PlayRecord with Last.fm metadata in standardized format
-    """
-    # Build Last.fm specific metadata using standardized field names
-    service_metadata: dict[str, JsonValue] = {
-        TrackContextFields.LASTFM_TRACK_URL: lastfm_track_url,
-        TrackContextFields.LASTFM_ARTIST_URL: lastfm_artist_url,
-        TrackContextFields.LASTFM_ALBUM_URL: lastfm_album_url,
-        "mbid": mbid,
-        "artist_mbid": artist_mbid,
-        "album_mbid": album_mbid,
-        "streamable": streamable,
-        "loved": loved,
-    }
-
-    return PlayRecord(
-        artist_name=artist_name,
-        track_name=track_name,
-        played_at=scrobbled_at,
-        service="lastfm",
-        album_name=album_name,
-        ms_played=None,  # Last.fm doesn't provide duration
-        service_metadata=service_metadata,
-        api_page=api_page,
-        raw_data=raw_data or {},
-    )

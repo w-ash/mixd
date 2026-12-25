@@ -41,6 +41,7 @@ from src.domain.entities.connector import (
 )
 from src.domain.entities.operations import OperationResult, SyncKind
 from src.domain.entities.progress import ProgressEmitter
+from src.domain.repositories.play import PlayImportRequest
 from src.domain.services.play_poll_decision import PollTrigger
 
 # Re-exported from domain rather than redeclared: the value crosses this seam
@@ -122,16 +123,14 @@ type SyncRunner = Callable[
 async def _run_plays(
     user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
 ) -> OperationResult:
-    return await run_import(
-        user_id,
-        service,
-        options.mode or "incremental",
+    request = PlayImportRequest(
+        mode=options.mode or "incremental",
+        since=options.since,
+        until=options.until,
         limit=options.limit,
-        from_date=options.since,
-        to_date=options.until,
-        progress_emitter=emitter,
         force=options.force,
     )
+    return await run_import(user_id, service, request, progress_emitter=emitter)
 
 
 async def _run_likes(
@@ -165,7 +164,8 @@ class _Kind:
     # Takes the service's display name.
     label: str
     run: SyncRunner
-    # The names of the ``SyncOptions`` that it reads.
+    # The names of the ``SyncOptions`` that it reads for every service. An import
+    # of plays also reads those that the connector declares.
     options: frozenset[str]
 
 
@@ -174,7 +174,7 @@ _KINDS: Final[Mapping[SyncKind, _Kind]] = {
         capability="history_import_api",
         label="{} plays",
         run=_run_plays,
-        options=frozenset({"mode", "since", "until", "limit", "force"}),
+        options=frozenset({"mode"}),
     ),
     "likes": _Kind(
         capability="likes_import",
@@ -284,10 +284,12 @@ def derive_sync_targets(
                 label=work.label.format(connector.display_name),
                 runner=work.run,
                 capability=work.capability,
-                options=work.options,
+                options=work.options | connector.import_options
+                if kind == "plays"
+                else work.options,
                 # A file is uploaded, so it is never a sync.
                 modes=tuple(m for m in connector.import_modes if m != "file")
-                if "mode" in work.options
+                if kind == "plays"
                 else (),
                 note=connector.capability_notes.get(work.capability),
                 user_schedulable=not polled,

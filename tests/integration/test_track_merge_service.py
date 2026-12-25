@@ -12,7 +12,6 @@ from src.application.use_cases.rebuild_play_history import (
     RebuildPlayHistoryCommand,
     RebuildPlayHistoryUseCase,
 )
-from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.preference import PreferenceEvent, TrackPreference
 from src.domain.entities.tag import TagEvent
 from src.domain.exceptions import NotFoundError, TrackStillReferencedError
@@ -44,7 +43,7 @@ from src.infrastructure.persistence.repositories.track.preferences import (
 from src.infrastructure.persistence.repositories.track.tags import TrackTagRepository
 from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from src.infrastructure.services.track_merge_service import TrackMergeService
-from tests.fixtures import TEST_USER_ID, make_track, make_track_tag
+from tests.fixtures import TEST_USER_ID, make_connector_play, make_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_track, seed_db_track
 from tests.fixtures.tenants import PREDICATE, RUNS_AS_OWNER, as_owner
 
@@ -1197,7 +1196,7 @@ class TestMergeKeepsCanonicalHistoryReplayable:
                 connector_track_identifiers={},
             )
         )
-        observation = ConnectorTrackPlay(
+        observation = make_connector_play(
             service="lastfm",
             artist_name="Carwash",
             track_name="Replay Loser",

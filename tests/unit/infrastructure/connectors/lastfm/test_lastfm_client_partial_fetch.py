@@ -138,3 +138,24 @@ class TestPartialFetchRaises:
             tracks = await client.get_recent_tracks(username="someone", limit=1000)
 
         assert [t.name for t in tracks] == ["a", "b", "c"]
+
+
+class TestOldestTracks:
+    """Where an account's history begins. A full import starts there."""
+
+    async def test_the_last_page_is_asked_for_and_no_other(self):
+        pages = {1: ([_entry("newest")], 40), 40: ([_entry("oldest")], 40)}
+        asked = AsyncMock(side_effect=lambda _name, _impl, _user, page: pages[page])
+
+        with patch.object(LastFMAPIClient, "_api_call", new=asked):
+            oldest = await _client().get_oldest_tracks("someone")
+
+        assert [entry.name for entry in oldest] == ["oldest"]
+        assert asked.await_count == 2
+
+    async def test_no_answer_is_not_an_empty_history(self):
+        with patch.object(
+            LastFMAPIClient, "_api_call", new=AsyncMock(return_value=None)
+        ):
+            with pytest.raises(LastFMPartialFetchError):
+                await _client().get_oldest_tracks("someone")

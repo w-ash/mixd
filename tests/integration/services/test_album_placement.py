@@ -32,6 +32,7 @@ from src.domain.entities import (
     Track,
 )
 from src.domain.repositories.connector import ConnectorMappingSpec
+from src.domain.repositories.play import PlayImportRequest
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.spotify.play_resolver import (
     SpotifyConnectorPlayResolver,
@@ -216,19 +217,21 @@ class TestAnImportPlacesTheTracks:
                 ImportTracksCommand(
                     user_id=TEST_USER_ID,
                     service="spotify",
-                    mode="file",
-                    file_path=write_spotify_export(
-                        tmp_path / "Streaming_History_Audio_2024.json",
-                        title="Airbag",
-                        artist="Radiohead",
-                        album="OK Computer",
-                        ms_played=284_000,
+                    request=PlayImportRequest(
+                        mode="file",
+                        file=write_spotify_export(
+                            tmp_path / "Streaming_History_Audio_2024.json",
+                            title="Airbag",
+                            artist="Radiohead",
+                            album="OK Computer",
+                            ms_played=284_000,
+                        ),
                     ),
                 ),
                 real_unit_of_work,
             )
 
-        assert not result.operation_result.is_failure
+        assert not result.is_failure
         primary = await db_session.execute(
             sa.text(
                 "SELECT m.match_method, ct.connector_album_id FROM track_mappings m "

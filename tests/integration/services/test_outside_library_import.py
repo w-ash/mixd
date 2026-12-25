@@ -11,10 +11,10 @@ from sqlalchemy import func, select
 
 from src.application.services.play_projection_service import PlayProjectionService
 from src.application.services.track_resolution import TrackResolutionService
-from src.domain.entities import ConnectorTrack, ConnectorTrackPlay
+from src.domain.entities import ConnectorTrack
 from src.infrastructure.persistence.database.models import DBTrack
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_connector_track
+from tests.fixtures import make_connector_play, make_connector_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 _ISRC = "CAPA19300012"
@@ -53,7 +53,7 @@ async def test_a_reimport_reuses_the_track_and_a_counted_play_brings_it_back(
     assert await db_session.scalar(select(func.count()).select_from(DBTrack)) == 1
     assert await _library(uow) == []
 
-    listen = ConnectorTrackPlay(
+    listen = make_connector_play(
         service="spotify",
         artist_name="Caribou",
         track_name="Odessa",

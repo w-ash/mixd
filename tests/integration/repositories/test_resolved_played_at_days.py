@@ -15,12 +15,12 @@ import pytest
 
 from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 
 def _play(played_at: datetime, *, user_id: str, index: int) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name=f"TEST_DayArtist {index}",
         track_name=f"TEST_DayTrack {index}",

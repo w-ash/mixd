@@ -28,6 +28,7 @@ from tests.fixtures import (
     attach_artist_alias_repo,
     attach_minting,
     attach_resolution_recorder,
+    make_connector_play,
 )
 from tests.fixtures.factories import make_spotify_track, make_track
 
@@ -59,7 +60,7 @@ def _make_connector_play(
     **extra_metadata: object,
 ) -> ConnectorTrackPlay:
     """Create a ConnectorTrackPlay for testing."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         track_name=track_name,
         artist_name=artist_name,

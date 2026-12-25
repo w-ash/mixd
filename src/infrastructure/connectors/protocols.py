@@ -16,6 +16,7 @@ from src.domain.entities.connector import (
     ConnectorAuthMethod,
     ConnectorCategory,
     ImportMode,
+    ImportOption,
     StoredSignIn,
 )
 from src.domain.matching.protocols import CrossDiscoveryProvider
@@ -103,8 +104,9 @@ class ConnectorConfig(TypedDict):
 
     Play wiring is config-declared so a new connector's channels need no
     edits outside its package. ``play_importer_factories`` has one entry for each
-    ``ImportMode`` that the service takes, the default first. It and
-    ``play_resolver_factory`` feed the ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
+    ``ImportMode`` that the service takes, the default first, and
+    ``import_options`` names what else an API import can be told. The
+    factories and ``play_resolver_factory`` feed the ``PlayImportServiceRegistry`` lookup. ``cross_discovery_factory``
     marks the connector as a cross-discovery source other connectors resolve
     through discovery instead of a concrete import.
     ``supports_play_polling`` gates the adaptive play-polling surface: the
@@ -135,6 +137,7 @@ class ConnectorConfig(TypedDict):
     capability_notes: NotRequired[Mapping[Capability, str]]
     build_auth_url: BuildAuthUrlFn | None
     play_importer_factories: NotRequired[Mapping[ImportMode, PlayImporterFactory]]
+    import_options: NotRequired[frozenset[ImportOption]]
     play_resolver_factory: NotRequired[PlayResolverFactory]
     cross_discovery_factory: NotRequired[CrossDiscoveryFactory]
     supports_play_polling: NotRequired[bool]

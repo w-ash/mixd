@@ -34,6 +34,7 @@ from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.interface.api.rate_limit import InMemoryRateLimiter
 import src.interface.api.routes.connectors as connectors_route
+from tests.fixtures import make_connector_play
 from tests.fixtures.db_seeds import seed_db_connector_playlist
 from tests.fixtures.tenants import TEST_USER_ID
 from tests.integration.api.conftest import client_for
@@ -419,7 +420,6 @@ class TestDisconnectPreservesSiblingData:
     ) -> None:
         import sqlalchemy as sa
 
-        from src.domain.entities import ConnectorTrackPlay
         from src.infrastructure.persistence.database.models import (
             DBConnectorPlay,
             DBTrackLike,
@@ -462,7 +462,7 @@ class TestDisconnectPreservesSiblingData:
                 [(saved_track.id, "spotify", None)], user_id=TEST_USER_ID
             )
             await uow.get_connector_play_repository().bulk_insert_connector_plays([
-                ConnectorTrackPlay(
+                make_connector_play(
                     service="spotify",
                     artist_name="TEST_Disconnect_Artist",
                     track_name="TEST_Disconnect_Track",

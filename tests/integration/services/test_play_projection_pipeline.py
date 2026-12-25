@@ -18,7 +18,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import TEST_USER_ID
 
 _START = datetime(2024, 11, 5, 9, 15, 0, tzinfo=UTC)
@@ -27,7 +27,7 @@ _MS = 201_000
 
 def _scrobble(user_id: str, *, title: str = "Striptease") -> ConnectorTrackPlay:
     """Last.fm observation stamping the true start."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name="Carwash",
         track_name=title,
@@ -43,7 +43,7 @@ def _scrobble(user_id: str, *, title: str = "Striptease") -> ConnectorTrackPlay:
 
 def _export(user_id: str, *, title: str = "Striptease") -> ConnectorTrackPlay:
     """GDPR export observation stamping the end of the same listen."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name="Carwash",
         track_name=title,
@@ -272,7 +272,7 @@ def _apple(user_id: str, *, minutes_after_start: int = 12) -> ConnectorTrackPlay
     so it can sit many minutes from the true start and still be the same
     listen; the channel's wide tolerance override is what pairs it.
     """
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="apple",
         artist_name="Carwash",
         track_name="Striptease",

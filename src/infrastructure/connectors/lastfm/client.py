@@ -674,6 +674,30 @@ class LastFMAPIClient(BaseAPIClient):
         logger.info(f"Retrieved {len(all_tracks)} recent tracks ({page - 1} pages)")
         return all_tracks[:limit]
 
+    async def get_oldest_tracks(self, username: str) -> list[LastFMTrackEntry]:
+        """The last page of an account's scrobbles, which holds its first ones.
+
+        Raises:
+            LastFMPartialFetchError: If Last.fm doesn't answer. Without the start,
+                a full import would silently leave out what is before it.
+        """
+        page = 1
+        while True:
+            result = await self._api_call(
+                "get_lastfm_oldest_tracks",
+                self._get_recent_tracks_impl,
+                username,
+                page,
+            )
+            if result is None:
+                raise LastFMPartialFetchError(
+                    f"user.getRecentTracks page {page} failed after retries"
+                )
+            tracks, last_page = result
+            if page >= last_page:
+                return tracks
+            page = last_page
+
     async def _get_recent_tracks_impl(
         self,
         username: str | None = None,

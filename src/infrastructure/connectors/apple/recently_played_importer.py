@@ -56,8 +56,8 @@ from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.repositories.play import (
-    AppleRecentImportParams,
     PlayImporterProtocol,
+    PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
@@ -106,19 +106,18 @@ def _find_boundary(window_ids: list[str], fingerprint: list[str]) -> int | None:
 
 
 class AppleMusicRecentlyPlayedImporter(
-    BasePlayImporter[AppleMusicSong, AppleRecentImportParams],
+    BasePlayImporter[AppleMusicSong],
     PlayImporterProtocol,
 ):
     """Imports the trailing window of Apple Music plays as ``apple_api`` rows."""
 
     operation_name: str
 
-    # import_plays comes from BasePlayImporter's shared shell: it narrows
-    # params to this type, runs the pipeline, and closes an owned client.
+    # import_plays comes from BasePlayImporter's shared shell: it runs the
+    # pipeline and closes an owned client.
     # ConnectorAuthRequiredError is raised through the client when no Music
     # User Token is stored or Apple rejected it — there is no cheaper
     # precheck than the call itself (MUTs carry no scopes).
-    _params_type = AppleRecentImportParams
 
     def __init__(self, client: AppleMusicAPIClient | None = None) -> None:
         """Initialize with an optional injected client (tests supply a double)."""
@@ -134,7 +133,7 @@ class AppleMusicRecentlyPlayedImporter(
     @override
     async def _fetch_data(
         self,
-        params: AppleRecentImportParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -158,7 +157,7 @@ class AppleMusicRecentlyPlayedImporter(
         self._played_at = None
         self._pending_fingerprint = None
 
-        previous = None if params.force else await self._read_poll_state(user_id, uow)
+        previous = None if request.force else await self._read_poll_state(user_id, uow)
 
         window: list[AppleMusicSong] = []
         new_items: list[AppleMusicSong] = []
@@ -232,7 +231,7 @@ class AppleMusicRecentlyPlayedImporter(
             logger.info(
                 "Seeded Apple Music window fingerprint",
                 window=len(window),
-                forced=params.force,
+                forced=request.force,
             )
             return []
 
@@ -289,6 +288,7 @@ class AppleMusicRecentlyPlayedImporter(
                 played_at=played_at,
                 service="apple",
                 user_id=user_id,
+                connector_track_identifier=song.id,
                 album_name=song.attributes.album_name or None,
                 # The feed observes no listening duration; survivorship takes
                 # the first non-null ms_played, so a synthetic stand-in would
@@ -306,9 +306,8 @@ class AppleMusicRecentlyPlayedImporter(
     def _service_metadata(song: AppleMusicSong) -> dict[str, JsonValue]:
         """Channel-native metadata.
 
-        ``song_id`` is load-bearing twice over: ``ConnectorTrackPlay``'s
-        "apple" branch derives the ledger identifier from it, and the play
-        resolver reads it back to resolve the catalog song. ``duration_ms``
+        ``song_id`` is load-bearing: the play resolver reads it back to resolve
+        the catalog song. ``duration_ms``
         is the track's length — data on the ledger, never a stand-in for
         ``ms_played``.
         """
@@ -323,7 +322,7 @@ class AppleMusicRecentlyPlayedImporter(
     async def _handle_checkpoints(
         self,
         raw_data: list[AppleMusicSong],
-        params: AppleRecentImportParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -336,7 +335,7 @@ class AppleMusicRecentlyPlayedImporter(
         rows themselves were saved before this runs (pipeline step 4), so the
         checkpoint never leads the persisted plays.
         """
-        _ = params
+        _ = request
         if self._pending_fingerprint is None or self._poll_time is None:
             return  # fetch never ran — nothing honest to record
 

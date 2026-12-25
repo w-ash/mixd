@@ -826,7 +826,7 @@ SyncTarget { id, label, service, kind, modes, note?, self_managed, connection }
 kind: "plays" | "likes" | "likes_export"
 
 POST   /sync/targets/{target}/run
-       body: { mode?: "recent" | "incremental" | "full", since?: str, until?: str, limit?: int, force?: bool }
+       body: { mode?: "incremental" | "full", since?: str, until?: str, limit?: int, force?: bool }
        → { operation_id: str, run_id: str }
 ```
 - **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
@@ -850,7 +850,7 @@ ImportQueueEntry { filename, position, status, operation_id?, run_id?,
                    size_bytes, started_at?, settled_at?, counts? }
 status: "queued" | "running" | "complete" | "partial" | "error" | "cancelled"
 ```
-- **Use case**: server-side queue sequencer (`interface/api/services/import_queue.py`) → `ImportPlayHistoryUseCase` (file variant via `run_import()`) once per entry
+- **Use case**: server-side queue sequencer (`interface/api/services/import_queue.py`) → `ImportTracksUseCase` (file variant via `run_import()`) once per entry
 - **Status**: ✅ Implemented (v0.10.2.6) — clean break from the v0.3.1 single-file form; a single file is a one-entry queue
 - **Queue semantics**: entries drain strictly in upload order, one at a time; a failed entry never stops the rest. `operation_id`/`run_id` are `null` until an entry starts (a queued file has no `operation_runs` row yet), and the running entry's `operation_id` is what the SSE progress stream attaches to. Each entry is its own run in Activity. A reloaded tab re-attaches via the `GET`.
 - **Caps**: 100 MB per file, 500 MB and 25 files per queue — enforced on real bytes while streaming, so an oversize request rejects (`413`/`422`) before any entry starts. A second `POST` while a queue is draining returns `409`.

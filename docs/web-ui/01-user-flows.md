@@ -717,7 +717,7 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 2 | `POST /imports/spotify/history` (`files: list`) | queue sequencer → `ImportPlayHistoryUseCase` (file variant) per entry | ✅ Implemented (v0.10.2.6) |
+| 2 | `POST /imports/spotify/history` (`files: list`) | queue sequencer → `ImportTracksUseCase` (file variant) per entry | ✅ Implemented (v0.10.2.6) |
 | 3 | `GET /operations/{queue operation_id}/progress` | drain SSE stream; files as sub-operations | ✅ Implemented (v0.10.2.13) |
 | 4 | `GET /imports/spotify/history/queue` | in-process queue registry; restore source | ✅ Implemented (v0.10.2.6, enriched v0.10.2.13) |
 | 5 | `DELETE /imports/spotify/history/queue` | cancel not-yet-started entries | ✅ Implemented (v0.10.2.6) |

@@ -2,9 +2,8 @@
 
 from datetime import UTC, datetime
 
-from src.domain.entities.operations import ConnectorTrackPlay
 from src.domain.results import ImportResultData, create_import_result
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_connector_play
 
 
 class TestCreateImportResult:
@@ -17,7 +16,7 @@ class TestCreateImportResult:
         ConnectorTrackPlay (different entity). The factory must not forward them.
         """
         plays = [
-            ConnectorTrackPlay(
+            make_connector_play(
                 artist_name="Artist",
                 track_name="Track",
                 played_at=datetime.now(UTC),

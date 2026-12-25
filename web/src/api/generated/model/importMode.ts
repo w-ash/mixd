@@ -11,7 +11,6 @@ export type ImportMode = typeof ImportMode[keyof typeof ImportMode];
 
 export const ImportMode = {
   incremental: 'incremental',
-  recent: 'recent',
   full: 'full',
   file: 'file',
 } as const;

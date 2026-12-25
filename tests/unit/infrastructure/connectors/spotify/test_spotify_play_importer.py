@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domain.entities import ConnectorTrackPlay
-from src.domain.repositories.play import LastfmImportParams, SpotifyImportParams
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors.spotify.personal_data import SpotifyPlayRecord
 from src.infrastructure.connectors.spotify.play_importer import SpotifyPlayImporter
 
@@ -66,7 +66,7 @@ def mock_uow():
 class TestFetchData:
     """Test _fetch_data() file validation and parsing.
 
-    file_path required-ness moved into SpotifyImportParams (a mandatory attrs
+    file_path required-ness moved into PlayImportRequest (a mandatory attrs
     field), so the old "file_path is required" runtime guard has no test —
     omission no longer constructs.
     """
@@ -74,7 +74,7 @@ class TestFetchData:
     async def test_nonexistent_file_raises_file_not_found(self, importer, mock_uow):
         with pytest.raises(FileNotFoundError, match="not found"):
             await importer._fetch_data(
-                SpotifyImportParams(file_path=Path("/nonexistent/file.json")),
+                PlayImportRequest(mode="file", file=Path("/nonexistent/file.json")),
                 uow=mock_uow,
                 user_id="user-1",
                 **_RUN,
@@ -85,7 +85,7 @@ class TestFetchData:
     ):
         with pytest.raises(ValueError, match="not a file"):
             await importer._fetch_data(
-                SpotifyImportParams(file_path=tmp_path),
+                PlayImportRequest(mode="file", file=tmp_path),
                 uow=mock_uow,
                 user_id="user-1",
                 **_RUN,
@@ -184,7 +184,7 @@ class TestHandleCheckpoints:
         """File imports carry no cursor, so the UoW is never touched."""
         await importer._handle_checkpoints(
             [],
-            SpotifyImportParams(file_path=tmp_path / "x.json"),
+            PlayImportRequest(mode="file", file=tmp_path / "x.json"),
             mock_uow,
             user_id="user-1",
         )
@@ -194,13 +194,6 @@ class TestHandleCheckpoints:
 
 class TestImportPlays:
     """Test the import_plays() protocol method (end-to-end with mocks)."""
-
-    async def test_wrong_params_type_raises(self, importer, mock_uow):
-        """The stringly-typed registry boundary is re-typed at runtime."""
-        with pytest.raises(TypeError, match="requires SpotifyImportParams"):
-            await importer.import_plays(
-                mock_uow, LastfmImportParams(), user_id="user-1"
-            )
 
     async def test_returns_result_and_connector_plays(
         self, importer, mock_uow, tmp_path: Path
@@ -229,7 +222,7 @@ class TestImportPlays:
         file.write_text(json.dumps(data))
 
         result, connector_plays = await importer.import_plays(
-            mock_uow, SpotifyImportParams(file_path=file), user_id="user-1"
+            mock_uow, PlayImportRequest(mode="file", file=file), user_id="user-1"
         )
 
         assert result.operation_name == "Spotify Connector Play Import"

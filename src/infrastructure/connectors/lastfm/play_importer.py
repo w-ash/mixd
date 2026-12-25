@@ -8,21 +8,13 @@ from datetime import UTC, date, datetime, time, timedelta
 import math
 from typing import Final, override
 
-from attrs import evolve
-
-from src.config import get_logger, settings
-from src.config.constants import LastFMConstants
-from src.domain.entities import (
-    ConnectorTrackPlay,
-    OperationResult,
-    PlayRecord,
-    SyncCheckpoint,
-)
+from src.config import get_logger
+from src.config.constants import BusinessLimits, LastFMConstants
+from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
 from src.domain.entities.progress import ProgressEmitter, create_progress_event
 from src.domain.repositories.play import (
-    LastfmImportParams,
     PlayImporterProtocol,
-    PlayImportParams,
+    PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.connections import sign_in_required
@@ -32,6 +24,7 @@ from src.infrastructure.connectors._shared.token_storage import (
 )
 from src.infrastructure.connectors.lastfm.client import LastFMPartialFetchError
 from src.infrastructure.connectors.lastfm.connector import LastFMConnector
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.services.base_play_importer import BasePlayImporter
 
 logger = get_logger(__name__)
@@ -65,16 +58,14 @@ def _decode_cursor(cursor: str) -> tuple[str, str | None]:
     return day, account if separator else None
 
 
-class LastfmPlayImporter(
-    BasePlayImporter[ConnectorTrackPlay, LastfmImportParams], PlayImporterProtocol
-):
+class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProtocol):
     """Last.fm play importer with windowed chunking and checkpoint logic.
 
     Implements PlayImporterProtocol for use with the generic
     PlayImportOrchestrator. Ingests connector plays only; canonical resolution
     is the resolver's job (two-phase import).
 
-    The pipeline's ``TRawData`` is ``ConnectorTrackPlay``, not ``PlayRecord``:
+    The pipeline's ``TRawData`` is ``ConnectorTrackPlay``, not ``Scrobble``:
     the window loop converts each window's scrobbles the moment they land and
     drops the raw records, so a multi-year import never accumulates the whole
     span twice. :meth:`_process_data` is therefore a pass-through.
@@ -106,125 +97,31 @@ class LastfmPlayImporter(
                 DB-backed store)
         """
         self.operation_name = "Last.fm Connector Play Import"
-        self.lastfm_connector = lastfm_connector or LastFMConnector()
+        self.lastfm_connector = self._adopt_client(lastfm_connector, LastFMConnector)
         self._token_storage = token_storage or get_token_storage()
 
-    @override
-    async def import_plays(
-        self,
-        uow: UnitOfWorkProtocol,
-        params: PlayImportParams,
-        *,
-        user_id: str,
-        progress_emitter: ProgressEmitter | None = None,
-    ) -> tuple[OperationResult, list[ConnectorTrackPlay]]:
-        """Import Last.fm plays as connector_plays for later resolution.
+    async def _resolve_username(self, user_id: str) -> str:
+        """The Last.fm account whose plays this user imports.
 
-        Args:
-            uow: Unit of work for database operations
-            params: Last.fm import selectors (username, date range, limit)
-            user_id: The mixd user id, used for token-first account resolution
-                and ledger tenancy
-            progress_emitter: Optional progress emitter
+        The connected account wins. The account in the server's settings stands in
+        for the local user only: anybody else would get the owner's plays.
 
-        Returns:
-            Tuple of (operation_result, connector_plays_list)
-        """
-        if not isinstance(params, LastfmImportParams):
-            raise TypeError(
-                f"LastfmPlayImporter requires LastfmImportParams, got {type(params).__name__}"
-            )
-
-        # Resolve the Last.fm account ONCE, token-first, and pass the concrete
-        # name down so the per-window fetch + checkpoint never fall back to env for
-        # a web user (the cross-tenant leak). Raises ConnectorAuthRequiredError if
-        # nothing resolves (web user with no connected account and no env).
-        resolved_username = await self._resolve_username(params.username, user_id)
-
-        logger.info(
-            "Starting Last.fm connector play ingestion with unified approach",
-            username=resolved_username,
-            from_date=params.from_date,
-            to_date=params.to_date,
-            limit=params.limit,
-        )
-
-        # Checkpoint reset for full history imports
-        if (
-            params.limit
-            and params.limit >= settings.import_settings.full_history_import_threshold
-        ):
-            await self._reset_checkpoint_for_full_history(
-                user_id=user_id, account=resolved_username, uow=uow
-            )
-
-        result, connector_plays = await self.import_data(
-            evolve(params, username=resolved_username),
-            uow=uow,
-            user_id=user_id,
-            progress_emitter=progress_emitter,
-        )
-
-        logger.info(
-            "Last.fm connector play ingestion complete",
-            connector_plays_ingested=len(connector_plays),
-            canonical_plays_created=0,  # Zero - we only do ingestion
-        )
-
-        return result, connector_plays
-
-    async def _resolve_username(
-        self, request_username: str | None, user_id: str
-    ) -> str:
-        """Resolve the Last.fm account to import, token-first.
-
-        Precedence (2026-canonical user → env, the security crux):
-        1. The connected account: the stored OAuth token's ``account_name`` for
-           THIS mixd ``user_id``. A web user with a token can therefore NEVER read
-           env — the cross-tenant leak this fix closes.
-        2. An explicit request ``username`` (a CLI affordance; the web import route
-           has no username field, so it is unreachable from the web).
-        3. The ``LASTFM_USERNAME`` env fallback (CLI / local-dev only, where
-           ``user_id`` is the ``DEFAULT_USER_ID`` sentinel and holds no token).
-
-        Raises ``ConnectorAuthRequiredError`` when nothing resolves (a web user with no
-        connected Last.fm account and no env) — surfaced as a clean terminal error.
+        Raises:
+            ConnectorAuthRequiredError: If the user has no account.
         """
         token = await self._token_storage.load_token("lastfm", user_id)
-        if token is not None:
-            account_name = token.get("account_name")
-            if account_name:
-                return account_name
-
-        if request_username:
-            return request_username
-
-        env_username = self.lastfm_connector.lastfm_username
-        if env_username:
-            return env_username
-
-        raise sign_in_required("lastfm", "not_connected")
-
-    @staticmethod
-    def _require_resolved_username(params: LastfmImportParams) -> str:
-        """Narrow the resolved username, failing loudly if resolution was skipped.
-
-        ``import_plays`` always evolves the params with the resolved account
-        before entering the pipeline; a None here means a caller bypassed
-        ``_resolve_username`` — the exact path that used to silently fall back
-        to env (the cross-tenant leak), now a hard error instead.
-        """
-        if params.username is None:
-            raise ValueError(
-                "username must be resolved before the import pipeline "
-                "(see LastfmPlayImporter._resolve_username)"
-            )
-        return params.username
+        if token is not None and (account_name := token.get("account_name")):
+            return account_name
+        if user_id == BusinessLimits.DEFAULT_USER_ID and (
+            own := self.lastfm_connector.lastfm_username
+        ):
+            return own
+        raise sign_in_required("lastfm", "reconnect" if token else "not_connected")
 
     @override
     async def _fetch_data(
         self,
-        params: LastfmImportParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -235,22 +132,25 @@ class LastfmPlayImporter(
     ) -> list[ConnectorTrackPlay]:
         """Unified import using checkpoint-bounded date ranges.
 
-        1. Explicit range: from_date/to_date provided (establishes/expands boundaries)
-        2. Incremental: no dates (checkpoint-bounded, last run to now)
+        1. Explicit range: ``since`` provided (establishes/expands boundaries)
+        2. Whole history: from the account's first scrobble
+        3. Incremental: checkpoint-bounded, last run to now
 
         Returns ledger rows rather than raw scrobbles — conversion happens per
         window inside the chunking loop (see :meth:`_fetch_date_range_strategy`).
         """
-        username = self._require_resolved_username(params)
+        username = await self._resolve_username(user_id)
 
-        explicit_range = params.from_date is not None
+        since = request.since
+        if since is None and (request.mode == "full" or request.force):
+            since = await self.lastfm_connector.get_first_scrobble_time(username)
         checkpoint = await self._resolve_checkpoint(
             user_id=user_id, account=username, uow=uow
         )
 
         effective_from, effective_to = self._determine_date_range(
-            requested_from=params.from_date,
-            requested_to=params.to_date,
+            requested_from=since,
+            requested_to=request.until,
             checkpoint=checkpoint,
         )
 
@@ -267,7 +167,7 @@ class LastfmPlayImporter(
             checkpoint=checkpoint,  # Already resolved; avoids a redundant lookup
             progress_emitter=progress_emitter,
             uow=uow,
-            explicit_range=explicit_range,
+            explicit_range=since is not None,
             operation_id=operation_id,
         )
 
@@ -530,7 +430,7 @@ class LastfmPlayImporter(
 
     @staticmethod
     def _to_connector_plays(
-        window_records: list[PlayRecord],
+        window_records: list[Scrobble],
         *,
         user_id: str,
         batch_id: str,
@@ -538,22 +438,10 @@ class LastfmPlayImporter(
     ) -> list[ConnectorTrackPlay]:
         """Build one window's ledger rows, tenancy stamped at construction."""
         return [
-            ConnectorTrackPlay(
-                service="lastfm",
-                user_id=user_id,
-                track_name=play_record.track_name,
-                artist_name=play_record.artist_name,
-                album_name=play_record.album_name,
-                played_at=play_record.played_at,
-                ms_played=play_record.ms_played,  # Will be None for Last.fm
-                service_metadata=play_record.service_metadata or {},
-                api_page=play_record.api_page,
-                raw_data=play_record.raw_data or {},
-                import_timestamp=import_timestamp,
-                import_source="lastfm_api",
-                import_batch_id=batch_id,
+            scrobble.to_ledger_row(
+                user_id=user_id, batch_id=batch_id, import_timestamp=import_timestamp
             )
-            for play_record in window_records
+            for scrobble in window_records
         ]
 
     @staticmethod
@@ -592,7 +480,7 @@ class LastfmPlayImporter(
 
     @staticmethod
     def _warn_if_outside_bounds(
-        window_records: list[PlayRecord],
+        window_records: list[Scrobble],
         effective_start: datetime,
         effective_end: datetime,
     ) -> None:
@@ -614,7 +502,7 @@ class LastfmPlayImporter(
         username: str,
         window_start: datetime,
         window_end: datetime,
-    ) -> list[PlayRecord]:
+    ) -> list[Scrobble]:
         """Fetch all plays for one window using pagination.
 
         Raises ``LastFMPartialFetchError`` (from the client) when a page fails
@@ -665,7 +553,7 @@ class LastfmPlayImporter(
         username: str,
         window_start: datetime,
         window_end: datetime,
-    ) -> list[PlayRecord]:
+    ) -> list[Scrobble]:
         """Re-fetch a ceiling-hit window as one-day windows via the same path.
 
         Each day goes back through :meth:`_fetch_window_records` — the one-day
@@ -679,7 +567,7 @@ class LastfmPlayImporter(
             window_start=window_start.isoformat(),
             window_end=window_end.isoformat(),
         )
-        records: list[PlayRecord] = []
+        records: list[Scrobble] = []
         day = window_start.date()
         while day <= window_end.date():
             day_start = max(datetime.combine(day, time.min, UTC), window_start)
@@ -764,37 +652,11 @@ class LastfmPlayImporter(
         _ = user_id, batch_id, import_timestamp
         return raw_data
 
-    async def _reset_checkpoint_for_full_history(
-        self, *, user_id: str, account: str, uow: UnitOfWorkProtocol
-    ) -> None:
-        """Reset the Last.fm checkpoint so a full-history import starts clean.
-
-        Args:
-            user_id: The mixd user whose checkpoint is cleared (the RLS key).
-            account: The resolved Last.fm account name, for the log line only.
-            uow: Unit of work for database operations.
-        """
-        checkpoint = SyncCheckpoint(
-            user_id=user_id,
-            service="lastfm",
-            entity_type="plays",
-            last_timestamp=None,  # Forces full import
-            cursor=None,  # Clears both the resume date and the recorded account
-        )
-
-        checkpoint_repo = uow.get_checkpoint_repository()
-        _ = await checkpoint_repo.save_sync_checkpoint(checkpoint)
-
-        logger.info(
-            f"Reset Last.fm checkpoint for full history import: "
-            f"user={user_id}, account={account}"
-        )
-
     @override
     async def _handle_checkpoints(
         self,
         raw_data: list[ConnectorTrackPlay],
-        params: LastfmImportParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,

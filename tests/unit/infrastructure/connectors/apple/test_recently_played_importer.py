@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domain.entities.operations import SyncCheckpoint
-from src.domain.repositories.play import AppleRecentImportParams
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
@@ -111,7 +111,7 @@ def _checkpoint(fingerprint: list[str], polled_at: datetime = _PREV_POLL):
 async def _poll(
     importer: AppleMusicRecentlyPlayedImporter,
     uow,
-    params: AppleRecentImportParams | None = None,
+    request: PlayImportRequest | None = None,
     *,
     user_id: str = "user-1",
 ):
@@ -120,10 +120,10 @@ async def _poll(
     Mirrors ``BasePlayImporter._run_import_pipeline``: an empty fetch skips
     ``_process_data`` but still checkpoints.
     """
-    params = params or AppleRecentImportParams()
-    raw = await importer._fetch_data(params, uow=uow, user_id=user_id, **_RUN)
+    request = request or PlayImportRequest()
+    raw = await importer._fetch_data(request, uow=uow, user_id=user_id, **_RUN)
     plays = await importer._process_data(raw, user_id=user_id, **_RUN) if raw else []
-    await importer._handle_checkpoints(raw, params, uow, user_id=user_id)
+    await importer._handle_checkpoints(raw, request, uow, user_id=user_id)
     return plays
 
 
@@ -173,7 +173,7 @@ class TestFirstPoll:
         )
         uow, repo = _uow_with_checkpoint(_checkpoint(["s1", "s2"]))
 
-        plays = await _poll(importer, uow, AppleRecentImportParams(force=True))
+        plays = await _poll(importer, uow, PlayImportRequest(force=True))
 
         assert plays == []
         assert _saved_state(repo)["fingerprint"] == ["n1", "s1", "s2"]
@@ -264,7 +264,7 @@ class TestPrefixDiff:
         uow, repo = _uow_with_checkpoint(None)
 
         result, plays = await importer.import_plays(
-            uow, AppleRecentImportParams(), user_id="user-1"
+            uow, PlayImportRequest(), user_id="user-1"
         )
         assert not result.is_failure
         assert plays == []
@@ -276,7 +276,7 @@ class TestPrefixDiff:
             client=_client(_window("n1", "s1", "s2", "s3"))
         )
         result2, plays2 = await importer2.import_plays(
-            uow, AppleRecentImportParams(), user_id="user-1"
+            uow, PlayImportRequest(), user_id="user-1"
         )
 
         assert not result2.is_failure
@@ -438,7 +438,7 @@ class TestTransportFailure:
 
         with pytest.raises(RuntimeError, match="no recently-played response"):
             await importer._fetch_data(
-                AppleRecentImportParams(), uow=uow, user_id="user-1", **_RUN
+                PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
             )
 
 

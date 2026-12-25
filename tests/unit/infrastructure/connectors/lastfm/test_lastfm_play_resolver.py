@@ -19,7 +19,7 @@ from src.infrastructure.connectors.lastfm.identifiers import make_lastfm_identif
 from src.infrastructure.connectors.lastfm.play_resolver import (
     LastfmConnectorPlayResolver,
 )
-from tests.fixtures import TEST_USER_ID, make_track
+from tests.fixtures import TEST_USER_ID, make_connector_play, make_track
 from tests.fixtures.mocks import make_mock_uow
 
 
@@ -27,7 +27,7 @@ def _play(
     artist: str, track: str, *, minute: int = 0, **metadata: object
 ) -> ConnectorTrackPlay:
     """Build a minimal Last.fm ConnectorTrackPlay."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         artist_name=artist,
         track_name=track,
         played_at=datetime(2024, 3, 15, 12, minute, tzinfo=UTC),

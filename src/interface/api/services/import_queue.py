@@ -41,6 +41,7 @@ from src.config.constants import BusinessLimits, WorkflowConstants
 from src.domain.entities.operation_run import OperationStatus
 from src.domain.entities.progress import create_progress_event
 from src.domain.entities.shared import JsonDict
+from src.domain.repositories.play import PlayImportRequest
 from src.interface.api.schemas.imports import QueueEntryStatus
 from src.interface.api.services.background import (
     finalize_sse_operation,
@@ -556,10 +557,9 @@ def _spotify_file_import(
 
         try:
             return await run_import(
-                user_id=user_id,
-                service="spotify",
-                mode="file",
-                file_path=path,
+                user_id,
+                "spotify",
+                PlayImportRequest(mode="file", file=path),
                 progress_emitter=emitter,
             )
         finally:

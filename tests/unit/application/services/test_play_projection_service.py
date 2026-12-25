@@ -26,6 +26,7 @@ from src.application.services.play_projection_service import (
 )
 from src.domain.entities import ConnectorTrackPlay, PlaySource, TrackPlay
 from src.domain.matching.play_projection import MAX_NORMALIZED_START_SHIFT
+from tests.fixtures import make_connector_play
 from tests.fixtures.mocks import make_mock_uow
 
 _BASE = datetime(2024, 11, 5, 9, 0, 0, tzinfo=UTC)
@@ -38,7 +39,7 @@ def _scrobble(
     played_at: datetime,
     title: str = "Striptease",
 ) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name="Carwash",
         track_name=title,
@@ -58,7 +59,7 @@ def _export(
     ms_played: int = 201_000,
     reason_end: str | None = None,
 ) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name="Carwash",
         track_name="Striptease",

@@ -264,6 +264,7 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
         api_page = raw.get("api_page")
         return ConnectorTrackPlay(
             service=row.connector_name,
+            connector_track_identifier=row.connector_track_identifier,
             artist_name=str(raw.get("artist_name") or ""),
             track_name=str(raw.get("track_name") or ""),
             album_name=album_name if isinstance(album_name, str) else None,

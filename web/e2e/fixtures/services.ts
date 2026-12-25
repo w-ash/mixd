@@ -53,7 +53,7 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       label: "Likes to Last.fm",
       kind: "likes_export",
     }),
-    makeSyncTarget({ modes: ["recent", "incremental", "full"] }),
+    makeSyncTarget({ modes: ["incremental", "full"] }),
     makeSyncTarget({
       id: "spotify:likes",
       label: "Spotify likes",

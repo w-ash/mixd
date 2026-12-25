@@ -85,7 +85,7 @@ const checkpoints: CheckpointStatusSchema[] = [
 ];
 
 const LASTFM_PLAYS = makeSyncTarget({
-  modes: ["recent", "incremental", "full"],
+  modes: ["incremental", "full"],
 });
 const SPOTIFY_PLAYS = makeSyncTarget({
   id: "spotify:plays",
@@ -189,7 +189,9 @@ describe("sync cards", () => {
   it("starts with the first mode and imports in the one the user picks", async () => {
     const started = renderSync(LASTFM_PLAYS);
     const card = await findCard("Last.fm plays");
-    expect(screen.getByRole("radio", { name: /recent/i })).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: /since last import/i }),
+    ).toBeChecked();
 
     await userEvent.click(screen.getByRole("radio", { name: /full/i }));
     await userEvent.click(within(card).getByRole("button", { name: "Import" }));

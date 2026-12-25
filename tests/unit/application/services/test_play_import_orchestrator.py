@@ -25,11 +25,10 @@ from src.domain.entities.progress import (
     ProgressOperation,
 )
 from src.domain.repositories.play import (
-    LastfmImportParams,
+    PlayImportRequest,
     PlayResolutionOutcome,
-    SpotifyImportParams,
 )
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_connector_play
 from tests.fixtures.mocks import make_mock_uow
 
 _RESOLVED_TRACK_ID = UUID("00000000-0000-7000-8000-00000000000a")
@@ -76,7 +75,7 @@ def _make_connector_play(
     played_at: datetime = datetime(2024, 6, 15, 14, 30, tzinfo=UTC),
 ) -> ConnectorTrackPlay:
     """Create a ConnectorTrackPlay for testing."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         track_name=track_name,
         artist_name="Test Artist",
@@ -144,20 +143,20 @@ class TestTwoPhaseHappyPath:
             resolutions=(),
         )
 
-        params = SpotifyImportParams(file_path=Path("/fake/path.json"))
+        request = PlayImportRequest(mode="file", file=Path("/fake/path.json"))
         emitter = NullProgressEmitter()
 
         result = await orchestrator.import_plays_two_phase(
             mock_importer,
             mock_uow,
             user_id="test-user",
-            params=params,
+            request=request,
             progress_emitter=emitter,
         )
 
         # The importer resolves the account from the mixd user (cross-tenant fix).
         mock_importer.import_plays.assert_awaited_once_with(
-            mock_uow, params, user_id="test-user", progress_emitter=emitter
+            mock_uow, request, user_id="test-user", progress_emitter=emitter
         )
         resolver_call = mock_resolver.resolve_connector_plays.await_args
         assert resolver_call.args == (connector_plays, mock_uow)
@@ -183,7 +182,7 @@ class TestTwoPhaseHappyPath:
         )
 
         result = await orchestrator.import_plays_two_phase(
-            mock_importer, mock_uow, user_id="test-user", params=LastfmImportParams()
+            mock_importer, mock_uow, user_id="test-user", request=PlayImportRequest()
         )
 
         assert result.metadata["ingestion_phase"] == {
@@ -287,7 +286,7 @@ class TestEmptyIngestion:
             mock_importer,
             mock_uow,
             user_id="test-user",
-            params=LastfmImportParams(),
+            request=PlayImportRequest(),
             progress_emitter=emitter,
         )
 
@@ -327,7 +326,7 @@ class TestResolutionPhaseErrors:
         )
 
         result = await orchestrator.import_plays_two_phase(
-            mock_importer, mock_uow, user_id="test-user", params=LastfmImportParams()
+            mock_importer, mock_uow, user_id="test-user", request=PlayImportRequest()
         )
 
         assert result.is_failure
@@ -353,7 +352,7 @@ class TestResolutionPhaseErrors:
         )
 
         result = await orchestrator.import_plays_two_phase(
-            mock_importer, mock_uow, user_id="test-user", params=LastfmImportParams()
+            mock_importer, mock_uow, user_id="test-user", request=PlayImportRequest()
         )
 
         assert not result.is_failure
@@ -526,7 +525,7 @@ class TestSpotifyResolutionMetricsPropagation:
             mock_importer,
             mock_uow,
             user_id="test-user",
-            params=SpotifyImportParams(file_path=Path("/fake/path.json")),
+            request=PlayImportRequest(mode="file", file=Path("/fake/path.json")),
         )
 
         assert result.operation_name == "Two-Phase Play Import"
@@ -564,7 +563,7 @@ class TestSpotifyResolutionMetricsPropagation:
             mock_importer,
             mock_uow,
             user_id="test-user",
-            params=SpotifyImportParams(file_path=Path("/fake/path.json")),
+            request=PlayImportRequest(mode="file", file=Path("/fake/path.json")),
         )
 
         counts = result.to_counts()
@@ -669,7 +668,7 @@ class TestIncrementalCommit:
         )
 
         await orchestrator.import_plays_two_phase(
-            mock_importer, mock_uow, user_id="test-user", params=LastfmImportParams()
+            mock_importer, mock_uow, user_id="test-user", request=PlayImportRequest()
         )
 
         # Two boundaries for a one-play import: the Phase 1 ingestion commit,
@@ -700,7 +699,7 @@ class TestPhase2Progress:
             mock_importer,
             mock_uow,
             user_id="test-user",
-            params=LastfmImportParams(),
+            request=PlayImportRequest(),
             progress_emitter=emitter,
         )
 
@@ -829,7 +828,7 @@ class TestResolutionFailureAccumulation:
         )
 
         result = await orchestrator.import_plays_two_phase(
-            mock_importer, mock_uow, user_id="test-user", params=LastfmImportParams()
+            mock_importer, mock_uow, user_id="test-user", request=PlayImportRequest()
         )
 
         assert result.resolution_failures == [

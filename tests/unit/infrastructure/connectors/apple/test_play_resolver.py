@@ -16,11 +16,11 @@ from src.infrastructure.connectors._shared.inward_track_resolver import (
 from src.infrastructure.connectors.apple.play_resolver import (
     AppleMusicConnectorPlayResolver,
 )
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 
 
 def _play(song_id: str, track_name: str = "Test Song") -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="apple",
         artist_name="Test Artist",
         track_name=track_name,
@@ -79,7 +79,7 @@ class TestResolveConnectorPlays:
     async def test_play_without_song_id_is_excluded(self):
         resolver, inward = _resolver_with({})
         uow = MagicMock()
-        play = ConnectorTrackPlay(
+        play = make_connector_play(
             service="apple",
             artist_name="Test Artist",
             track_name="No Id",

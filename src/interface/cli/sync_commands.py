@@ -47,7 +47,7 @@ def run_sync(
         typer.Argument(help="Sync target, e.g. lastfm:plays / spotify:likes"),
     ],
     mode: Annotated[
-        Literal["incremental", "recent", "full"] | None,
+        Literal["incremental", "full"] | None,
         typer.Option("--mode", help="How far to read plays"),
     ] = None,
     since: Annotated[

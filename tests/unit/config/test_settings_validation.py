@@ -204,10 +204,6 @@ class TestPositiveIntRejection:
         with pytest.raises(ValidationError):
             CLIConfig(playlist_name_min_width=0)
 
-    def test_full_history_threshold_zero(self):
-        with pytest.raises(ValidationError):
-            ImportConfig(full_history_import_threshold=0)
-
 
 class TestPositiveFloatRejection:
     """Fields typed as PositiveFloat must reject 0.0 and negative values."""

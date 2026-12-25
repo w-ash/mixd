@@ -37,7 +37,7 @@ from src.domain.entities.progress import (
 from src.domain.entities.shared import JsonValue
 from src.domain.repositories.play import (
     PlayImporterProtocol,
-    PlayImportParams,
+    PlayImportRequest,
     PlayResolverProtocol,
     ResolutionMetrics,
 )
@@ -250,7 +250,7 @@ class PlayImportOrchestrator:
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
-        params: PlayImportParams,
+        request: PlayImportRequest,
         progress_emitter: ProgressEmitter | None = None,
     ) -> OperationResult:
         """Execute two-phase play import: ingestion then resolution.
@@ -260,7 +260,7 @@ class PlayImportOrchestrator:
             uow: Unit of work for database operations
             user_id: The mixd user id, threaded to the importer for token-first
                 account resolution (the cross-tenant leak fix)
-            params: Importer-specific frozen import selectors
+            request: What to import
             progress_emitter: Optional progress emitter (defaults to null implementation)
 
         Returns:
@@ -274,7 +274,7 @@ class PlayImportOrchestrator:
         # Phase 1: Raw data ingestion (connector_plays)
         logger.info("Phase 1: Ingesting raw play data")
         ingestion_result, connector_plays = await importer.import_plays(
-            uow, params, user_id=user_id, progress_emitter=progress_emitter
+            uow, request, user_id=user_id, progress_emitter=progress_emitter
         )
 
         if not connector_plays:

@@ -31,7 +31,7 @@ from src.application.services.play_import_orchestrator import PlayImportOrchestr
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.domain.entities import ConnectorTrackPlay, TrackPlay
 from src.domain.entities.progress import NullProgressEmitter
-from src.domain.repositories.play import PlayResolutionOutcome, SpotifyImportParams
+from src.domain.repositories.play import PlayImportRequest, PlayResolutionOutcome
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.spotify.play_importer import SpotifyPlayImporter
 from src.infrastructure.persistence.database.models import (
@@ -138,7 +138,7 @@ class TestReuploadRecovery:
 
         _ = await SpotifyPlayImporter().import_plays(
             uow,
-            SpotifyImportParams(file_path=file_path),
+            PlayImportRequest(mode="file", file=file_path),
             user_id=user_id,
             progress_emitter=NullProgressEmitter(),
         )
@@ -165,7 +165,7 @@ class TestReuploadRecovery:
             SpotifyPlayImporter(),
             uow,
             user_id=user_id,
-            params=SpotifyImportParams(file_path=file_path),
+            request=PlayImportRequest(mode="file", file=file_path),
             progress_emitter=NullProgressEmitter(),
         )
 

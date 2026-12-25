@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from src.domain.entities import ConnectorTrackPlay, TrackPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, make_track
+from tests.fixtures import TEST_USER_ID, make_connector_play, make_track
 
 
 class TestImportIdempotency:
@@ -152,7 +152,7 @@ class TestNullMsPlayedIdempotency:
         connector_repo = uow.get_connector_play_repository()
 
         def scrobble(batch: str) -> ConnectorTrackPlay:
-            return ConnectorTrackPlay(
+            return make_connector_play(
                 service="lastfm",
                 artist_name="TEST_NullMsArtist",
                 track_name="TEST_NullMsLedger",

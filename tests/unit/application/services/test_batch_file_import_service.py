@@ -13,14 +13,15 @@ import pytest
 from src.application.services.batch_file_import_service import BatchFileImportService
 from src.domain.entities import OperationResult
 from src.domain.entities.progress import NullProgressEmitter
+from src.domain.repositories.play import PlayImportRequest
 
 
 @pytest.fixture
 def mock_executor():
     """Mock import executor that returns success results."""
 
-    def executor(spec, **kwargs):
-        return OperationResult(operation_name=f"Import {spec.file_path}")
+    def executor(service, request, **kwargs):
+        return OperationResult(operation_name=f"Import {request.file}")
 
     return executor
 
@@ -29,7 +30,7 @@ def mock_executor():
 def failing_executor():
     """Mock import executor that always raises exceptions."""
 
-    def executor(spec, **kwargs):
+    def executor(service, request, **kwargs):
         raise ValueError("Import failed")
 
     return executor
@@ -90,7 +91,6 @@ class TestBatchImportSuccess:
             imports_dir=imports_dir,
             imported_dir=imported_dir,
             pattern="Streaming_History_Audio_*.json",
-            batch_size=100,
             progress_emitter=NullProgressEmitter(),
         )
 
@@ -107,17 +107,24 @@ class TestBatchImportSuccess:
 class TestBatchImportErrors:
     """Test error handling in batch import."""
 
-    def test_import_continues_on_single_failure(self, tmp_path):
-        """Import continues processing after single file failure."""
+    @pytest.mark.parametrize("failure", ["raised", "returned"])
+    def test_import_continues_on_single_failure(self, tmp_path, failure):
+        """Import continues after a file that failed, and that file stays.
+
+        The import use case returns its failure; it doesn't raise it.
+        """
         # Setup executor that fails on second file
         call_count = 0
 
-        def conditional_executor(spec, **kwargs):
+        def conditional_executor(service, request, **kwargs):
             nonlocal call_count
             call_count += 1
+            result = OperationResult(operation_name="Import")
             if call_count == 2:
-                raise ValueError("Second file failed")
-            return OperationResult(operation_name="Import")
+                if failure == "raised":
+                    raise ValueError("Second file failed")
+                result.metadata["error"] = "Second file failed"
+            return result
 
         service = BatchFileImportService(import_executor=conditional_executor)
 
@@ -135,7 +142,6 @@ class TestBatchImportErrors:
             imports_dir=imports_dir,
             imported_dir=imported_dir,
             pattern="file_*.json",
-            batch_size=None,
             progress_emitter=NullProgressEmitter(),
         )
 
@@ -168,7 +174,6 @@ class TestBatchImportEdgeCases:
             imports_dir=imports_dir,
             imported_dir=imported_dir,
             pattern="nonexistent_*.json",
-            batch_size=None,
             progress_emitter=NullProgressEmitter(),
         )
 
@@ -183,14 +188,8 @@ class TestBatchImportEdgeCases:
         """Import executor receives all expected parameters."""
         captured_params = {}
 
-        def capturing_executor(spec, **kwargs):
-            captured_params.update({
-                "service": spec.service,
-                "mode": spec.mode,
-                "file_path": spec.file_path,
-                "batch_size": spec.batch_size,
-                **kwargs,
-            })
+        def capturing_executor(service, request, **kwargs):
+            captured_params.update({"service": service, "request": request, **kwargs})
             return OperationResult(operation_name="Import")
 
         service = BatchFileImportService(import_executor=capturing_executor)
@@ -210,13 +209,12 @@ class TestBatchImportEdgeCases:
             imports_dir=imports_dir,
             imported_dir=imported_dir,
             pattern="test.json",
-            batch_size=500,
             progress_emitter=emitter,
         )
 
         # Verify executor received correct params
         assert captured_params["service"] == "spotify"
-        assert captured_params["mode"] == "file"
-        assert captured_params["file_path"] == test_file
-        assert captured_params["batch_size"] == 500
+        assert captured_params["request"] == PlayImportRequest(
+            mode="file", file=test_file
+        )
         assert captured_params["progress_emitter"] is emitter

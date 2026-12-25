@@ -23,13 +23,19 @@ from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
     DBTrackMapping,
 )
-from tests.fixtures import FULL_NAME, TEED, make_track, seed_aliases
+from tests.fixtures import (
+    FULL_NAME,
+    TEED,
+    make_connector_play,
+    make_track,
+    seed_aliases,
+)
 from tests.fixtures.tenants import TEST_USER_ID
 
 
 def _scrobble(user_id: str, track_name: str = "Garden") -> ConnectorTrackPlay:
     """One Last.fm scrobble, credited "TEED" the way Last.fm states it."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name=TEED,
         track_name=track_name,

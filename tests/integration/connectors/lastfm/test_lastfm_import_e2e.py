@@ -8,7 +8,7 @@ Tests the complete import pipeline from use case to database:
 """
 
 from datetime import UTC, date, datetime
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from sqlalchemy import select
@@ -17,19 +17,29 @@ from src.application.use_cases.import_play_history import (
     ImportTracksCommand,
     ImportTracksUseCase,
 )
-from src.domain.entities import PlayRecord
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     TrackResolutionMetrics,
 )
 from src.infrastructure.connectors.lastfm.play_resolver import (
     LastfmConnectorPlayResolver,
 )
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.persistence.database.models import DBTrackPlay
 from tests.fixtures import TEST_USER_ID
+from tests.fixtures.connector_transport import FakeTokenStorage
+
+
+@pytest.fixture(autouse=True)
+def _connected_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The user has connected their Last.fm account."""
+    monkeypatch.setattr(
+        "src.infrastructure.connectors.lastfm.play_importer.get_token_storage",
+        lambda: FakeTokenStorage(token={"account_name": "ash"}),
+    )
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("app_database")
 class TestLastfmImportE2E:
     """End-to-end tests for complete LastFM import workflow."""
 
@@ -65,8 +75,7 @@ class TestLastfmImportE2E:
             "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector setup
-            mock_connector = Mock()
-            mock_connector.lastfm_username = "e2e_test_user"
+            mock_connector = Mock(aclose=AsyncMock())
             mock_connector_class.return_value = mock_connector
 
             # Make the connector method async - return different records for different time periods
@@ -74,12 +83,11 @@ class TestLastfmImportE2E:
                 from_time = kwargs.get("from_time")
                 if from_time and from_time.day == 1:  # First day
                     return [
-                        PlayRecord(
+                        Scrobble(
                             track_name="Test Song",
                             artist_name="Test Artist",
                             album_name="Test Album",
                             played_at=datetime(2024, 1, 1, 12, 0, tzinfo=UTC),
-                            service="lastfm",
                             service_metadata={"test": "metadata"},
                         )
                     ]
@@ -97,10 +105,11 @@ class TestLastfmImportE2E:
                 # Arrange - Create command for incremental import
                 command = ImportTracksCommand(
                     service="lastfm",
-                    mode="incremental",
                     user_id=TEST_USER_ID,
-                    from_date=datetime(2024, 1, 1, tzinfo=UTC),
-                    to_date=datetime(2024, 1, 2, tzinfo=UTC),
+                    request=PlayImportRequest(
+                        since=datetime(2024, 1, 1, tzinfo=UTC),
+                        until=datetime(2024, 1, 2, tzinfo=UTC),
+                    ),
                 )
 
                 # Act - Execute complete import
@@ -108,7 +117,7 @@ class TestLastfmImportE2E:
                 result = await use_case.execute(command, unit_of_work)
 
                 # Assert - the scrobble reached the ledger as one track play
-                assert result.operation_result.summary_metrics.get("errors") == 0
+                assert result.summary_metrics.get("errors") == 0
                 played = (
                     (
                         await db_session.execute(
@@ -130,8 +139,7 @@ class TestLastfmImportE2E:
             "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector that fails
-            mock_connector = Mock()
-            mock_connector.lastfm_username = "error_test_user"
+            mock_connector = Mock(aclose=AsyncMock())
 
             # Make the connector method async that raises exception
             async def mock_get_recent_tracks_error(*args, **kwargs):
@@ -143,10 +151,11 @@ class TestLastfmImportE2E:
             # Arrange
             command = ImportTracksCommand(
                 service="lastfm",
-                mode="incremental",
                 user_id=TEST_USER_ID,
-                from_date=datetime(2024, 1, 1, tzinfo=UTC),
-                to_date=datetime(2024, 1, 2, tzinfo=UTC),
+                request=PlayImportRequest(
+                    since=datetime(2024, 1, 1, tzinfo=UTC),
+                    until=datetime(2024, 1, 2, tzinfo=UTC),
+                ),
             )
 
             # Act
@@ -154,12 +163,12 @@ class TestLastfmImportE2E:
             result = await use_case.execute(command, unit_of_work)
 
             # Assert - Should return error result, not raise exception
-            assert result.operation_result.summary_metrics.get("errors") > 0
-            assert result.operation_result.summary_metrics.get("track_plays") == 0
+            assert result.summary_metrics.get("errors") > 0
+            assert result.summary_metrics.get("track_plays") == 0
 
             # Note: failed_batches might be 0 since error occurs during setup, not batch processing
             # Error details are in metadata
-            assert "errors" in str(result.operation_result.metadata)
+            assert "errors" in str(result.metadata)
 
     # E2E TEST 3: Boundary Condition - Empty Data
     async def test_empty_data_handling(self, unit_of_work, test_data_tracker):
@@ -169,8 +178,7 @@ class TestLastfmImportE2E:
             "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
         ) as mock_connector_class:
             # Mock connector returning empty data
-            mock_connector = Mock()
-            mock_connector.lastfm_username = "empty_test_user"
+            mock_connector = Mock(aclose=AsyncMock())
 
             # Make the connector method async
             async def mock_get_recent_tracks_empty(*args, **kwargs):
@@ -182,10 +190,11 @@ class TestLastfmImportE2E:
             # Arrange
             command = ImportTracksCommand(
                 service="lastfm",
-                mode="incremental",
                 user_id=TEST_USER_ID,
-                from_date=datetime(2024, 1, 1, tzinfo=UTC),
-                to_date=datetime(2024, 1, 2, tzinfo=UTC),
+                request=PlayImportRequest(
+                    since=datetime(2024, 1, 1, tzinfo=UTC),
+                    until=datetime(2024, 1, 2, tzinfo=UTC),
+                ),
             )
 
             # Act
@@ -193,9 +202,9 @@ class TestLastfmImportE2E:
             result = await use_case.execute(command, unit_of_work)
 
             # Assert - Should handle empty data gracefully
-            assert result.operation_result.summary_metrics.get("errors") == 0
-            assert result.operation_result.summary_metrics.get("track_plays") == 0
-            assert result.operation_result.summary_metrics.get("raw_plays") == 0
+            assert result.summary_metrics.get("errors") == 0
+            assert result.summary_metrics.get("track_plays") == 0
+            assert result.summary_metrics.get("raw_plays") == 0
 
     # E2E TEST 4: Critical Path - Checkpoint Persistence
     async def test_checkpoint_persistence_e2e(self, unit_of_work, test_data_tracker):
@@ -216,8 +225,7 @@ class TestLastfmImportE2E:
         with patch(
             "src.infrastructure.connectors.lastfm.connector.LastFMConnector"
         ) as mock_connector_class:
-            mock_connector = Mock()
-            mock_connector.lastfm_username = "checkpoint_test_user"
+            mock_connector = Mock(aclose=AsyncMock())
 
             # Make the connector method async - track calls to differentiate between imports
             call_count = 0
@@ -230,11 +238,10 @@ class TestLastfmImportE2E:
                 # First call (explicit dates) returns data, second call (checkpoint) returns empty
                 if call_count == 1:
                     return [
-                        PlayRecord(
+                        Scrobble(
                             track_name="Checkpoint Test",
                             artist_name="Test Artist",
                             played_at=datetime(2024, 2, 15, 15, 30, tzinfo=UTC),
-                            service="lastfm",
                             service_metadata={},
                         )
                     ]
@@ -254,10 +261,11 @@ class TestLastfmImportE2E:
                 # Act - Run import with specific date range
                 command = ImportTracksCommand(
                     service="lastfm",
-                    mode="incremental",
                     user_id=TEST_USER_ID,
-                    from_date=datetime(2024, 2, 15, tzinfo=UTC),
-                    to_date=datetime(2024, 2, 16, tzinfo=UTC),
+                    request=PlayImportRequest(
+                        since=datetime(2024, 2, 15, tzinfo=UTC),
+                        until=datetime(2024, 2, 16, tzinfo=UTC),
+                    ),
                 )
 
                 use_case = ImportTracksUseCase()
@@ -265,20 +273,19 @@ class TestLastfmImportE2E:
 
                 # Assert - Import succeeded and committed its window's cursor:
                 # the window's last day, tagged with the Last.fm account.
-                assert result.operation_result.summary_metrics.get("errors") == 0
+                assert result.summary_metrics.get("errors") == 0
                 checkpoint = (
                     await unit_of_work.get_checkpoint_repository().get_sync_checkpoint(
                         TEST_USER_ID, "lastfm", "plays"
                     )
                 )
                 assert checkpoint is not None
-                assert checkpoint.cursor == "2024-02-16@checkpoint_test_user"
+                assert checkpoint.cursor == "2024-02-16@ash"
 
                 # A dateless incremental run resumes from that cursor
                 first_run_calls = len(requested_from)
                 incremental_command = ImportTracksCommand(
                     service="lastfm",
-                    mode="incremental",
                     user_id=TEST_USER_ID,
                     # No dates - should use checkpoint
                 )
@@ -286,10 +293,7 @@ class TestLastfmImportE2E:
                 incremental_result = await use_case.execute(
                     incremental_command, unit_of_work
                 )
-                assert (
-                    incremental_result.operation_result.summary_metrics.get("errors")
-                    == 0
-                )
+                assert incremental_result.summary_metrics.get("errors") == 0
                 # The cursor day is re-fetched first (late scrobbles), not the
                 # 30-day default window.
                 assert requested_from[first_run_calls].date() == date(2024, 2, 16)

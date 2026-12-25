@@ -18,7 +18,7 @@ it performs exactly the write the old code did and asserts Postgres refuses it.
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import override
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from pytest_asyncio import fixture as async_fixture
@@ -26,13 +26,15 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from src.domain.entities import PlayRecord, SyncCheckpoint
-from src.domain.repositories.play import LastfmImportParams
+from src.domain.entities import SyncCheckpoint
+from src.domain.repositories.play import PlayImportRequest
 from src.infrastructure.connectors.lastfm.play_importer import LastfmPlayImporter
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.persistence.database.db_connection import create_session_factory
 from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.sync import SyncCheckpointRepository
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 _MIXD_USER = "mixd-user-rls-probe"
 _LASTFM_ACCOUNT = "lastfm_account_rls_probe"
@@ -80,7 +82,10 @@ class _RecordingImporter(LastfmPlayImporter):
     fetched: list[date]
 
     def __init__(self) -> None:
-        super().__init__(lastfm_connector=Mock(), token_storage=AsyncMock())
+        super().__init__(
+            lastfm_connector=Mock(),
+            token_storage=FakeTokenStorage(token={"account_name": _LASTFM_ACCOUNT}),
+        )
         self.fetched = []
 
     @override
@@ -89,18 +94,17 @@ class _RecordingImporter(LastfmPlayImporter):
         username: str,
         window_start: datetime,
         window_end: datetime,
-    ) -> list[PlayRecord]:
+    ) -> list[Scrobble]:
         _ = username
-        records: list[PlayRecord] = []
+        records: list[Scrobble] = []
         day = window_start.date()
         while day <= window_end.date():
             self.fetched.append(day)
             records.append(
-                PlayRecord(
+                Scrobble(
                     artist_name="Test Artist",
                     track_name="Test Track",
                     played_at=datetime.combine(day, time(12, 0), UTC),
-                    service="lastfm",
                 )
             )
             day += timedelta(days=1)
@@ -152,18 +156,15 @@ class TestCheckpointRls:
 
         first_run = await self._run_import(
             rls_sessions,
-            LastfmImportParams(
-                username=_LASTFM_ACCOUNT,
-                from_date=datetime.combine(window_start, time.min, UTC),
-                to_date=datetime.combine(window_end, time.max, UTC),
+            PlayImportRequest(
+                since=datetime.combine(window_start, time.min, UTC),
+                until=datetime.combine(window_end, time.max, UTC),
             ),
         )
 
         assert first_run == [window_start + timedelta(days=n) for n in range(3)]
 
-        second_run = await self._run_import(
-            rls_sessions, LastfmImportParams(username=_LASTFM_ACCOUNT)
-        )
+        second_run = await self._run_import(rls_sessions, PlayImportRequest())
 
         # window_end is re-processed (to catch late scrobbles), then today.
         assert second_run == [window_end + timedelta(days=n) for n in range(4)]
@@ -191,22 +192,20 @@ class TestCheckpointRls:
                 )
                 await session.commit()
 
-        fetched = await self._run_import(
-            rls_sessions, LastfmImportParams(username="a_different_account")
-        )
+        fetched = await self._run_import(rls_sessions, PlayImportRequest())
 
         assert min(fetched) == today - timedelta(days=_DEFAULT_WINDOW_DAYS)
 
     @staticmethod
     async def _run_import(
-        sessions: async_sessionmaker[AsyncSession], params: LastfmImportParams
+        sessions: async_sessionmaker[AsyncSession], request: PlayImportRequest
     ) -> list[date]:
         """Run one ``_fetch_data`` pass in its own RLS-bound session, committed."""
         importer = _RecordingImporter()
         with user_context(_MIXD_USER):
             async with sessions() as session:
                 _ = await importer._fetch_data(
-                    params,
+                    request,
                     uow=get_unit_of_work(session),
                     user_id=_MIXD_USER,
                     batch_id="rls-probe-batch",

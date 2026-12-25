@@ -5,39 +5,17 @@ archiving and error aggregation. Follows hexagonal architecture by keeping file
 operations in the application layer and delegating actual import to use cases.
 """
 
-from datetime import datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 
 from attrs import define, field
 
 from src.config import get_logger
 from src.domain.entities import OperationResult
-from src.domain.entities.connector import ImportMode
 from src.domain.entities.progress import ProgressEmitter
+from src.domain.repositories.play import PlayImportRequest
 
 logger = get_logger(__name__)
-
-
-@define(frozen=True, slots=True)
-class ImportProgressSpec:
-    """Selectors describing a single play-history import run.
-
-    Bundles the parameters the CLI forwards to ``run_import`` so the executor
-    protocol and the progress helper take one typed object instead of a wide
-    keyword list. ``progress_emitter`` is intentionally NOT part of this spec —
-    it is a runtime dependency, not import configuration, and is passed
-    alongside the spec.
-    """
-
-    service: Literal["lastfm", "spotify"]
-    mode: ImportMode
-    limit: int | None = None
-    username: str | None = None
-    file_path: Path | None = None
-    from_date: datetime | None = None
-    to_date: datetime | None = None
-    batch_size: int | None = None
 
 
 class ImportExecutorProtocol(Protocol):
@@ -49,14 +27,16 @@ class ImportExecutorProtocol(Protocol):
 
     def __call__(
         self,
-        spec: ImportProgressSpec,
+        service: str,
+        request: PlayImportRequest,
         *,
         progress_emitter: ProgressEmitter | None = ...,
     ) -> OperationResult:
         """Execute a single file import.
 
         Args:
-            spec: Import selectors (service, mode, file path, batch size, …).
+            service: The service that the file is from.
+            request: What to import.
             progress_emitter: Progress reporting callback.
 
         Returns:
@@ -123,21 +103,19 @@ class BatchFileImportService:
 
     def import_files_batch(
         self,
-        service: Literal["lastfm", "spotify"],
+        service: str,
         imports_dir: Path,
         imported_dir: Path,
         pattern: str,
-        batch_size: int | None,
         progress_emitter: ProgressEmitter,
     ) -> BatchImportResult:
         """Import all files matching pattern and archive on success.
 
         Args:
-            service: Service name ("lastfm" or "spotify")
+            service: The service that the files are from
             imports_dir: Directory containing files to import
             imported_dir: Directory to move successfully imported files
             pattern: Glob pattern for file discovery
-            batch_size: Optional batch size for processing
             progress_emitter: Progress emitter for tracking
 
         Returns:
@@ -173,7 +151,6 @@ class BatchFileImportService:
                     service=service,
                     file_path=file_path,
                     imported_dir=imported_dir,
-                    batch_size=batch_size,
                     progress_emitter=progress_emitter,
                 )
                 archived_files.append(destination)
@@ -196,10 +173,9 @@ class BatchFileImportService:
     def _import_and_archive_file(
         self,
         *,
-        service: Literal["lastfm", "spotify"],
+        service: str,
         file_path: Path,
         imported_dir: Path,
-        batch_size: int | None,
         progress_emitter: ProgressEmitter,
     ) -> Path:
         """Import a single file, then archive it, returning the archive path.
@@ -211,15 +187,14 @@ class BatchFileImportService:
         logger.info(f"Importing file: {file_path.name}")
 
         # Execute import
-        _ = self._import_executor(
-            ImportProgressSpec(
-                service=service,
-                mode="file",
-                file_path=file_path,
-                batch_size=batch_size,
-            ),
+        result = self._import_executor(
+            service,
+            PlayImportRequest(mode="file", file=file_path),
             progress_emitter=progress_emitter,
         )
+        if result.is_failure:
+            # A failed import returns its failure. Its file has to stay.
+            raise RuntimeError(result.failure_message or "the import failed")
 
         # Archive file after successful import
         destination = imported_dir / file_path.name

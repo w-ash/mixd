@@ -39,13 +39,11 @@ from .operations import (
     ConnectorTrackPlay,
     OperationResult,
     PlayExclusionReason,
-    PlayRecord,
     PlaySource,
     PollHealth,
     SyncCheckpoint,
     SyncCheckpointStatus,
     TrackPlay,
-    create_lastfm_play_record,
 )
 
 # Playlist-related entities
@@ -154,7 +152,6 @@ __all__ = [
     "MetricValue",
     "OperationResult",
     "PlayExclusionReason",
-    "PlayRecord",
     "PlaySource",
     "Playlist",
     "PlaylistEntry",
@@ -188,7 +185,6 @@ __all__ = [
     "WorkflowTaskDef",
     "album_placement",
     "canonical_from_connector_track",
-    "create_lastfm_play_record",
     "credits_display",
     "ensure_utc",
     "is_album_type",

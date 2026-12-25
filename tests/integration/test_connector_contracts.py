@@ -8,6 +8,7 @@ has to go by one name.
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 import inspect
+from pathlib import Path
 import time
 from typing import get_args
 from unittest.mock import AsyncMock
@@ -57,6 +58,7 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures.service_plays import SERVICE_PLAYS
 from tests.fixtures.service_songs import SERVICE_SONGS, Song
 from tests.fixtures.tenants import TEST_USER_ID, acting_as
 
@@ -219,6 +221,37 @@ async def _liked_song(session: AsyncSession) -> None:
     await uow.get_like_repository().save_track_likes_batch(
         [(song.id, "mixd", None)], user_id=TEST_USER_ID
     )
+
+
+class TestOneLedgerRowPerPlay:
+    """A play keeps its place in the ledger, whatever imports it and how often."""
+
+    def test_every_declared_mode_has_a_sample_play(self):
+        assert SERVICE_PLAYS.keys() == {
+            (name, mode)
+            for name, config in discover_connectors().items()
+            for mode in config.get("play_importer_factories", {})
+        }
+
+    @pytest.mark.parametrize(("name", "mode"), SERVICE_PLAYS)
+    async def test_a_second_import_adds_no_row(
+        self, name: str, mode: str, db_session: AsyncSession, tmp_path: Path
+    ):
+        sample = SERVICE_PLAYS[name, mode]
+        build = discover_connectors()[name]["play_importer_factories"][mode]
+
+        async def ledger() -> list[tuple[str, str]]:
+            rows = await db_session.execute(
+                text(
+                    "SELECT connector_name, connector_track_identifier"
+                    " FROM connector_plays"
+                )
+            )
+            return [(row[0], row[1]) for row in rows]
+
+        for _run in range(2):
+            await sample.import_once(build(), get_unit_of_work(db_session), tmp_path)
+            assert await ledger() == [(name, sample.identifier)]
 
 
 class _RecordingStorage:

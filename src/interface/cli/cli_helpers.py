@@ -24,7 +24,6 @@ from rich.markup import escape
 from rich.table import Table
 import typer
 
-from src.application.services.batch_file_import_service import ImportProgressSpec
 from src.config.constants import BusinessLimits
 from src.domain.entities import OperationResult, Playlist, Track
 from src.domain.entities.playlist_assignment import (
@@ -38,6 +37,7 @@ from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.entities.schedule import Schedule, validate_time_of_day
 from src.domain.entities.tag import normalize_tag
 from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.repositories.play import PlayImportRequest
 from src.domain.repositories.track import DEFAULT_TRACK_SORT, TRACK_SORTS, TrackSortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.interface.cli.async_runner import run_async
@@ -187,7 +187,8 @@ def run_with_progress[T](
 
 
 def run_import_with_progress(
-    spec: ImportProgressSpec,
+    service: str,
+    request: PlayImportRequest,
     *,
     progress_emitter: ProgressEmitter | None = None,
 ) -> OperationResult:
@@ -201,16 +202,7 @@ def run_import_with_progress(
         from src.application.use_cases.import_play_history import run_import
 
         return await run_import(
-            user_id=get_cli_user_id(),
-            service=spec.service,
-            mode=spec.mode,
-            limit=spec.limit,
-            username=spec.username,
-            file_path=spec.file_path,
-            from_date=spec.from_date,
-            to_date=spec.to_date,
-            progress_emitter=emitter,
-            batch_size=spec.batch_size,
+            get_cli_user_id(), service, request, progress_emitter=emitter
         )
 
     return run_with_progress(_import, fallback_emitter=progress_emitter)

@@ -21,7 +21,7 @@ from src.domain.entities.progress import (
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
 )
-from src.domain.repositories.play import PlayImportParams
+from src.domain.repositories.play import PlayImportRequest
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.domain.results import (
     ImportResultData,
@@ -78,14 +78,13 @@ class LedgerWriteTotals:
         self.duplicates += duplicates
 
 
-class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
+class BasePlayImporter[TRawData](ABC):
     """Base class for importing music listening data from external sources.
 
     Provides the common workflow for importing track plays from sources like
     Spotify exports or the Last.fm API: progress tracking, error handling, and
     connector-play persistence, while subclasses implement source-specific
-    fetching, parsing, and checkpointing against their own frozen ``TParams``
-    object.
+    fetching, parsing, and checkpointing, and apply their own limits to the request.
 
     Each import creates a batch with unique ID for tracking and rollback
     purposes. Plays are persisted as connector plays (deferred resolution).
@@ -100,11 +99,6 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
     """
 
     operation_name: str = "Base Import"  # Override in subclasses
-
-    # The concrete params type the inherited :meth:`import_plays` narrows to.
-    # Assigned at class level by subclasses that use the shared shell;
-    # subclasses that override import_plays never read it.
-    _params_type: type[TParams]
 
     # An API client this importer built for itself — its own to close. An
     # injected client belongs to the caller and is never stored here. See
@@ -169,42 +163,29 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
     async def import_plays(
         self,
         uow: UnitOfWorkProtocol,
-        params: PlayImportParams,
+        request: PlayImportRequest,
         *,
         user_id: str,
         progress_emitter: ProgressEmitter | None = None,
     ) -> tuple[OperationResult, list[ConnectorTrackPlay]]:
         """Import plays through the shared shell (``PlayImporterProtocol``).
 
-        Narrows ``params`` to :attr:`_params_type`, runs the
-        :meth:`_before_import` hook, then :meth:`import_data` — and releases
-        an owned client even on failure. Subclasses with a different shape
-        (mid-run resolution steps, file sources) override this instead.
+        Runs the :meth:`_before_import` hook, then :meth:`import_data` — and
+        releases an owned client even on failure.
 
         Args:
             uow: Unit of work for database operations.
-            params: Source-specific import selectors.
+            request: What to import.
             user_id: The mixd user the ledger rows and checkpoints belong to.
             progress_emitter: Optional progress emitter.
 
         Returns:
             Tuple of (operation result, connector plays saved this run).
-
-        Raises:
-            TypeError: If ``params`` is not this importer's params type (the
-                importer registry is stringly-typed; this check restores the
-                type boundary at runtime).
         """
-        if not isinstance(params, self._params_type):
-            raise TypeError(
-                f"{type(self).__name__} requires {self._params_type.__name__}, "
-                f"got {type(params).__name__}"
-            )
-
         try:
-            await self._before_import(params, user_id=user_id)
+            await self._before_import(request, user_id=user_id)
             result, connector_plays = await self.import_data(
-                params,
+                request,
                 uow=uow,
                 user_id=user_id,
                 progress_emitter=progress_emitter,
@@ -218,17 +199,17 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
         )
         return result, connector_plays
 
-    async def _before_import(self, params: TParams, *, user_id: str) -> None:
+    async def _before_import(self, request: PlayImportRequest, *, user_id: str) -> None:
         """Hook before :meth:`import_data` inside the client-closing shell.
 
         Default no-op. Subclasses use it for prechecks that must fail with a
         precise diagnosis before any pipeline work (the Spotify grant check).
         """
-        _ = params, user_id
+        _ = request, user_id
 
     async def import_data(
         self,
-        params: TParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -243,7 +224,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
         trace — except connector-auth failures, which are re-raised (see below).
 
         Args:
-            params: Source-specific frozen import selectors.
+            request: What to import.
             uow: UnitOfWork for database operations.
             user_id: The mixd user this import belongs to — stamped onto every
                 ConnectorTrackPlay before persistence and used to key sync
@@ -281,7 +262,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
 
         try:
             result = await self._run_import_pipeline(
-                params,
+                request,
                 progress_emitter=progress_emitter,
                 operation_id=operation_id,
                 batch_id=batch_id,
@@ -324,7 +305,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
 
     async def _run_import_pipeline(
         self,
-        params: TParams,
+        request: PlayImportRequest,
         *,
         progress_emitter: ProgressEmitter,
         operation_id: str,
@@ -348,7 +329,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
         )
 
         raw_data = await self._fetch_data(
-            params,
+            request,
             uow=uow,
             user_id=user_id,
             batch_id=batch_id,
@@ -369,7 +350,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
                 )
             )
 
-            await self._handle_checkpoints(raw_data, params, uow, user_id=user_id)
+            await self._handle_checkpoints(raw_data, request, uow, user_id=user_id)
 
             await progress_emitter.complete_operation(
                 operation_id, OperationStatus.COMPLETED
@@ -443,7 +424,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
         )
 
         try:
-            await self._handle_checkpoints(raw_data, params, uow, user_id=user_id)
+            await self._handle_checkpoints(raw_data, request, uow, user_id=user_id)
         except Exception as e:
             logger.error(
                 f"Checkpoint handling failed: {e}",
@@ -478,7 +459,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
     @abstractmethod
     async def _fetch_data(
         self,
-        params: TParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -493,7 +474,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
         (e.g., Last.fm API, Spotify export files).
 
         Args:
-            params: Source-specific import selectors.
+            request: What to import.
             uow: UnitOfWork for checkpoint reads/writes during fetching.
             user_id: The mixd user to resume from — the key for any checkpoint
                 read here, matching the key :meth:`_handle_checkpoints` writes.
@@ -538,7 +519,7 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
     async def _handle_checkpoints(
         self,
         raw_data: list[TRawData],
-        params: TParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
@@ -554,10 +535,10 @@ class BasePlayImporter[TRawData, TParams: PlayImportParams](ABC):
 
         Args:
             raw_data: Data that was successfully processed in this import.
-            params: Source-specific import selectors.
+            request: What to import.
             uow: UnitOfWork for checkpoint persistence.
             user_id: The mixd user to key the checkpoint on. Passed explicitly
-                rather than read off ``params`` so there is one source of truth
+                rather than read off ``request`` so there is one source of truth
                 — ``sync_checkpoints`` is RLS-scoped on ``user_id``, and a
                 checkpoint written under any other key is silently rejected by
                 the ``user_isolation`` policy (migration 007).

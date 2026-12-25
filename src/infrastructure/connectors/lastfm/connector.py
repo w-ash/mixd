@@ -7,7 +7,7 @@ LastFMAPIClient, LastFMOperations, and conversion utilities.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import cast, override
 from urllib.parse import quote
 from uuid import UUID
@@ -16,7 +16,7 @@ import attrs
 from attrs import define, field
 
 from src.config import BusinessLimits, get_logger, settings
-from src.domain.entities import ConnectorTrack, PlayRecord, Track
+from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.connector import StoredSignIn
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors.base import BaseAPIConnector
@@ -28,6 +28,7 @@ from src.infrastructure.connectors.lastfm.conversions import (
 from src.infrastructure.connectors.lastfm.error_classifier import LastFMErrorClassifier
 from src.infrastructure.connectors.lastfm.models import LastFMTrackData
 from src.infrastructure.connectors.lastfm.operations import LastFMOperations
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.connectors.protocols import (
     ConnectorConfig,
     MetricSpec,
@@ -137,75 +138,26 @@ class LastFMConnector(BaseAPIConnector):
         limit: int = 200,
         from_time: datetime | None = None,
         to_time: datetime | None = None,
-    ) -> list[PlayRecord]:
-        """Get recent tracks from Last.fm user.getRecentTracks API.
-
-        Args:
-            username: Last.fm username (defaults to configured username)
-            limit: Total number of tracks to return (pagination handled automatically)
-            from_time: Beginning timestamp (UTC)
-            to_time: End timestamp (UTC)
-
-        Returns:
-            List of PlayRecord objects with Last.fm metadata
-        """
-        from datetime import UTC
-
-        from src.domain.entities import create_lastfm_play_record
-
-        # Get validated track entries from client
-        track_entries = await self._client.get_recent_tracks(
+    ) -> list[Scrobble]:
+        """Get the scrobbles of a time span, newest first, up to ``limit``."""
+        scrobbles: list[Scrobble] = []
+        for entry in await self._client.get_recent_tracks(
             username, limit, from_time, to_time
-        )
-
-        # Convert typed entries to PlayRecord objects
-        play_records: list[PlayRecord] = []
-        for entry in track_entries:
-            timestamp_uts = entry.timestamp_uts
-
-            # Parse the timestamp (should be UNIX timestamp as string)
+        ):
             try:
-                scrobbled_at = datetime.fromtimestamp(int(timestamp_uts or ""), tz=UTC)
-            except (ValueError, TypeError) as e:
+                scrobbles.append(Scrobble.from_entry(entry))
+            except ValueError as e:
                 logger.warning(
-                    f"Skipping track with invalid timestamp: {timestamp_uts!r}, "
-                    f"track: {entry.name!r}, "
-                    f"error: {e}"
+                    f"Skipping track with invalid timestamp: "
+                    f"{entry.timestamp_uts!r}, track: {entry.name!r}, error: {e}"
                 )
-                continue
+        return scrobbles
 
-            # Create unified PlayRecord using factory method
-            play_record = create_lastfm_play_record(
-                artist_name=entry.artist.name,
-                track_name=entry.name,
-                album_name=entry.album.name if entry.album else None,
-                scrobbled_at=scrobbled_at,
-                lastfm_track_url=entry.url,
-                lastfm_artist_url=entry.artist.url,
-                lastfm_album_url=None,  # not in getRecentTracks response
-                mbid=entry.mbid,
-                artist_mbid=entry.artist.mbid,
-                album_mbid=entry.album.mbid if entry.album else None,
-                streamable=False,  # not in getRecentTracks response
-                loved=entry.loved,
-                api_page=1,
-                raw_data={
-                    "track_url": entry.url,
-                    "artist_url": entry.artist.url,
-                    "album_url": None,
-                },
-            )
-
-            play_records.append(play_record)
-
-        logger.info(
-            f"Retrieved {len(play_records)} recent tracks for user {username}",
-            limit=limit,
-            from_time=from_time,
-            to_time=to_time,
-        )
-
-        return play_records
+    async def get_first_scrobble_time(self, username: str) -> datetime | None:
+        """When the account's history begins. None if it has no scrobble."""
+        oldest = await self._client.get_oldest_tracks(username)
+        times = [int(entry.timestamp_uts) for entry in oldest if entry.timestamp_uts]
+        return datetime.fromtimestamp(min(times), tz=UTC) if times else None
 
 
 # Metric declarations registered by connector discovery
@@ -263,10 +215,10 @@ def get_connector_config() -> ConnectorConfig:
         "sign_in": SignInRules(from_settings=_sign_in_from_settings),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {
-            "recent": play_factory.create_play_importer,
             "incremental": play_factory.create_play_importer,
             "full": play_factory.create_play_importer,
         },
+        "import_options": frozenset({"since", "until", "force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
         # Last.fm addresses artists by name — the mapping identifier *is* the
         # name — so the page path carries it URL-encoded.

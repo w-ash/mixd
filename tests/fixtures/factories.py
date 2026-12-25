@@ -24,6 +24,7 @@ import attrs
 
 from src.domain.entities.album import Album
 from src.domain.entities.artist import Artist, ArtistAlias, ConnectorArtist
+from src.domain.entities.operations import ConnectorTrackPlay
 from src.domain.entities.playlist import (
     ConnectorPlaylist,
     ConnectorPlaylistItem,
@@ -530,6 +531,23 @@ def make_playlist_with_entries(
         for tid in ids
     ]
     return Playlist(id=id, name=name, user_id=user_id, entries=entries)
+
+
+# ---------------------------------------------------------------------------
+# Play factories
+# ---------------------------------------------------------------------------
+
+
+def make_connector_play(**facts) -> ConnectorTrackPlay:
+    """Build a ledger row, by default under the id that its service gives a song."""
+    metadata = facts.get("service_metadata") or {}
+    facts.setdefault(
+        "connector_track_identifier",
+        metadata.get("track_uri")
+        or metadata.get("song_id")
+        or f"{facts['artist_name']}::{facts['track_name']}",
+    )
+    return ConnectorTrackPlay(**facts)
 
 
 # ---------------------------------------------------------------------------

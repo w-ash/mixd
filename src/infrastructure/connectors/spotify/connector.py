@@ -399,6 +399,7 @@ def get_connector_config() -> ConnectorConfig:
             "incremental": play_factory.create_recently_played_importer,
             "file": play_factory.create_play_importer,
         },
+        "import_options": frozenset({"limit", "force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
         "cross_discovery_factory": play_factory.create_cross_discovery_provider,
         # The recently-played channel has an adaptive poll heartbeat; the

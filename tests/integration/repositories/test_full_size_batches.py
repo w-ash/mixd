@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.track_resolution import TrackResolutionService
-from src.domain.entities import ConnectorTrackPlay, PlaySource, TrackPlay
+from src.domain.entities import PlaySource, TrackPlay
 from src.domain.entities.playlist import Playlist, PlaylistEntry
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
@@ -27,7 +27,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrackArtist,
     DBTrackMapping,
 )
-from tests.fixtures import make_connector_track, make_track_tag
+from tests.fixtures import make_connector_play, make_connector_track, make_track_tag
 from tests.fixtures.db_seeds import seed_db_connector_playlist, seed_many_tracks
 from tests.fixtures.tenants import TEST_USER_ID, acting_as, as_owner
 
@@ -237,7 +237,7 @@ async def test_plays_of_one_day(
     """The projection writes a day at a time, and a day has no limit."""
     ids = await seed_many_tracks(db_session, _DAY_PLAYS)
     observed = [
-        ConnectorTrackPlay(
+        make_connector_play(
             artist_name="Artist",
             track_name=f"Track {n}",
             played_at=_NOW,

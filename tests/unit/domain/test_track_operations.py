@@ -13,7 +13,6 @@ import pytest
 from src.domain.entities import (
     OperationResult,
     SyncCheckpoint,
-    create_lastfm_play_record,
     ensure_utc,
 )
 from src.domain.entities.track import (
@@ -280,34 +279,6 @@ class TestSyncCheckpoint:
         )
         updated = checkpoint.with_update(datetime.now(UTC), cursor="page3")
         assert updated.cursor == "page3"
-
-
-class TestPlayRecord:
-    """Test PlayRecord and factory functions."""
-
-    def test_create_lastfm_play_record(self):
-        """Test LastFM play record creation factory function."""
-        scrobbled_at = datetime.now(UTC)
-        record = create_lastfm_play_record(
-            artist_name="Artist",
-            track_name="Song",
-            scrobbled_at=scrobbled_at,
-            album_name="Album",
-            lastfm_track_url="https://last.fm/track/123",
-            mbid="123-456-789",
-            loved=True,
-        )
-
-        assert record.artist_name == "Artist"
-        assert record.track_name == "Song"
-        assert record.played_at == scrobbled_at
-        assert record.service == "lastfm"
-        assert record.album_name == "Album"
-        assert (
-            record.service_metadata["lastfm_track_url"] == "https://last.fm/track/123"
-        )
-        assert record.service_metadata["mbid"] == "123-456-789"
-        assert record.service_metadata["loved"] is True
 
 
 class TestOperationResultEntity:

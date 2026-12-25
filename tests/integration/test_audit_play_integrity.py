@@ -24,7 +24,7 @@ from src.domain.entities import (
     ConnectorTrackPlay,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_connector_play
 
 _PLAYED_AT = datetime(2026, 7, 20, 12, 0, 0, tzinfo=UTC)
 _ARTIST = "TEST_AuditArtist"
@@ -36,7 +36,7 @@ _FULL_LENGTH_MS = 201_000
 
 
 def _api_play(*, played_at: datetime = _PLAYED_AT) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name=_ARTIST,
         track_name=_TITLE,
@@ -54,7 +54,7 @@ def _api_play(*, played_at: datetime = _PLAYED_AT) -> ConnectorTrackPlay:
 
 
 def _scrobble(*, played_at: datetime) -> ConnectorTrackPlay:
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="lastfm",
         artist_name=_ARTIST,
         track_name=_TITLE,
@@ -115,7 +115,7 @@ def _export_play(
     incognito: bool = False,
 ) -> ConnectorTrackPlay:
     """One GDPR-export ledger row; ``played_at`` marks the END of the play."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name=_ARTIST,
         track_name=title,

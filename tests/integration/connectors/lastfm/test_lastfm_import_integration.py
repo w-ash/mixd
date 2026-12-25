@@ -11,8 +11,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from src.domain.entities import ConnectorTrackPlay, PlayRecord
-from tests.fixtures import TEST_USER_ID
+from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
+from tests.fixtures import TEST_USER_ID, make_connector_play
 
 
 class TestLastfmPlayImporterIntegration:
@@ -51,23 +51,21 @@ class TestLastfmPlayImporterIntegration:
         importer, _ = lastfm_importer_with_mocked_api
 
         play_records = [
-            PlayRecord(
+            Scrobble(
                 track_name="Bohemian Rhapsody",
                 artist_name="Queen",
                 album_name="A Night at the Opera",
                 played_at=datetime(2024, 3, 15, 12, 0, tzinfo=UTC),
-                service="lastfm",
                 service_metadata={
                     "mbid": "test-mbid-123",
                     "lastfm_track_url": "https://last.fm/music/Queen/_/Bohemian+Rhapsody",
                 },
             ),
-            PlayRecord(
+            Scrobble(
                 track_name="We Will Rock You",
                 artist_name="Queen",
                 album_name="News of the World",
                 played_at=datetime(2024, 3, 15, 12, 5, tzinfo=UTC),
-                service="lastfm",
                 service_metadata={
                     "mbid": "test-mbid-456",
                     "loved": True,
@@ -106,7 +104,7 @@ class TestLastfmPlayImporterIntegration:
         importer, _ = lastfm_importer_with_mocked_api
 
         connector_plays = [
-            ConnectorTrackPlay(
+            make_connector_play(
                 service="lastfm",
                 track_name="Integration Test Track",
                 artist_name="Test Artist",
@@ -155,11 +153,10 @@ class TestLastfmPlayImporterIntegration:
                 },
             ],
         }
-        lastfm_play_record = PlayRecord(
+        lastfm_play_record = Scrobble(
             track_name="Test Track",
             artist_name="Test Artist",
             played_at=datetime(2024, 3, 15, 12, 0, tzinfo=UTC),
-            service="lastfm",
             service_metadata=lastfm_metadata,
         )
 

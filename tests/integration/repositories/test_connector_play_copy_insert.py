@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from src.domain.entities import ConnectorTrackPlay
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 USER_A: Final = TEST_USER_ID
@@ -37,7 +37,7 @@ def _play(
     index: int, *, user_id: str = USER_A, batch: str = "COPY_BATCH"
 ) -> ConnectorTrackPlay:
     """A distinct ledger observation — ``played_at`` carries the identity."""
-    return ConnectorTrackPlay(
+    return make_connector_play(
         service="spotify",
         artist_name=f"TEST_CopyArtist {index}",
         track_name=f"TEST_CopyTrack {index}",
@@ -166,7 +166,7 @@ class TestCopyBulkInsertDeduplication:
         repo = get_unit_of_work(db_session).get_connector_play_repository()
 
         def scrobble(batch: str) -> ConnectorTrackPlay:
-            return ConnectorTrackPlay(
+            return make_connector_play(
                 service="lastfm",
                 artist_name="TEST_CopyNullMs",
                 track_name="TEST_CopyNullMsTrack",
@@ -283,7 +283,7 @@ class TestCopyBulkInsertEdgeCases:
         entire import transaction; with it, the next batch just works.
         """
         repo = get_unit_of_work(db_session).get_connector_play_repository()
-        dangling = ConnectorTrackPlay(
+        dangling = make_connector_play(
             service="spotify",
             artist_name="TEST_CopyDangling",
             track_name="TEST_CopyDanglingTrack",

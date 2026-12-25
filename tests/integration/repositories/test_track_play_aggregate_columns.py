@@ -20,7 +20,7 @@ from src.infrastructure.persistence.database.models import DBTrack, DBTrackPlay
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.core import TrackRepository
 from src.infrastructure.persistence.repositories.track.plays import TrackPlayRepository
-from tests.fixtures import make_track
+from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
 _BASE = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
@@ -222,7 +222,7 @@ class TestAggregatesThroughProjection:
 
     @staticmethod
     def _observation(user_id: str, track_name: str) -> ConnectorTrackPlay:
-        return ConnectorTrackPlay(
+        return make_connector_play(
             service="lastfm",
             artist_name="Carwash",
             track_name=track_name,

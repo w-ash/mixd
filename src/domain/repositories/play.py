@@ -26,77 +26,34 @@ if TYPE_CHECKING:
     from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
-@define(frozen=True, slots=True)
-class LastfmImportParams:
-    """Selectors for a Last.fm play import (API-based, checkpoint-bounded).
+@define(frozen=True, slots=True, kw_only=True)
+class PlayImportRequest:
+    """What to import, in the words that every service shares.
 
-    ``username`` is the *request* username (CLI affordance); the importer
-    resolves the effective account token-first (see the importer's
-    ``_resolve_username``) and threads the resolved name through the pipeline.
+    A connector declares the modes and the options that it takes, and its importer
+    applies its own limits to them.
     """
 
-    username: str | None = None
-    from_date: datetime | None = None
-    to_date: datetime | None = None
+    mode: ImportMode = "incremental"
+    since: datetime | None = None
+    until: datetime | None = None
+    # The most plays to read. None reads all.
     limit: int | None = None
+    # The export file, for the mode that reads one.
+    file: Path | None = None
+    # Start again instead of going on from the last import.
+    force: bool = False
 
-
-@define(frozen=True, slots=True)
-class SpotifyImportParams:
-    """Selectors for a Spotify play import (personal-data file export)."""
-
-    file_path: Path
-    batch_size: int | None = None
+    def __attrs_post_init__(self) -> None:
+        if (self.mode == "file") != (self.file is not None):
+            raise ValueError("An import takes a file in the mode 'file', and only then")
 
 
 # Spotify's recently-played endpoint caps a page at 50 and retains no more than
-# that, so a larger request is silently unachievable. Declared once, beside the
-# params type it bounds, so the application clamp and the HTTP client agree.
+# that, so a larger request is silently unachievable. Declared once, so the importer, the HTTP
+# client and the poll policy agree.
 RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
 
-
-@define(frozen=True, slots=True)
-class SpotifyRecentImportParams:
-    """Selectors for a Spotify recently-played API poll.
-
-    Carries no cursor: resume position lives on the ``("spotify", "plays")``
-    sync checkpoint, keyed on the mixd user the pipeline threads through, so a
-    poll cannot accidentally resume from another tenant's position.
-
-    ``force`` ignores that checkpoint for one poll and re-reads the whole
-    retained window. Re-ingesting already-seen plays is harmless (the ledger's
-    dedup constraint conflict-skips them), so this is a recovery lever for a
-    cursor that ran ahead of what was actually stored.
-    """
-
-    limit: int = RECENTLY_PLAYED_PAGE_LIMIT
-    force: bool = False
-
-
-@define(frozen=True, slots=True)
-class AppleRecentImportParams:
-    """Selectors for an Apple Music recently-played API poll.
-
-    Carries no cursor: resume state (the previous window's fingerprint and
-    poll time) lives on the ``("apple", "plays")`` sync checkpoint, keyed on
-    the mixd user the pipeline threads through.
-
-    ``force`` discards that fingerprint for one poll and re-seeds it from the
-    current window, emitting zero observations — the recovery lever for a
-    corrupt fingerprint. Unlike Spotify's ``force`` it cannot re-ingest the
-    window: Apple reports no timestamps, so items already fingerprinted have
-    no honest ``played_at`` to be re-imported with.
-    """
-
-    force: bool = False
-
-
-type PlayImportParams = (
-    LastfmImportParams
-    | SpotifyImportParams
-    | SpotifyRecentImportParams
-    | AppleRecentImportParams
-)
 
 # Play events page newest-first on ``(played_at, id)``; the cursor codec and
 # the repository seek read this one declaration.
@@ -441,16 +398,12 @@ class PlayImporterProtocol(Protocol):
     async def import_plays(
         self,
         uow: UnitOfWorkProtocol,
-        params: PlayImportParams,
+        request: PlayImportRequest,
         *,
         user_id: str,
         progress_emitter: ProgressEmitter | None = None,
     ) -> tuple[OperationResult, list[ConnectorTrackPlay]]:
         """Import plays and return result with connector plays for resolution.
-
-        Each importer accepts its own params type from the union and raises
-        ``TypeError`` on a mismatch (the importer registry is stringly-typed;
-        this check restores the type boundary at runtime).
 
         ``user_id`` is required (v0.10.1): it is both the ledger tenancy stamp
         and the sync-checkpoint key, and the first unattended per-user writer

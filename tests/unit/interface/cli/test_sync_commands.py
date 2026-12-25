@@ -47,14 +47,16 @@ class TestSyncRun:
     def test_the_options_reach_the_sync(self, ran: AsyncMock) -> None:
         result = runner.invoke(
             app,
-            "sync run lastfm:plays --mode full --since 2025-03-01 --limit 5",
+            "sync run lastfm:plays --mode full --since 2025-03-01 --until 2025-03-31",
         )
 
         assert result.exit_code == 0, result.output
         assert ran.await_args.args[1:] == (
             "lastfm:plays",
             SyncOptions(
-                mode="full", since=datetime(2025, 3, 1, tzinfo=UTC), until=None, limit=5
+                mode="full",
+                since=datetime(2025, 3, 1, tzinfo=UTC),
+                until=datetime(2025, 3, 31, tzinfo=UTC),
             ),
         )
 

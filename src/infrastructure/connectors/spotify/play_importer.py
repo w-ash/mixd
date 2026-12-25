@@ -8,12 +8,11 @@ from datetime import datetime
 from typing import override
 
 from src.config import get_logger
-from src.domain.entities import ConnectorTrackPlay, OperationResult
+from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.repositories.play import (
     PlayImporterProtocol,
-    PlayImportParams,
-    SpotifyImportParams,
+    PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.spotify.personal_data import (
@@ -25,9 +24,7 @@ from src.infrastructure.services.base_play_importer import BasePlayImporter
 logger = get_logger(__name__)
 
 
-class SpotifyPlayImporter(
-    BasePlayImporter[SpotifyPlayRecord, SpotifyImportParams], PlayImporterProtocol
-):
+class SpotifyPlayImporter(BasePlayImporter[SpotifyPlayRecord], PlayImporterProtocol):
     """Spotify play importer for personal-data export files.
 
     Implements PlayImporterProtocol for use with the generic
@@ -42,56 +39,9 @@ class SpotifyPlayImporter(
         self.operation_name = "Spotify Connector Play Import"
 
     @override
-    async def import_plays(
-        self,
-        uow: UnitOfWorkProtocol,
-        params: PlayImportParams,
-        *,
-        user_id: str,
-        progress_emitter: ProgressEmitter | None = None,
-    ) -> tuple[OperationResult, list[ConnectorTrackPlay]]:
-        """Import Spotify plays as connector_plays for later resolution.
-
-        Args:
-            uow: Unit of work for database operations
-            params: Spotify import selectors (file path, batch size)
-            user_id: The mixd user the ledger rows belong to (no per-user
-                account resolution for file imports, but tenancy stamping)
-            progress_emitter: Optional progress emitter
-
-        Returns:
-            Tuple of (operation_result, connector_plays_list)
-        """
-        if not isinstance(params, SpotifyImportParams):
-            raise TypeError(
-                f"SpotifyPlayImporter requires SpotifyImportParams, got {type(params).__name__}"
-            )
-
-        logger.info(
-            "Starting Spotify connector play ingestion with sophisticated processing",
-            file_path=str(params.file_path),
-            batch_size=params.batch_size,
-        )
-
-        result, connector_plays = await self.import_data(
-            params,
-            uow=uow,
-            user_id=user_id,
-            progress_emitter=progress_emitter,
-        )
-
-        logger.info(
-            "Spotify connector play ingestion complete",
-            connector_plays_ingested=len(connector_plays),
-            canonical_plays_created=0,  # Zero - we only do ingestion
-        )
-
-        return result, connector_plays
-
-    @override
     async def _fetch_data(
         self,
-        params: SpotifyImportParams,
+        request: PlayImportRequest,
         *,
         uow: UnitOfWorkProtocol,
         user_id: str,
@@ -102,7 +52,9 @@ class SpotifyPlayImporter(
     ) -> list[SpotifyPlayRecord]:
         """Fetch and parse a Spotify JSON export file."""
         _ = uow, user_id, batch_id, import_timestamp, progress_emitter, operation_id
-        file_path = params.file_path
+        file_path = request.file
+        if file_path is None:
+            raise ValueError("This importer reads an export file")
 
         if not file_path.exists():
             raise FileNotFoundError(f"Spotify export file not found: {file_path}")
@@ -141,7 +93,7 @@ class SpotifyPlayImporter(
     ) -> list[ConnectorTrackPlay]:
         """Process raw Spotify records into ConnectorTrackPlay objects."""
         return [
-            ConnectorTrackPlay.create_from_spotify_record(
+            _ledger_row(
                 record,
                 user_id=user_id,
                 import_timestamp=import_timestamp,
@@ -154,9 +106,54 @@ class SpotifyPlayImporter(
     async def _handle_checkpoints(
         self,
         raw_data: list[SpotifyPlayRecord],
-        params: SpotifyImportParams,
+        request: PlayImportRequest,
         uow: UnitOfWorkProtocol,
         *,
         user_id: str,
     ) -> None:
         """No-op: Spotify imports are file-based, so checkpoints don't apply."""
+
+
+def _ledger_row(
+    record: SpotifyPlayRecord,
+    *,
+    user_id: str,
+    import_timestamp: datetime,
+    import_batch_id: str,
+) -> ConnectorTrackPlay:
+    """The ledger row of one line of the export."""
+    return ConnectorTrackPlay(
+        artist_name=record.artist_name,
+        track_name=record.track_name,
+        played_at=record.timestamp,
+        service="spotify",
+        user_id=user_id,
+        connector_track_identifier=record.track_uri
+        or f"{record.artist_name}::{record.track_name}",
+        album_name=record.album_name,
+        ms_played=record.ms_played,
+        service_metadata={
+            "track_uri": record.track_uri,
+            "platform": record.platform,
+            "country": record.country,
+            "reason_start": record.reason_start,
+            "reason_end": record.reason_end,
+            "shuffle": record.shuffle,
+            "skipped": record.skipped,
+            "offline": record.offline,
+            "incognito_mode": record.incognito_mode,
+        },
+        import_timestamp=import_timestamp,
+        import_source="spotify_export",
+        import_batch_id=import_batch_id,
+        raw_data={
+            "original_spotify_record": {
+                "timestamp": record.timestamp.isoformat(),
+                "track_uri": record.track_uri,
+                "track_name": record.track_name,
+                "artist_name": record.artist_name,
+                "album_name": record.album_name,
+                "ms_played": record.ms_played,
+            }
+        },
+    )
