@@ -6756,7 +6756,7 @@
           "details_pending"
         ],
         "title": "ArtistDetailSchema",
-        "description": "Full artist detail: the summary plus mappings and related names.\n\n``includes`` are the artists that are shown as part of this one, each with its\nown songs. ``others`` are the other artists in the library with its name.\n``details_pending`` is as on the list."
+        "description": "Full artist detail: the summary plus mappings and related names.\n\n``includes`` are the artists that are shown as part of this one, each with its\nown songs. ``others`` are the other artists in the library with its name, and\nthose that the user called different, whatever their name. ``details_pending``\nis as on the list."
       },
       "ArtistKind": {
         "type": "string",
@@ -7356,7 +7356,7 @@
           "decided_by"
         ],
         "title": "ComparedArtistSchema",
-        "description": "An artist beside the one of the page.\n\n``decided_by`` says who joined an artist that the page includes. For another\nartist with the name, it says who called it a different act: ``user``,\n``musicbrainz``, or null while nobody did."
+        "description": "An artist beside the one of the page.\n\n``decided_by`` says who joined an artist that the page includes. For one of the\nothers, it says who called it a different act: ``user``, ``musicbrainz``, or\nnull while nobody did."
       },
       "ConfigFieldOptionSchema": {
         "properties": {

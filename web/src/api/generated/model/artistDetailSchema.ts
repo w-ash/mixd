@@ -15,8 +15,9 @@ import type { SameNameSchema } from './sameNameSchema.ts';
  * Full artist detail: the summary plus mappings and related names.
  *
  * ``includes`` are the artists that are shown as part of this one, each with its
- * own songs. ``others`` are the other artists in the library with its name.
- * ``details_pending`` is as on the list.
+ * own songs. ``others`` are the other artists in the library with its name, and
+ * those that the user called different, whatever their name. ``details_pending``
+ * is as on the list.
  */
 export interface ArtistDetailSchema {
   id: string;

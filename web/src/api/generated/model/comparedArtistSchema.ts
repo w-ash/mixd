@@ -10,9 +10,9 @@ import type { DecidedBy } from './decidedBy.ts';
 /**
  * An artist beside the one of the page.
  *
- * ``decided_by`` says who joined an artist that the page includes. For another
- * artist with the name, it says who called it a different act: ``user``,
- * ``musicbrainz``, or null while nobody did.
+ * ``decided_by`` says who joined an artist that the page includes. For one of the
+ * others, it says who called it a different act: ``user``, ``musicbrainz``, or
+ * null while nobody did.
  */
 export interface ComparedArtistSchema {
   disambiguation: string | null;

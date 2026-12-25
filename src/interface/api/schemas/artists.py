@@ -99,9 +99,9 @@ class RelatedProjectSchema(BaseModel):
 class ComparedArtistSchema(SameNameSchema):
     """An artist beside the one of the page.
 
-    ``decided_by`` says who joined an artist that the page includes. For another
-    artist with the name, it says who called it a different act: ``user``,
-    ``musicbrainz``, or null while nobody did.
+    ``decided_by`` says who joined an artist that the page includes. For one of the
+    others, it says who called it a different act: ``user``, ``musicbrainz``, or
+    null while nobody did.
     """
 
     id: UUID
@@ -115,13 +115,13 @@ class ArtistDetailSchema(ArtistSummarySchema):
     """Full artist detail: the summary plus mappings and related names.
 
     ``includes`` are the artists that are shown as part of this one, each with its
-    own songs. ``others`` are the other artists in the library with its name.
-    ``details_pending`` is as on the list.
+    own songs. ``others`` are the other artists in the library with its name, and
+    those that the user called different, whatever their name. ``details_pending``
+    is as on the list.
     """
 
     details_pending: bool
     includes: list[ComparedArtistSchema] = Field(default_factory=list)
-    # Also an artist with another name that the user called different.
     others: list[ComparedArtistSchema] = Field(default_factory=list)
     connector_mappings: list[ArtistConnectorMappingSchema] = Field(default_factory=list)
     related: list[RelatedProjectSchema] = Field(default_factory=list)
