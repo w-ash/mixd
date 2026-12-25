@@ -61,6 +61,7 @@ def sign_in_required(
 def _stored_sign_in(token: StoredToken, lifetime: timedelta | None) -> StoredSignIn:
     """What a stored token says about the sign-in, without its secrets."""
     extra = token.get("extra_data") or {}
+    account_id = extra.get("account_id")
     renewable = bool(token.get("refresh_token"))
     ends_at = token.get("expires_at") or None
     if renewable:
@@ -74,6 +75,7 @@ def _stored_sign_in(token: StoredToken, lifetime: timedelta | None) -> StoredSig
         )
     return StoredSignIn(
         account_name=token.get("account_name"),
+        account_id=account_id if isinstance(account_id, str) else None,
         scopes=frozenset((token.get("scope") or "").split()),
         renewable=renewable,
         rejected=bool(extra.get(REJECTED_MARKER))

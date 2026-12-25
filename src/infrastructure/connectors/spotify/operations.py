@@ -378,8 +378,7 @@ class SpotifyOperations:
         """Read one page of the user's saved tracks. The cursor is an offset.
 
         Raises:
-            SpotifyPaginationError: If Spotify gave no answer, or one without the
-                songs that it says are there.
+            SpotifyPaginationError: If Spotify gave no answer.
         """
         offset = int(cursor or 0)
         logger.info(f"Fetching liked tracks from offset {offset}")
@@ -395,14 +394,11 @@ class SpotifyOperations:
         remote_total: int | None = total_raw if isinstance(total_raw, int) else None
 
         items_raw = saved_tracks.get("items")
-        if not isinstance(items_raw, list) or (
-            not items_raw and offset < (remote_total or 0)
-        ):
-            msg = f"Spotify's page of liked songs at offset {offset} can't be read"
-            raise SpotifyPaginationError(msg)
+        if not isinstance(items_raw, list):
+            items_raw = []
 
         songs: list[LikedSong] = []
-        unreadable: list[datetime | None] = []
+        unreadable = 0
         for item_raw in items_raw:
             item = item_raw if isinstance(item_raw, dict) else {}
             track, added_at = item.get("track"), item.get("added_at")
@@ -417,7 +413,7 @@ class SpotifyOperations:
                 logger.warning(
                     "A liked song can't be read", offset=offset, error=str(e)
                 )
-                unreadable.append(liked_at)
+                unreadable += 1
             else:
                 songs.append(LikedSong(song, liked_at))
 

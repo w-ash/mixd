@@ -99,6 +99,8 @@ class StoredSignIn:
     """What mixd holds of a user's sign-in to a service, without its secrets."""
 
     account_name: str | None = None
+    # The service's own id of the account, which stays when its name changes.
+    account_id: str | None = None
     scopes: frozenset[str] = frozenset()
     # A refresh token can still get a new access token.
     renewable: bool = False
@@ -115,6 +117,8 @@ class Connection:
 
     state: ConnectionState
     account_name: str | None = None
+    # As in ``StoredSignIn``.
+    account_id: str | None = None
     # As ``StoredSignIn.ends_at``, while the sign-in still works.
     ends_at: int | None = None
     missing_scopes: frozenset[str] = frozenset()
@@ -140,6 +144,7 @@ def judge_connection(
     return Connection(
         state="scope_missing" if missing else "usable",
         account_name=sign_in.account_name,
+        account_id=sign_in.account_id,
         ends_at=sign_in.ends_at,
         missing_scopes=missing,
     )

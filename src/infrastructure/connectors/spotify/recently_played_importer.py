@@ -48,11 +48,6 @@ _MS_PER_SECOND = 1000
 _FULL_PLAY_TOLERANCE_MS = 15_000
 
 
-def _page_size(limit: int | None) -> int:
-    """How many plays to ask for, within what Spotify keeps and answers."""
-    return min(max(limit or RECENTLY_PLAYED_PAGE_LIMIT, 1), RECENTLY_PLAYED_PAGE_LIMIT)
-
-
 def _to_ms_epoch(moment: datetime) -> int:
     """Millisecond epoch, the unit Spotify's ``after`` cursor speaks."""
     return int(moment.timestamp() * _MS_PER_SECOND)
@@ -108,7 +103,7 @@ class SpotifyRecentlyPlayedImporter(
             None if request.force else await self._resolve_after_cursor(user_id, uow)
         )
         response = await self._client.get_recently_played(
-            after_ms=after_ms, limit=_page_size(request.limit)
+            after_ms=after_ms, limit=request.limit or RECENTLY_PLAYED_PAGE_LIMIT
         )
 
         if response is None:
@@ -132,25 +127,20 @@ class SpotifyRecentlyPlayedImporter(
     async def _resolve_after_cursor(
         user_id: str, uow: UnitOfWorkProtocol
     ) -> int | None:
-        """Read the stored ms-epoch cursor, or None to take the whole window.
-
-        No import has read up to a time that is still to come, so such a cursor
-        counts as none.
-        """
+        """Read the stored ms-epoch cursor, or None to take the whole window."""
         checkpoint = await uow.get_checkpoint_repository().get_sync_checkpoint(
             user_id=user_id, service="spotify", entity_type="plays"
         )
         if checkpoint is None or checkpoint.cursor is None:
             return None
         try:
-            after_ms = int(checkpoint.cursor)
+            return int(checkpoint.cursor)
         except ValueError:
             logger.warning(
                 "Ignoring unparseable recently-played cursor; taking full window",
                 cursor=checkpoint.cursor,
             )
             return None
-        return after_ms if after_ms <= _to_ms_epoch(datetime.now(UTC)) else None
 
     @override
     async def _process_data(
@@ -271,15 +261,14 @@ class SpotifyRecentlyPlayedImporter(
         """Advance the cursor to the newest play seen this poll, but not past now.
 
         No-op on an empty poll: there is nothing newer than the stored cursor,
-        and rewriting it would only risk moving it backwards. A poll that asked for
-        less than Spotify keeps leaves the cursor, because Spotify gives the newest
-        plays first, and the ones before them are still to be read.
+        and rewriting it would only risk moving it backwards. A poll with a limit
+        leaves the cursor, because Spotify gives the newest plays first, and the ones
+        before them are still to be read.
         """
         if not raw_data:
             return
 
         newest = min(max(item.played_at for item in raw_data), datetime.now(UTC))
-        read_all = _page_size(request.limit) == RECENTLY_PLAYED_PAGE_LIMIT
         checkpoint_repo = uow.get_checkpoint_repository()
         checkpoint = await checkpoint_repo.get_or_create_sync_checkpoint(
             user_id=user_id, service="spotify", entity_type="plays"
@@ -291,10 +280,12 @@ class SpotifyRecentlyPlayedImporter(
         _ = await checkpoint_repo.save_sync_checkpoint(
             checkpoint.with_update(
                 timestamp=newest,
-                cursor=str(_to_ms_epoch(newest)) if read_all else UNSET,
+                cursor=UNSET if request.limit else str(_to_ms_epoch(newest)),
             )
         )
 
         logger.info(
-            "Advanced recently-played checkpoint", newest_played_at=newest.isoformat()
+            "Saved recently-played checkpoint",
+            newest_played_at=newest.isoformat(),
+            cursor_moved=not request.limit,
         )

@@ -4,12 +4,12 @@ Works for any connector that declares ``likes_import``. Likes are only added: a
 song that the user no longer likes there keeps its like here.
 """
 
-from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+import math
 from typing import Final
 from uuid import UUID
 
-from attrs import Factory, define, field
+from attrs import Factory, define
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.after_import import complete_after_import
@@ -17,7 +17,7 @@ from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import resolve_likes_reader
 from src.config import get_logger
 from src.domain.entities import OperationResult
-from src.domain.entities.likes import LikedSong, LikesPage
+from src.domain.entities.likes import LikesPage
 from src.domain.entities.operations import UNSET
 from src.domain.entities.progress import (
     NullProgressEmitter,
@@ -26,16 +26,12 @@ from src.domain.entities.progress import (
     tracked_operation,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.sync_progress import LikesMark, failures_in_a_row
 
 logger = get_logger(__name__)
 
 # The clock of a service and the one here can differ. A like that was set while an
 # import ran must not count as older than that import.
 _CLOCK_MARGIN: Final = timedelta(minutes=1)
-
-# When so many songs can't be stored one after the other, the songs are not at fault.
-_GIVE_UP_AFTER: Final = 100
 
 
 @define(frozen=True, slots=True)
@@ -44,7 +40,7 @@ class ImportLikesCommand:
 
     user_id: str
     connector: str
-    # The most songs to like. None: all.
+    # Stop after the page that brings so many new likes. None: read on.
     max_imports: int | None = None
     # Read the whole list, also what an earlier import has read.
     force: bool = False
@@ -56,13 +52,7 @@ class _Tally:
 
     imported: int = 0
     already_liked: int = 0
-    # When each song was liked that could not be stored. None: the service doesn't say.
-    failed: list[datetime | None] = field(factory=list)
-    failed_in_a_row: int = 0
-
-    @property
-    def gave_up(self) -> bool:
-        return self.failed_in_a_row >= _GIVE_UP_AFTER
+    failed: int = 0
 
 
 @define(slots=True)
@@ -74,10 +64,10 @@ class ImportLikesUseCase:
     liked here already are no reason to stop: they can be likes that mixd itself sent
     there, with the user's own behind them.
 
-    An import is complete when it has tried every song on every page up to there. The
-    limit, a list that is shorter than the service says, and an import that gave up
-    leave it incomplete, and the next one starts from the same place. A song that
-    can't be stored doesn't (``LikesMark``).
+    An import is complete when it has stored every song on every page up to there. If
+    a song fails, the limit ends it, the list gets shorter meanwhile, or it is shorter
+    than the service says, the next import reads from the same place again. A like is
+    stored once, so this costs only requests.
     """
 
     resolution: TrackResolutionService = Factory(TrackResolutionService)
@@ -129,69 +119,68 @@ class ImportLikesUseCase:
         connection = await uow.get_connection_provider().connection(
             command.connector, command.user_id
         )
-        now = datetime.now(UTC)
-        # A forced import starts over, so that a song which fails gets two tries again.
-        mark = LikesMark.parse(
-            None if command.force else checkpoint.cursor,
-            account=connection.account_name or "",
-            now=now,
+        began_at = datetime.now(UTC)
+        read_until = (
+            None
+            if command.force
+            else _last_complete(checkpoint.cursor, connection.account_id)
         )
 
         tally = _Tally()
-        seen = most = pages = 0
-        remote_total: int | None = None
+        pages = seen = total = 0
+        shrank = False
         cursor: str | None = None
-        asked: set[str] = set()
         while True:
             pages += 1
             await emitter.emit_progress(
                 create_progress_event(
                     operation_id,
                     current=tally.imported + tally.already_liked,
-                    total=remote_total,
+                    total=total or None,
                     message=f"Fetching batch {pages}...",
                 )
             )
             page = await reader.get_likes(cursor)
-            remote_total = remote_total if page.total is None else page.total
-            seen += len(page.songs) + len(page.unreadable)
-            most = max(most, page.total or 0)
-
-            tried_all = await self._save_page(page, command, uow, tally)
-            dates = [like.liked_at for like in page.songs] or page.unreadable
-            reached = newest_first and mark.is_reached_by(dates)
-            # No song at all is no answer: it can't say that nothing is unread.
-            read_the_list = page.cursor is None and seen >= max(most, 1)
-            complete = tried_all and not tally.gave_up and (reached or read_the_list)
-            checkpoint = await checkpoints.save_sync_checkpoint(
-                checkpoint.with_update(
-                    timestamp=datetime.now(UTC),
-                    cursor=mark.after(now - _CLOCK_MARGIN, tally.failed).cursor
-                    if complete
-                    else UNSET,
-                    remote_total=UNSET if remote_total is None else remote_total,
-                )
-            )
+            await self._save_page(page, command, uow, tally)
             await commit_batch(uow)
-            if reached or page.cursor is None or not tried_all:
-                break
-            if tally.imported == command.max_imports or tally.gave_up:
-                break
-            cursor = page.cursor
-            if cursor in asked:
-                raise RuntimeError("The service gives the same page of likes again")
-            asked.add(cursor)
 
+            seen += len(page.songs)
+            # A song moves up when one before it goes, maybe to a page that was read.
+            shrank = shrank or (page.total or 0) < total
+            total = page.total or 0
+            cursor = page.cursor
+            last_liked = page.songs[-1].liked_at if page.songs else None
+            reached = (
+                newest_first
+                and read_until is not None
+                and last_liked is not None
+                and last_liked < read_until
+            )
+            is_enough = tally.imported >= (command.max_imports or math.inf)
+            if cursor is None or reached or is_enough:
+                break
+
+        # A list without any song is no answer: it can't say that nothing is unread.
+        read_the_list = cursor is None and seen >= max(total, 1)
+        complete = (reached or read_the_list) and not (shrank or tally.failed)
+        mark = f"{(began_at - _CLOCK_MARGIN).isoformat()}|{connection.account_id or ''}"
+        _ = await checkpoints.save_sync_checkpoint(
+            checkpoint.with_update(
+                timestamp=datetime.now(UTC),
+                cursor=mark if complete else UNSET,
+                remote_total=total or UNSET,
+            )
+        )
         logger.info(
             "Likes import finished",
             connector=command.connector,
             pages=pages,
             imported=tally.imported,
             already_liked=tally.already_liked,
-            failed=len(tally.failed),
+            failed=tally.failed,
             complete=complete,
             listed=seen,
-            remote_total=remote_total,
+            remote_total=total,
         )
         return tally
 
@@ -201,120 +190,62 @@ class ImportLikesUseCase:
         command: ImportLikesCommand,
         uow: UnitOfWorkProtocol,
         tally: _Tally,
-    ) -> bool:
-        """Like the songs of one page here. Gives whether every one was tried.
-
-        Only a song that is liked here afterwards takes a place in the limit, so the
-        ones that fail can't hide those behind them.
-        """
+    ) -> None:
+        """Like the songs of one page here."""
         service, user_id = command.connector, command.user_id
         likes = {like.song.connector_track_identifier: like for like in page.songs}
-        tally.failed += page.unreadable
-
         found = await uow.get_connector_repository().find_tracks_by_connectors(
             [(service, identifier) for identifier in likes], user_id=user_id
         )
-        known = {identifier: track for (_, identifier), track in found.items()}
-        places = [service, "mixd"]
-        liked_on = await uow.get_like_repository().get_liked_status_batch(
-            [track.id for track in known.values()], places, user_id=user_id
-        )
-        missing = [
-            identifier
-            for identifier in likes
-            if identifier not in known
-            or len(liked_on.get(known[identifier].id, ())) < len(places)
-        ]
-        tally.already_liked += len(likes) - len(missing)
+        tracks = {identifier: track for (_, identifier), track in found.items()}
 
         # The payload can name the album that the stored record does not.
-        if on_no_album := [
-            likes[identifier].song
-            for identifier, track in known.items()
-            if track.album_id is None
-        ]:
-            _ = await self.resolution.ingest_isolating(
-                service, on_no_album, uow, user_id=user_id, describe="likes"
-            )
-
-        ids = {identifier: track.id for identifier, track in known.items()}
-        while missing:
-            room = (
-                len(missing)
-                if command.max_imports is None
-                else command.max_imports - tally.imported
-            )
-            if room <= 0 or tally.gave_up:
-                return False
-            taken, missing = missing[:room], missing[room:]
-            await self._like(
-                [likes[identifier] for identifier in taken],
-                command,
-                uow,
-                tally,
-                ids=ids,
-                liked_on=liked_on,
-            )
-        return True
-
-    async def _like(
-        self,
-        likes: Sequence[LikedSong],
-        command: ImportLikesCommand,
-        uow: UnitOfWorkProtocol,
-        tally: _Tally,
-        *,
-        ids: Mapping[str, UUID],
-        liked_on: Mapping[UUID, set[str]],
-    ) -> None:
-        """Like these songs here. ``ids`` has those that the library knows."""
-        service, user_id = command.connector, command.user_id
-        like_repo = uow.get_like_repository()
-        places = [service, "mixd"]
-
-        tracks = dict(ids)
-        liked = dict(liked_on)
-        new = [
+        to_ingest = [
             like.song
-            for like in likes
-            if like.song.connector_track_identifier not in ids
+            for identifier, like in likes.items()
+            if identifier not in tracks or tracks[identifier].album_id is None
         ]
-        if new:
+        if to_ingest:
             ingested, refused = await self.resolution.ingest_isolating(
-                service, new, uow, user_id=user_id, describe="likes"
+                service, to_ingest, uow, user_id=user_id, describe="likes"
             )
-            failed = {song.connector_track_identifier for song in refused}
-            stored = [
-                song.connector_track_identifier
-                for song in new
-                if song.connector_track_identifier not in failed
-            ]
+            stored = [song for song in to_ingest if song not in refused]
             tracks |= {
-                identifier: track.id
-                for identifier, track in zip(stored, ingested, strict=True)
+                song.connector_track_identifier: track
+                for song, track in zip(stored, ingested, strict=True)
             }
-            # A new record can turn out to be a song that is liked already.
-            liked |= await like_repo.get_liked_status_batch(
-                [track.id for track in ingested], places, user_id=user_id
-            )
+        tally.failed += page.unreadable + len(likes) - len(tracks)
 
         # A like that is here already keeps its date.
+        places = [service, "mixd"]
+        like_repo = uow.get_like_repository()
+        liked_on = await like_repo.get_liked_status_batch(
+            [track.id for track in tracks.values()], places, user_id=user_id
+        )
         rows: list[tuple[UUID, str, datetime | None]] = []
-        worked: list[bool] = []
-        for like in likes:
-            track_id = tracks.get(like.song.connector_track_identifier)
-            worked.append(track_id is not None)
-            if track_id is None:
-                tally.failed.append(like.liked_at)
-                continue
-            tally.imported += 1
-            rows += [
-                (track_id, place, like.liked_at)
-                for place in places
-                if place not in liked.get(track_id, ())
-            ]
-        tally.failed_in_a_row = failures_in_a_row(tally.failed_in_a_row, worked)
+        for identifier, track in tracks.items():
+            missing = [p for p in places if p not in liked_on.get(track.id, ())]
+            rows += [(track.id, place, likes[identifier].liked_at) for place in missing]
+            if missing:
+                tally.imported += 1
+            else:
+                tally.already_liked += 1
         _ = await like_repo.save_track_likes_batch(rows, user_id=user_id)
+
+
+def _last_complete(cursor: str | None, account_id: str | None) -> datetime | None:
+    """When the last complete import began, if it read the likes of this account.
+
+    None reads the whole list, so that is the answer to every doubt.
+    """
+    began_at, _, account = (cursor or "").partition("|")
+    if account_id is not None and account != account_id:
+        return None
+    try:
+        return datetime.fromisoformat(began_at)
+    except ValueError:
+        # No import yet, or the offset of an earlier release.
+        return None
 
 
 def _summary(name: str, tally: _Tally) -> OperationResult:
@@ -334,11 +265,7 @@ def _summary(name: str, tally: _Tally) -> OperationResult:
             significance=4,
         )
     if tally.failed:
-        metrics.add("failed", len(tally.failed), "Could Not Import", significance=5)
-    if tally.gave_up:
-        result.metadata["error"] = (
-            f"Stopped early: {tally.failed_in_a_row} songs in a row could not be stored"
-        )
+        metrics.add("failed", tally.failed, "Could Not Import", significance=5)
     return result
 
 

@@ -17,7 +17,6 @@ from src.domain.repositories.play import (
     PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.sync_progress import read_to
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
@@ -49,9 +48,6 @@ _IMPORT_WINDOW_DAYS: Final = 7
 # unambiguous). The account half exists because the checkpoint row is keyed on
 # the mixd user — see _checkpoint_matches_account.
 _CURSOR_ACCOUNT_SEPARATOR = "@"
-
-# Last.fm gives the time of a scrobble in whole seconds.
-_SCROBBLE_RESOLUTION: Final = timedelta(seconds=1)
 
 
 def _encode_cursor(completed_date: date, account: str) -> str:
@@ -206,17 +202,6 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             checkpoint, account
         ):
             return None
-        if (
-            checkpoint is not None
-            and checkpoint.last_timestamp is not None
-            and _in_utc(checkpoint.last_timestamp) > datetime.now(UTC)
-        ):
-            # Nothing was read up to there. The default window finds what is missing.
-            logger.warning(
-                "Ignoring a Last.fm checkpoint in the future",
-                last_timestamp=checkpoint.last_timestamp.isoformat(),
-            )
-            return None
 
         logger.debug(
             f"Checkpoint resolution: found={checkpoint is not None}, "
@@ -346,7 +331,7 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             )
             return []
 
-        mark = (
+        reached = (
             _in_utc(checkpoint.last_timestamp)
             if checkpoint and checkpoint.last_timestamp
             else None
@@ -427,14 +412,12 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             # ``uow`` is required precisely so that the rows are always written:
             # the base class skips the run-end save.
             _ = await self._persist_fetched_chunk(window_plays, uow, user_id=user_id)
-            reached = read_to(
-                mark, effective_start, effective_end, resolution=_SCROBBLE_RESOLUTION
-            )
-            if reached is not None and reached != mark:
+            # The next import goes on from the checkpoint. It stays if the range begins
+            # after it, because the time between them is still to be read.
+            if reached is None or from_date <= reached < effective_end:
                 await self._save_window_checkpoint(
-                    user_id=user_id, account=username, read_until=reached, uow=uow
+                    user_id=user_id, account=username, read_until=effective_end, uow=uow
                 )
-                mark = reached
             if batch_commit is not None:
                 await batch_commit()
 

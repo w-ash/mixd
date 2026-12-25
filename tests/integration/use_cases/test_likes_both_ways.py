@@ -23,9 +23,11 @@ from src.application.use_cases.import_likes import (
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikedSong
 from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_track, make_track
+from tests.fixtures.connector_transport import FakeTokenStorage
 from tests.fixtures.service_likes import (
     SERVICE_LIKES,
     FakeLikesService,
@@ -169,22 +171,20 @@ async def test_a_list_that_cant_say_where_to_stop_is_read_to_the_end(
     assert await _liked_on(db_session, "mixd") == {"One", "Two", "Three"}
 
 
-async def test_a_limit_is_exact_and_the_next_import_goes_on(
+async def test_a_limit_ends_the_import_after_its_page_and_the_next_one_goes_on(
     db_session: AsyncSession, new_fm: Install
 ):
     service = new_fm(page_size=5)
     for number in range(20):
         service.like(f"Song {number}", LONG_AGO)
 
-    first = await _import(db_session, max_imports=5)
+    first = await _import(db_session, max_imports=3)
     assert first.summary_metrics.get("imported") == 5
     assert service.asked == ["likes"]
 
-    await _import(db_session, max_imports=12)
-    assert len(await _liked_on(db_session, "mixd")) == 17
+    await _import(db_session, max_imports=10)
+    assert len(await _liked_on(db_session, "mixd")) == 15
 
-    # The last page was read, but songs of it were left out: the next import has to
-    # read that far again.
     await _import(db_session)
     assert len(await _liked_on(db_session, "mixd")) == 20
 
@@ -203,6 +203,29 @@ async def test_a_forced_import_reads_the_whole_list_again(
     await _import(db_session, force=True)
 
     assert "Song late" in await _liked_on(db_session, "mixd")
+
+
+@pytest.mark.parametrize("account_id", ["first", "second"])
+async def test_an_account_is_read_from_its_first_like(
+    db_session: AsyncSession,
+    new_fm: Install,
+    monkeypatch: pytest.MonkeyPatch,
+    account_id: str,
+):
+    """The user can sign in with another account, whose likes nobody has read."""
+    storage = FakeTokenStorage()
+    monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
+    service = new_fm(page_size=1)
+    service.like("Creep", LONG_AGO)
+    storage.token = {"access_token": "at", "extra_data": {"account_id": "first"}}
+    await _import(db_session)
+    service.likes.append(LikedSong(make_connector_track("old", "newfm"), LONG_AGO))
+    storage.token = {"access_token": "at", "extra_data": {"account_id": account_id}}
+
+    await _import(db_session)
+
+    is_read = "Song old" in await _liked_on(db_session, "mixd")
+    assert is_read is (account_id == "second")
 
 
 async def test_a_like_that_is_here_keeps_its_date(

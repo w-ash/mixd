@@ -108,13 +108,12 @@ async def test_a_limit_smaller_than_a_batch_sends_no_more():
     "refusal", [LikeResult("failed", "No such track"), LikeResult("unsendable")]
 )
 async def test_a_song_that_is_not_sent_takes_no_place_in_the_limit(refusal):
-    """The same songs come first at each export, so a limit would never pass them."""
-    answers = iter([[refusal] * 5, [LIKED] * 3 + [refusal] * 2, [LIKED] * 2])
+    answers = iter([[LIKED] * 3 + [refusal] * 2, [LIKED] * 2])
     writer = _Writer(lambda _: next(answers))
 
     _, uow = await _export(writer, likes=120, limit=5)
 
-    assert [len(batch) for batch in writer.batches] == [5, 5, 2]
+    assert [len(batch) for batch in writer.batches] == [5, 2]
     assert len(_stored(uow)) == 5
 
 
@@ -130,57 +129,24 @@ async def test_each_result_belongs_to_its_song():
     )
 
 
-async def test_a_song_that_spoils_its_batch_costs_only_itself():
-    """Its batch is sent again song by song. Else the rest of it would never arrive."""
-    spoils: list[Track] = []
-
-    def answer(songs: Sequence[Track]) -> list[LikeResult]:
-        spoils[:] = spoils or songs[7:8]
-        if spoils[0] in songs:
-            raise RuntimeError("400")
-        return [LIKED] * len(songs)
-
-    result, uow = await _export(_Writer(answer), likes=60)
-
-    assert len(_stored(uow)) == 59
-    assert spoils[0].id not in _stored(uow)
-    assert result.failure_message == "1 of 60 likes failed to export (e.g. 400)"
-
-
 @pytest.mark.parametrize("as_a_whole", [False, True])
-async def test_an_outage_ends_a_limited_export(as_a_whole: bool):
-    """Else it asks for each of the user's likes, five by five."""
+async def test_a_batch_in_which_nothing_got_through_ends_the_export(as_a_whole: bool):
+    """The service is down, so the other likes wait for the next export."""
 
     def answer(songs: Sequence[Track]) -> list[LikeResult]:
+        if len(writer.batches) == 1:
+            return [LIKED] * len(songs)
         if as_a_whole:
             raise RuntimeError("503")
         return [LikeResult("failed", "503")] * len(songs)
 
     writer = _Writer(answer)
 
-    result, _ = await _export(writer, likes=120, limit=5)
+    result, uow = await _export(writer, likes=500)
 
-    assert len({song.id for batch in writer.batches for song in batch}) == 10
-    assert result.failure_message == (
-        "10 of 10 likes failed to export (e.g. 503)."
-        " The service took none of the last 10, so the export stopped early"
-    )
-
-
-async def test_the_next_export_goes_on_where_an_outage_ended_this_one():
-    def answer(songs: Sequence[Track]) -> list[LikeResult]:
-        raise TimeoutError
-
-    writer = _Writer(answer)
-
-    result, uow = await _export(writer, likes=120)
-
-    # The whole batch, and then ten of its songs, one by one.
-    assert [len(batch) for batch in writer.batches] == [50] + [1] * 10
-    checkpoints = uow.get_checkpoint_repository()
-    saved = checkpoints.save_sync_checkpoint.await_args.args[0]
-    assert saved.cursor == str(writer.batches[-1][0].id)
-    assert "(e.g. TimeoutError)" in result.failure_message
+    assert len(writer.batches) == 2
+    assert len(_stored(uow)) == 50
+    assert result.failure_message == "50 of 100 likes failed to export (e.g. 503)"
 
 
 async def test_songs_that_cant_be_sent_are_no_outage():
@@ -206,14 +172,15 @@ async def test_an_export_with_nothing_to_send_has_run():
 
 async def test_the_progress_counts_what_arrived():
     """The bar of an export whose first songs are refused must not be full."""
-    answers = iter([[LikeResult("failed", "No such track")] * 5, [LIKED] * 5])
+    refused = LikeResult("failed", "No such track")
+    answers = iter([[LIKED] * 3 + [refused] * 2, [LIKED] * 2])
     emitter = AsyncMock(spec=ProgressEmitter)
     emitter.start_operation.return_value = "export"
 
     await _export(_Writer(lambda _: next(answers)), likes=120, limit=5, emitter=emitter)
 
     events = [call.args[0] for call in emitter.emit_progress.await_args_list]
-    assert [(event.current, event.total) for event in events] == [(0, 5), (0, 5)]
+    assert [(event.current, event.total) for event in events] == [(0, 5), (3, 5)]
 
 
 async def test_a_dead_sign_in_ends_the_export():

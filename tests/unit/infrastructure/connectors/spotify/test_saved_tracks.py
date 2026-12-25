@@ -17,27 +17,19 @@ def _operations(answer: dict[str, object] | None) -> SpotifyOperations:
     return SpotifyOperations(client)
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        None,
-        {"total": 3000},
-        {"total": 3000, "items": None},
-        {"total": 3000, "items": []},
-    ],
-    ids=["no answer", "no items", "items is null", "empty before the end"],
-)
-async def test_a_page_that_cant_be_read_is_not_the_end_of_the_list(answer):
-    """The import would count as complete, and never read the older likes."""
+async def test_no_answer_is_not_the_end_of_the_list():
     with pytest.raises(SpotifyPaginationError, match="offset 1000"):
-        await _operations(answer).read_saved_tracks("1000")
+        await _operations(None).read_saved_tracks("1000")
 
 
-@pytest.mark.parametrize("total", [0, 1000, None])
-async def test_an_empty_page_at_the_end_is_the_end(total: int | None):
-    page = await _operations({"total": total, "items": []}).read_saved_tracks("1000")
+@pytest.mark.parametrize("items", [{}, {"items": None}, {"items": []}])
+async def test_a_page_without_songs_still_says_how_many_there_are(items):
+    """So an import that read fewer knows that it is not complete."""
+    answer = {"total": 3000, "next": "more", **items}
 
-    assert (list(page.songs), page.cursor, page.total) == ([], None, total)
+    page = await _operations(answer).read_saved_tracks("1000")
+
+    assert (list(page.songs), page.cursor, page.total) == ([], None, 3000)
 
 
 def _item(
@@ -62,8 +54,7 @@ async def test_a_song_that_cant_be_read_costs_only_itself():
     page = await _operations(answer).read_saved_tracks(None)
 
     assert [like.song.title for like in page.songs] == ["Creep"]
-    liked_at = datetime(2026, 5, 1, 10, tzinfo=UTC)
-    assert page.unreadable == (liked_at, liked_at, None)
+    assert page.unreadable == 3
 
 
 async def test_a_like_date_without_an_offset_is_in_utc():

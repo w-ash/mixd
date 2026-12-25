@@ -72,7 +72,7 @@ class SyncRunRequest(BaseModel):
     mode: ImportMode | None = None
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
-    # The most items to move. Leave it out to move all.
+    # Stop after so many items. An import of likes finishes its page.
     limit: int | None = Field(default=None, ge=1)
     # Start again instead of going on from the last run.
     force: bool = False

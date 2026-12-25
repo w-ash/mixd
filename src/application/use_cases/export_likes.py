@@ -6,7 +6,7 @@ like that the user takes back here stays there.
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Final
+import random
 
 from attrs import define
 
@@ -24,12 +24,8 @@ from src.domain.entities.progress import (
 )
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.domain.services.sync_progress import failures_in_a_row, in_turn
 
 logger = get_logger(__name__)
-
-# When so many likes fail one after the other, the service is not taking any.
-_GIVE_UP_AFTER: Final = 10
 
 
 @define(frozen=True, slots=True)
@@ -47,13 +43,12 @@ class ExportLikesUseCase:
     """Sends the likes that a service doesn't have yet, batch by batch.
 
     A like that came from the service, or that was sent before, is on record there
-    and is not sent. One that fails has no such record, so a later export sends it
-    again, when all the others had their turn (``in_turn``). So does one that the
-    service can't be told about: it never gets there, and is counted apart, because
-    the user can do nothing about it.
+    and is not sent. One that fails has no such record, so the next export sends it
+    again. So does one that the service can't be told about: it never gets there, and
+    is counted apart, because the user can do nothing about it.
 
-    Only a like that got there counts for the limit. The export ends early when the
-    service takes none any more.
+    Only a like that got there counts for the limit. A batch that fails as a whole
+    ends the export: the service is taking none.
     """
 
     async def execute(
@@ -95,21 +90,15 @@ class ExportLikesUseCase:
         like_repo = uow.get_like_repository()
         unsent = await like_repo.get_unsynced_likes("mixd", service, user_id=user_id)
         liked = await like_repo.count_liked_tracks(service="mixd", user_id=user_id)
-        checkpoints = uow.get_checkpoint_repository()
-        checkpoint = await checkpoints.get_or_create_sync_checkpoint(
-            user_id=user_id, service=service, entity_type="likes_export"
-        )
-        waiting = in_turn((like.track_id for like in unsent), checkpoint.cursor)
+        waiting = [like.track_id for like in unsent]
+        # Else the ones that fail each time could come first each time, and hide the rest.
+        random.shuffle(waiting)
         goal = min(len(waiting), command.max_exports or len(waiting))
 
-        exported = unsendable = tried = failed_in_a_row = 0
+        exported = unsendable = tried = 0
         errors: list[str] = []
         batch_size = settings.api.for_connector(service).batch_size
-        while (
-            exported < goal
-            and tried < len(waiting)
-            and failed_in_a_row < _GIVE_UP_AFTER
-        ):
+        while exported < goal and tried < len(waiting):
             await emitter.emit_progress(
                 create_progress_event(
                     operation_id,
@@ -119,36 +108,28 @@ class ExportLikesUseCase:
                 )
             )
             batch = waiting[tried : tried + min(batch_size, goal - exported)]
-            songs = await uow.get_track_repository().find_tracks_by_ids(batch)
-            sent = [songs[track_id] for track_id in batch if track_id in songs]
-            results = await _send(writer, sent, failed_in_a_row=failed_in_a_row)
-            # An export that gives up half-way through a batch leaves the rest untried.
-            answered = sent[: len(results)]
             tried += len(batch)
-            taken = [
-                song
-                for song, result in zip(answered, results, strict=True)
-                if result.outcome == "liked"
-            ]
-            errors += [r.error for r in results if r.outcome == "failed"]
-            unsendable += sum(r.outcome == "unsendable" for r in results)
-            failed_in_a_row = _failed_in_a_row(failed_in_a_row, results)
+            songs = await uow.get_track_repository().find_tracks_by_ids(batch)
+            answers = await _send(writer, list(songs.values()))
+            taken = [song for song, result in answers if result.outcome == "liked"]
+            failed = [r.error for _, r in answers if r.outcome == "failed"]
+            unsendable += len(answers) - len(taken) - len(failed)
+            errors += failed
+            exported += len(taken)
             _ = await like_repo.save_track_likes_batch(
                 [(song.id, service, None) for song in taken], user_id=user_id
             )
-            exported += len(taken)
-            last_tried = answered[-1].id if len(results) < len(sent) else batch[-1]
-            checkpoint = await checkpoints.save_sync_checkpoint(
-                checkpoint.with_update(
-                    timestamp=datetime.now(UTC), cursor=str(last_tried)
-                )
-            )
             await commit_batch(uow)
+            if failed and not taken:
+                break
 
-        if not waiting:
-            _ = await checkpoints.save_sync_checkpoint(
-                checkpoint.with_update(timestamp=datetime.now(UTC))
-            )
+        checkpoints = uow.get_checkpoint_repository()
+        checkpoint = await checkpoints.get_or_create_sync_checkpoint(
+            user_id=user_id, service=service, entity_type="likes_export"
+        )
+        _ = await checkpoints.save_sync_checkpoint(
+            checkpoint.with_update(timestamp=datetime.now(UTC))
+        )
         await uow.commit()
         logger.info(
             "Likes export finished",
@@ -161,48 +142,25 @@ class ExportLikesUseCase:
             name,
             exported=exported,
             errors=errors,
-            gave_up=failed_in_a_row >= _GIVE_UP_AFTER,
             unsendable=unsendable,
             already_there=liked - len(unsent),
             candidates=len(unsent),
         )
 
 
-def _failed_in_a_row(before: int, results: Sequence[LikeResult]) -> int:
-    """A like that can't be sent says nothing about the service, so it isn't counted."""
-    return failures_in_a_row(
-        before, (r.outcome == "liked" for r in results if r.outcome != "unsendable")
-    )
-
-
 async def _send(
-    writer: LikesWriter, songs: Sequence[Track], *, failed_in_a_row: int = 0
-) -> list[LikeResult]:
-    """Send one batch. If it fails as a whole, send its songs one by one.
-
-    So a song that makes the service refuse the whole batch costs only itself. The
-    answers end where the export has to give up, and the songs after it were not sent.
-    """
+    writer: LikesWriter, songs: Sequence[Track]
+) -> list[tuple[Track, LikeResult]]:
+    """Send one batch. If it fails as a whole, each of its songs has failed."""
     try:
-        results = await writer.add_likes(songs)
-        if len(results) == len(songs):
-            return results
-        error = f"The service answered for {len(results)} of {len(songs)} likes"
+        return list(zip(songs, await writer.add_likes(songs), strict=True))
     except ConnectorActionRequiredError:
         # The service refuses every other batch too, and the user has to act.
         raise
     except Exception as e:
         logger.exception("Sending a batch of likes failed")
-        error = str(e) or type(e).__name__
-    if len(songs) == 1:
-        return [LikeResult("failed", error)]
-
-    alone: list[LikeResult] = []
-    for song in songs:
-        if _failed_in_a_row(failed_in_a_row, alone) >= _GIVE_UP_AFTER:
-            break
-        alone += await _send(writer, [song])
-    return alone
+        failed = LikeResult("failed", str(e) or type(e).__name__)
+        return [(song, failed) for song in songs]
 
 
 def _summary(
@@ -210,7 +168,6 @@ def _summary(
     *,
     exported: int,
     errors: Sequence[str],
-    gave_up: bool,
     unsendable: int,
     already_there: int,
     candidates: int,
@@ -226,15 +183,9 @@ def _summary(
     if errors:
         metrics.add("errors", len(errors), "Errors", significance=4)
         # The log of runs and the failure message read the reason from here.
-        reason = (
+        result.metadata["error"] = (
             f"{len(errors)} of {attempted} likes failed to export (e.g. {errors[0]})"
         )
-        if gave_up:
-            reason += (
-                f". The service took none of the last {_GIVE_UP_AFTER},"
-                " so the export stopped early"
-            )
-        result.metadata["error"] = reason
     metrics.add("candidates", candidates, "Candidates", significance=5)
     if attempted:
         metrics.add(

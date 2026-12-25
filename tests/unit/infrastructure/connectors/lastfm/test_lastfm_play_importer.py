@@ -724,7 +724,7 @@ class TestCheckpointDurabilityInvariant:
             (datetime(2023, 11, 30, 12, tzinfo=UTC), []),
             (datetime(2024, 1, 1, 8, tzinfo=UTC), []),
             (
-                datetime(2024, 1, 1, 19, 59, 59, 999999, tzinfo=UTC),
+                datetime(2024, 1, 1, 20, tzinfo=UTC),
                 ["2024-01-07", "2024-01-14", "2024-01-21"],
             ),
             (datetime(2024, 1, 10, tzinfo=UTC), ["2024-01-14", "2024-01-21"]),
@@ -875,6 +875,7 @@ class TestTheCheckpointHidesNothing:
             now += timedelta(hours=run.hours_later)
             before = checkpoint
             checkpoint = self._import(run, now, checkpoint, ledger, reads)
+            assert all(start <= end for start, end in reads)
             if checkpoint is None:
                 continue
             if before is None:
@@ -911,26 +912,6 @@ class TestTheCheckpointHidesNothing:
 
         assert "connection lost" in result.failure_message
         checkpoints.save_sync_checkpoint.assert_not_awaited()
-
-    async def test_a_checkpoint_in_the_future_was_not_reached(self, importer, mock_uow):
-        """Every import would begin there, and read nothing until then."""
-        ahead = datetime.now(UTC) + timedelta(days=3)
-        mock_uow.get_checkpoint_repository().get_sync_checkpoint.return_value = (
-            SyncCheckpoint(
-                user_id="mixd-user-1",
-                service="lastfm",
-                entity_type="plays",
-                last_timestamp=ahead,
-                cursor=f"{ahead.date()}@test_user",
-            )
-        )
-
-        assert (
-            await importer._resolve_checkpoint(
-                user_id="mixd-user-1", account="test_user", uow=mock_uow
-            )
-            is None
-        )
 
 
 class TestReportedCountsAreLedgerTruth:

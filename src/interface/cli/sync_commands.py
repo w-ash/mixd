@@ -58,7 +58,13 @@ def run_sync(
         str | None, typer.Option("--until", help="Plays up to this day, YYYY-MM-DD")
     ] = None,
     limit: Annotated[
-        int | None, typer.Option("--limit", "-l", min=1, help="Stop after this many")
+        int | None,
+        typer.Option(
+            "--limit",
+            "-l",
+            min=1,
+            help="Stop after this many; an import of likes finishes its page",
+        ),
     ] = None,
     force: Annotated[
         bool,

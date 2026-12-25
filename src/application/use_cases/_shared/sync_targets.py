@@ -96,7 +96,7 @@ class SyncOptions:
     mode: ImportMode | None = None
     since: datetime | None = None
     until: datetime | None = None
-    # The most items to move. None moves all.
+    # Stop after so many items. An import of likes finishes its page. None moves all.
     limit: int | None = None
     # Start again instead of going on from the last run.
     force: bool = False
