@@ -18,3 +18,6 @@ paths:
 - **Validate at the boundary**: every connector defines Pydantic models in `models.py` — validate raw `dict[str, Any]` → typed model at the API client. Only typed models flow downstream into conversion/matching layers.
 - **Three-layer type propagation**: When a domain entity field changes type, update in order: (1) domain protocol interface, (2) infrastructure concrete implementation, (3) local variable declarations. Pyright resolves types through protocols, not implementations — updating only the concrete class doesn't fix callers.
 - **Covariant at boundaries**: Function parameters accepting lists from callers should use `Sequence[T]` not `list[T]` (list is invariant, Sequence is covariant). Same for `Mapping` vs `dict` for read-only dict params.
+- **Never change how an importer spells `connector_track_identifier`.** It is a part of the play ledger's unique key, so a new spelling stores every play twice.
+- **A connector with a likes capability** declares `likes` (`LikeTraits`) and adds a sample to `tests/fixtures/service_likes.py`. One that enriches songs declares `matching_provider_factory`.
+- **An empty page of a service's list is the end only if the service says so.** Raise when the answer has no list, or an empty one before the total, because the import would count as complete and never read the rest.

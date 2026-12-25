@@ -51,5 +51,5 @@ logger = get_logger(__name__)
 - **Async DB access**: open a session via `get_session()`. Wrap long ops with `asyncio.wait_for(coro, timeout=...)`.
 - **Destructive ops**: default to dry-run; require an explicit `--apply` / `--fix` / `--delete` flag to mutate. Print the plan before executing.
 - **Args**: use `typer` for more than one flag; bare `sys.argv` for a single flag is acceptable.
-- **No tests required** — scripts are write-to-be-deleted artifacts. When a diagnostic graduates to a recurring need, promote it to `src/`.
+- **No tests required** — scripts are write-to-be-deleted artifacts. When a diagnostic graduates to a recurring need, promote it to `src/`. `basedpyright` checks the scripts for calls and names that the application no longer has.
 - **Dependency direction**: scripts import from `src/`, never the reverse.

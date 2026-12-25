@@ -49,7 +49,7 @@ uv run pytest                    # Fast tests (<1min)
 uv run pytest -m ""              # All tests including slow (~3.5min)
 uv run ruff check . --fix        # Lint + autofix
 uv run ruff format .             # Format
-uv run basedpyright src/         # Type check
+uv run basedpyright              # Type check (src/ and scripts/)
 
 # Database
 uv run alembic upgrade head      # Migrate
@@ -66,8 +66,8 @@ pnpm --prefix web sync-api           # Export OpenAPI schema + Orval codegen
 # User-facing CLI
 mixd workflow                      # Interactive workflow browser
 mixd workflow run                  # Execute a workflow
-mixd history import-lastfm         # Import listening history
-mixd likes import-spotify          # Backup liked tracks
+mixd sync run lastfm:plays         # Import listening history
+mixd sync run spotify:likes        # Backup liked tracks
 ```
 
 → See docs/development.md for setup, versioning, and recipes

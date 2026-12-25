@@ -20,6 +20,7 @@ This gate mirrors `.github/workflows/ci.yml`. If you change one, change both —
 - `uv run ruff format .` — autoformat
 - `uv run vulture` — dead code. CI runs it and a red step here shipped unnoticed for a month pre-v0.8.17; never skip it.
 - `scripts/check_ratchet.sh` — bounds the sanctioned `# pyright: ignore` count so suppressions can't proliferate
+- `uv run python scripts/check_service_names.py` — `src/application` and `src/domain` name no service beyond the baseline. `--lower` lowers it when a count fell
 - `uv run python scripts/check_test_vacuity.py --base-ref origin/main` — fails when a flagged test is not in `tests/.vacuity_baseline.json`, or when it gains an id in a test file changed since main; ids in unchanged files are printed as notes (`.claude/rules/test-value.md`). CI passes `HEAD~1`, which is the base branch tip on a PR merge commit
 - `uvx deptry .` — undeclared and unused dependencies
 - `uv run lint-imports --no-cache` — layer contracts. `--no-cache` is load-bearing: a cached run under-reports
@@ -32,7 +33,7 @@ This gate mirrors `.github/workflows/ci.yml`. If you change one, change both —
 - `pnpm --prefix web build` — production build (catches TS type errors in bundled output)
 
 **After the above complete:**
-- `uv run basedpyright src/` — strict type checking (slowest check, runs last)
+- `uv run basedpyright` — strict type checking of `src/` and `scripts/` (slowest check, runs last)
 - **Playwright visual gate** — must run in the CI-pinned Docker image; native macOS runs false-fail. Procedure and current image tag live in `web/e2e/README.md`:
   `docker run --rm --platform linux/amd64 -e CI=true -v "$PWD":/work -w /work/web mcr.microsoft.com/playwright:v1.66.1-noble bash -c "npm install -g pnpm@12.30.1 && pnpm install --frozen-lockfile && pnpm test:e2e && pnpm test:e2e:auth"`
   Then rerun `CI=true pnpm --prefix web install` on the host to restore native binaries. `CI=true` is required on both: pnpm 11 prompts before purging a `node_modules` built for another platform and aborts without a TTY.

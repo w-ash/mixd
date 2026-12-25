@@ -44,7 +44,7 @@ Each line is one JSON object with **flat top-level keys** (no nesting):
 .level              # "debug" | "info" | "warning" | "error" | "critical" (lowercase)
 .event              # log message string
 .timestamp          # ISO 8601 "2026-03-22T10:00:00.000000Z"
-.logger             # logger module path (e.g. "src.application.use_cases.sync_likes")
+.logger             # logger module path (e.g. "src.application.use_cases.import_likes")
 .func_name          # source function name
 .lineno             # source line number
 .service            # component (e.g. "mixd", "spotify_client", "http_client")
