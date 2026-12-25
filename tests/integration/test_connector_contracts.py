@@ -1,102 +1,86 @@
-"""Interface contract tests for connector registry.
+"""One contract suite for every registered connector.
 
-These tests prevent runtime failures by validating that connectors returned by
-get_connector() have the expected methods and interfaces, catching mismatches
-before they reach production workflows.
-
-Purpose: Catch interface mismatches like 'SpotifyConnector' object has no attribute '_connector'
+A connector declares what it can do. These tests run over the registry, so a new
+connector is covered without an edit here: what it declares has to work, and it
+has to go by one name.
 """
 
+from collections.abc import Iterator
 import inspect
+from typing import get_args
 
 import pytest
 
+from src.application.connector_protocols import CAPABILITY_BACKING
 from src.application.workflows.context import ConnectorRegistryImpl
+from src.domain.entities.connector import Capability
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
 )
 from src.infrastructure.connectors._shared.matching_provider import BaseMatchingProvider
 from src.infrastructure.connectors.discovery import discover_connectors
+from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from tests.fixtures import make_mock_uow
 
+_CONNECTORS = sorted(discover_connectors())
 
-class TestConnectorContracts:
-    """Test that connectors have expected interfaces."""
 
-    def test_every_playlist_sync_connector_implements_the_protocol(self):
-        """Declaring ``playlist_sync`` means implementing ``PlaylistConnector``.
+@pytest.fixture(autouse=True)
+def _as_user() -> Iterator[None]:
+    """A connector reads its user when it is built."""
+    with user_context("test-user"):
+        yield
 
-        Prevents: the playlist resolver raising ``TypeError`` at run time
-        because a descriptor and its class drifted apart (e.g. a renamed
-        ``create_playlist``). Checks every registered connector.
-        """
-        from src.application.connector_protocols import PlaylistConnector
 
-        registry = ConnectorRegistryImpl("test-user")
-        declaring = [
-            name
-            for name in registry.list_connectors()
-            if "playlist_sync" in registry.describe(name).capabilities
-        ]
+def _unbacked(config: ConnectorConfig) -> set[Capability]:
+    """The capabilities that a connector declares with nothing behind them."""
+    connector = config["factory"]()
+    importers = config.get("play_importer_factories", {})
 
-        assert "spotify" in declaring
-        for name in declaring:
-            assert isinstance(registry.get_connector(name), PlaylistConnector), name
+    def is_backed(capability: Capability) -> bool:
+        backing = CAPABILITY_BACKING[capability]
+        if isinstance(backing, str):
+            return backing in importers
+        return isinstance(connector, backing)
+
+    return {c for c in config["capabilities"] if not is_backed(c)}
+
+
+class TestCapabilities:
+    """What a connector declares is what it can do."""
+
+    @pytest.mark.parametrize("name", _CONNECTORS)
+    def test_everything_a_connector_declares_has_something_behind_it(self, name: str):
+        assert _unbacked(discover_connectors()[name]) == set()
+
+    def test_a_connector_with_nothing_behind_its_capabilities_is_found(self):
+        spotify = discover_connectors()["spotify"]
+        hollow = spotify | {"factory": object, "play_importer_factories": {}}
+
+        assert _unbacked(hollow) == spotify["capabilities"]
+
+    def test_every_capability_is_in_the_table(self):
+        assert set(CAPABILITY_BACKING) == set(get_args(Capability.__value__))
+
+    def test_a_port_belongs_to_one_capability(self):
+        """The resolvers find the capability by its port."""
+        assert len(set(CAPABILITY_BACKING.values())) == len(CAPABILITY_BACKING)
+
+
+class TestRegistry:
+    """A workflow gets each connector by its name."""
 
     def test_every_registered_connector_constructs_once_per_registry(self):
-        """Every registered connector builds, and a second lookup reuses it.
-
-        Prevents: runtime errors when a workflow asks for a connector whose
-        factory is broken, and a fresh httpx2 pool per lookup.
-        """
+        """A workflow run reuses one HTTP pool per connector."""
         registry = ConnectorRegistryImpl("test-user")
 
-        for connector_name in registry.list_connectors():
-            first = registry.get_connector(connector_name)
-            assert registry.get_connector(connector_name) is first, connector_name
+        for name in registry.list_connectors():
+            first = registry.get_connector(name)
+            assert registry.get_connector(name) is first, name
 
-    def test_spotify_declares_library_contains_and_implements_it(self):
-        """The registry capability and the runtime protocol agree for Spotify.
-
-        Prevents: enricher.spotify_liked_status failing the NodeContext gate
-        because the descriptor or the class drifted.
-        """
-        from src.application.connector_protocols import LibraryContainsConnector
-
-        registry = ConnectorRegistryImpl("test-user")
-
-        assert "library_contains" in registry.describe("spotify").capabilities
-        assert isinstance(registry.get_connector("spotify"), LibraryContainsConnector)
-
-    def test_every_track_enrichment_connector_implements_the_protocol(self):
-        """Declaring ``track_enrichment`` means implementing ``TrackMetadataConnector``.
-
-        Prevents: ``NodeContext.get_connector`` raising ``TypeError`` at run
-        time because a descriptor and its class drifted apart. Checks every
-        registered connector, so a new one cannot declare the capability
-        without the method.
-        """
-        from src.application.connector_protocols import TrackMetadataConnector
-
-        registry = ConnectorRegistryImpl("test-user")
-        declaring = [
-            name
-            for name in registry.list_connectors()
-            if "track_enrichment" in registry.describe(name).capabilities
-        ]
-
-        assert {"spotify", "lastfm"} <= set(declaring)
-        for name in declaring:
-            assert isinstance(registry.get_connector(name), TrackMetadataConnector), (
-                name
-            )
-
-    def test_connector_registry_error_handling(self):
-        """Test proper error handling for unknown connectors.
-
-        Prevents: Unclear error messages for unknown connectors
-        """
+    def test_an_unknown_connector_is_named_in_the_error(self):
         registry = ConnectorRegistryImpl("test-user")
 
         with pytest.raises(ValueError, match="Unknown connector: nonexistent"):
@@ -162,70 +146,3 @@ class TestOneNamePerConnector:
         assert {"apple", "lastfm", "spotify", "tidal"} == set(resolvers)
         assert all(package == name for package, name in providers.items())
         assert all(package == name for package, name in resolvers.items())
-
-
-class TestSpotifyConnectorContract:
-    """Detailed contract tests for Spotify connector interface."""
-
-    @pytest.fixture
-    def spotify_connector(self):
-        """Get real Spotify connector instance."""
-        registry = ConnectorRegistryImpl("test-user")
-        return registry.get_connector("spotify")
-
-    def test_spotify_create_playlist_signature(self, spotify_connector):
-        """Test create_playlist has expected signature.
-
-        Prevents: TypeError when destination nodes call create_playlist
-        """
-        # Check method exists
-        assert hasattr(spotify_connector, "create_playlist")
-
-        # Check it's async (this is critical for workflow nodes)
-        import inspect
-
-        assert inspect.iscoroutinefunction(spotify_connector.create_playlist), (
-            "create_playlist must be async for workflow compatibility"
-        )
-
-    def test_spotify_update_playlist_signature(self, spotify_connector):
-        """Test update_playlist has expected signature.
-
-        Prevents: TypeError when destination nodes call update_playlist
-        """
-        # Check method exists
-        assert hasattr(spotify_connector, "update_playlist")
-
-        # Check it's async
-        import inspect
-
-        assert inspect.iscoroutinefunction(spotify_connector.update_playlist), (
-            "update_playlist must be async for workflow compatibility"
-        )
-
-    def test_spotify_get_playlist_method_exists(self, spotify_connector):
-        """Test get_playlist method exists for workflow compatibility.
-
-        Prevents: AttributeError when source nodes call get_playlist()
-        """
-        assert hasattr(spotify_connector, "get_playlist")
-
-        import inspect
-
-        assert inspect.iscoroutinefunction(spotify_connector.get_playlist), (
-            "get_playlist must be async for workflow compatibility"
-        )
-
-    def test_spotify_convert_track_to_connector_method_exists(self, spotify_connector):
-        """Test convert_track_to_connector method exists for workflow compatibility.
-
-        Prevents: AttributeError when source nodes call convert_track_to_connector()
-        """
-        assert hasattr(spotify_connector, "convert_track_to_connector")
-
-        # Should be synchronous conversion method
-        import inspect
-
-        assert not inspect.iscoroutinefunction(
-            spotify_connector.convert_track_to_connector
-        ), "convert_track_to_connector should be synchronous"

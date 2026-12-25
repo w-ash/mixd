@@ -18,7 +18,6 @@ from src.application.workflows.protocols import (
 )
 from src.config import get_logger
 from src.config.constants import NodeType, Phase
-from src.domain.entities.connector import Capability
 from src.domain.entities.track import TrackList
 
 logger = get_logger(__name__)
@@ -104,38 +103,31 @@ class NodeContext:
         return cast("WorkflowContext", raw)
 
     def get_connector[ConnectorT](
-        self,
-        connector_name: str,
-        *,
-        capability: Capability,
-        protocol: type[ConnectorT],
+        self, connector_name: str, port: type[ConnectorT]
     ) -> ConnectorT:
-        """Resolve a connector that declares ``capability``, narrowed to ``protocol``.
+        """Resolve a connector that declares the capability behind ``port``.
 
         Same gate as the use-case resolvers (``resolve_connector_capability``):
-        the registry descriptor is the gate, the runtime-checkable protocol
-        is the narrowing. The two failure modes stay distinct — a missing
+        the registry descriptor is the gate, the runtime-checkable port is
+        the narrowing. The two failure modes stay distinct — a missing
         capability is a caller error, a declared-but-unimplemented one is an
         adapter bug.
 
         Args:
             connector_name: Name of connector to retrieve (e.g., "spotify", "lastfm")
-            capability: Registry capability the node requires.
-            protocol: Runtime-checkable capability protocol to narrow to.
+            port: The port of the capability that the node requires.
 
         Returns:
-            Connector instance typed as ``protocol``.
+            Connector instance typed as ``port``.
 
         Raises:
             ValueError: If the workflow context is missing, the connector is
-                unregistered, or it does not declare ``capability``.
-            TypeError: If the connector does not implement ``protocol``.
+                unregistered, or it does not declare the port's capability.
+            TypeError: If the connector does not implement ``port``.
         """
         registry = self.extract_workflow_context().connectors
         try:
-            return resolve_connector_capability(
-                registry, connector_name, capability=capability, protocol=protocol
-            )
+            return resolve_connector_capability(registry, connector_name, port)
         except ValueError as exc:
             # list_connectors() rebuilds every descriptor per call, so the
             # availability list is only assembled on the failure path.

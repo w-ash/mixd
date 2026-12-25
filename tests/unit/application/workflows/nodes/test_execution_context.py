@@ -156,9 +156,7 @@ class TestGetConnector:
         mock_registry.get_connector.return_value = mock_connector
 
         ctx = _make_ctx(mock_registry, capabilities=frozenset({"library_contains"}))
-        result = ctx.get_connector(
-            "spotify", capability="library_contains", protocol=LibraryContainsConnector
-        )
+        result = ctx.get_connector("spotify", LibraryContainsConnector)
 
         assert result is mock_connector
         mock_registry.describe.assert_called_once_with("spotify")
@@ -169,8 +167,7 @@ class TestGetConnector:
         with pytest.raises(ValueError, match="Workflow context not found"):
             ctx.get_connector(
                 "spotify",
-                capability="library_contains",
-                protocol=LibraryContainsConnector,
+                LibraryContainsConnector,
             )
 
     def test_unsupported_connector_raises(self):
@@ -186,9 +183,7 @@ class TestGetConnector:
             ValueError,
             match=r"Unsupported connector: lastfm\. Available: \['spotify'\]",
         ):
-            ctx.get_connector(
-                "lastfm", capability="track_enrichment", protocol=TrackMetadataConnector
-            )
+            ctx.get_connector("lastfm", TrackMetadataConnector)
         mock_registry.get_connector.assert_not_called()
 
     def test_undeclared_capability_raises_value_error(self):
@@ -201,8 +196,7 @@ class TestGetConnector:
         ):
             ctx.get_connector(
                 "lastfm",
-                capability="library_contains",
-                protocol=LibraryContainsConnector,
+                LibraryContainsConnector,
             )
         mock_registry.get_connector.assert_not_called()
 
@@ -214,8 +208,7 @@ class TestGetConnector:
         with pytest.raises(ValueError) as exc_info:
             ctx.get_connector(
                 "spotify",
-                capability="library_contains",
-                protocol=LibraryContainsConnector,
+                LibraryContainsConnector,
             )
         assert "Unsupported connector" not in str(exc_info.value)
 
@@ -232,6 +225,5 @@ class TestGetConnector:
         ):
             ctx.get_connector(
                 "spotify",
-                capability="library_contains",
-                protocol=LibraryContainsConnector,
+                LibraryContainsConnector,
             )

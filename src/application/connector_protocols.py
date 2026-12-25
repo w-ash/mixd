@@ -12,7 +12,7 @@ Separated from ``workflows.protocols`` to break a circular import chain:
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
 from uuid import UUID
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack
@@ -22,6 +22,7 @@ from src.domain.entities.track import Track
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
+from src.domain.repositories.play import ImportKind
 from src.domain.repositories.track import TrackRepositoryProtocol
 
 
@@ -285,6 +286,27 @@ class PlaylistConnector(Protocol):
         ...
 
 
+type CapabilityBacking = type[object] | ImportKind
+
+CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
+    "history_import_api": "api",
+    "history_import_file": "file",
+    "library_contains": LibraryContainsConnector,
+    "likes_import": LikedTrackConnector,
+    "love_tracks": LoveTrackConnector,
+    "playlist_import": UserPlaylistsConnector,
+    "playlist_sync": PlaylistConnector,
+    "track_enrichment": TrackMetadataConnector,
+}
+"""What a connector must have for each capability that it declares.
+
+Either the port that it implements, or, for plays, the kind of its importer."""
+
+_CAPABILITY_OF_PORT: Final[Mapping[object, Capability]] = {
+    backing: capability for capability, backing in CAPABILITY_BACKING.items()
+}
+
+
 class ConnectorLookup(Protocol):
     """Minimal provider surface the capability gate needs.
 
@@ -306,39 +328,35 @@ class ConnectorLookup(Protocol):
 
 
 def resolve_connector_capability[ConnectorT](
-    provider: ConnectorLookup,
-    name: str,
-    *,
-    capability: Capability,
-    protocol: type[ConnectorT],
+    provider: ConnectorLookup, name: str, port: type[ConnectorT]
 ) -> ConnectorT:
-    """Resolve a connector that declares ``capability``, narrowed to ``protocol``.
+    """Resolve a connector that declares the capability behind ``port``.
 
     Two distinct failures, deliberately different exception types: a connector
     that does not declare the capability is a caller error (``ValueError``),
-    while one that declares it but does not implement the protocol is an
+    while one that declares it but does not implement the port is an
     adapter bug (``TypeError``) — the registry and the class disagree.
 
     Args:
         provider: Registry exposing ``describe`` and ``get_connector``.
         name: Connector name (e.g., ``"spotify"``, ``"lastfm"``).
-        capability: The registry capability the operation requires.
-        protocol: Runtime-checkable capability protocol to narrow to.
+        port: The port of one capability, as ``CAPABILITY_BACKING`` lists it.
 
     Returns:
-        The connector instance, typed as ``protocol``.
+        The connector instance, typed as ``port``.
 
     Raises:
         ValueError: If the connector is unregistered or lacks the capability.
-        TypeError: If the connector does not implement ``protocol``.
+        TypeError: If the connector does not implement ``port``.
     """
+    capability = _CAPABILITY_OF_PORT[port]
     descriptor = provider.describe(name)
     if capability not in descriptor.capabilities:
         raise ValueError(f"Connector '{name}' does not declare '{capability}'")
     connector = provider.get_connector(name)
-    if not isinstance(connector, protocol):
+    if not isinstance(connector, port):
         raise TypeError(
             f"Connector '{name}' declares '{capability}' but does not implement "
-            f"{protocol.__name__}"
+            f"{port.__name__}"
         )
     return connector

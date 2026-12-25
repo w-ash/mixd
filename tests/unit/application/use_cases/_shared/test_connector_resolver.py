@@ -12,12 +12,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.application.connector_protocols import (
-    LikedTrackConnector,
-    PlaylistConnector,
-)
+from src.application.connector_protocols import LikedTrackConnector
 from src.application.use_cases._shared.connector_resolver import (
-    resolve_capability,
     resolve_liked_track_connector,
     resolve_love_track_connector,
     resolve_playlist_connector,
@@ -78,15 +74,3 @@ class TestCapabilityGate:
 
         with pytest.raises(TypeError, match="LoveTrackConnector"):
             resolve_love_track_connector("lastfm", uow)
-
-    def test_capability_and_protocol_travel_together(self) -> None:
-        connector = AsyncMock(spec=PlaylistConnector)
-        uow = _uow(connector, capabilities={"playlist_sync"})
-
-        assert resolve_playlist_connector("spotify", uow) is connector
-        assert (
-            resolve_capability(
-                "spotify", uow, capability="playlist_sync", protocol=PlaylistConnector
-            )
-            is connector
-        )

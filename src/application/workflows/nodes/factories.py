@@ -202,11 +202,7 @@ def build_external_enrichment_config(connector: str) -> _EnrichmentConfigBuilder
         return EnrichmentConfig(
             enrichment_type="external_metadata",
             connector=connector,
-            connector_instance=ctx.get_connector(
-                connector,
-                capability="track_enrichment",
-                protocol=TrackMetadataConnector,
-            ),
+            connector_instance=ctx.get_connector(connector, TrackMetadataConnector),
             track_metric_names=workflow_context.metric_config.get_connector_metrics(
                 connector
             ),

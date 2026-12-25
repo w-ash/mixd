@@ -35,9 +35,7 @@ class TestResolveConnectorCapability:
         connector = AsyncMock(spec=LikedTrackConnector)
         provider = _provider(connector, capabilities={"likes_import"})
 
-        result = resolve_connector_capability(
-            provider, "spotify", capability="likes_import", protocol=LikedTrackConnector
-        )
+        result = resolve_connector_capability(provider, "spotify", LikedTrackConnector)
 
         assert result is connector
         provider.describe.assert_called_once_with("spotify")
@@ -53,12 +51,7 @@ class TestResolveConnectorCapability:
         with pytest.raises(
             ValueError, match="Connector 'spotify' does not declare 'likes_import'"
         ):
-            resolve_connector_capability(
-                provider,
-                "spotify",
-                capability="likes_import",
-                protocol=LikedTrackConnector,
-            )
+            resolve_connector_capability(provider, "spotify", LikedTrackConnector)
         provider.get_connector.assert_not_called()
 
     def test_declared_but_unimplemented_raises_type_error(self) -> None:
@@ -70,22 +63,12 @@ class TestResolveConnectorCapability:
             TypeError,
             match="declares 'love_tracks' but does not implement LoveTrackConnector",
         ):
-            resolve_connector_capability(
-                provider,
-                "spotify",
-                capability="love_tracks",
-                protocol=LoveTrackConnector,
-            )
+            resolve_connector_capability(provider, "spotify", LoveTrackConnector)
 
     def test_unknown_connector_propagates_provider_error(self) -> None:
         provider = MagicMock()
         provider.describe.side_effect = ValueError("Unknown connector: nope")
 
         with pytest.raises(ValueError, match="Unknown connector: nope"):
-            resolve_connector_capability(
-                provider,
-                "nope",
-                capability="likes_import",
-                protocol=LikedTrackConnector,
-            )
+            resolve_connector_capability(provider, "nope", LikedTrackConnector)
         provider.get_connector.assert_not_called()

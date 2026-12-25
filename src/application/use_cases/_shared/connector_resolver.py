@@ -2,9 +2,9 @@
 
 Resolves a connector instance from the UoW's service connector provider,
 gated on the capability the registry declares for it. The typed wrappers
-below are the surface use cases call; each names one ``Capability`` and one
-capability protocol, so a caller gets a narrowed type and a registry-backed
-guarantee that the service actually offers the operation.
+below are the surface use cases call; each names one port, so a caller gets a
+narrowed type and a registry-backed guarantee that the service actually offers
+the operation.
 """
 
 from src.application.connector_protocols import (
@@ -19,18 +19,13 @@ from src.application.connector_protocols import (
     UserPlaylistsConnector,
     resolve_connector_capability,
 )
-from src.domain.entities.connector import Capability
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
 def resolve_capability[ConnectorT](
-    service: str,
-    uow: UnitOfWorkProtocol,
-    *,
-    capability: Capability,
-    protocol: type[ConnectorT],
+    service: str, uow: UnitOfWorkProtocol, port: type[ConnectorT]
 ) -> ConnectorT:
-    """Resolve a connector from the UoW provider, gated on ``capability``.
+    """Resolve a connector from the UoW provider, gated on the port's capability.
 
     Thin binding of ``resolve_connector_capability`` to the UoW's service
     connector provider; the gate, its exception types, and its messages live
@@ -38,13 +33,10 @@ def resolve_capability[ConnectorT](
 
     Raises:
         ValueError: If the service is unregistered or lacks the capability.
-        TypeError: If the connector does not implement ``protocol``.
+        TypeError: If the connector does not implement ``port``.
     """
     return resolve_connector_capability(
-        uow.get_service_connector_provider(),
-        service,
-        capability=capability,
-        protocol=protocol,
+        uow.get_service_connector_provider(), service, port
     )
 
 
@@ -52,36 +44,28 @@ def resolve_playlist_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> PlaylistConnector:
     """Resolve a connector typed for playlist fetch and CRUD."""
-    return resolve_capability(
-        service, uow, capability="playlist_sync", protocol=PlaylistConnector
-    )
+    return resolve_capability(service, uow, PlaylistConnector)
 
 
 def resolve_user_playlists_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> UserPlaylistsConnector:
     """Resolve a connector typed for listing the user's own playlists."""
-    return resolve_capability(
-        service, uow, capability="playlist_import", protocol=UserPlaylistsConnector
-    )
+    return resolve_capability(service, uow, UserPlaylistsConnector)
 
 
 def resolve_liked_track_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> LikedTrackConnector:
     """Resolve a connector typed for liked-track reads."""
-    return resolve_capability(
-        service, uow, capability="likes_import", protocol=LikedTrackConnector
-    )
+    return resolve_capability(service, uow, LikedTrackConnector)
 
 
 def resolve_love_track_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> LoveTrackConnector:
     """Resolve a connector typed for love-track writes."""
-    return resolve_capability(
-        service, uow, capability="love_tracks", protocol=LoveTrackConnector
-    )
+    return resolve_capability(service, uow, LoveTrackConnector)
 
 
 def resolve_discogs_collection_connector(

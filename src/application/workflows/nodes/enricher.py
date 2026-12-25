@@ -42,9 +42,7 @@ async def enrich_spotify_liked_status(
     """
     ctx = NodeContext(context)
     tracklist = ctx.extract_tracklist()
-    connector = ctx.get_connector(
-        "spotify", capability="library_contains", protocol=LibraryContainsConnector
-    )
+    connector = ctx.get_connector("spotify", LibraryContainsConnector)
     workflow_context = ctx.extract_workflow_context()
 
     await ctx.emit_phase_progress("enrich", "enricher", "Checking Spotify saved status")
