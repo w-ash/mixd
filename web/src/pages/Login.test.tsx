@@ -1,6 +1,7 @@
+import { onlineManager } from "@tanstack/react-query";
 import { HttpResponse } from "msw";
 import { Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   answerAuth,
@@ -36,6 +37,15 @@ const type = (label: string, value: string) =>
 
 const submit = (name: string) =>
   userEvent.click(screen.getByRole("button", { name }));
+
+/** Takes the device offline, as the browser tells it. */
+function goOffline() {
+  onlineManager.setOnline(false);
+  onTestFinished(() => onlineManager.setOnline(true));
+}
+
+const UNREACHABLE =
+  "mixd can't reach its sign-in service. Check your connection and try again.";
 
 describe("Login", () => {
   beforeEach(() => answerSession(signedOut));
@@ -89,14 +99,13 @@ describe("Login", () => {
   it("says when the service can't be reached", async () => {
     answerAuth("/sign-in/email", () => HttpResponse.error());
     renderLogin("sign-in");
+    goOffline();
 
     await type("Email", "ada@example.com");
     await type("Password", "a-password-1");
     await submit("Sign in");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "mixd can't reach its sign-in service. Check your connection and try again.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
   });
 
   it("doesn't create an account with two different passwords", async () => {
@@ -352,6 +361,18 @@ describe("Login", () => {
         expect(screen.getByRole("button", button)).toBeEnabled();
       },
     );
+
+    it("says when the service can't be reached", async () => {
+      offerApple(true);
+      answerAuth("/sign-in/social", () => HttpResponse.error());
+      renderLogin("sign-in");
+      const apple = await screen.findByRole("button", button);
+      goOffline();
+
+      await userEvent.click(apple);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    });
 
     it.each([
       [

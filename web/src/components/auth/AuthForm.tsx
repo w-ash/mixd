@@ -45,6 +45,8 @@ interface AuthFormProps {
 export function AuthForm({ submitLabel, onSubmit, children }: AuthFormProps) {
   const { mutate, data, error, isPending, isSuccess } = useMutation({
     mutationFn: onSubmit,
+    // Offline, the call fails and says so. By default it would wait.
+    networkMode: "always",
     meta: { suppressErrorToast: true },
   });
 
