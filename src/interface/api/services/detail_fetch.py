@@ -100,6 +100,11 @@ def fetch_artist_details(artists: Iterable[Artist], *, user_id: str) -> bool:
     due = [
         artist.id
         for artist in artists
-        if is_due(artist.enriched_at, artist.mbid, now=now)
+        if is_due(
+            artist.enriched_at,
+            artist.mbid,
+            now=now,
+            joined=artist.lead_id is not None,
+        )
     ]
     return _fetch.request(due, partial(run_enrich_artists, user_id=user_id))

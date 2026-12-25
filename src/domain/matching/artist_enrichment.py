@@ -39,9 +39,8 @@ class ArtistAliasRecord:
 class ArtistLookup:
     """One source's full statement about an artist.
 
-    ``mbid`` is an anchor, not a key: a MusicBrainz merge can leave two
-    canonical artists on one MBID, so a caller treats it as strong evidence
-    rather than a primary key.
+    ``mbid`` is an anchor, not a key: an act with two Spotify pages is two
+    canonical artists here, and both are on its one MBID.
     """
 
     mbid: str
@@ -61,13 +60,20 @@ class ArtistEnrichmentProviderProtocol(Protocol):
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
     ) -> BatchAnswers[str, Sequence[str]]:
-        """The MusicBrainz ids of the artists that each Spotify page belongs to."""
+        """The MusicBrainz ids of the artists that each Spotify page belongs to.
+
+        A link that has ended is left out: the page can show another act now.
+        """
         ...
 
     async def get_artists(
         self, mbids: Sequence[str]
     ) -> BatchAnswers[str, ArtistLookup]:
-        """The full record of each artist."""
+        """The full record of each artist.
+
+        MusicBrainz can merge an artist into another one. The record that comes
+        back then has the newer id, and stands under the id that was asked for.
+        """
         ...
 
     async def search_artists(

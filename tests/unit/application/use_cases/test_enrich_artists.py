@@ -18,12 +18,14 @@ from src.application.use_cases.enrich_artists import (
 )
 from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.matching.artist_enrichment import ArtistAliasRecord, ArtistLookup
+from src.domain.matching.artist_groups import ArtistGroup
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.connector_record import MappedRecord
 from tests.fixtures import (
     TEST_USER_ID,
     make_artist,
     make_mock_artist_alias_repo,
+    make_mock_artist_group_repo,
     make_mock_artist_repo,
     make_mock_connector_record_repo,
     make_mock_uow,
@@ -55,9 +57,11 @@ class _Batch:
         self,
         *artists: Artist,
         pages: Mapping[UUID, Sequence[MappedRecord]] | None = None,
+        asked: Sequence[Artist] | None = None,
+        groups: Sequence[ArtistGroup] = (),
         **provider: object,
     ) -> None:
-        self.ids = [artist.id for artist in artists]
+        self.ids = [artist.id for artist in (asked or artists)]
         self.provider = make_mock_artist_enrichment_provider(**provider)
         self.artists = make_mock_artist_repo(get_owned=list(artists))
         self.aliases = make_mock_artist_alias_repo()
@@ -66,6 +70,7 @@ class _Batch:
             artist_repo=self.artists,
             artist_connector_repo=self.records,
             artist_alias_repo=self.aliases,
+            artist_group_repo=make_mock_artist_group_repo(*groups),
             artist_enrichment_provider=self.provider,
         )
 
@@ -81,6 +86,23 @@ class _Batch:
             for call in self.artists.set_identity.await_args_list
             for identity in call.args[0]
         ]
+
+    @property
+    def page_mbids(self) -> dict[UUID, str | None]:
+        """What the batch stored as the artist that the pages lead to."""
+        return {
+            artist_id: mbid
+            for call in self.artists.set_page_mbids.await_args_list
+            for artist_id, mbid in call.args[0].items()
+        }
+
+    @property
+    def stored_records(self) -> set[str]:
+        return {
+            record.connector_artist_identifier
+            for call in self.records.upsert_records.await_args_list
+            for record in call.args[1]
+        }
 
     @property
     def looked_at(self) -> set[UUID]:
@@ -186,20 +208,27 @@ class TestByPage:
 
 
 class TestByItsOwnId:
-    async def test_an_identified_artist_is_read_by_its_id_alone(self):
-        artist = make_artist("Another Spelling", mbid="mb-teed")
+    async def test_an_identified_artist_keeps_its_id_and_its_page_is_followed(self):
+        """The name found the famous TEED. The page says that this is another act."""
+        artist = make_artist("TEED", mbid="mb-teed")
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            get_artists=BatchAnswers({"mb-teed": TEED}),
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-stray"]}),
+            get_artists=BatchAnswers({
+                "mb-teed": TEED,
+                "mb-stray": ArtistLookup("mb-stray", "TEED"),
+            }),
         )
 
         _ = await batch.enrich()
 
-        batch.provider.find_by_spotify_id.assert_not_awaited()
         batch.provider.search_artists.assert_not_awaited()
         assert batch.identities == [(artist.id, "mb-teed", "person")]
         assert batch.claims[0]["confidence_evidence"]["level"] == "mbid"
+        assert batch.page_mbids == {artist.id: "mb-stray"}
+        # The record of the page's artist is what describes the act.
+        assert batch.stored_records == {"mb-teed", "mb-stray"}
 
     async def test_an_id_that_musicbrainz_lost_is_kept_and_not_searched_by_name(self):
         """The name can lead to someone else."""
@@ -212,6 +241,103 @@ class TestByItsOwnId:
         assert batch.identities == []
         assert batch.looked_at == {artist.id}
         assert result.unanswered == frozenset()
+
+
+class TestWhereThePagesLead:
+    async def test_a_page_that_leads_to_one_artist_is_told_from_one_that_does_not(
+        self,
+    ):
+        linked, torn, unlinked, pageless = (make_artist(f"A{n}") for n in range(4))
+        batch = _Batch(
+            linked,
+            torn,
+            unlinked,
+            pageless,
+            pages={
+                linked.id: [_mapped("sp-1")],
+                torn.id: [_mapped("sp-2")],
+                unlinked.id: [_mapped("sp-3")],
+            },
+            find_by_spotify_id=BatchAnswers({
+                "sp-1": ["mb-teed"],
+                "sp-2": ["mb-teed", "mb-other"],
+            }),
+            get_artists=BatchAnswers({"mb-teed": TEED}),
+        )
+
+        _ = await batch.enrich()
+
+        assert batch.page_mbids == {
+            linked.id: "mb-teed",
+            torn.id: None,
+            unlinked.id: None,
+        }
+
+    async def test_a_link_to_a_merged_artist_is_stored_under_the_newer_id(self):
+        artist = make_artist("TEED")
+        batch = _Batch(
+            artist,
+            pages={artist.id: [_mapped("sp-1")]},
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-old"]}),
+            get_artists=BatchAnswers({"mb-old": TEED}),
+        )
+
+        _ = await batch.enrich()
+
+        assert batch.page_mbids == {artist.id: "mb-teed"}
+        assert batch.identities == [(artist.id, "mb-teed", "person")]
+
+    async def test_the_artists_that_are_shown_with_it_are_looked_up_too(self):
+        lead = make_artist("TEED", mbid="mb-teed")
+        member = make_artist("T.E.E.D.", mbid="mb-teed", lead_id=lead.id)
+        group = ArtistGroup(lead.id, {lead.id: "mb-teed", member.id: "mb-teed"})
+        batch = _Batch(
+            lead,
+            member,
+            asked=[member],
+            groups=[group],
+            pages={lead.id: [_mapped("sp-1")], member.id: [_mapped("sp-2")]},
+            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"], "sp-2": ["mb-teed"]}),
+            get_artists=BatchAnswers({"mb-teed": TEED}),
+        )
+
+        result = await batch.enrich()
+
+        assert set(batch.artists.get_owned.await_args.args[0]) == {lead.id, member.id}
+        assert batch.looked_at == {lead.id, member.id}
+        # Only for the artist that was asked about.
+        assert (result.identified, result.unanswered) == (1, frozenset())
+
+    async def test_half_an_answer_about_a_group_moves_no_page(self):
+        """The member's page leads elsewhere now. The lead's can too, but there is
+        no answer for it yet. So the two are not parted, and both stay due."""
+        lead = make_artist("TEED", mbid="mb-teed")
+        member = make_artist("TEED", mbid="mb-teed", lead_id=lead.id)
+        alone = make_artist("Caribou")
+        batch = _Batch(
+            lead,
+            member,
+            alone,
+            groups=[ArtistGroup(lead.id, {lead.id: "mb-teed", member.id: "mb-teed"})],
+            pages={
+                lead.id: [_mapped("sp-1")],
+                member.id: [_mapped("sp-2")],
+                alone.id: [_mapped("sp-3")],
+            },
+            find_by_spotify_id=BatchAnswers(
+                {"sp-2": ["mb-new"], "sp-3": ["mb-new"]}, frozenset({"sp-1"})
+            ),
+            get_artists=BatchAnswers({
+                "mb-teed": TEED,
+                "mb-new": ArtistLookup("mb-new", "TEED"),
+            }),
+        )
+
+        result = await batch.enrich()
+
+        assert batch.page_mbids == {alone.id: "mb-new"}
+        assert batch.looked_at == {alone.id}
+        assert result.unanswered == {lead.id, member.id}
 
 
 class TestByName:

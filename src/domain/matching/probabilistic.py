@@ -133,7 +133,7 @@ ARTIST_ID_CONNECTOR = ComparisonLevel(
 )
 # Marginally weaker than a connector's own id: a service id is asserted by the
 # service that owns the row, while an MBID is asserted by an external editor
-# community, and a MusicBrainz merge can leave two artists on one MBID.
+# community, and an act with two Spotify pages is two artists on one MBID.
 ARTIST_ID_MBID = ComparisonLevel(
     "artist_id_mbid", m_probability=0.99, u_probability=0.0002
 )

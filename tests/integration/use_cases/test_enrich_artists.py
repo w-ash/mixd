@@ -2,7 +2,8 @@
 
 What a unit test cannot show: that one MusicBrainz statement lands as an
 identity on ``artists``, rows in ``artist_aliases``, a connector record, a
-mapping and its resolution event, and that the artist is then no longer due.
+mapping and its resolution event, that the artist is then no longer due, and that
+two artists whose pages lead to one are shown as one until that changes.
 """
 
 from collections.abc import Sequence
@@ -11,6 +12,10 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from src.application.use_cases.answer_same_artist import (
+    AnswerSameArtistCommand,
+    AnswerSameArtistUseCase,
+)
 from src.application.use_cases.enrich_artists import (
     EnrichArtistsCommand,
     EnrichArtistsResult,
@@ -40,17 +45,30 @@ TEED = ArtistLookup(
 
 
 class FakeMusicBrainz:
-    """Knows one artist, by the Spotify page ``sp-teed`` and by its names."""
+    """Knows one artist by its names, and which artists each page is linked to.
+
+    ``down`` are pages that it gives no answer for.
+    """
+
+    def __init__(self) -> None:
+        self.links: dict[str, list[str]] = {"sp-teed": [MBID]}
+        self.down: frozenset[str] = frozenset()
 
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
     ) -> BatchAnswers[str, list[str]]:
-        return BatchAnswers({i: [MBID] for i in identifiers if i == "sp-teed"})
+        answered = [i for i in identifiers if i in self.links and i not in self.down]
+        return BatchAnswers(
+            {i: self.links[i] for i in answered}, self.down & set(identifiers)
+        )
 
     async def get_artists(
         self, mbids: Sequence[str]
     ) -> BatchAnswers[str, ArtistLookup]:
-        return BatchAnswers(dict.fromkeys(mbids, TEED))
+        return BatchAnswers({
+            mbid: TEED if mbid == MBID else ArtistLookup(mbid, f"Artist {mbid}")
+            for mbid in mbids
+        })
 
     async def search_artists(
         self, names: Sequence[str]
@@ -64,10 +82,11 @@ class Shelf:
     def __init__(self, session, monkeypatch: pytest.MonkeyPatch) -> None:
         self.session = session
         self.uow = get_unit_of_work(session)
+        self.musicbrainz = FakeMusicBrainz()
         monkeypatch.setattr(
             type(self.uow),
             "get_artist_enrichment_provider",
-            lambda _: FakeMusicBrainz(),
+            lambda _: self.musicbrainz,
         )
 
     async def artist(self, name: str, spotify_id: str | None = None) -> Artist:
@@ -95,14 +114,26 @@ class Shelf:
         repo = self.uow.get_artist_repository()
         return await repo.list_due_ids(user_id=TEST_USER_ID)
 
-    async def enrich(self) -> EnrichArtistsResult:
-        """Look up every artist that is due, as one batch."""
+    async def enrich(self, *artists: Artist) -> EnrichArtistsResult:
+        """Look up these artists as one batch, or every one that is due."""
+        ids = [artist.id for artist in artists] or await self.due()
         result = await EnrichArtistsUseCase().execute(
-            EnrichArtistsCommand(user_id=TEST_USER_ID, artist_ids=await self.due()),
-            self.uow,
+            EnrichArtistsCommand(user_id=TEST_USER_ID, artist_ids=ids), self.uow
         )
         self.session.expire_all()
         return result
+
+    async def say(self, one: Artist, other: Artist, same: bool | None) -> None:
+        _ = await AnswerSameArtistUseCase().execute(
+            AnswerSameArtistCommand(TEST_USER_ID, one.id, other.id, same), self.uow
+        )
+        self.session.expire_all()
+
+    async def are_one(self, one: Artist, other: Artist) -> bool:
+        groups = await self.uow.get_artist_group_repository().get_groups(
+            [one.id, other.id], user_id=TEST_USER_ID
+        )
+        return groups[one.id].lead_id == groups[other.id].lead_id
 
     async def musicbrainz_owners(self) -> list[UUID]:
         rows = await self.session.scalars(
@@ -147,7 +178,7 @@ async def test_one_batch_stores_all_that_musicbrainz_knows(db_session, shelf):
 
 
 async def test_two_artists_on_one_id_keep_it_and_the_first_maps_it(db_session, shelf):
-    """The same act imported from two services, and never merged by name."""
+    """One of them only by its name, which is no proof that they are one act."""
     first = await shelf.artist("TEED", "sp-teed")
     second = await shelf.artist("Totally Enormous Extinct Dinosaurs")
 
@@ -157,6 +188,7 @@ async def test_two_artists_on_one_id_keep_it_and_the_first_maps_it(db_session, s
     for artist in (first, second):
         assert (await db_session.get(DBArtist, artist.id)).mbid == MBID
     assert await shelf.musicbrainz_owners() == [first.id]
+    assert not await shelf.are_one(first, second)
 
 
 async def test_an_artist_that_nobody_knows_is_no_longer_due(db_session, shelf):
@@ -168,3 +200,80 @@ async def test_an_artist_that_nobody_knows_is_no_longer_due(db_session, shelf):
     stored = await db_session.get(DBArtist, artist.id)
     assert (stored.mbid, stored.enriched_at is None) == (None, False)
     assert await shelf.due() == []
+
+
+class TestTwoPagesOfOneAct:
+    """``shelf.musicbrainz.links`` says which artists each page is linked to."""
+
+    @pytest.fixture
+    async def twins(self, shelf: Shelf) -> tuple[Artist, Artist]:
+        return await shelf.artist("TEED", "sp-1"), await shelf.artist(
+            "T.E.E.D.", "sp-2"
+        )
+
+    @pytest.mark.parametrize(
+        ("links", "are_one"),
+        [
+            ({"sp-1": ["mb-1"], "sp-2": ["mb-1"]}, True),
+            ({"sp-1": ["mb-1"], "sp-2": ["mb-1", "mb-2"]}, False),
+            ({"sp-1": ["mb-1"], "sp-2": ["mb-2"]}, False),
+            ({"sp-1": ["mb-1"]}, False),
+        ],
+        ids=["one-act", "a-page-of-two-acts", "two-acts", "one-page-unknown"],
+    )
+    async def test_only_pages_that_each_lead_to_the_same_one_join(
+        self, shelf: Shelf, twins, links, are_one
+    ):
+        shelf.musicbrainz.links = links
+
+        _ = await shelf.enrich()
+
+        assert await shelf.are_one(*twins) is are_one
+
+    async def test_two_lookups_that_each_find_a_half_join(self, shelf: Shelf, twins):
+        """The page of an artist can be open long before the other one is seen."""
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
+
+        for twin in twins:
+            _ = await shelf.enrich(twin)
+
+        assert await shelf.are_one(*twins)
+
+    async def test_a_link_that_moves_ends_the_join_and_no_answer_does_not(
+        self, shelf: Shelf, twins
+    ):
+        one, _ = twins
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
+        _ = await shelf.enrich()
+
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-2"]}
+        shelf.musicbrainz.down = frozenset({"sp-1"})
+        _ = await shelf.enrich(one)
+        assert await shelf.are_one(*twins)
+
+        shelf.musicbrainz.down = frozenset()
+        _ = await shelf.enrich(one)
+        assert not await shelf.are_one(*twins)
+
+    async def test_the_users_join_outlives_the_proof(self, shelf: Shelf, twins):
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
+        _ = await shelf.enrich()
+        await shelf.say(*twins, same=True)
+
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-2"]}
+        _ = await shelf.enrich(*twins)
+
+        assert await shelf.are_one(*twins)
+
+    async def test_what_the_user_parted_stays_parted_until_it_is_taken_back(
+        self, shelf: Shelf, twins
+    ):
+        shelf.musicbrainz.links = {"sp-1": ["mb-1"], "sp-2": ["mb-1"]}
+        _ = await shelf.enrich()
+
+        await shelf.say(*twins, same=False)
+        _ = await shelf.enrich(*twins)
+        assert not await shelf.are_one(*twins)
+
+        await shelf.say(*twins, same=None)
+        assert await shelf.are_one(*twins)

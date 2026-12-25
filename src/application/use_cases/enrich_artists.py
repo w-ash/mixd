@@ -15,19 +15,26 @@ are several artists each, and a tie identifies nothing.
 An artist that has a MusicBrainz id is read by it and keeps it. What one step
 found is committed before the next one asks, and no connection is held meanwhile.
 
+**Two pages of one act.** Each page makes an artist, and both are on the act's
+one MusicBrainz id: it is a reference, not a key. Only the first maps it. Where
+the pages lead is stored by itself, because it proves that the two are one act
+and an id that the name found does not. The last step shows such artists as one
+(:mod:`src.domain.matching.artist_groups`). Artists that are shown as one are
+looked up together, and without an answer for one of them all of them wait, so
+that half an answer does not part them.
+
 **Resume.** ``artists.enriched_at`` says that MusicBrainz answered, whatever it
 found. :func:`~src.domain.matching.batch_answers.is_due` is the rule.
-
-Two of the user's artists may be on one MusicBrainz id: it is a reference, not a
-key. Both keep the identity, and only the first maps it.
 """
 
 from collections.abc import Mapping, Sequence
 from functools import partial
+from types import MappingProxyType
 from uuid import UUID
 
 from attrs import define, field
 
+from src.application.use_cases._shared.artist_groups import regroup
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, create_matching_config, get_logger
@@ -61,9 +68,9 @@ class EnrichArtistsCommand:
 
 @define(frozen=True, slots=True)
 class EnrichArtistsResult:
-    """What MusicBrainz gave for one batch.
+    """What MusicBrainz gave for the artists of the command.
 
-    ``unanswered`` are the artists that it did not answer for.
+    ``unanswered`` are the ones that it did not answer for.
     """
 
     identified: int
@@ -73,6 +80,10 @@ class EnrichArtistsResult:
 # What MusicBrainz says each artist is, and why they match.
 type _Identities = BatchAnswers[UUID, tuple[ArtistLookup, ArtistEvidence]]
 
+# The one artist that all the Spotify pages of each artist lead to. None when they
+# lead to no artist, or to several.
+type _Pages = Mapping[UUID, ArtistLookup | None]
+
 
 @define(slots=True)
 class EnrichArtistsUseCase:
@@ -81,23 +92,33 @@ class EnrichArtistsUseCase:
     async def execute(
         self, command: EnrichArtistsCommand, uow: UnitOfWorkProtocol
     ) -> EnrichArtistsResult:
-        """Look up one batch of artists."""
+        """Look up one batch of artists, and the ones that are shown with them."""
         user_id = command.user_id
         async with uow:
-            artists = await uow.get_artist_repository().get_owned(
+            groups = await uow.get_artist_group_repository().get_groups(
                 command.artist_ids, user_id=user_id
             )
+            artist_ids = sorted({i for group in groups.values() for i in group.ids})
+            artists = await uow.get_artist_repository().get_owned(
+                artist_ids, user_id=user_id
+            )
             mappings = await uow.get_artist_connector_repository().get_full_mappings(
-                command.artist_ids, user_id=user_id
+                artist_ids, user_id=user_id
             )
             await commit_batch(uow)
 
             provider = uow.get_artist_enrichment_provider()
             config = create_matching_config()
-            by_id = await _identify_by_id(
+            pages, by_id = await _identify_by_id(
                 artists, _spotify_ids(mappings), provider, config
             )
-            await _write(uow, list(by_id.found), by_id.found, user_id=user_id)
+            await _write(
+                uow,
+                list(by_id.found),
+                by_id.found,
+                pages=pages,
+                user_id=user_id,
+            )
             await commit_batch(uow)
 
             # An artist whose page got no answer waits for that better evidence.
@@ -118,10 +139,14 @@ class EnrichArtistsUseCase:
                 by_name.found,
                 user_id=user_id,
             )
+            await commit_batch(uow)
+
+            await regroup(uow, user_id=user_id)
             await uow.commit()
+        asked = frozenset(command.artist_ids)
         return EnrichArtistsResult(
-            identified=len(by_id.found) + len(by_name.found),
-            unanswered=frozenset(unanswered),
+            identified=len(asked & (by_id.found.keys() | by_name.found.keys())),
+            unanswered=asked & unanswered,
         )
 
 
@@ -145,39 +170,66 @@ async def _identify_by_id(
     spotify_ids: Mapping[UUID, frozenset[str]],
     provider: ArtistEnrichmentProviderProtocol,
     config: MatchingConfig,
-) -> _Identities:
-    """Read each artist by the MusicBrainz id it has, or that its pages lead to."""
+) -> tuple[_Pages, _Identities]:
+    """Read each artist by the MusicBrainz id it has, or that its pages lead to.
+
+    Gives where the pages lead, and who each artist is. An artist without an answer
+    keeps the ones that it is shown with waiting too.
+    """
+    own = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
+    led_to, unanswered = await _follow_pages(spotify_ids, provider)
+    wanted = [*own.values(), *(mbid for mbid in led_to.values() if mbid is not None)]
+    known = BatchAnswers[str, ArtistLookup]()
+    if wanted:
+        known = await provider.get_artists(wanted)
+
+    # Also when the search does not have a linked artist yet.
+    unanswered |= {
+        i for i, mbid in led_to.items() if mbid is not None and mbid not in known.found
+    }
+    unanswered |= {i for i, mbid in own.items() if mbid in known.unanswered}
+    lead_of = {artist.id: artist.lead_id or artist.id for artist in artists}
+    waiting = {lead_of[artist_id] for artist_id in unanswered}
+
+    pages: dict[UUID, ArtistLookup | None] = {}
     found: dict[UUID, tuple[ArtistLookup, ArtistEvidence]] = {}
-    unanswered: set[UUID] = set()
-    led_to = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
-    has_id = frozenset(led_to)
-    pages = {i: ids for i, ids in spotify_ids.items() if i not in has_id}
-    if pages:
-        links = await provider.find_by_spotify_id(
-            sorted(frozenset[str]().union(*pages.values()))
-        )
-        for artist_id, its_pages in pages.items():
-            if its_pages & links.unanswered:
-                unanswered.add(artist_id)
-                continue
-            # One artist that all of its pages lead to, or none.
-            linked = {mbid for i in its_pages for mbid in links.found.get(i, ())}
-            if len(linked) == 1:
-                (led_to[artist_id],) = linked
-    if not led_to:
-        return BatchAnswers(found, frozenset(unanswered))
-    known = await provider.get_artists(list(led_to.values()))
-    for artist_id, mbid in led_to.items():
-        if (lookup := known.found.get(mbid)) is not None:
-            level = "mbid" if artist_id in has_id else "connector_id"
+    for artist_id in (i for i, lead_id in lead_of.items() if lead_id not in waiting):
+        if artist_id in led_to:
+            mbid = led_to[artist_id]
+            pages[artist_id] = None if mbid is None else known.found[mbid]
+        if artist_id in own:
+            level, lookup = "mbid", known.found.get(own[artist_id])
+        else:
+            level, lookup = "connector_id", pages.get(artist_id)
+        if lookup is not None:
             found[artist_id] = (
                 lookup,
                 calculate_artist_confidence(level, config=config),
             )
-        elif mbid in known.unanswered or artist_id not in has_id:
-            # Also when the search does not have a linked artist yet.
+    return pages, BatchAnswers(
+        found, frozenset(i for i, lead_id in lead_of.items() if lead_id in waiting)
+    )
+
+
+async def _follow_pages(
+    spotify_ids: Mapping[UUID, frozenset[str]],
+    provider: ArtistEnrichmentProviderProtocol,
+) -> tuple[dict[UUID, str | None], set[UUID]]:
+    """The one MusicBrainz id that each artist's pages lead to, and who got no answer."""
+    led_to: dict[UUID, str | None] = {}
+    unanswered: set[UUID] = set()
+    if not spotify_ids:
+        return led_to, unanswered
+    links = await provider.find_by_spotify_id(
+        sorted(frozenset[str]().union(*spotify_ids.values()))
+    )
+    for artist_id, its_pages in spotify_ids.items():
+        if its_pages & links.unanswered:
             unanswered.add(artist_id)
-    return BatchAnswers(found, frozenset(unanswered))
+            continue
+        linked = {mbid for page in its_pages for mbid in links.found.get(page, ())}
+        led_to[artist_id] = linked.pop() if len(linked) == 1 else None
+    return led_to, unanswered
 
 
 async def _identify_by_name(
@@ -246,21 +298,28 @@ async def _write(
     found: Mapping[UUID, tuple[ArtistLookup, ArtistEvidence]],
     *,
     user_id: str,
+    pages: _Pages = MappingProxyType({}),
 ) -> None:
     """Write the MusicBrainz records and aliases, then the artists.
 
     ``answered`` are the artists to mark as looked up: the found, and the ones
-    that MusicBrainz does not know.
+    that MusicBrainz does not know. The artist that a page leads to can be another
+    one than the artist's own id says. Its record is stored too, because it
+    describes the act.
 
     The records are the rows that two users' batches share, and holding one is
     what serializes the replacement of its aliases. An import locks them before
     its artists too.
     """
-    if not answered:
+    if not answered and not pages:
         return
     repository = uow.get_artist_repository()
     connectors = uow.get_artist_connector_repository()
-    lookups = {lookup.mbid: lookup for lookup, _ in found.values()}
+    lookups = {
+        lookup.mbid: lookup
+        for lookup in [*(lookup for lookup, _ in found.values()), *pages.values()]
+        if lookup is not None
+    }
     records: Mapping[str, ConnectorArtist] = {}
     if lookups:
         records = await connectors.upsert_records(
@@ -274,7 +333,9 @@ async def _write(
                 for alias in _aliases(lookup, records[mbid].id)
             ],
         )
-    present = await repository.lock(answered, user_id=user_id)
+    present = await repository.lock(
+        list(dict.fromkeys([*answered, *pages])), user_id=user_id
+    )
     await repository.set_identity(
         [
             ArtistIdentity(artist_id=artist_id, mbid=lookup.mbid, kind=lookup.kind)
@@ -282,7 +343,13 @@ async def _write(
         ],
         user_id=user_id,
     )
-    await repository.mark_enriched(list(present), user_id=user_id)
+    await repository.set_page_mbids(
+        {i: None if lookup is None else lookup.mbid for i, lookup in pages.items()},
+        user_id=user_id,
+    )
+    await repository.mark_enriched(
+        [artist_id for artist_id in answered if artist_id in present], user_id=user_id
+    )
     claims = [
         {
             "user_id": user_id,

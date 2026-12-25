@@ -128,6 +128,8 @@ async def test_only_what_is_due_is_looked_up_each_kind_by_its_own_lookup(
     now = datetime.now(UTC)
     recent, old = now - timedelta(days=1), now - timedelta(days=900)
     album, artist = make_album("New"), make_artist("New")
+    # Its proof can be gone by now, so it is asked again also when it is known.
+    joined = make_artist("Joined", enriched_at=old, mbid="mb-1", lead_id=uuid7())
     settled_albums = [
         make_album("Unknown", enriched_at=recent),
         make_album("Known", enriched_at=old, release_group_mbid="rg-1"),
@@ -135,13 +137,16 @@ async def test_only_what_is_due_is_looked_up_each_kind_by_its_own_lookup(
     settled_artists = [
         make_artist("Unknown", enriched_at=recent),
         make_artist("Known", enriched_at=old, mbid="mb-1"),
+        make_artist("Joined", enriched_at=recent, mbid="mb-1", lead_id=uuid7()),
     ]
 
     assert fetch_album_details([album, *settled_albums], user_id=TEST_USER_ID)
-    assert fetch_artist_details([artist, *settled_artists], user_id=TEST_USER_ID)
+    assert fetch_artist_details(
+        [artist, joined, *settled_artists], user_id=TEST_USER_ID
+    )
     await asyncio.sleep(0)
     assert for_albums.batches == [[album.id]]
-    assert for_artists.batches == [[artist.id]]
+    assert for_artists.batches == [[artist.id, joined.id]]
     assert not fetch_album_details(settled_albums, user_id=TEST_USER_ID)
     assert not fetch_artist_details(settled_artists, user_id=TEST_USER_ID)
 

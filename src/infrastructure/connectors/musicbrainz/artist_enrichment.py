@@ -84,7 +84,10 @@ class MusicBrainzArtistEnrichmentProvider:
     async def find_by_spotify_id(
         self, identifiers: Sequence[str]
     ) -> BatchAnswers[str, Sequence[str]]:
-        """The artists that editors linked to each Spotify artist page."""
+        """The artists that editors linked to each Spotify artist page.
+
+        A link that has ended is left out: the page can show another act now.
+        """
 
         async def ask(batch: Sequence[str]) -> dict[str, Sequence[str]]:
             pages = await self.client.get_pages([
@@ -92,7 +95,9 @@ class MusicBrainzArtistEnrichmentProvider:
             ])
             return {
                 page.resource.removeprefix(_SPOTIFY_PAGE): [
-                    relation.artist.id for relation in page.relations if relation.artist
+                    relation.artist.id
+                    for relation in page.relations
+                    if relation.artist and not relation.ended
                 ]
                 for page in pages
             }
@@ -102,11 +107,23 @@ class MusicBrainzArtistEnrichmentProvider:
     async def get_artists(
         self, mbids: Sequence[str]
     ) -> BatchAnswers[str, ArtistLookup]:
-        """Each artist, with its aliases."""
+        """Each artist, with its aliases.
+
+        A hit with an id that nobody asked for is what a lost one was merged into.
+        Which one shows when each lost id is asked for by itself.
+        """
 
         async def ask(batch: Sequence[str]) -> dict[str, ArtistLookup]:
             hits = await self.client.search_artists(any_of("arid", batch))
-            return {hit.id: to_artist_lookup(hit) for hit in hits}
+            found = {hit.id: to_artist_lookup(hit) for hit in hits}
+            lost = [mbid for mbid in batch if mbid not in found]
+            newer = [lookup for mbid, lookup in found.items() if mbid not in batch]
+            if len(newer) == 1 and len(lost) == 1:
+                found[lost[0]] = newer[0]
+            elif newer and len(lost) > 1:
+                for mbid in lost:
+                    found |= await ask([mbid])
+            return {mbid: found[mbid] for mbid in batch if mbid in found}
 
         return await ask_in_batches(mbids, IDS_PER_REQUEST, ask)
 

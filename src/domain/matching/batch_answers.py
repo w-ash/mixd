@@ -22,12 +22,19 @@ class BatchAnswers[Key: Hashable, Answer]:
     unanswered: frozenset[Key] = frozenset()
 
 
-def is_due(looked_at: datetime | None, mbid: str | None, *, now: datetime) -> bool:
+def is_due(
+    looked_at: datetime | None,
+    mbid: str | None,
+    *,
+    now: datetime,
+    joined: bool = False,
+) -> bool:
     """Whether the services are to be asked about an album or an artist.
 
     Yes when nobody asked yet, and again some time after MusicBrainz did not
-    know it.
+    know it. ``joined`` is an artist that is shown with another one: the link that
+    proves it can move, so it is asked about again also when it is known.
     """
     if looked_at is None:
         return True
-    return mbid is None and looked_at < now - ASK_AGAIN_AFTER
+    return (mbid is None or joined) and looked_at < now - ASK_AGAIN_AFTER

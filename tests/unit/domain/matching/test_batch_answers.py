@@ -26,3 +26,13 @@ def test_what_nobody_knows_is_asked_again_and_what_is_known_never(
     looked_at: datetime | None, mbid: str | None, due: bool
 ) -> None:
     assert is_due(looked_at, mbid, now=NOW) is due
+
+
+@pytest.mark.parametrize(
+    ("looked_at", "due"),
+    [(NOW - ASK_AGAIN_AFTER, False), (NOW - ASK_AGAIN_AFTER - _SECOND, True)],
+)
+def test_a_joined_artist_is_asked_again_also_when_it_is_known(
+    looked_at: datetime, due: bool
+) -> None:
+    assert is_due(looked_at, "mb-1", now=NOW, joined=True) is due

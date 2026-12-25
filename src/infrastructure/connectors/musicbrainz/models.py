@@ -56,6 +56,8 @@ class MusicBrainzRelation(MusicBrainzBaseModel):
     """One entry of a page's ``relations`` array (``inc=artist-rels``)."""
 
     artist: MusicBrainzArtist | None = Field(default=None)
+    # An editor marked the link as no longer valid.
+    ended: bool = Field(default=False)
 
 
 class MusicBrainzPage(MusicBrainzBaseModel):

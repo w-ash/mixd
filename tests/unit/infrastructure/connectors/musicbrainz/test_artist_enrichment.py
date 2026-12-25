@@ -98,6 +98,23 @@ class TestBySpotifyPage:
 
         assert answers.found == {CARIBOU: [CARIBOU_MBID]}
 
+    async def test_a_link_that_ended_leads_nowhere(self, serve: Serve):
+        """The page can show another act since then."""
+
+        def link(mbid: str, *, ended: bool) -> dict[str, Any]:
+            return {"ended": ended, "artist": {"id": mbid, "name": "Freestyle"}}
+
+        client, _ = serve({
+            "resource": "https://open.spotify.com/artist/sp-1",
+            "relations": [link("mb-old", ended=True), link("mb-now", ended=False)],
+        })
+
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_spotify_id([
+            "sp-1"
+        ])
+
+        assert answers.found == {"sp-1": ["mb-now"]}
+
     async def test_no_known_page_is_a_404_and_an_answer(self, serve: Serve):
         client, _ = serve(lambda _: httpx2.Response(404, json={"error": "Not Found"}))
 
@@ -138,3 +155,33 @@ class TestSearch:
         (request,) = requests
         assert request.url.params["query"] == f"arid:({STRFKR['id']} OR mb-gone)"
         assert list(answers.found) == [STRFKR["id"]]
+
+    async def test_a_merged_artist_stands_under_the_id_that_was_asked_for(
+        self, serve: Serve
+    ):
+        """One answer has the newer ids of two. Each lost id is then asked alone."""
+        newer = {"mb-a": "mb-1", "mb-b": "mb-2"}
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            query = request.url.params["query"]
+            hits = [new for old, new in newer.items() if old in query]
+            hits += ["mb-c"] if "mb-c" in query else []
+            return httpx2.Response(
+                200, json={"artists": [{"id": hit, "name": hit} for hit in hits]}
+            )
+
+        client, _ = serve(answer)
+        provider = MusicBrainzArtistEnrichmentProvider(client)
+
+        one = await provider.get_artists(["mb-a", "mb-c"])
+        two = await provider.get_artists(["mb-a", "mb-b", "mb-c", "mb-gone"])
+
+        assert {i: a.mbid for i, a in one.found.items()} == {
+            "mb-a": "mb-1",
+            "mb-c": "mb-c",
+        }
+        assert {i: a.mbid for i, a in two.found.items()} == {
+            "mb-a": "mb-1",
+            "mb-b": "mb-2",
+            "mb-c": "mb-c",
+        }
