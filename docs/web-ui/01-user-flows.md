@@ -200,6 +200,27 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 ---
 
+### 1.5 Signing In with Apple (v0.13.0)
+
+> 🔜 Planned. Backlog: [v0.13.0](../backlog/v0.13.x.md#v0130-apple-music-likes). Signing in with an address and a password works today and stays.
+
+**Trigger**: User opens mixd signed out, or opens Settings → Account to link their Apple ID.
+
+**Steps**:
+
+1. Someone with an account signs in as before and clicks **Link Apple** on the Account page. The page then says that Apple is linked.
+2. From then on, **Sign in with Apple** on the sign-in page and Face ID open the same library.
+3. After signing in, the user lands on the page they asked for.
+
+**Backend calls**: none in mixd. The browser talks to the auth service, and mixd checks the token as it does today.
+
+**Edge cases**:
+- The user cancels at Apple: back on the sign-in page, without an error.
+- "Hide My Email", or another address than the account's: a message says to sign in with the password first and to link Apple there.
+- The address isn't on the allowlist: a clear refusal, not an empty library.
+
+---
+
 ## 2. Browsing the Library
 
 > **Available starting v0.3.2.** Requires `ListTracksUseCase`, `SearchTracksUseCase`, and `GetTrackDetailsUseCase`.

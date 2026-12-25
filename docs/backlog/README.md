@@ -2,7 +2,7 @@
 
 **Current Version**: 0.12.2.7
 
-**Next**: **[v0.13.0 — Apple Music Likes](v0.13.x.md#v0130-apple-music-likes)**. It starts with a check whether Apple's feed loses plays, then gives every service the same seams (one name, one conversion, one credential rule, declared syncs, one port for likes) and brings Apple hearts in and out. Five decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.1); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **[v0.13.0 — Apple Music Likes](v0.13.x.md#v0130-apple-music-likes)**. It starts with a check whether Apple's feed loses plays and with the sign-in page (a retired package goes, Sign in with Apple comes), then gives every service the same seams (one name, one conversion, one credential rule, declared syncs, one port for likes) and brings Apple hearts in and out. Five decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.1); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
@@ -197,7 +197,7 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.12.0** | Entity representation spike — artists/albums across six services, real data (docs-only) | 🚀 Shipped | [details](v0.12.x.md#v0120-entity-representation-spike) |
 | **v0.12.1** | First-class artists | 🚀 Shipped | [details](v0.12.x.md#v0121-first-class-artists) |
 | **v0.12.2** | First-class albums | 🚀 Shipped | [details](v0.12.x.md#v0122-first-class-albums) |
-| **v0.13.0** | Apple Music likes — hearts both ways, on seams that every service shares; plays that found no song retried | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-likes) |
+| **v0.13.0** | Apple Music likes — hearts both ways, on seams that every service shares; plays that found no song retried; Sign in with Apple | 🔜 Not Started | [details](v0.13.x.md#v0130-apple-music-likes) |
 | **v0.13.1** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔜 Not Started | [details](v0.13.x.md#v0131-apple-music-playlists-and-albums) |
 | **v0.13.2** | Now Playing — see, steer, tag and rate what Spotify plays | 🔜 Not Started | [details](v0.13.x.md#v0132-now-playing) |
 | **v0.13.3** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0133-manual-listens) |
