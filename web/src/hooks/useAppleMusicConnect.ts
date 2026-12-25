@@ -10,8 +10,6 @@ import { toasts } from "#/lib/toasts";
 export interface MusicKitInstance {
   /** Opens Apple's login sheet; resolves to the Music User Token. */
   authorize(): Promise<string | undefined>;
-  /** Ends the sign-in that MusicKit keeps in this browser. */
-  unauthorize(): Promise<unknown>;
   /** Whether MusicKit has a sign-in, from this visit or an earlier one. */
   readonly isAuthorized: boolean;
 }
@@ -33,6 +31,21 @@ declare global {
 
 const MUSICKIT_JS_URL =
   "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
+
+/** Where MusicKit keeps a visitor's sign-in between visits. Its middle part varies. */
+const MUSICKIT_TOKEN_KEY = /^music\..*media-user-token$/;
+
+/**
+ * Make this browser forget the Apple Music sign-in that MusicKit keeps in it.
+ *
+ * MusicKit's own `unauthorize()` would also end the sign-in at Apple. It can be
+ * that of another person, and mixd may be syncing with it.
+ */
+function forgetAppleSignIn() {
+  for (const key of Object.keys(localStorage)) {
+    if (MUSICKIT_TOKEN_KEY.test(key)) localStorage.removeItem(key);
+  }
+}
 
 /** How long a CDN load may hang before the attempt fails (and can retry). */
 const MUSICKIT_LOAD_TIMEOUT_MS = 15_000;
@@ -145,9 +158,12 @@ interface UseAppleMusicConnectOptions {
  * Connect click's transient user activation. With the setup prewarmed the
  * click chain is effectively just `authorize()`, keeping even Safari's
  * strict activation budget happy. If the prewarm failed, the click retries
- * the full chain — Chrome/Firefox tolerate the extra awaits. The same goes
- * for a sign-in that has to be ended first: if the browser then blocks the
- * sheet, the next click has nothing left to end.
+ * the full chain — Chrome/Firefox tolerate the extra awaits.
+ *
+ * Whose sign-in: MusicKit's outlives mixd's, so it can be that of the person who
+ * used this browser before, or one that Apple has refused. The setup forgets it, so
+ * that Apple asks who is connecting. After a connect the setup runs again: mixd has
+ * the token then, and the browser needn't keep it for the next person.
  */
 export function useAppleMusicConnect({
   prewarm = false,
@@ -174,6 +190,7 @@ export function useAppleMusicConnect({
         getMusickitConfigApiV1ConnectorsAppleMusickitConfigGet(),
         loadMusicKitImpl(),
       ]);
+      forgetAppleSignIn();
       await musicKit.configure({
         developerToken: config.data.developer_token,
         app: { name: "Mixd", build: __APP_VERSION__ || "web" },
@@ -197,16 +214,22 @@ export function useAppleMusicConnect({
     setIsConnecting(true);
     try {
       const instance = await ensureSetup();
-
-      // MusicKit's sign-in outlives mixd's: it can be that of the person who used
-      // this browser before, or the one that Apple has just refused.
       if (instance.isAuthorized) {
-        await instance.unauthorize().catch(() => undefined);
+        // `authorize()` would give back this sign-in, and nobody knows whose it is.
+        toasts.message("This browser still has an Apple Music sign-in", {
+          description:
+            "Reload the page, then connect again. If this comes back, clear the data of this site first.",
+        });
+        return;
       }
 
       let musicUserToken: string | undefined;
       try {
         musicUserToken = await instance.authorize();
+        if (instance.isAuthorized) {
+          setupRef.current = null;
+          ensureSetup().catch(() => undefined);
+        }
       } catch (err) {
         if (isUserDismissal(err)) {
           toasts.message("Apple Music connection canceled");

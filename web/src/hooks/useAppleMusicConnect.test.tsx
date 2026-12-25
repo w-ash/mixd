@@ -20,7 +20,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toasts } from "#/lib/toasts";
 import { makeConnectorMetadata } from "#/test/factories";
-import { mockMusicKit } from "#/test/musickit";
+import {
+  installRememberingMusicKit,
+  MUSICKIT_TOKEN_KEY,
+  mockMusicKit,
+} from "#/test/musickit";
 import { server } from "#/test/setup";
 import { createTestQueryClient } from "#/test/test-utils";
 
@@ -65,7 +69,7 @@ afterEach(() => {
 
 describe("useAppleMusicConnect prewarm", () => {
   it("prewarms config + configure on mount; the click only runs authorize()", async () => {
-    const { configure, authorize, unauthorize } = mockMusicKit();
+    const { configure, authorize } = mockMusicKit();
     const counters = stubConnectRoutes();
 
     const { result } = renderHook(
@@ -86,7 +90,6 @@ describe("useAppleMusicConnect prewarm", () => {
     });
 
     expect(authorize).toHaveBeenCalledTimes(1);
-    expect(unauthorize).not.toHaveBeenCalled();
     // The click path reused the prewarmed setup — no second config fetch.
     expect(counters.configFetches).toBe(1);
   });
@@ -141,30 +144,78 @@ describe("useAppleMusicConnect prewarm", () => {
 });
 
 describe("an Apple sign-in that this browser still has", () => {
-  it.each([
-    ["ends it before asking for the new one", undefined],
-    ["asks for the new one, also if ending it fails", new Error("offline")],
-  ])("%s", async (_, failure) => {
-    const steps: string[] = [];
-    const { unauthorize } = mockMusicKit(
-      vi.fn(async () => {
-        steps.push("authorize");
-        return "mut-of-this-user";
-      }),
-      { isAuthorized: true },
-    );
-    unauthorize.mockImplementation(async () => {
-      steps.push("unauthorize");
-      if (failure) throw failure;
-    });
+  /** Connect in a new visit of the page. Gives the token that mixd stored. */
+  async function connect(times = 1) {
+    const stored: string[] = [];
     stubConnectRoutes();
-    const { result } = renderHook(() => useAppleMusicConnect(), {
-      wrapper: makeWrapper(),
-    });
+    server.use(
+      http.post("*/api/v1/connectors/apple/token", async ({ request }) => {
+        const body = (await request.json()) as { music_user_token: string };
+        stored.push(body.music_user_token);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { result, unmount } = renderHook(
+      () => useAppleMusicConnect({ prewarm: true }),
+      { wrapper: makeWrapper() },
+    );
+    for (let time = 0; time < times; time++) {
+      await act(() => result.current.connect());
+    }
+    unmount();
+    return stored;
+  }
 
-    await act(() => result.current.connect());
+  afterEach(() => localStorage.clear());
 
-    expect(steps).toEqual(["unauthorize", "authorize"]);
+  it("is not taken for the one of the person who connects now", async () => {
+    localStorage.setItem(MUSICKIT_TOKEN_KEY, "of-an-earlier-person");
+    const { revoked } = installRememberingMusicKit("of-this-person");
+
+    expect(await connect()).toEqual(["of-this-person"]);
+    // Apple would end it everywhere, also where mixd syncs with it.
+    expect(revoked).toEqual([]);
+  });
+
+  it("does not stay for the next person", async () => {
+    installRememberingMusicKit("of-this-person");
+
+    await connect();
+
+    await waitFor(() =>
+      expect(localStorage.getItem(MUSICKIT_TOKEN_KEY)).toBeNull(),
+    );
+  });
+
+  it("asks Apple again when the user reconnects in the same visit", async () => {
+    installRememberingMusicKit("first", "second");
+
+    expect(await connect(2)).toEqual(["first", "second"]);
+  });
+
+  it("keeps mixd's own settings in the browser", async () => {
+    localStorage.setItem("mixd-theme", "light");
+    installRememberingMusicKit("of-this-person");
+
+    await connect();
+
+    expect(localStorage.getItem("mixd-theme")).toBe("light");
+  });
+
+  it("connects nobody if MusicKit still has it after all", async () => {
+    const messageSpy = vi.spyOn(toasts, "message");
+    const { revoked } = installRememberingMusicKit("of-this-person");
+    // A MusicKit that keeps its sign-in in a place that mixd doesn't know.
+    await window.MusicKit?.getInstance().authorize();
+    Object.assign(window.MusicKit ?? {}, { configure: async () => undefined });
+
+    expect(await connect()).toEqual([]);
+
+    expect(messageSpy).toHaveBeenCalledWith(
+      "This browser still has an Apple Music sign-in",
+      { description: expect.stringContaining("Reload the page") },
+    );
+    expect(revoked).toEqual([]);
   });
 });
 
@@ -227,7 +278,6 @@ describe("loadMusicKit hardening", () => {
     configure: () => Promise.resolve(undefined),
     getInstance: () => ({
       authorize: () => Promise.resolve("mut"),
-      unauthorize: () => Promise.resolve(undefined),
       isAuthorized: false,
     }),
   };
