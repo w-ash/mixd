@@ -268,7 +268,7 @@ def test_the_user_called_different_only_what_is_outside_the_group():
     """An older answer about two of the group was overruled. "Same" is no part."""
     group = ArtistGroup(B, {A: None, B: None})
     said = _said(
-        (A, B, False), (C, A, False), (B, D, False), (A, E, True), (C, D, False)
+        (A, B, False), (C, A, False), (B, D, False), (A, E, True), (D, E, False)
     )
 
     assert called_different(group, said) == {C, D}
