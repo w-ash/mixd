@@ -13,7 +13,7 @@ spec Tidal revises in place. Instead the spec is vendored and SHA-pinned
 upstream drift fails visibly. When the spec moves: read the diff, adjust the
 consumed shapes if needed, re-pin.
 
-Key design decisions (mirrors ``apple_music/models.py``):
+Key design decisions (mirrors ``apple/models.py``):
 - ``extra="ignore"``: forward-compatible; only consumed fields are declared.
 - camelCase wire names ↔ snake_case fields via a ``to_camel`` alias
   generator (``populate_by_name`` keeps test construction easy).
