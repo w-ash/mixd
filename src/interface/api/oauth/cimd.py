@@ -183,7 +183,10 @@ async def resolve_cimd_client(client_id: str) -> CIMDClient:
         raise CIMDResolutionError("metadata document client_id must equal its own URL")
 
     client = _to_client(client_id, document)
-    await upsert_client(client_id, "cimd", document)
+    # Not the document: a field that nothing reads can hold what JSONB refuses.
+    await upsert_client(
+        client_id, "cimd", client.model_dump(mode="json", exclude_none=True)
+    )
     logger.info("cimd_client_resolved", client_id=client_id)
     return client
 

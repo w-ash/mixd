@@ -182,6 +182,31 @@ class TestResolveDocument:
         # CIMD clients are always public, whatever the document claims.
         assert client.token_endpoint_auth_method == "none"
 
+    async def test_stored_client_is_strict_json(
+        self, fetch, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Python reads the valid JSON number ``1e999`` as Infinity, which JSONB
+        refuses. Such a document must still resolve.
+        """
+        stored: list[object] = []
+
+        async def _store(_client_id: str, _kind: str, client_info: object) -> None:
+            stored.append(client_info)
+
+        monkeypatch.setattr(cimd, "upsert_client", _store)
+        fetch({
+            "client_id": CLIENT_URL,
+            "redirect_uris": ["http://localhost/callback"],
+            "x_limit": float("inf"),
+            "jwks": {"keys": [float("inf")]},
+        })
+
+        await resolve_cimd_client(CLIENT_URL)
+
+        [client_info] = stored
+        saved = json.loads(json.dumps(client_info, allow_nan=False))
+        assert saved["redirect_uris"] == ["http://localhost/callback"]
+
     async def test_client_id_mismatch_rejected(self, fetch) -> None:
         fetch({
             "client_id": "https://other.example/meta.json",

@@ -115,10 +115,6 @@ class DBWorkflowRun(DatabaseModel, TimestampMixin):
     error_message: Mapped[str | None] = mapped_column(String(2000))
     # Serialized track summaries (track_id, title, artists, rank, metrics) —
     # see serialize_output_tracks() in application/use_cases/workflow_runs.py.
-    # That builder stringifies UUIDs and ISO-formats datetimes for the
-    # benefit of in-process consumers (preview, CLI). The JSONB encoder in
-    # db_connection.py also serializes any raw UUID/datetime values that
-    # reach the write path.
     output_tracks: Mapped[list[dict[str, object]] | None] = mapped_column(
         PgJsonb, nullable=True
     )
@@ -178,10 +174,7 @@ class DBWorkflowRunNode(DatabaseModel):
     execution_order: Mapped[int] = mapped_column(default=0)
     # Per-node observation payload (e.g., destination playlist_changes summary).
     # The canonical producer is build_playlist_changes in
-    # use_cases/_shared/playlist_results.py, which stringifies UUIDs at the
-    # boundary for in-process consumers. The JSONB encoder in
-    # db_connection.py serializes raw UUIDs / datetimes too, so a new
-    # producer that forgets the rule won't crash at flush time.
+    # use_cases/_shared/playlist_results.py.
     node_details: Mapped[dict[str, object] | None] = mapped_column(
         PgJsonb, nullable=True
     )

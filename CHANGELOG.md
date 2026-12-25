@@ -6,6 +6,15 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.2.5] — 2026-12-24
+
+**mixd no longer depends on a library with known security holes.** `orjson` has four open advisories, one of them critical, and no fixed version. Python's own `json` now does its work, and everything already stored reads the same.
+
+- **Stricter.** A date and time without a time zone, and a number that JSON does not have (NaN, Infinity), are refused when they are saved. The second was saved as empty.
+- **Signing in from an assistant.** Of what a client says about itself, mixd stores only the fields that it knows.
+
+→ [details](docs/backlog/v0.12.x.md#post-deploy-revisions-2)
+
 ## [0.12.2.4] — 2026-12-24
 
 **Albums and artists fill themselves in when you open them.** There is nothing to run any more: a page looks up what it lacks, and shows it without a reload.

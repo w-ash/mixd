@@ -17,10 +17,7 @@ The critical cases:
   values stay values, types stay types).
 - **Mixed-type arrays**: JSON arrays with heterogeneous element types survive.
 - **Empty dict**: ``{}`` is a valid value, not coerced to ``None``.
-- **UUID and datetime values**: backed by the encoder that
-  ``db_connection.py`` registers with ``set_json_dumps``. Raw UUID /
-  datetime values written to a JSONB column should serialize to ISO /
-  canonical strings rather than crash psycopg's default adapter.
+- **UUID and datetime values**: stored as canonical / ISO strings.
 
 Uses ``DBUserSettings.settings`` (``Mapped[dict[str, Any]]`` on a JSONB
 column) as the test target — it's the simplest JSONB column without
@@ -32,7 +29,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.persistence.database.models import DBUserSettings
@@ -117,13 +113,9 @@ class TestJsonbRoundTripNativeValues:
 
 
 class TestJsonbEncoderUuidDatetime:
-    """The encoder that ``db_connection.py`` registers must let raw UUID /
-    datetime values reach a JSONB column without crashing psycopg.
-
-    Builders that produce JSONB payloads still stringify at the
-    application boundary for in-process consumers (preview, CLI). These
-    tests verify the *fallback* path — any value that bypasses the
-    builder contract must still serialize at the driver layer.
+    """The encoder in ``db_connection.py`` stores raw UUID / datetime values
+    that bypass the payload builders, and refuses values that it cannot store
+    faithfully.
     """
 
     async def test_uuid_value_serialized_to_string(
@@ -179,7 +171,7 @@ class TestJsonbEncoderUuidDatetime:
         date, time and JSON-native types raises ``TypeError`` at dump time.
         Loud failure is preferable to silent ``repr()`` coercion.
         """
-        with pytest.raises((TypeError, StatementError)):
+        with pytest.raises(TypeError, match="set is not JSON serializable"):
             await _persist_and_reload(db_session, {"weird": {1, 2, 3}})
 
     async def test_naive_datetime_is_refused(self, db_session: AsyncSession) -> None:
