@@ -28,6 +28,7 @@ from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
+    ArtistGroupRepositoryProtocol,
     ArtistMinterProtocol,
     ArtistRepositoryProtocol,
 )
@@ -100,6 +101,9 @@ from src.infrastructure.persistence.repositories.artist.connector import (
 from src.infrastructure.persistence.repositories.artist.core import ArtistRepository
 from src.infrastructure.persistence.repositories.artist.favorites import (
     ArtistFavoriteRepository,
+)
+from src.infrastructure.persistence.repositories.artist.groups import (
+    ArtistGroupRepository,
 )
 from src.infrastructure.persistence.repositories.play.connector import (
     ConnectorTrackPlayRepository,
@@ -253,6 +257,10 @@ class DatabaseUnitOfWork:
     def get_artist_favorite_repository(self) -> ArtistFavoriteRepositoryProtocol:
         """Get the artist-favorites presence store."""
         return ArtistFavoriteRepository(self._session)
+
+    def get_artist_group_repository(self) -> ArtistGroupRepositoryProtocol:
+        """Get what decides which artists are shown as one."""
+        return ArtistGroupRepository(self._session)
 
     def get_artist_alias_repository(self) -> ArtistAliasRepositoryProtocol:
         """Get the connector-artist alias cache."""

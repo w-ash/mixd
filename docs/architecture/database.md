@@ -72,6 +72,8 @@ The schema consists of the following tables:
 - `track_metrics` - Time-series metrics
 - `track_likes` - Like/favorite status per service
 - `track_plays` - Immutable play events
+- `artists`, `track_artists` - Artist entities, one for each service id, and the credits that name them; `artists.lead_id` is the artist that another one is shown with
+- `artist_answers` - What the user said about two artists: the same act, or two acts
 - `albums`, `album_artists` - Album entities and their credits; `tracks.album_id` places a track
 - `connector_albums`, `connector_album_artists` - A service's album editions and their credits
 - `album_mappings` - Which album an edition belongs to, per user

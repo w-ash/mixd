@@ -79,6 +79,9 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPreference,
     DBTrackTag,
 )
+from src.infrastructure.persistence.repositories._shared.artist_groups import (
+    shown_with,
+)
 from src.infrastructure.persistence.repositories._shared.connector_tracks import (
     build_canonical_track_row,
 )
@@ -1069,11 +1072,13 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
         if artist_id:
             # The artist detail page's track table: any credit on the track
-            # resolved to this artist, at any position.
+            # resolved to an artist of this group, at any position.
             credit_subq = (
                 select(DBTrackArtist.track_id)
                 .where(
-                    DBTrackArtist.artist_id == artist_id,
+                    DBTrackArtist.artist_id.in_(
+                        shown_with([artist_id], user_id=user_id)
+                    ),
                     DBTrackArtist.user_id == user_id,
                 )
                 .distinct()

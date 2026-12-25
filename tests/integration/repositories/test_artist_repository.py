@@ -16,7 +16,6 @@ from sqlalchemy import update
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.repositories.artist import ArtistIdentity, ArtistListingPage
-from src.domain.repositories.track import LibraryTotals
 from src.infrastructure.persistence.database.models import (
     DBArtist,
     DBTrack,
@@ -140,9 +139,7 @@ class TestSaveAndGet:
         repo = get_unit_of_work(db_session).get_artist_repository()
 
         assert await repo.save_artists([]) == []
-        assert await repo.get_library_totals([], user_id=_user()) == LibraryTotals(
-            {}, {}
-        )
+        assert await repo.get_profiles([], user_id=_user()) == {}
 
 
 class TestListingSorts:
@@ -341,8 +338,9 @@ class TestPlays:
         by_name = await repo.list_artists(user_id=mine, sort_by="name_asc")
 
         assert page["play_counts"] == by_name["play_counts"] == {artist.id: 2}
-        totals = await repo.get_library_totals([their_artist.id], user_id=mine)
-        assert totals.play_counts == {their_artist.id: 0}
+        assert await repo.get_profiles([their_artist.id], user_id=mine) == {}
+        my_profile = (await repo.get_profiles([artist.id], user_id=mine))[artist.id]
+        assert my_profile.play_count == 2
 
 
 class TestListingFilters:
@@ -555,9 +553,9 @@ class TestCredits:
         (artist,) = await _save_artists(repo, user_id, "Counted")
         await _credit_tracks(uow, user_id, artist, 2)
 
-        totals = await repo.get_library_totals([artist.id], user_id=user_id)
+        profiles = await repo.get_profiles([artist.id], user_id=user_id)
 
-        assert totals.track_counts == {artist.id: 2}
+        assert profiles[artist.id].track_count == 2
 
 
 class TestTenantIsolation:
@@ -575,8 +573,8 @@ class TestTenantIsolation:
         page = await repo.list_artists(user_id=mine)
 
         assert [a.id for a in page["artists"]] == [my_artist.id]
-        totals = await repo.get_library_totals([their_artist.id], user_id=mine)
-        assert totals.track_counts == {their_artist.id: 0}
+        assert await repo.get_profiles([their_artist.id], user_id=mine) == {}
+        assert await repo.find_namesakes(user_id=mine) == {}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_another_tenant_cannot_touch_or_discard_an_artist(self, db_session):

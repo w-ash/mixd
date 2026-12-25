@@ -69,6 +69,9 @@ from src.infrastructure.persistence.database.models import (
     DBTrackArtist,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.repositories._shared.artist_groups import (
+    shown_with,
+)
 from src.infrastructure.persistence.repositories._shared.canonical import (
     CanonicalRepository,
 )
@@ -104,13 +107,15 @@ from src.infrastructure.persistence.repositories.track.mapper import (
 _THUMBNAIL_PX: Final = 128
 
 
-def _library_tracks(user_id: str) -> Select[UUID | None, UUID, int]:
+def _library_tracks(
+    user_id: str, *, few: bool = False
+) -> Select[UUID | None, UUID, int]:
     """The library tracks on each album."""
     return select(
         DBTrack.album_id.label("owner_id"),
         DBTrack.id.label("track_id"),
         DBTrack.play_count,
-    ).where(DBTrack.user_id == user_id, in_library(user_id))
+    ).where(DBTrack.user_id == user_id, in_library(user_id, few=few))
 
 
 def _evidenced_artists(
@@ -557,17 +562,18 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             )
         if artist_id:
             evidence = _evidenced_artists(user_id)
+            group = shown_with([artist_id], user_id=user_id)
             conditions.append(
                 or_(
                     DBAlbum.id.in_(
                         select(DBAlbumArtist.album_id).where(
                             DBAlbumArtist.user_id == user_id,
-                            DBAlbumArtist.artist_id == artist_id,
+                            DBAlbumArtist.artist_id.in_(group),
                         )
                     ),
                     DBAlbum.id.in_(
                         select(evidence.c.album_id).where(
-                            evidence.c.artist_id == artist_id
+                            evidence.c.artist_id.in_(group)
                         )
                     ),
                 )

@@ -7,11 +7,15 @@
  */
 import type { ArtistConnectorMappingSchema } from './artistConnectorMappingSchema.ts';
 import type { ArtistKind } from './artistKind.ts';
+import type { ComparedArtistSchema } from './comparedArtistSchema.ts';
 import type { RelatedProjectSchema } from './relatedProjectSchema.ts';
+import type { SameNameSchema } from './sameNameSchema.ts';
 
 /**
  * Full artist detail: the summary plus mappings and related names.
  *
+ * ``includes`` are the artists that are shown as part of this one, each with its
+ * own songs. ``others`` are the other artists in the library with its name.
  * ``details_pending`` is as on the list.
  */
 export interface ArtistDetailSchema {
@@ -23,7 +27,10 @@ export interface ArtistDetailSchema {
   play_count?: number;
   is_favorited?: boolean;
   connectors?: string[];
+  same_name?: SameNameSchema | null;
   details_pending: boolean;
+  includes?: ComparedArtistSchema[];
+  others?: ComparedArtistSchema[];
   connector_mappings?: ArtistConnectorMappingSchema[];
   related?: RelatedProjectSchema[];
 }

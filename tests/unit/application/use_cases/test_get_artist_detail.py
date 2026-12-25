@@ -1,10 +1,12 @@
 """Unit tests for GetArtistDetailUseCase.
 
 Covers assembly (mappings + counts + favorite), the external-URL builders, the
-related-project extraction from connector payloads, and the not-found path.
+related-project extraction from connector payloads, the artists that the page
+includes or sets beside its own, and the not-found path.
 """
 
-from uuid import uuid7
+from datetime import UTC, datetime
+from uuid import UUID, uuid7
 
 import pytest
 
@@ -12,11 +14,18 @@ from src.application.use_cases.get_artist_detail import (
     GetArtistDetailCommand,
     GetArtistDetailUseCase,
 )
-from src.domain.entities.artist import ConnectorArtist
+from src.domain.entities.artist import Artist, ConnectorArtist
 from src.domain.exceptions import NotFoundError
+from src.domain.matching.artist_groups import ArtistAnswer, ArtistGroup, pair_of
 from src.domain.repositories.connector_record import MappedRecord
-from src.domain.repositories.track import LibraryTotals
-from tests.fixtures import make_artist
+from tests.fixtures import (
+    make_artist,
+    make_artist_profile,
+    make_mock_artist_favorite_repo,
+    make_mock_artist_group_repo,
+    make_mock_artist_repo,
+    make_mock_connector_record_repo,
+)
 from tests.fixtures.mocks import make_mock_uow
 
 
@@ -46,15 +55,24 @@ def mock_uow():
     return make_mock_uow()
 
 
+def _shown_alone(uow, name: str) -> Artist:
+    """An artist in no group, whose name nobody shares."""
+    artist = make_artist(name)
+    repo = uow.get_artist_repository()
+    repo.get_artist_by_id.return_value = artist
+    repo.get_profiles.return_value = {artist.id: make_artist_profile(artist)}
+    return artist
+
+
 class TestGetArtistDetailUseCase:
     """Assembly, URL building and related projects."""
 
     async def test_assembles_detail(self, mock_uow) -> None:
         artist = make_artist("Daft Punk")
         mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
-        mock_uow.get_artist_repository().get_library_totals.return_value = (
-            LibraryTotals({artist.id: 31}, {artist.id: 512})
-        )
+        mock_uow.get_artist_repository().get_profiles.return_value = {
+            artist.id: make_artist_profile(artist, track_count=31, play_count=512)
+        }
         mock_uow.get_artist_favorite_repository().get_favorite_status_batch.return_value = {
             artist.id
         }
@@ -66,9 +84,9 @@ class TestGetArtistDetailUseCase:
             GetArtistDetailCommand(user_id="test-user", artist_id=artist.id), mock_uow
         )
 
-        assert result.artist.name == "Daft Punk"
-        assert result.track_count == 31
-        assert result.play_count == 512
+        assert result.profile.artist.name == "Daft Punk"
+        assert result.profile.track_count == 31
+        assert result.profile.play_count == 512
         assert result.is_favorited is True
         assert len(result.connector_mappings) == 1
         assert result.connector_mappings[0].external_url == (
@@ -76,8 +94,7 @@ class TestGetArtistDetailUseCase:
         )
 
     async def test_related_projects_from_payloads(self, mock_uow) -> None:
-        artist = make_artist("Caribou")
-        mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
+        artist = _shown_alone(mock_uow, "Caribou")
         mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
             artist.id: [
                 _mapping(
@@ -112,8 +129,7 @@ class TestGetArtistDetailUseCase:
 
     async def test_an_id_tells_two_members_with_one_name_apart(self, mock_uow) -> None:
         """And a member that two records state is listed once."""
-        artist = make_artist("Caribou")
-        mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
+        artist = _shown_alone(mock_uow, "Caribou")
         first, second = (
             {"members": [{"name": "John Smith", "id": member_id}]}
             for member_id in ("1", "2")
@@ -132,8 +148,7 @@ class TestGetArtistDetailUseCase:
         assert [r.identifier for r in result.related] == ["1", "2"]
 
     async def test_malformed_payload_is_ignored(self, mock_uow) -> None:
-        artist = make_artist("Broken")
-        mock_uow.get_artist_repository().get_artist_by_id.return_value = artist
+        artist = _shown_alone(mock_uow, "Broken")
         mock_uow.get_artist_connector_repository().get_full_mappings.return_value = {
             artist.id: [
                 _mapping(
@@ -157,3 +172,92 @@ class TestGetArtistDetailUseCase:
             await GetArtistDetailUseCase().execute(
                 GetArtistDetailCommand(user_id="test-user", artist_id=uuid7()), mock_uow
             )
+
+
+class TestTheArtistsBeside:
+    """Justice, with one stray joined to it and three others of that name."""
+
+    async def test_the_page_says_what_it_includes_and_who_else_has_the_name(
+        self,
+    ) -> None:
+        lead, stray, twin, folk, punk, unheard, starred = (
+            make_artist("Justice") for _ in range(7)
+        )
+        counts = {lead: 40, stray: 1, twin: 2, folk: 5, punk: 5, unheard: 0, starred: 0}
+
+        async def _favorites(artist_ids, *, user_id) -> set[UUID]:
+            return {starred.id} & set(artist_ids)
+
+        favorites = make_mock_artist_favorite_repo()
+        favorites.get_favorite_status_batch.side_effect = _favorites
+        said = datetime(2026, 12, 1, tzinfo=UTC)
+        others = {twin.id, folk.id, punk.id, unheard.id, starred.id}
+        uow = make_mock_uow(
+            artist_repo=make_mock_artist_repo(
+                get_artist_by_id=lead,
+                find_namesakes={lead.id: frozenset(others)},
+                get_profiles={
+                    artist.id: make_artist_profile(artist, track_count=songs)
+                    for artist, songs in counts.items()
+                },
+            ),
+            artist_group_repo=make_mock_artist_group_repo(
+                ArtistGroup(lead.id, {lead.id: "mb-fr", stray.id: None}),
+                ArtistGroup(folk.id, {folk.id: "mb-folk"}),
+                get_answers=[
+                    ArtistAnswer(pair_of(lead.id, stray.id), True, said),
+                    ArtistAnswer(pair_of(stray.id, punk.id), False, said),
+                ],
+            ),
+            artist_favorite_repo=favorites,
+        )
+
+        result = await GetArtistDetailUseCase().execute(
+            GetArtistDetailCommand(user_id="test-user", artist_id=stray.id), uow
+        )
+
+        def seen(compared):
+            return [(c.profile.artist, c.decided_by) for c in compared]
+
+        assert result.profile.artist == lead
+        assert seen(result.includes) == [(stray, "user")]
+        assert result.is_favorited is False
+        # Most songs first. One without a song is in the artist list as a favorite.
+        assert seen(result.others) == [
+            (folk, "musicbrainz"),
+            (punk, "user"),
+            (twin, None),
+            (starred, None),
+        ]
+
+    async def test_a_group_shows_every_link_and_one_primary_for_each_service(
+        self,
+    ) -> None:
+        lead, stray = make_artist("Justice"), make_artist("Justice")
+        uow = make_mock_uow(
+            artist_repo=make_mock_artist_repo(
+                get_artist_by_id=lead,
+                get_profiles={a.id: make_artist_profile(a) for a in (lead, stray)},
+            ),
+            artist_group_repo=make_mock_artist_group_repo(
+                ArtistGroup(lead.id, {lead.id: "mb-1", stray.id: "mb-1"})
+            ),
+            artist_connector_repo=make_mock_connector_record_repo(
+                get_full_mappings={
+                    stray.id: [_mapping("spotify", "sp-2"), _mapping("discogs", "d-2")],
+                    lead.id: [
+                        _mapping("spotify", "sp-0", is_primary=False),
+                        _mapping("spotify", "sp-1"),
+                    ],
+                }
+            ),
+        )
+
+        result = await GetArtistDetailUseCase().execute(
+            GetArtistDetailCommand(user_id="test-user", artist_id=lead.id), uow
+        )
+
+        assert [
+            (m.connector_artist_identifier, m.is_primary)
+            for m in result.connector_mappings
+        ] == [("sp-0", False), ("sp-1", True), ("sp-2", False), ("d-2", True)]

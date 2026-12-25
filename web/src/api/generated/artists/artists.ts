@@ -52,6 +52,10 @@ import type {
   PaginatedArtistsResponse
 } from '../model/paginatedArtistsResponse.ts';
 
+import type {
+  SameArtistRequest
+} from '../model/sameArtistRequest.ts';
+
 import { customFetch } from '../../client.ts';
 import { withCacheTags } from '../../cache-tags-mutator.ts';
 
@@ -358,6 +362,9 @@ export const getGetArtistDetailApiV1ArtistsArtistIdGetUrl = (artistId: string,) 
 
 /**
  * Get one artist with connector mappings, track and play counts and favorite state.
+ *
+ * An artist that is shown as part of another one gives that one, so ``id`` can
+ * be another id than the one in the address.
  * @summary Get Artist Detail
  */
 export const getArtistDetailApiV1ArtistsArtistIdGet = async (artistId: string, options?: Parameters<typeof customFetch>[1]): Promise<getArtistDetailApiV1ArtistsArtistIdGetResponse> => {
@@ -407,6 +414,9 @@ export type GetArtistDetailApiV1ArtistsArtistIdGetQueryError = HTTPValidationErr
 
 /**
  * Get one artist with connector mappings, track and play counts and favorite state.
+ *
+ * An artist that is shown as part of another one gives that one, so ``id`` can
+ * be another id than the one in the address.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -421,6 +431,9 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track and play counts and favorite state.
+ *
+ * An artist that is shown as part of another one gives that one, so ``id`` can
+ * be another id than the one in the address.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -435,6 +448,9 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track and play counts and favorite state.
+ *
+ * An artist that is shown as part of another one gives that one, so ``id`` can
+ * be another id than the one in the address.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -443,6 +459,9 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError> }
 /**
  * Get one artist with connector mappings, track and play counts and favorite state.
+ *
+ * An artist that is shown as part of another one gives that one, so ``id`` can
+ * be another id than the one in the address.
  * @summary Get Artist Detail
  */
 export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<ReturnType<typeof getArtistDetailApiV1ArtistsArtistIdGet>>, TError = HTTPValidationError>(
@@ -462,7 +481,208 @@ export function useGetArtistDetailApiV1ArtistsArtistIdGet<TData = Awaited<Return
 
 
 
-export type favoriteArtistApiV1ArtistsArtistIdFavoritePostResponse200 = {
+export type answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse204 = {
+  data: void
+  status: 204
+}
+
+export type answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseSuccess = (answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse204) & {
+  headers: Headers;
+};
+export type answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseError = (answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse422) & {
+  headers: Headers;
+};
+
+export type answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse = (answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseSuccess | answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponseError)
+
+export const getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutUrl = (artistId: string,
+    otherId: string,) => {
+
+
+
+
+  return `/api/v1/artists/${artistId}/answers/${otherId}`
+}
+
+/**
+ * Say that two artists are the same act, or that they are two.
+ *
+ * "Two" about an artist that is shown as part of the first one takes it out.
+ * @summary Answer Same Artist
+ */
+export const answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut = async (artistId: string,
+    otherId: string,
+    sameArtistRequest: SameArtistRequest, options?: Parameters<typeof customFetch>[1]): Promise<answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse> => {
+
+  return customFetch<answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutResponse>(getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutUrl(artistId,otherId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(sameArtistRequest)
+  }
+);}
+
+
+
+
+
+export const getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationKey = () => ['answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut'] as const;
+
+export const useAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>, TError,AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>, TError,AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables, TContext> => {
+
+const mutationKey = getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>, AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables> = (props) => {
+          const {artistId,otherId,data} = props ?? {};
+
+          return  answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut(artistId,otherId,data,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/artists/{artistId}/answers/{otherId}` });
+
+
+  return  customOptions}
+
+    export type AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationResult = NonNullable<Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>>
+    export type AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationBody = SameArtistRequest
+    export type AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationError = HTTPValidationError
+    export type AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables = {artistId: string;otherId: string;data: SameArtistRequest}
+
+    /**
+ * Say that two artists are the same act, or that they are two.
+ *
+ * "Two" about an artist that is shown as part of the first one takes it out.
+ * @summary Answer Same Artist
+ */
+export const useAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>, TError,AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof answerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPut>>,
+        TError,
+        AnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationVariables,
+        TContext
+      > => {
+      return useMutation(useAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMutationOptions(options), queryClient);
+    }
+    export type forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponseSuccess = (forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse204) & {
+  headers: Headers;
+};
+export type forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponseError = (forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse422) & {
+  headers: Headers;
+};
+
+export type forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse = (forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponseSuccess | forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponseError)
+
+export const getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteUrl = (artistId: string,
+    otherId: string,) => {
+
+
+
+
+  return `/api/v1/artists/${artistId}/answers/${otherId}`
+}
+
+/**
+ * Take back what the user said about two artists. MusicBrainz alone decides then.
+ *
+ * Idempotent — 204 also when there was no answer.
+ * @summary Forget Same Artist Answer
+ */
+export const forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete = async (artistId: string,
+    otherId: string, options?: Parameters<typeof customFetch>[1]): Promise<forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse> => {
+
+  return customFetch<forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteResponse>(getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteUrl(artistId,otherId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationKey = () => ['forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete'] as const;
+
+export const useForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>, TError,ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>, TError,ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables, TContext> => {
+
+const mutationKey = getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>, ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables> = (props) => {
+          const {artistId,otherId} = props ?? {};
+
+          return  forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete(artistId,otherId,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/artists/{artistId}/answers/{otherId}` });
+
+
+  return  customOptions}
+
+    export type ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>>
+
+    export type ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationError = HTTPValidationError
+    export type ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables = {artistId: string;otherId: string}
+
+    /**
+ * Take back what the user said about two artists. MusicBrainz alone decides then.
+ *
+ * Idempotent — 204 also when there was no answer.
+ * @summary Forget Same Artist Answer
+ */
+export const useForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>, TError,ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof forgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDelete>>,
+        TError,
+        ForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationVariables,
+        TContext
+      > => {
+      return useMutation(useForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMutationOptions(options), queryClient);
+    }
+    export type favoriteArtistApiV1ArtistsArtistIdFavoritePostResponse200 = {
   data: FavoriteArtistResponse
   status: 200
 }

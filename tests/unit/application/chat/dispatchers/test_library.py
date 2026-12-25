@@ -24,6 +24,7 @@ from src.application.use_cases.get_album_detail import (
 )
 from src.application.use_cases.get_artist_detail import (
     ArtistConnectorMappingInfo,
+    ComparedArtist,
     GetArtistDetailResult,
     RelatedProject,
 )
@@ -62,7 +63,13 @@ from src.application.use_cases.list_tracks import (
 from src.domain.entities.track import TrackList
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from src.domain.repositories.album import AlbumTrack
-from tests.fixtures import make_album, make_artist, make_track, make_tracks
+from tests.fixtures import (
+    make_album,
+    make_artist,
+    make_artist_profile,
+    make_track,
+    make_tracks,
+)
 
 _CTX = ToolContext(user_id="default")
 
@@ -404,17 +411,27 @@ class TestEntityArtists:
                 play_counts={artist.id: 87},
                 favorited_ids={artist.id},
                 connector_names={artist.id: ["spotify"]},
+                namesakes={
+                    artist.id: make_artist_profile(artist, disambiguation="Dan Snaith")
+                },
             ),
         )
 
         out = await library.handle_query_library(
-            {"entity": "artists", "query": "cari", "favorites_only": True}, _CTX
+            {
+                "entity": "artists",
+                "query": "cari",
+                "favorites_only": True,
+                "same_name": True,
+            },
+            _CTX,
         )
 
         command = seen["command"]
         assert isinstance(command, ListArtistsCommand)
         assert command.search == "cari"
         assert command.favorites_only is True
+        assert command.same_name is True
         assert command.sort_by == "play_count_desc"  # schema default
         assert command.user_id == "default"
         assert isinstance(out, dict)
@@ -425,16 +442,24 @@ class TestEntityArtists:
         assert out["artists"][0]["play_count"] == 87
         assert out["artists"][0]["is_favorited"] is True
         assert out["artists"][0]["connectors"] == ["spotify"]
+        assert out["artists"][0]["same_name"] == {
+            "disambiguation": wrap("Dan Snaith"),
+            "example_title": None,
+        }
 
     async def test_artist_detail_projects_links_and_relations(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        artist = make_artist("Caribou")
+        artist, other = make_artist("Caribou"), make_artist("Caribou")
         result = GetArtistDetailResult(
-            artist=artist,
-            track_count=4,
-            play_count=87,
+            profile=make_artist_profile(artist, track_count=4, play_count=87),
             is_favorited=False,
+            others=[
+                ComparedArtist(
+                    make_artist_profile(other, track_count=2, example_title="Elk"),
+                    None,
+                )
+            ],
             connector_mappings=[
                 ArtistConnectorMappingInfo(
                     connector_name="spotify",
@@ -461,6 +486,18 @@ class TestEntityArtists:
         assert out["play_count"] == 87
         assert out["connectors"][0]["url"] == "https://open.spotify.com/artist/abc"
         assert out["related"][0]["relation"] == "alias"
+        assert out["includes"] == []
+        assert out["others_with_the_name"] == [
+            {
+                "artist_id": str(other.id),
+                "name": wrap("Caribou"),
+                "disambiguation": None,
+                "example_title": wrap("Elk"),
+                "track_count": 2,
+                "play_count": 0,
+                "decided_by": None,
+            }
+        ]
 
     async def test_unknown_artist_is_an_actionable_tool_error(
         self, monkeypatch: pytest.MonkeyPatch

@@ -732,6 +732,10 @@ BLACKLISTED_USE_CASES: frozenset[str] = frozenset({
     # a whole library, which can take hours: nothing to start from a chat.
     "EnrichAlbumsUseCase",
     "EnrichArtistsUseCase",
+    # Says if two artists are the same act, and so changes what every page counts.
+    # The user answers beside the songs of both, on the artist page. The agent
+    # reads the open questions and the answers with ``query_library``.
+    "AnswerSameArtistUseCase",
 })
 
 # Excluded because chat has no file input/output channel, not by policy.

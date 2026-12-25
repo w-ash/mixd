@@ -29,12 +29,14 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.engine.default import DefaultExecutionContext
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql.schema import SchemaItem
 
 from src.domain.entities.artist import ARTIST_KINDS
 from src.domain.entities.shared import JsonDict
 from src.domain.entities.track_mapping import MAPPING_ORIGINS, MATCH_METHODS
+from src.domain.matching.text_normalization import comparison_key
 from src.infrastructure.persistence.database.models.base import (
     BaseEntity,
     CreditMixin,
@@ -47,15 +49,24 @@ from src.infrastructure.persistence.database.models.base import (
 )
 
 
+def _name_key(context: DefaultExecutionContext) -> str:
+    """The comparison key of the name that the row is inserted with."""
+    row = cast("dict[str, object]", context.get_current_parameters())
+    return comparison_key(str(row["name"]))
+
+
 class DBArtist(BaseEntity):
     """A canonical artist in one user's library.
 
-    Neither ``name`` nor ``mbid`` is unique. Same-name artists are real, and an
-    external identifier is a reference, never a key: a MusicBrainz merge can
-    leave two canonical artists on one MBID, and a unique constraint there
-    would abort the alias refresh instead of letting the planner dedupe.
-    Identity uniqueness lives in ``artist_mappings.(user_id,
-    connector_artist_id)``.
+    Neither ``name`` nor ``mbid`` is unique. Different acts share a name, and one
+    act can have two Spotify pages: each page makes an artist here, and both get
+    the act's MusicBrainz id. Identity uniqueness lives in
+    ``artist_mappings.(user_id, connector_artist_id)``.
+
+    ``lead_id`` is the artist that this one is shown with. It is computed from
+    ``artist_answers`` and ``page_mbid`` (``domain/matching/artist_groups.py``),
+    and only ``ArtistGroupRepository`` writes it. Credits, mappings and favorites
+    stay with the artist that they name.
     """
 
     __tablename__: str = "artists"
@@ -67,6 +78,16 @@ class DBArtist(BaseEntity):
     kind: Mapped[str | None] = mapped_column(String(16))
     # When MusicBrainz last answered for the artist. NULL when it never has.
     enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The one MusicBrainz artist that all its Spotify pages lead to. ``mbid`` can
+    # come from the name alone, which proves nothing about two artists.
+    page_mbid: Mapped[str | None] = mapped_column(String(64))
+    # NULL for an artist that is shown as itself. One level: a lead has no lead.
+    lead_id: Mapped[UuidType | None] = mapped_column(
+        PgUuidCol(as_uuid=True), ForeignKey("artists.id", ondelete="SET NULL")
+    )
+    # Two artists with one key have the same name. Set on insert: no code renames
+    # an artist.
+    name_key: Mapped[str] = mapped_column(String(), default=_name_key, nullable=False)
 
     mappings: Mapped[list[DBArtistMapping]] = relationship(
         back_populates="artist",
@@ -88,12 +109,55 @@ class DBArtist(BaseEntity):
             vocabulary_check("kind", ARTIST_KINDS),
             name="kind_vocabulary",
         ),
+        CheckConstraint("lead_id <> id", name="lead_is_another"),
         # Name lookup is always user-scoped (explicit predicate plus the RLS
         # qual), so ``user_id`` leads.
         Index("ix_artists_user_name", "user_id", "name"),
         # Non-unique by design: the MBID is a reference, not a key.
         Index("ix_artists_mbid", "mbid"),
         Index("ix_artists_user_updated_at", "user_id", "updated_at"),
+        Index("ix_artists_user_name_key", "user_id", "name_key"),
+        # The SET NULL FK needs its own index for the delete-time probe.
+        Index(
+            "ix_artists_lead", "lead_id", postgresql_where=text("lead_id IS NOT NULL")
+        ),
+        # What an artist is shown as (``_shared/artist_groups.py``). Its statistics
+        # also tell the planner that nearly every artist is shown as itself.
+        Index("ix_artists_shown_as", text("COALESCE(lead_id, id)")),
+    )
+
+
+class DBArtistAnswer(DatabaseModel):
+    """What the user said about two artists: the same act, or two acts.
+
+    One row for a pair, with the smaller id first, so the pair is the key.
+    """
+
+    __tablename__: str = "artist_answers"
+
+    # Cancels the inherited surrogate key, as on :class:`DBArtistFavorite`.
+    id = cast("Mapped[UuidType]", None)
+
+    user_id: Mapped[str] = mapped_column(String(), nullable=False)
+    artist_id: Mapped[UuidType] = mapped_column(
+        PgUuidCol(as_uuid=True),
+        ForeignKey("artists.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    other_id: Mapped[UuidType] = mapped_column(
+        PgUuidCol(as_uuid=True),
+        ForeignKey("artists.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    same: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    __table_args__: tuple[SchemaItem, ...] = (
+        CheckConstraint("artist_id < other_id", name="smaller_id_first"),
+        # The CASCADE FK needs its own index for the delete-time probe.
+        Index("ix_artist_answers_other", "other_id"),
     )
 
 

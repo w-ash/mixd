@@ -2,8 +2,10 @@
 
 ``GET /artists`` is the merged list+search the artists page loads; the favorite
 pair mirrors the track preference pair (POST reports whether anything changed,
-DELETE is idempotent and answers 204 either way). The list and the detail start
-the lookup of what their artists lack, and do not wait for it. Minting reads
+DELETE is idempotent and answers 204 either way). The answer pair stores or takes
+back what the user says about two artists, and with it which are shown as one.
+The list and the detail start the lookup of what their artists lack, and do not
+wait for it. Minting reads
 canonical artists out of the credits already stored: a long operation, which
 returns an ``operation_id`` to subscribe to over SSE.
 """
@@ -14,6 +16,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from src.application.runner import execute_use_case
+from src.application.use_cases.answer_same_artist import (
+    AnswerSameArtistCommand,
+    AnswerSameArtistUseCase,
+)
 from src.application.use_cases.favorite_artist import (
     FavoriteArtistCommand,
     FavoriteArtistUseCase,
@@ -33,6 +39,7 @@ from src.interface.api.schemas.artists import (
     FavoriteArtistResponse,
     MintArtistsRequest,
     PaginatedArtistsResponse,
+    SameArtistRequest,
     to_artist_detail,
     to_artist_summary,
 )
@@ -50,6 +57,13 @@ async def list_artists(
     favorites_only: bool = Query(
         default=False, description="Only artists the user favorited"
     ),
+    same_name: bool = Query(
+        default=False,
+        description=(
+            "Only artists that can be the same act as another one with their name, "
+            "while nobody said if they are"
+        ),
+    ),
     sort: Annotated[
         ArtistSortBy, Query(description="Sort field and direction")
     ] = DEFAULT_ARTIST_SORT,
@@ -64,6 +78,7 @@ async def list_artists(
         user_id=user_id,
         search=search,
         favorites_only=favorites_only,
+        same_name=same_name,
         sort_by=sort,
         limit=limit,
         offset=offset,
@@ -98,14 +113,61 @@ async def get_artist_detail(
     artist_id: UUID,
     user_id: str = Depends(get_current_user_id),
 ) -> ArtistDetailSchema:
-    """Get one artist with connector mappings, track and play counts and favorite state."""
+    """Get one artist with connector mappings, track and play counts and favorite state.
+
+    An artist that is shown as part of another one gives that one, so ``id`` can
+    be another id than the one in the address.
+    """
     command = GetArtistDetailCommand(user_id=user_id, artist_id=artist_id)
     result = await execute_use_case(
         lambda uow: GetArtistDetailUseCase().execute(command, uow), user_id=user_id
     )
+    beside = (compared.profile for compared in [*result.includes, *result.others])
     return to_artist_detail(
-        result, details_pending=fetch_artist_details([result.artist], user_id=user_id)
+        result,
+        details_pending=fetch_artist_details(
+            [profile.artist for profile in (result.profile, *beside)], user_id=user_id
+        ),
     )
+
+
+@router.put("/{artist_id}/answers/{other_id}", status_code=204)
+async def answer_same_artist(
+    artist_id: UUID,
+    other_id: UUID,
+    body: SameArtistRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    """Say that two artists are the same act, or that they are two.
+
+    "Two" about an artist that is shown as part of the first one takes it out.
+    """
+    return await _answer(artist_id, other_id, same=body.same, user_id=user_id)
+
+
+@router.delete("/{artist_id}/answers/{other_id}", status_code=204)
+async def forget_same_artist_answer(
+    artist_id: UUID,
+    other_id: UUID,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    """Take back what the user said about two artists. MusicBrainz alone decides then.
+
+    Idempotent — 204 also when there was no answer.
+    """
+    return await _answer(artist_id, other_id, same=None, user_id=user_id)
+
+
+async def _answer(
+    artist_id: UUID, other_id: UUID, *, same: bool | None, user_id: str
+) -> Response:
+    command = AnswerSameArtistCommand(
+        user_id=user_id, artist_id=artist_id, other_id=other_id, same=same
+    )
+    await execute_use_case(
+        lambda uow: AnswerSameArtistUseCase().execute(command, uow), user_id=user_id
+    )
+    return Response(status_code=204)
 
 
 @router.post("/{artist_id}/favorite")

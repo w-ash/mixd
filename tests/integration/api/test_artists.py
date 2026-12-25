@@ -331,3 +331,140 @@ class TestTracksByArtist:
         ).json()
 
         assert body["data"] == []
+
+
+class TestTwoArtistsWithOneName:
+    """What the artist list and page show of two artists named Mono."""
+
+    async def _two(self) -> tuple[UUID, UUID]:
+        """The first has two songs. The second has one, with more plays."""
+        first, second = await _create_artist("Mono"), await _create_artist("MONO")
+        await _create_track_credited_to("Pure as Snow", first)
+        await _create_track_credited_to("Halcyon", first)
+        await _play(await _create_track_credited_to("Life in Mono", second), 3)
+        return first, second
+
+    async def test_each_says_what_tells_it_from_the_other(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        first, second = await self._two()
+        alone = await _create_artist("Radiohead")
+        await _create_track_credited_to("Creep", alone)
+
+        rows = {
+            row["id"]: row["same_name"]
+            for row in (await client.get("/api/v1/artists")).json()["data"]
+        }
+        page = (await client.get(f"/api/v1/artists/{first}")).json()
+
+        assert rows == {
+            str(first): {"disambiguation": None, "example_title": "Halcyon"},
+            str(second): {"disambiguation": None, "example_title": "Life in Mono"},
+            str(alone): None,
+        }
+        assert page["same_name"] == rows[str(first)]
+        assert page["includes"] == []
+        assert page["others"] == [
+            {
+                "id": str(second),
+                "name": "MONO",
+                "disambiguation": None,
+                "track_count": 1,
+                "play_count": 3,
+                "example_title": "Life in Mono",
+                "decided_by": None,
+            }
+        ]
+        assert (await client.get(f"/api/v1/artists/{alone}")).json()["others"] == []
+
+    async def test_the_same_shows_them_as_one_and_different_parts_them(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        first, second = await self._two()
+        answer = f"/api/v1/artists/{first}/answers/{second}"
+
+        joined = await client.put(answer, json={"same": True})
+        listed = (await client.get("/api/v1/artists")).json()
+        page = (await client.get(f"/api/v1/artists/{second}")).json()
+
+        assert (joined.status_code, joined.content) == (204, b"")
+        assert [(a["id"], a["track_count"]) for a in listed["data"]] == [
+            (str(first), 3)
+        ]
+        assert (page["id"], page["play_count"]) == (str(first), 3)
+        assert [(a["id"], a["decided_by"]) for a in page["includes"]] == [
+            (str(second), "user")
+        ]
+        assert (page["others"], page["same_name"]) == ([], None)
+
+        parted = await client.put(answer, json={"same": False})
+        page = (await client.get(f"/api/v1/artists/{second}")).json()
+
+        assert parted.status_code == 204
+        assert page["id"] == str(second)
+        assert [(a["id"], a["decided_by"]) for a in page["others"]] == [
+            (str(first), "user")
+        ]
+
+    async def test_the_filter_shows_a_name_until_somebody_decided(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        first, second = await self._two()
+        await _create_track_credited_to("Creep", await _create_artist("Radiohead"))
+        answer = f"/api/v1/artists/{first}/answers/{second}"
+
+        async def _undecided() -> set[str]:
+            response = await client.get("/api/v1/artists", params={"same_name": True})
+            assert response.json()["total"] == len(response.json()["data"])
+            return {row["id"] for row in response.json()["data"]}
+
+        assert await _undecided() == {str(first), str(second)}
+        for same in (True, False):
+            _ = await client.put(answer, json={"same": same})
+            assert await _undecided() == set()
+
+        taken_back = await client.delete(answer)
+        assert taken_back.status_code == 204
+        assert await _undecided() == {str(first), str(second)}
+        assert (await client.delete(answer)).status_code == 204
+
+    async def test_an_artist_that_is_not_there_is_a_404(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        artist = await _create_artist("Mono")
+
+        for url in (f"{artist}/answers/{uuid7()}", f"{uuid7()}/answers/{artist}"):
+            response = await client.put(f"/api/v1/artists/{url}", json={"same": True})
+            assert response.status_code == 404
+
+    async def test_one_artist_twice_is_a_400(self, client: httpx2.AsyncClient) -> None:
+        artist = await _create_artist("Mono")
+
+        response = await client.put(
+            f"/api/v1/artists/{artist}/answers/{artist}", json={"same": True}
+        )
+
+        assert response.status_code == 400
+
+    async def test_the_page_looks_up_the_ones_beside_it_too(
+        self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """So the proof arrives while the page is open."""
+        first, second = await self._two()
+        third = await _create_artist("Mono")
+        await _create_track_credited_to("Formica Blues", third)
+        _ = await client.put(
+            f"/api/v1/artists/{first}/answers/{third}", json={"same": True}
+        )
+        asked: list[UUID] = []
+
+        async def _look_up(artist_ids: Sequence[UUID], *, user_id: str) -> None:
+            asked.extend(artist_ids)
+
+        monkeypatch.setattr(detail_fetch, "run_enrich_artists", _look_up)
+
+        page = (await client.get(f"/api/v1/artists/{first}")).json()
+        await asyncio.gather(*background._background_tasks)
+
+        assert page["details_pending"] is True
+        assert set(asked) == {first, second, third}

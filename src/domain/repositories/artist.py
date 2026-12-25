@@ -1,23 +1,28 @@
 """Artist repository protocols: canonical artists, connector records, favorites, aliases.
 
-One module per aggregate, like ``track.py`` and ``like.py``. Four protocols
+One module per aggregate, like ``track.py`` and ``like.py``. Five protocols
 split by what they persist — the canonical row, the connector-side record and
-its mappings, the favorite presence rows, and the alias cache — because each
-has its own table and its own writer.
+its mappings, the favorite presence rows, the groups, and the alias cache —
+because each has its own table or columns and its own writer.
+
+Several artists can be shown as one
+(:mod:`src.domain.matching.artist_groups`). A method that shows the user artists
+counts such a group as one and gives its lead. A method that looks up, stores or
+maps artists sees each one by itself. ``ArtistGroupRepositoryProtocol`` holds
+what decides the groups.
 
 Three of the declared sorts order by something ``artists`` does not store:
 ``track_count`` is a count over ``track_artists``, ``play_count`` is a sum over
 the tracks that those credits name, and ``favorited_at`` lives on
 ``artist_favorites``. They are declared ``computed``, and the repository
-attaches the expression each one orders by: the two totals are grouped
-aggregates, outer-joined on their own sort, and the favorite timestamp is a
-correlated subquery. The listing selects the sort column beside each row, and
+attaches the expression each one orders by, from a grouped subquery that it
+joins for that sort. The listing selects the sort column beside each row, and
 the cursor value is that column on the last row. The keyset declaration is
 otherwise identical, so paging, cursors and the NULL tail all behave as they do
 for a stored column.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
@@ -31,13 +36,18 @@ from src.domain.entities.artist import (
 )
 from src.domain.entities.shared import SortKey
 from src.domain.matching.artist_equivalence import ArtistEquivalence
+from src.domain.matching.artist_groups import (
+    ArtistAnswer,
+    ArtistGroup,
+    JoinableArtist,
+    Pair,
+)
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.repositories.connector_record import (
     ConnectorRecordRepositoryProtocol,
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.minting import MinterProtocol
-from src.domain.repositories.track import LibraryTotals
 
 type ArtistSortBy = Literal[
     "play_count_desc",
@@ -96,13 +106,52 @@ class ArtistIdentity:
     kind: ArtistKind | None
 
 
+@define(frozen=True, slots=True)
+class ArtistProfile:
+    """An artist with what tells it from another one that has its name.
+
+    ``disambiguation`` is how MusicBrainz describes the artist that its Spotify
+    pages lead to. ``example_title`` is its library song with the most plays.
+    """
+
+    artist: Artist
+    disambiguation: str | None
+    track_count: int
+    play_count: int
+    example_title: str | None
+
+
 class ArtistRepositoryProtocol(Protocol):
     """Repository interface for canonical artist persistence."""
 
     def get_artist_by_id(
         self, artist_id: UUID, *, user_id: str
     ) -> Awaitable[Artist | None]:
-        """Get one artist, scoped to the user. None when absent or another tenant's."""
+        """Get the artist that this one is shown with: its lead, or itself.
+
+        None when absent or another tenant's.
+        """
+        ...
+
+    def get_profiles(
+        self, artist_ids: Collection[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, ArtistProfile]]:
+        """The profile of each artist of a batch, summed in one grouped query.
+
+        A lead has the songs of its whole group, and one that is shown with
+        another artist has its own. A song that credits two of a group counts
+        once.
+        """
+        ...
+
+    def find_namesakes(
+        self, artist_ids: Collection[UUID] | None = None, *, user_id: str
+    ) -> Awaitable[dict[UUID, frozenset[UUID]]]:
+        """The other artists that have the name of each one.
+
+        Only leads count, in the library or not. An artist whose name nobody
+        shares has no entry. Without ``artist_ids``, every artist of the user.
+        """
         ...
 
     def save_artists(self, artists: Sequence[Artist]) -> Awaitable[list[Artist]]:
@@ -123,6 +172,7 @@ class ArtistRepositoryProtocol(Protocol):
         user_id: str,
         query: str | None = None,
         favorites_only: bool = False,
+        among: Collection[UUID] | None = None,
         sort_by: ArtistSortBy = DEFAULT_ARTIST_SORT,
         limit: int = 50,
         offset: int = 0,
@@ -134,7 +184,8 @@ class ArtistRepositoryProtocol(Protocol):
 
         Keyset paging engages when ``after_id`` is given and falls back to
         OFFSET otherwise, exactly as the track listing does. ``query`` is a
-        substring match on the artist name.
+        substring match on the name of any artist of a group. ``among`` keeps
+        only these leads.
         """
         ...
 
@@ -170,6 +221,15 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
+    def set_page_mbids(
+        self, pages: Mapping[UUID, str | None], *, user_id: str
+    ) -> Awaitable[None]:
+        """Write the MusicBrainz artist that each artist's Spotify pages lead to.
+
+        None when they lead to no artist, or to several.
+        """
+        ...
+
     def touch(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[int]:
         """Move ``updated_at`` on a batch without changing anything else.
 
@@ -184,15 +244,6 @@ class ArtistRepositoryProtocol(Protocol):
         """
         ...
 
-    def get_library_totals(
-        self, artist_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[LibraryTotals]:
-        """Sum the library tracks that credit each artist in one grouped query.
-
-        A track that credits the artist twice counts once.
-        """
-        ...
-
 
 type ArtistConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
     ConnectorArtist, Artist
@@ -201,29 +252,85 @@ type ArtistConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
 type ArtistMinterProtocol = MinterProtocol[ArtistCreditSource]
 
 
+class ArtistGroupRepositoryProtocol(Protocol):
+    """What decides which artists are shown as one, and the result."""
+
+    def lock(self, *, user_id: str) -> Awaitable[None]:
+        """Keep other writers of the user's groups out until the transaction ends."""
+        ...
+
+    def get_groups(
+        self, artist_ids: Collection[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, ArtistGroup]]:
+        """The group that each artist is in, also when it is there alone.
+
+        An artist that the user does not have has no entry.
+        """
+        ...
+
+    def list_joinable(self, *, user_id: str) -> Awaitable[list[JoinableArtist]]:
+        """Every artist that is in a group, or that an answer or a page can join.
+
+        That is a lead and the artists shown with it, the ones that an answer
+        names, and the ones whose ``page_mbid`` another artist has too.
+        """
+        ...
+
+    def find_credited_together(
+        self, artist_ids: Collection[UUID], *, user_id: str
+    ) -> Awaitable[set[Pair]]:
+        """The pairs of these artists that one song credits both of."""
+        ...
+
+    def get_answers(
+        self, artist_ids: Collection[UUID], *, user_id: str
+    ) -> Awaitable[list[ArtistAnswer]]:
+        """The user's answers that name any of these artists."""
+        ...
+
+    def save_answer(self, answer: ArtistAnswer, *, user_id: str) -> Awaitable[None]:
+        """Store an answer in the place of an older one about the same two."""
+        ...
+
+    def forget_answers(
+        self, pairs: Collection[Pair], *, user_id: str
+    ) -> Awaitable[None]:
+        """Delete what the user answered about these pairs."""
+        ...
+
+    def set_leads(
+        self, leads: Mapping[UUID, UUID | None], *, user_id: str
+    ) -> Awaitable[None]:
+        """Write which artist each one is shown with; None for itself."""
+        ...
+
+
 class ArtistFavoriteRepositoryProtocol(Protocol):
     """Presence rows for the artists a user favorited.
 
     Mixd-only curation: the row exists while the artist is favorited and is
     deleted when it is not, so every method here reads or writes presence.
+
+    A group is a favorite when any of its artists is. The row stays with the
+    artist that the user favorited.
     """
 
     def favorite(self, artist_id: UUID, *, user_id: str) -> Awaitable[bool]:
-        """Favorite an artist. True when the row was created, False when it existed."""
+        """Favorite an artist. False when its group was a favorite already."""
         ...
 
     def unfavorite(self, artist_id: UUID, *, user_id: str) -> Awaitable[bool]:
-        """Unfavorite an artist. True when a row was deleted."""
+        """Take the favorite off every artist of the group. True when there was one."""
         ...
 
     def get_favorite_status_batch(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[set[UUID]]:
-        """Which of the given artists are favorited — one query for a page of rows."""
+        """Which of the given artists are in a favorite group — one query for a page."""
         ...
 
     def get_favorite_artist_ids(self, *, user_id: str) -> Awaitable[frozenset[UUID]]:
-        """Every favorited artist id, for filters that need the whole set."""
+        """Every artist of the favorite groups, for filters that need the whole set."""
         ...
 
 
@@ -276,9 +383,11 @@ __all__ = [
     "ArtistAliasRepositoryProtocol",
     "ArtistConnectorRepositoryProtocol",
     "ArtistFavoriteRepositoryProtocol",
+    "ArtistGroupRepositoryProtocol",
     "ArtistIdentity",
     "ArtistListingPage",
     "ArtistMinterProtocol",
+    "ArtistProfile",
     "ArtistRepositoryProtocol",
     "ArtistSortBy",
 ]

@@ -17,7 +17,7 @@ before a factory runs, so the ``cfg_*`` reads here carry no defaults of their
 own; an accessor's zero value is only reachable for undeclared keys.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from operator import attrgetter
 from typing import NamedTuple, Protocol, TypedDict
 from uuid import UUID
@@ -76,6 +76,13 @@ type TransformFactory = Callable[
 ]
 
 
+# Reads what a transform needs from the database, before it runs. Gives the config
+# that the factory gets.
+type ConfigPreparation = Callable[
+    [NodeContext, Mapping[str, JsonValue]], Awaitable[Mapping[str, JsonValue]]
+]
+
+
 class CombinerFn(Protocol):
     """Combiner: list[TrackList] → TrackList (dual-mode, returns Transform when curried)."""
 
@@ -96,6 +103,9 @@ class TransformEntry(NamedTuple):
     ``requires_enricher`` names the enricher type that must run upstream,
     ``requires_metric`` the metric that enricher must be configured to emit,
     and ``metric_from_config`` the config key that names the consumed metric.
+
+    ``prepare`` is for a transform whose config names rows that the database has
+    more to say about. The transform itself stays pure.
     """
 
     factory: TransformFactory
@@ -103,6 +113,7 @@ class TransformEntry(NamedTuple):
     requires_enricher: str | None = None
     requires_metric: str | None = None
     metric_from_config: str | None = None
+    prepare: ConfigPreparation | None = None
 
 
 class CombinerEntry(NamedTuple):
@@ -161,13 +172,14 @@ def _tf(
     requires_enricher: str | None = None,
     requires_metric: str | None = None,
     metric_from_config: str | None = None,
+    prepare: ConfigPreparation | None = None,
 ) -> TransformEntry:
     """Typed TransformEntry constructor enabling lambda type inference.
 
     basedpyright can't infer lambda parameter types from NamedTuple field context,
     but CAN infer them from an explicit Callable parameter type via bidirectional
     type inference. This gives every lambda in the registry typed `ctx` and `cfg`.
-    The keyword-only dependency fields pass straight through to the entry.
+    The keyword-only fields pass straight through to the entry.
     """
     return TransformEntry(
         factory,
@@ -175,6 +187,7 @@ def _tf(
         requires_enricher=requires_enricher,
         requires_metric=requires_metric,
         metric_from_config=metric_from_config,
+        prepare=prepare,
     )
 
 
@@ -229,6 +242,27 @@ def _artist_ids_from_config(cfg: Mapping[str, JsonValue]) -> frozenset[UUID]:
         except ValueError:
             continue
     return frozenset(ids)
+
+
+async def _with_grouped_artists(
+    ctx: NodeContext, cfg: Mapping[str, JsonValue]
+) -> Mapping[str, JsonValue]:
+    """Add the artists that are shown as one with those of ``artist_ids``.
+
+    The workflow stores the ids that the user picked, and a credit names one
+    artist. The user can join artists, or part them, between two runs.
+    """
+    picked = _artist_ids_from_config(cfg)
+    if not picked:
+        return cfg
+    workflow = ctx.extract_workflow_context()
+    groups = await workflow.execute_service(
+        lambda uow: uow.get_artist_group_repository().get_groups(
+            picked, user_id=workflow.user_id
+        )
+    )
+    grouped = picked.union(*(group.ids for group in groups.values()))
+    return {**cfg, "artist_ids": [str(artist_id) for artist_id in sorted(grouped)]}
 
 
 def _favorites_missing(favorites_only: bool) -> Callable[[TrackList], bool]:
@@ -303,6 +337,7 @@ TRANSFORM_REGISTRY: dict[str, dict[str, TransformEntry]] = {
             ),
             "Keeps (or, with exclude, drops) tracks credited to the given artist "
             "ids, optionally widened to the listener's favorited artists",
+            prepare=_with_grouped_artists,
         ),
         "by_metric": _tf(
             lambda _ctx, cfg: _warn_when_metric_missing(

@@ -2741,6 +2741,18 @@
             "description": "Only artists the user favorited"
           },
           {
+            "name": "same_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only artists that can be the same act as another one with their name, while nobody said if they are",
+              "default": false,
+              "title": "Same Name"
+            },
+            "description": "Only artists that can be the same act as another one with their name, while nobody said if they are"
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -2865,7 +2877,7 @@
           "artists"
         ],
         "summary": "Get Artist Detail",
-        "description": "Get one artist with connector mappings, track and play counts and favorite state.",
+        "description": "Get one artist with connector mappings, track and play counts and favorite state.\n\nAn artist that is shown as part of another one gives that one, so ``id`` can\nbe another id than the one in the address.",
         "operationId": "get_artist_detail_api_v1_artists__artist_id__get",
         "parameters": [
           {
@@ -2889,6 +2901,108 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artists/{artist_id}/answers/{other_id}": {
+      "put": {
+        "tags": [
+          "artists"
+        ],
+        "summary": "Answer Same Artist",
+        "description": "Say that two artists are the same act, or that they are two.\n\n\"Two\" about an artist that is shown as part of the first one takes it out.",
+        "operationId": "answer_same_artist_api_v1_artists__artist_id__answers__other_id__put",
+        "parameters": [
+          {
+            "name": "artist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Artist Id"
+            }
+          },
+          {
+            "name": "other_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Other Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SameArtistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "artists"
+        ],
+        "summary": "Forget Same Artist Answer",
+        "description": "Take back what the user said about two artists. MusicBrainz alone decides then.\n\nIdempotent \u2014 204 also when there was no answer.",
+        "operationId": "forget_same_artist_answer_api_v1_artists__artist_id__answers__other_id__delete",
+        "parameters": [
+          {
+            "name": "artist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Artist Id"
+            }
+          },
+          {
+            "name": "other_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Other Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -6595,9 +6709,33 @@
             "type": "array",
             "title": "Connectors"
           },
+          "same_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SameNameSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "details_pending": {
             "type": "boolean",
             "title": "Details Pending"
+          },
+          "includes": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedArtistSchema"
+            },
+            "type": "array",
+            "title": "Includes"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedArtistSchema"
+            },
+            "type": "array",
+            "title": "Others"
           },
           "connector_mappings": {
             "items": {
@@ -6621,7 +6759,7 @@
           "details_pending"
         ],
         "title": "ArtistDetailSchema",
-        "description": "Full artist detail: the summary plus mappings and related names.\n\n``details_pending`` is as on the list."
+        "description": "Full artist detail: the summary plus mappings and related names.\n\n``includes`` are the artists that are shown as part of this one, each with its\nown songs. ``others`` are the other artists in the library with its name.\n``details_pending`` is as on the list."
       },
       "ArtistKind": {
         "type": "string",
@@ -6696,6 +6834,16 @@
             },
             "type": "array",
             "title": "Connectors"
+          },
+          "same_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SameNameSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6704,7 +6852,7 @@
           "name"
         ],
         "title": "ArtistSummarySchema",
-        "description": "One canonical artist in list views."
+        "description": "One canonical artist in list views.\n\nArtists that are shown as one are one row, with the totals of all of them.\n``same_name`` is set when another artist in the list has the name."
       },
       "AssignmentActionType": {
         "type": "string",
@@ -7147,6 +7295,71 @@
         ],
         "title": "CheckpointStatusSchema",
         "description": "Sync checkpoint status for a single service + entity type."
+      },
+      "ComparedArtistSchema": {
+        "properties": {
+          "disambiguation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disambiguation"
+          },
+          "example_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Title"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "track_count": {
+            "type": "integer",
+            "title": "Track Count"
+          },
+          "play_count": {
+            "type": "integer",
+            "title": "Play Count"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecidedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "disambiguation",
+          "example_title",
+          "id",
+          "name",
+          "track_count",
+          "play_count",
+          "decided_by"
+        ],
+        "title": "ComparedArtistSchema",
+        "description": "An artist beside the one of the page.\n\n``decided_by`` says who joined an artist that the page includes. For another\nartist with the name, it says who called it a different act: ``user``,\n``musicbrainz``, or null while nobody did."
       },
       "ConfigFieldOptionSchema": {
         "properties": {
@@ -7965,6 +8178,13 @@
         "title": "DashboardStatsSchema",
         "description": "Dashboard aggregate statistics response."
       },
+      "DecidedBy": {
+        "type": "string",
+        "enum": [
+          "user",
+          "musicbrainz"
+        ]
+      },
       "EffortLevel": {
         "type": "string",
         "enum": [
@@ -8056,7 +8276,7 @@
           "changed"
         ],
         "title": "FavoriteArtistResponse",
-        "description": "Result of a favorite write \u2014 ``changed`` is False on a repeat."
+        "description": "Result of a favorite write \u2014 ``changed`` is False on a repeat.\n\n``artist_id`` is the artist that the favorited one is shown as."
       },
       "FieldType": {
         "type": "string",
@@ -10779,6 +10999,54 @@
         ],
         "title": "ResolveReviewResponse",
         "description": "Response after resolving a review."
+      },
+      "SameArtistRequest": {
+        "properties": {
+          "same": {
+            "type": "boolean",
+            "title": "Same",
+            "description": "True: the same act, shown as one. False: two acts, shown apart"
+          }
+        },
+        "type": "object",
+        "required": [
+          "same"
+        ],
+        "title": "SameArtistRequest",
+        "description": "Body for ``PUT /artists/{artist_id}/answers/{other_id}``."
+      },
+      "SameNameSchema": {
+        "properties": {
+          "disambiguation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disambiguation"
+          },
+          "example_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "disambiguation",
+          "example_title"
+        ],
+        "title": "SameNameSchema",
+        "description": "What tells an artist from another one in the list that has its name.\n\n``disambiguation`` is how MusicBrainz describes the act. ``example_title`` is\nthe artist's library song with the most plays."
       },
       "ScheduleListItem": {
         "properties": {

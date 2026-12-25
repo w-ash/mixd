@@ -8,6 +8,8 @@
 
 /**
  * Result of a favorite write — ``changed`` is False on a repeat.
+ *
+ * ``artist_id`` is the artist that the favorited one is shown as.
  */
 export interface FavoriteArtistResponse {
   artist_id: string;

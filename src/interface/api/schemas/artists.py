@@ -10,14 +10,34 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.application.use_cases.get_artist_detail import GetArtistDetailResult
+from src.application.use_cases.get_artist_detail import (
+    ComparedArtist,
+    GetArtistDetailResult,
+)
 from src.application.use_cases.list_artists import ListArtistsResult
 from src.domain.entities.artist import Artist, ArtistKind
+from src.domain.matching.artist_groups import DecidedBy
+from src.domain.repositories.artist import ArtistProfile
 from src.interface.api.schemas.common import PaginatedResponse
 
 
+class SameNameSchema(BaseModel):
+    """What tells an artist from another one in the list that has its name.
+
+    ``disambiguation`` is how MusicBrainz describes the act. ``example_title`` is
+    the artist's library song with the most plays.
+    """
+
+    disambiguation: str | None
+    example_title: str | None
+
+
 class ArtistSummarySchema(BaseModel):
-    """One canonical artist in list views."""
+    """One canonical artist in list views.
+
+    Artists that are shown as one are one row, with the totals of all of them.
+    ``same_name`` is set when another artist in the list has the name.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -29,6 +49,7 @@ class ArtistSummarySchema(BaseModel):
     play_count: int = 0
     is_favorited: bool = False
     connectors: list[str] = Field(default_factory=list)
+    same_name: SameNameSchema | None = None
 
 
 class PaginatedArtistsResponse(PaginatedResponse[ArtistSummarySchema]):
@@ -70,19 +91,49 @@ class RelatedProjectSchema(BaseModel):
     identifier: str | None = None
 
 
+class ComparedArtistSchema(SameNameSchema):
+    """An artist beside the one of the page.
+
+    ``decided_by`` says who joined an artist that the page includes. For another
+    artist with the name, it says who called it a different act: ``user``,
+    ``musicbrainz``, or null while nobody did.
+    """
+
+    id: UUID
+    name: str
+    track_count: int
+    play_count: int
+    decided_by: DecidedBy | None
+
+
 class ArtistDetailSchema(ArtistSummarySchema):
     """Full artist detail: the summary plus mappings and related names.
 
+    ``includes`` are the artists that are shown as part of this one, each with its
+    own songs. ``others`` are the other artists in the library with its name.
     ``details_pending`` is as on the list.
     """
 
     details_pending: bool
+    includes: list[ComparedArtistSchema] = Field(default_factory=list)
+    others: list[ComparedArtistSchema] = Field(default_factory=list)
     connector_mappings: list[ArtistConnectorMappingSchema] = Field(default_factory=list)
     related: list[RelatedProjectSchema] = Field(default_factory=list)
 
 
+class SameArtistRequest(BaseModel):
+    """Body for ``PUT /artists/{artist_id}/answers/{other_id}``."""
+
+    same: bool = Field(
+        description="True: the same act, shown as one. False: two acts, shown apart"
+    )
+
+
 class FavoriteArtistResponse(BaseModel):
-    """Result of a favorite write — ``changed`` is False on a repeat."""
+    """Result of a favorite write — ``changed`` is False on a repeat.
+
+    ``artist_id`` is the artist that the favorited one is shown as.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -102,8 +153,28 @@ class MintArtistsRequest(BaseModel):
     )
 
 
+def _to_same_name(profile: ArtistProfile) -> SameNameSchema:
+    return SameNameSchema(
+        disambiguation=profile.disambiguation, example_title=profile.example_title
+    )
+
+
+def _to_compared_artist(compared: ComparedArtist) -> ComparedArtistSchema:
+    profile = compared.profile
+    return ComparedArtistSchema(
+        id=profile.artist.id,
+        name=profile.artist.name,
+        disambiguation=profile.disambiguation,
+        track_count=profile.track_count,
+        play_count=profile.play_count,
+        example_title=profile.example_title,
+        decided_by=compared.decided_by,
+    )
+
+
 def to_artist_summary(artist: Artist, result: ListArtistsResult) -> ArtistSummarySchema:
     """Project one listed artist plus its batched side-map values."""
+    namesake = result.namesakes.get(artist.id)
     return ArtistSummarySchema(
         id=artist.id,
         name=artist.name,
@@ -113,6 +184,7 @@ def to_artist_summary(artist: Artist, result: ListArtistsResult) -> ArtistSummar
         play_count=result.play_counts.get(artist.id, 0),
         is_favorited=artist.id in result.favorited_ids,
         connectors=result.connector_names.get(artist.id, []),
+        same_name=None if namesake is None else _to_same_name(namesake),
     )
 
 
@@ -124,17 +196,21 @@ def to_artist_detail(
         ArtistConnectorMappingSchema.model_validate(m)
         for m in result.connector_mappings
     ]
+    profile = result.profile
     return ArtistDetailSchema(
-        id=result.artist.id,
-        name=result.artist.name,
-        mbid=result.artist.mbid,
-        kind=result.artist.kind,
-        track_count=result.track_count,
-        play_count=result.play_count,
+        id=profile.artist.id,
+        name=profile.artist.name,
+        mbid=profile.artist.mbid,
+        kind=profile.artist.kind,
+        track_count=profile.track_count,
+        play_count=profile.play_count,
         is_favorited=result.is_favorited,
         # Distinct services, in mapping order — the badge row on the detail
         # header shows the same vocabulary the list page's column does.
         connectors=list(dict.fromkeys(m.connector_name for m in mappings)),
+        same_name=_to_same_name(profile) if result.others else None,
+        includes=[_to_compared_artist(member) for member in result.includes],
+        others=[_to_compared_artist(other) for other in result.others],
         connector_mappings=mappings,
         related=[RelatedProjectSchema.model_validate(r) for r in result.related],
         details_pending=details_pending,

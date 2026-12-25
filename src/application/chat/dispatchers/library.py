@@ -36,6 +36,7 @@ from src.application.use_cases.get_album_detail import (
     GetAlbumDetailUseCase,
 )
 from src.application.use_cases.get_artist_detail import (
+    ComparedArtist,
     GetArtistDetailCommand,
     GetArtistDetailUseCase,
 )
@@ -69,7 +70,11 @@ from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from src.domain.repositories.album import ALBUM_SORTS, DEFAULT_ALBUM_SORT
-from src.domain.repositories.artist import ARTIST_SORTS, DEFAULT_ARTIST_SORT
+from src.domain.repositories.artist import (
+    ARTIST_SORTS,
+    DEFAULT_ARTIST_SORT,
+    ArtistProfile,
+)
 from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 
 _ENTITIES: tuple[str, ...] = ("tracks", "artists", "albums")
@@ -96,7 +101,15 @@ _ACCEPTED: Mapping[str, tuple[str, ...]] = {
     "liked": ("connector", "limit"),
     "preferred": ("state", "limit"),
     "played": ("connector", "days_back", "limit"),
-    "artists": ("query", "artist_id", "favorites_only", "sort", "limit", "cursor"),
+    "artists": (
+        "query",
+        "artist_id",
+        "favorites_only",
+        "same_name",
+        "sort",
+        "limit",
+        "cursor",
+    ),
     "albums": ("query", "artist_id", "album_id", "sort", "limit", "cursor"),
 }
 
@@ -109,8 +122,9 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "What to read (default 'tracks'). 'artists' lists the user's "
                 "canonical artists and accepts 'query', 'favorites_only', "
-                "'sort', 'limit', 'cursor' — or 'artist_id' for one artist's "
-                "detail (connector links, track and play counts, related projects). "
+                "'same_name', 'sort', 'limit', 'cursor' — or 'artist_id' for one "
+                "artist's detail (connector links, track and play counts, related "
+                "projects, the artists it includes, others with its name). "
                 "'albums' lists the user's canonical albums and accepts 'query', "
                 "'artist_id' (only albums credited to that artist), 'sort', "
                 "'limit', 'cursor' — or 'album_id' for one album's detail "
@@ -138,6 +152,14 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         "favorites_only": {
             "type": "boolean",
             "description": "Entity 'artists' only: keep only favorited artists.",
+        },
+        "same_name": {
+            "type": "boolean",
+            "description": (
+                "Entity 'artists' only: keep only artists that share a name with "
+                "another one while nobody said if they are the same act. The user "
+                "says it on the artist page."
+            ),
         },
         "sort": {
             "type": "string",
@@ -454,6 +476,7 @@ async def _list_artists(
         user_id=ctx.user_id,
         search=opt_str(tool_input, "query"),
         favorites_only=opt_bool(tool_input, "favorites_only", default=False),
+        same_name=opt_bool(tool_input, "same_name", default=False),
         sort_by=opt_choice(tool_input, "sort", _ARTIST_SORTS, DEFAULT_ARTIST_SORT),
         limit=limit,
         cursor=opt_str(tool_input, "cursor"),
@@ -472,6 +495,11 @@ async def _list_artists(
             "play_count": result.play_counts.get(artist.id, 0),
             "is_favorited": artist.id in result.favorited_ids,
             "connectors": result.connector_names.get(artist.id, []),
+            "same_name": (
+                _distinction(profile)
+                if (profile := result.namesakes.get(artist.id)) is not None
+                else None
+            ),
         }
         for artist in result.artists
     ]
@@ -479,6 +507,26 @@ async def _list_artists(
         "artists": artists,
         "total": result.total,
         "next_cursor": result.next_cursor,
+    }
+
+
+def _distinction(profile: ArtistProfile) -> JsonDict:
+    """What tells an artist from another one that has its name."""
+    return {
+        "disambiguation": user_text(profile.disambiguation),
+        "example_title": user_text(profile.example_title),
+    }
+
+
+def _compared_artist(compared: ComparedArtist) -> JsonDict:
+    profile = compared.profile
+    return {
+        "artist_id": str(profile.artist.id),
+        "name": user_text(profile.artist.name),
+        **_distinction(profile),
+        "track_count": profile.track_count,
+        "play_count": profile.play_count,
+        "decided_by": compared.decided_by,
     }
 
 
@@ -495,13 +543,14 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
             "'artists' to find real artist ids."
         ) from e
 
+    artist = result.profile.artist
     return {
-        "artist_id": str(result.artist.id),
-        "name": user_text(result.artist.name),
-        "mbid": result.artist.mbid,
-        "kind": result.artist.kind,
-        "track_count": result.track_count,
-        "play_count": result.play_count,
+        "artist_id": str(artist.id),
+        "name": user_text(artist.name),
+        "mbid": artist.mbid,
+        "kind": artist.kind,
+        "track_count": result.profile.track_count,
+        "play_count": result.profile.play_count,
         "is_favorited": result.is_favorited,
         "connectors": [
             {
@@ -521,6 +570,8 @@ async def _artist_detail(artist_id: UUID, ctx: ToolContext) -> JsonValue:
             }
             for r in result.related
         ],
+        "includes": [_compared_artist(member) for member in result.includes],
+        "others_with_the_name": [_compared_artist(other) for other in result.others],
     }
 
 
@@ -633,8 +684,8 @@ SPECS: list[dict[str, object]] = [
             "detail (scope 'all' with track_id), or pull the liked, preferred, "
             "or recently played slices (scope 'liked'/'preferred'/'played'). "
             "entity 'artists': list or search artists, or inspect one artist "
-            "(artist_id) for its connector links, track and play counts and "
-            "related projects. entity 'albums': list or search albums, or inspect one "
+            "(artist_id) for its connector links, track and play counts, "
+            "related projects and artists with its name. entity 'albums': list or search albums, or inspect one "
             "album (album_id) for its ordered tracks and service editions. Use "
             "it whenever you need real track, artist or album ids, names, or "
             "counts instead of guessing."

@@ -20,7 +20,7 @@ tenant isolation, and RLS is only its backstop.
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Final, cast
+from typing import Final, Protocol, cast
 from uuid import UUID
 
 from attrs import define
@@ -31,7 +31,6 @@ from sqlalchemy import (
     and_,
     delete,
     func,
-    not_,
     or_,
     select,
     update,
@@ -61,9 +60,18 @@ type AttachSortColumn[DBM: DatabaseModel] = Callable[
     [Select[DBM], str], tuple[Select[DBM], ColumnElement[object]]
 ]
 
-# The library tracks of a user as ``(owner_id, track_id, play_count)`` rows. A
-# row can occur more than once, and ``owner_id`` can be NULL.
-type LibraryTracks = Callable[[str], Select[UUID | None, UUID, int]]
+
+class LibraryTracks(Protocol):
+    """The library tracks of a user as ``(owner_id, track_id, play_count)`` rows.
+
+    A row can occur more than once, and ``owner_id`` can be NULL. ``few`` is as in
+    :func:`~src.infrastructure.persistence.repositories.track.library.in_library`.
+    """
+
+    def __call__(
+        self, user_id: str, *, few: bool = False
+    ) -> Select[UUID | None, UUID, int]: ...
+
 
 # The sums over an entity's library tracks that a listing can be sorted by.
 TOTALS: Final = ("track_count", "play_count")
@@ -141,6 +149,25 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         )
         return [await self.mapper.to_domain(row) for row in rows]
 
+    def _browsed(self) -> list[ColumnElement[bool]]:
+        """The rows that a listing shows, of those in the library. All of them."""
+        return []
+
+    def _owned_by(
+        self,
+        owner_id: ColumnElement[UUID | None],
+        among: Sequence[UUID] | Select[UUID],
+        *,
+        user_id: str,
+    ) -> ColumnElement[bool]:
+        """Whether a library track belongs to one of these entities."""
+        del user_id
+        return owner_id.in_(among)
+
+    def _asked_again(self) -> ColumnElement[bool]:
+        """Whether an answer about the entity gets old: MusicBrainz did not know it."""
+        return self.model_class.__table__.c[self.mbid_column].is_(None)
+
     def _listed(
         self, has_library_track: ColumnElement[bool], *, user_id: str
     ) -> ColumnElement[bool]:
@@ -168,9 +195,14 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         ``among`` limits the sum to those entities. Without it, the sum is over
         the whole library.
         """
-        tracks = self.library_tracks(user_id)
+        by_id = among is not None and not isinstance(among, Select)
+        tracks = self.library_tracks(user_id, few=by_id)
         owner_id: ColumnElement[UUID | None] = tracks.selected_columns.owner_id
-        wanted = owner_id.is_not(None) if among is None else owner_id.in_(among)
+        wanted = (
+            owner_id.is_not(None)
+            if among is None
+            else self._owned_by(owner_id, among, user_id=user_id)
+        )
         distinct = tracks.where(wanted).distinct().subquery()
         return (
             select(
@@ -198,7 +230,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
                 self._in_library(user_id),
                 or_(
                     looked_at.is_(None),
-                    and_(not_(is_identified), looked_at < long_ago),
+                    and_(self._asked_again(), looked_at < long_ago),
                 ),
             )
             .order_by(is_identified, looked_at.asc().nulls_first(), self.model_class.id)
@@ -240,17 +272,23 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
             totals.play_counts[entity_id] = plays
         return totals
 
+    def _services_of(
+        self, entity_ids: Sequence[UUID], *, user_id: str
+    ) -> Select[UUID, str]:
+        """Each entity of a batch with each service that it is mapped to."""
+        cols = self.mapping_columns
+        return select(cols.owner_id, cols.connector_name).where(
+            cols.owner_id.in_(entity_ids), cols.user_id == user_id, cols.live
+        )
+
     async def _connector_names(
         self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, list[str]]:
         """Which services each entity is mapped to, as sorted name lists."""
         if not entity_ids:
             return {}
-        cols = self.mapping_columns
         result = await self.session.execute(
-            select(cols.owner_id, cols.connector_name)
-            .where(cols.owner_id.in_(entity_ids), cols.user_id == user_id, cols.live)
-            .distinct()
+            self._services_of(entity_ids, user_id=user_id).distinct()
         )
         names: dict[UUID, list[str]] = {}
         for entity_id, connector_name in result:
@@ -265,7 +303,9 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         user_id: str,
     ) -> tuple[Select[DBM], ColumnElement[object]]:
         """The library's entities that match, and the column that ``sort`` orders by."""
-        stmt = self.select().where(self.user_id_col == user_id, *conditions)
+        stmt = self.select().where(
+            self.user_id_col == user_id, *self._browsed(), *conditions
+        )
         if sort.column in TOTALS:
             # Naming the matches pays only when they are few: a filter's are.
             among = stmt.with_only_columns(self.model_class.id) if conditions else None

@@ -40,6 +40,7 @@ from src.domain.entities.track import (
     TrackLike,
 )
 from src.domain.entities.workflow import Workflow, WorkflowDef, WorkflowTaskDef
+from src.domain.repositories.artist import ArtistProfile
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors.apple_music.models import (
     AppleMusicPlayParams,
@@ -397,6 +398,15 @@ def make_artist(
 ) -> Artist:
     """Build an :class:`Artist` with sensible defaults."""
     return Artist(name=name, user_id=user_id, **kwargs)
+
+
+def make_artist_profile(artist: Artist | None = None, **kwargs) -> ArtistProfile:
+    """Build an :class:`ArtistProfile`: an artist with no library song unless told."""
+    kwargs.setdefault("disambiguation", None)
+    kwargs.setdefault("track_count", 0)
+    kwargs.setdefault("play_count", 0)
+    kwargs.setdefault("example_title", None)
+    return ArtistProfile(artist=artist or make_artist(), **kwargs)
 
 
 def make_album(

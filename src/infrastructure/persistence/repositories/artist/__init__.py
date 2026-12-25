@@ -2,7 +2,7 @@
 
 Mirrors ``repositories/track/``: the canonical repository, the connector-side
 instantiations of the generic record and mapping repositories, the favorites
-presence store, and the alias cache.
+presence store, the groups, and the alias cache.
 """
 
 from src.infrastructure.persistence.repositories.artist.aliases import (
@@ -17,12 +17,16 @@ from src.infrastructure.persistence.repositories.artist.core import ArtistReposi
 from src.infrastructure.persistence.repositories.artist.favorites import (
     ArtistFavoriteRepository,
 )
+from src.infrastructure.persistence.repositories.artist.groups import (
+    ArtistGroupRepository,
+)
 
 __all__ = [
     "ARTIST_MAPPING_SHAPE",
     "ArtistAliasRepository",
     "ArtistConnectorRepository",
     "ArtistFavoriteRepository",
+    "ArtistGroupRepository",
     "ArtistMappingRepository",
     "ArtistRepository",
 ]

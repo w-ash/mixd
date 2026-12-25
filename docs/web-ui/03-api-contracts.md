@@ -910,25 +910,40 @@ Canonical artists are per-user entities; the credited name on a track carries
 `artist_id` once a credit resolves to one. Names are non-unique by design, so
 every artist route addresses an id, never a name.
 
+Artists that are the same act can be shown as one, under the artist with the most
+library songs. The lists and pages below count such a group as one. Each artist
+keeps its own credits, service ids and favorite, so a join can be taken back.
+
 ```
 GET    /artists
        ?search=<substring>            match on artist name
        ?favorites_only=<true|false>   only favorited artists
+       ?same_name=<true|false>        only artists that can be the same act as another one with their name, while nobody said if they are
        ?sort=<field_dir>              play_count_desc, play_count_asc, name_asc, name_desc, track_count_desc, track_count_asc, favorited_at_desc (default: play_count_desc)
        ?limit=&offset=&cursor=
        → { data: ArtistSummarySchema[], total, limit, offset, next_cursor, details_pending }
 ```
 - **Use case**: `ListArtistsUseCase` (merged search+list, keyset cursor like `/tracks`)
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[] }`. Lists the artists with a library track, and the favorites. `track_count` counts the library tracks that credit the artist, and `play_count` sums their plays. The per-row values are batched over the page. A cursor page skips the count, so `total` is null on it. `details_pending` works as on `GET /albums`: the read starts one lookup on MusicBrainz for the artists on the page that nobody asked about yet, by their Spotify link and then by name, for their kind and other names.
+- **Note**: `ArtistSummarySchema` = `{ id, name, mbid, kind, track_count, play_count, is_favorited, connectors[], same_name }`. `same_name` is `{ disambiguation, example_title }` when another artist in the list has the name, else null. Lists the artists with a library track, and the favorites. `track_count` counts the library tracks that credit the artist, and `play_count` sums their plays. The per-row values are batched over the page. A cursor page skips the count, so `total` is null on it. `details_pending` works as on `GET /albums`: the read starts one lookup on MusicBrainz for the artists on the page that nobody asked about yet, by their Spotify link and then by name, for their kind and other names.
 
 ```
 GET    /artists/{id}
        → ArtistDetailSchema
 ```
-- **Use case**: `GetArtistDetailUseCase` — 404 when the artist is absent or another tenant's
+- **Use case**: `GetArtistDetailUseCase` — 404 when the artist is absent or another tenant's. The id of an artist that is shown as part of another one gives that one, so `id` can differ from the address
 - **Status**: ✅ Implemented (v0.12.1)
-- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias` or `member`, read out of the connector payload — this cycle has no relations table. `details_pending` is as on the list.
+- **Note**: `ArtistDetailSchema` adds `connector_mappings[]` (`{ connector_name, connector_artist_identifier, name, is_primary, match_method, confidence, external_url }`) and `related[]` (`{ name, relation, connector_name, identifier }`). `external_url` is the service's own artist page, or null for a connector with none. `relation` is `alias` or `member`, read out of the connector payload — this cycle has no relations table. `details_pending` is as on the list. `includes[]` are the artists that are shown as part of this one, each with its own songs, and `others[]` are the other artists in the library with its name. Both are `{ id, name, disambiguation, track_count, play_count, example_title, decided_by }`. `decided_by` is `user`, `musicbrainz`, or null in `others[]` while nobody said that they are two acts.
+
+```
+PUT    /artists/{id}/answers/{other_id}
+       { same: bool }
+       → 204 No Content
+DELETE /artists/{id}/answers/{other_id}
+       → 204 No Content
+```
+- **Use case**: `AnswerSameArtistUseCase` (all three answers)
+- **Note**: `same: true` shows the two as one. `same: false` remembers that they are two acts, and takes `other_id` out when it is shown as part of `id`. DELETE takes the user's answer back, and MusicBrainz alone decides again; it is idempotent. An answer is about the whole groups that the two are in. 404 when either artist is unknown, 400 when both ids are one artist.
 
 ```
 POST   /artists/{id}/favorite

@@ -10,10 +10,11 @@ internal plumbing). This table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**101 capabilities: 87 covered, 14 excluded.**
+**102 capabilities: 87 covered, 15 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
+| AnswerSameArtistUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichAlbumsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichArtistsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | GetUserSettingsUseCase | — | blacklisted | Interface chrome (theme), not music data; the user decides how mixd looks. |

@@ -5,6 +5,11 @@ artist, its live connector mappings (each with the service's own page URL), the
 library track count, the play count, the favorite flag, and the related projects
 the connector payloads state.
 
+The artist is the lead of the group that the id is in, and everything counts the
+group as one. ``includes`` are the others in the group, each with its own songs.
+``others`` are the artists of the library that have the lead's name and are shown
+by themselves.
+
 Related projects are read out of ``raw_metadata`` rather than a relations table
 — this cycle has none.
 Two shapes are understood, both optional and tolerated when absent or
@@ -13,18 +18,29 @@ malformed: MusicBrainz ``aliases`` (alternative names), and Discogs ``aliases`` 
 ignored.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from uuid import UUID
 
 from attrs import define, field
 
+from src.application.use_cases._shared.artist_groups import (
+    Namesakes,
+    read_namesakes,
+)
 from src.application.use_cases._shared.connector_catalog import (
     ConnectorCatalog,
     default_connector_catalog,
 )
-from src.domain.entities.artist import Artist, ConnectorArtist
+from src.domain.entities.artist import ConnectorArtist
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError
+from src.domain.matching.artist_groups import (
+    ArtistGroup,
+    DecidedBy,
+    joined_by,
+    set_apart_by,
+)
+from src.domain.repositories.artist import ArtistProfile
 from src.domain.repositories.connector_record import MappedRecord
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -57,6 +73,19 @@ class RelatedProject:
 
 
 @define(frozen=True, slots=True)
+class ComparedArtist:
+    """An artist beside the one of the page, and who says that it is the same act.
+
+    For one of the group, ``decided_by`` is who joined it. For another artist
+    with the name, it is who says that it is a different act; None while nobody
+    does.
+    """
+
+    profile: ArtistProfile
+    decided_by: DecidedBy | None
+
+
+@define(frozen=True, slots=True)
 class GetArtistDetailCommand:
     """Identify the artist to assemble."""
 
@@ -68,12 +97,12 @@ class GetArtistDetailCommand:
 class GetArtistDetailResult:
     """Everything the artist detail page renders."""
 
-    artist: Artist
-    track_count: int
-    play_count: int
+    profile: ArtistProfile
     is_favorited: bool
     connector_mappings: list[ArtistConnectorMappingInfo] = field(factory=list)
     related: list[RelatedProject] = field(factory=list)
+    includes: list[ComparedArtist] = field(factory=list)
+    others: list[ComparedArtist] = field(factory=list)
 
 
 def _as_str(value: JsonValue) -> str | None:
@@ -153,18 +182,67 @@ def _dedupe(related: Sequence[RelatedProject]) -> list[RelatedProject]:
 
 
 def _to_mapping_info(
-    mapping: MappedRecord[ConnectorArtist], catalog: ConnectorCatalog
+    mapping: MappedRecord[ConnectorArtist],
+    catalog: ConnectorCatalog,
+    *,
+    is_primary: bool,
 ) -> ArtistConnectorMappingInfo:
     record = mapping.record
     return ArtistConnectorMappingInfo(
         connector_name=record.connector_name,
         connector_artist_identifier=record.connector_artist_identifier,
         name=record.name,
-        is_primary=mapping.is_primary,
+        is_primary=is_primary,
         match_method=mapping.match_method,
         confidence=mapping.confidence,
         external_url=catalog.artist_url(
             record.connector_name, record.connector_artist_identifier
+        ),
+    )
+
+
+def _group_mappings(
+    mapped: Iterable[Sequence[MappedRecord[ConnectorArtist]]],
+    catalog: ConnectorCatalog,
+) -> list[ArtistConnectorMappingInfo]:
+    """The mappings of a group, with one primary for each service.
+
+    Each artist has a primary of its own, and the first artist's is shown.
+    """
+    infos: list[ArtistConnectorMappingInfo] = []
+    has_primary: set[str] = set()
+    for mapping in (mapping for mappings in mapped for mapping in mappings):
+        service = mapping.record.connector_name
+        is_primary = mapping.is_primary and service not in has_primary
+        if is_primary:
+            has_primary.add(service)
+        infos.append(_to_mapping_info(mapping, catalog, is_primary=is_primary))
+    return infos
+
+
+def _most_songs_first(artists: Iterable[ComparedArtist]) -> list[ComparedArtist]:
+    return sorted(artists, key=lambda a: (-a.profile.track_count, a.profile.artist.id))
+
+
+async def _compare(
+    group: ArtistGroup, namesakes: Namesakes, uow: UnitOfWorkProtocol, *, user_id: str
+) -> tuple[list[ComparedArtist], list[ComparedArtist]]:
+    """The rest of the lead's group, and the other artists that have its name."""
+    members = group.ids - {group.lead_id}
+    others = namesakes.others.get(group.lead_id, frozenset[UUID]())
+    if not members and not others:
+        return [], []
+    groups = uow.get_artist_group_repository()
+    answers = await groups.get_answers(list(group.ids), user_id=user_id)
+    group_of = await groups.get_groups(others, user_id=user_id)
+    profiles = namesakes.profiles
+    return (
+        _most_songs_first(
+            ComparedArtist(profiles[i], joined_by(i, group, answers)) for i in members
+        ),
+        _most_songs_first(
+            ComparedArtist(profiles[i], set_apart_by(group, group_of[i], answers))
+            for i in others
         ),
     )
 
@@ -195,32 +273,37 @@ class GetArtistDetailUseCase:
             if artist is None:
                 raise NotFoundError(f"Artist {command.artist_id} not found")
 
-            mapped = await uow.get_artist_connector_repository().get_full_mappings(
-                [command.artist_id], user_id=command.user_id
+            user_id = command.user_id
+            group_of = await uow.get_artist_group_repository().get_groups(
+                [artist.id], user_id=user_id
             )
-            mappings = mapped.get(command.artist_id, [])
-            totals = await artist_repo.get_library_totals(
-                [command.artist_id], user_id=command.user_id
+            group = group_of[artist.id]
+            namesakes = await read_namesakes(
+                uow, [artist.id], user_id=user_id, also=group.ids
             )
-            favorited = (
-                await uow.get_artist_favorite_repository().get_favorite_status_batch(
-                    [command.artist_id], user_id=command.user_id
-                )
-            )
+            includes, others = await _compare(group, namesakes, uow, user_id=user_id)
 
-            related: list[RelatedProject] = []
-            for mapping in mappings:
-                related.extend(_related_from_record(mapping.record))
+            mapped = await uow.get_artist_connector_repository().get_full_mappings(
+                list(group.ids), user_id=user_id
+            )
+            shown_order = [
+                artist.id,
+                *(member.profile.artist.id for member in includes),
+            ]
+            mappings = [mapped.get(artist_id, []) for artist_id in shown_order]
 
             return GetArtistDetailResult(
-                artist=artist,
-                track_count=totals.track_counts.get(command.artist_id, 0),
-                play_count=totals.play_counts.get(command.artist_id, 0),
-                is_favorited=command.artist_id in favorited,
-                connector_mappings=[
-                    _to_mapping_info(m, self.catalog) for m in mappings
-                ],
-                related=_dedupe(related),
+                profile=namesakes.profiles[artist.id],
+                is_favorited=artist.id in namesakes.favorited,
+                connector_mappings=_group_mappings(mappings, self.catalog),
+                related=_dedupe([
+                    relation
+                    for its_mappings in mappings
+                    for mapping in its_mappings
+                    for relation in _related_from_record(mapping.record)
+                ]),
+                includes=includes,
+                others=others,
             )
 
 

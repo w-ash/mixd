@@ -493,8 +493,8 @@ class TestAlbumCredits:
         artist_id = uuid7()
         await db_session.execute(
             sa.text(
-                "INSERT INTO artists (id, user_id, name, created_at, updated_at) "
-                "VALUES (:id, :user, 'Caribou', now(), now())"
+                "INSERT INTO artists (id, user_id, name, name_key, created_at, "
+                "updated_at) VALUES (:id, :user, 'Caribou', 'caribou', now(), now())"
             ),
             {"id": artist_id, "user": TEST_USER_ID},
         )

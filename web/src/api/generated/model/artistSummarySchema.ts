@@ -6,9 +6,13 @@
  * OpenAPI spec version: 0.12.2.6
  */
 import type { ArtistKind } from './artistKind.ts';
+import type { SameNameSchema } from './sameNameSchema.ts';
 
 /**
  * One canonical artist in list views.
+ *
+ * Artists that are shown as one are one row, with the totals of all of them.
+ * ``same_name`` is set when another artist in the list has the name.
  */
 export interface ArtistSummarySchema {
   id: string;
@@ -19,4 +23,5 @@ export interface ArtistSummarySchema {
   play_count?: number;
   is_favorited?: boolean;
   connectors?: string[];
+  same_name?: SameNameSchema | null;
 }

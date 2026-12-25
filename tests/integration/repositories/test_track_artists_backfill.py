@@ -25,8 +25,8 @@ _INSERT_TRACK = sa.text(
 )
 
 _INSERT_ARTIST = sa.text(
-    "INSERT INTO artists (id, user_id, name, created_at, updated_at) "
-    "VALUES (:id, :user, :name, now(), now())"
+    "INSERT INTO artists (id, user_id, name, name_key, created_at, updated_at) "
+    "VALUES (:id, :user, CAST(:name AS text), lower(CAST(:name AS text)), now(), now())"
 )
 
 

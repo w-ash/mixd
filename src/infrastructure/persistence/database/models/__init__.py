@@ -29,6 +29,7 @@ from src.infrastructure.persistence.database.models.album import (
 from src.infrastructure.persistence.database.models.artist import (
     DBArtist,
     DBArtistAlias,
+    DBArtistAnswer,
     DBArtistFavorite,
     DBArtistMapping,
     DBConnectorArtist,
@@ -108,6 +109,7 @@ __all__ = [
     "DBAlbumMapping",
     "DBArtist",
     "DBArtistAlias",
+    "DBArtistAnswer",
     "DBArtistFavorite",
     "DBArtistMapping",
     "DBChatFeedback",

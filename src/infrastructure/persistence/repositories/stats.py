@@ -19,7 +19,6 @@ from src.domain.entities.preference import PreferenceState
 from src.domain.repositories.stats import DashboardAggregates
 from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import (
-    DBArtistFavorite,
     DBPlaylist,
     DBPlaylistMapping,
     DBTrack,
@@ -27,6 +26,9 @@ from src.infrastructure.persistence.database.models import (
     DBTrackMapping,
     DBTrackPlay,
     DBTrackPreference,
+)
+from src.infrastructure.persistence.repositories.artist.favorites import (
+    favorite_leads,
 )
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 from src.infrastructure.persistence.repositories.track.library import in_library
@@ -68,8 +70,7 @@ class StatsRepository:
             .where(DBTrackLike.user_id == user_id)
             .scalar_subquery()
             .label("total_liked"),
-            select(func.count(DBArtistFavorite.artist_id))
-            .where(DBArtistFavorite.user_id == user_id)
+            select(func.count(distinct(favorite_leads(user_id).subquery().c[0])))
             .scalar_subquery()
             .label("total_favorite_artists"),
         )

@@ -8,14 +8,23 @@ widened to favorites) and ``sorter.by_artist_name``, all registered in
 tests only check that config reaches the domain functions correctly.
 """
 
-from uuid import uuid4
+from typing import ClassVar
+from uuid import UUID, uuid4
 
+import pytest
 import structlog
 
 from src.application.workflows.nodes.execution_context import NodeContext
+from src.application.workflows.nodes.factories import make_node
 from src.application.workflows.nodes.transform_definitions import TRANSFORM_REGISTRY
 from src.domain.entities.track import ArtistCredit, TrackList
-from tests.fixtures import make_track
+from src.domain.matching.artist_groups import ArtistGroup
+from tests.fixtures import (
+    TEST_USER_ID,
+    make_mock_artist_group_repo,
+    make_mock_uow,
+    make_track,
+)
 
 
 def _by_artists(ctx: NodeContext, cfg: dict[str, object]) -> TrackList:
@@ -145,6 +154,56 @@ class TestFilterByArtistIds:
         result = transform(TrackList(tracks=[track]))
 
         assert result.tracks == []
+
+
+class TestArtistsThatAreShownAsOne:
+    """The saved id is one artist of a group, whichever the user picked."""
+
+    async def _run(self, *groups: ArtistGroup, **config: object) -> list[str]:
+        """The titles that ``filter.by_artist_ids`` keeps of three artists' songs."""
+        uow = make_mock_uow(artist_group_repo=make_mock_artist_group_repo(*groups))
+
+        class Workflow:
+            user_id = TEST_USER_ID
+
+            async def execute_service(self, service_fn):
+                return await service_fn(uow)
+
+        songs = [
+            make_track(
+                title=name,
+                version=1,
+                artists=[ArtistCredit(name, artist_id=artist_id)],
+            )
+            for name, artist_id in self.artists.items()
+        ]
+        node = make_node("filter", "by_artist_ids")
+        result = await node(
+            {"tracklist": TrackList(tracks=songs), "workflow_context": Workflow()},
+            config,
+        )
+        return [track.title for track in result["tracklist"].tracks]
+
+    artists: ClassVar[dict[str, UUID]] = {
+        name: uuid4() for name in ("lead", "member", "other")
+    }
+
+    @pytest.mark.parametrize("picked", ["lead", "member"])
+    async def test_a_saved_id_finds_the_songs_of_its_whole_group(self, picked: str):
+        lead, member = self.artists["lead"], self.artists["member"]
+        group = ArtistGroup(lead, {lead: None, member: None})
+        saved = str(self.artists[picked])
+
+        assert await self._run(group, artist_ids=saved) == ["lead", "member"]
+        assert await self._run(group, artist_ids=[saved], exclude=True) == ["other"]
+
+    async def test_without_ids_nothing_is_read(self):
+        """A node with favorites only needs no database, and no workflow context."""
+        entry = TRANSFORM_REGISTRY["filter"]["by_artist_ids"]
+
+        assert await entry.prepare(NodeContext({}), {"favorites_only": True}) == {
+            "favorites_only": True
+        }
 
 
 class TestSorterByArtistName:

@@ -1,16 +1,20 @@
 """CLI commands for browsing, favoriting, minting and enriching artists."""
 
+from collections.abc import Mapping, Sequence
 from typing import Annotated
 
+from rich.markup import escape
 from rich.table import Table
 import typer
 
+from src.application.use_cases.get_artist_detail import ComparedArtist
 from src.application.use_cases.mint_artists import MintArtistsResult
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.artist import (
     ARTIST_SORTS,
     DEFAULT_ARTIST_SORT,
+    ArtistProfile,
     ArtistSortBy,
 )
 from src.interface.cli.async_runner import run_async
@@ -39,6 +43,13 @@ def list_artists(
     favorites: Annotated[
         bool, typer.Option("--favorites", help="Only favorited artists")
     ] = False,
+    same_name: Annotated[
+        bool,
+        typer.Option(
+            "--same-name",
+            help="Only artists that share a name, while nobody said if they are one act",
+        ),
+    ] = False,
     sort: Annotated[
         str, typer.Option("--sort", help=f"One of: {', '.join(ARTIST_SORTS)}")
     ] = DEFAULT_ARTIST_SORT,
@@ -58,6 +69,7 @@ def list_artists(
                 user_id=user_id,
                 search=search,
                 favorites_only=favorites,
+                same_name=same_name,
                 sort_by=sort_by,
                 limit=limit,
             )
@@ -79,13 +91,40 @@ def list_artists(
     for artist in result.artists:
         table.add_row(
             str(artist.id),
-            artist.name,
+            artist.name + _distinction(result.namesakes.get(artist.id)),
             str(result.track_counts.get(artist.id, 0)),
             str(result.play_counts.get(artist.id, 0)),
             "♥" if artist.id in result.favorited_ids else "",
             ", ".join(result.connector_names.get(artist.id, [])),
         )
     console.print(table)
+
+
+def _distinction(profile: ArtistProfile | None) -> str:
+    """What tells an artist from another one with its name, for the same line."""
+    if profile is None:
+        return ""
+    if profile.disambiguation:
+        return f" [dim]({escape(profile.disambiguation)})[/dim]"
+    if profile.example_title:
+        return f" [dim](“{escape(profile.example_title)}”)[/dim]"
+    return ""
+
+
+def _print_compared(
+    title: str, artists: Sequence[ComparedArtist], reasons: Mapping[str | None, str]
+) -> None:
+    """The artists beside the one that is shown, each with who decided."""
+    if not artists:
+        return
+    console.print(f"[bold]{title}[/bold]")
+    for compared in artists:
+        profile = compared.profile
+        console.print(
+            f"  {escape(profile.artist.name)}{_distinction(profile)} "
+            f"[dim]{profile.track_count} track(s) · {reasons[compared.decided_by]} · "
+            f"{profile.artist.id}[/dim]"
+        )
 
 
 @app.command(name="show")
@@ -105,12 +144,14 @@ def show_artist(
         console.print(f"[red]Error: {e}[/red]")
         raise typer.Exit(1) from e
 
+    profile = result.profile
+    artist = profile.artist
     heart = " [magenta]♥[/magenta]" if result.is_favorited else ""
-    console.print(f"[bold cyan]{result.artist.name}[/bold cyan]{heart}")
+    console.print(f"[bold cyan]{artist.name}[/bold cyan]{heart}")
     console.print(
-        f"[dim]{result.track_count} track(s) · {result.play_count} play(s)"
-        + (f" · MBID {result.artist.mbid}" if result.artist.mbid else "")
-        + (f" · {result.artist.kind}" if result.artist.kind else "")
+        f"[dim]{profile.track_count} track(s) · {profile.play_count} play(s)"
+        + (f" · MBID {artist.mbid}" if artist.mbid else "")
+        + (f" · {artist.kind}" if artist.kind else "")
         + "[/dim]"
     )
 
@@ -136,6 +177,21 @@ def show_artist(
                 f"  [dim]{relation.relation}[/dim] {relation.name} "
                 f"[dim]({relation.connector_name})[/dim]"
             )
+
+    _print_compared(
+        "Includes",
+        result.includes,
+        {"user": "you joined it", "musicbrainz": "one artist on MusicBrainz"},
+    )
+    _print_compared(
+        f"Other artists named {escape(artist.name)}",
+        result.others,
+        {
+            "user": "different, you said",
+            "musicbrainz": "another artist on MusicBrainz",
+            None: "not decided",
+        },
+    )
 
 
 @app.command(name="favorite")

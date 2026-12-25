@@ -28,7 +28,10 @@ class FavoriteArtistCommand:
 
 @define(frozen=True, slots=True)
 class FavoriteArtistResult:
-    """The state after the write, and whether it changed anything."""
+    """The state after the write, and whether it changed anything.
+
+    ``artist_id`` is the artist that the command's one is shown as.
+    """
 
     artist_id: UUID
     is_favorited: bool
@@ -60,17 +63,13 @@ class FavoriteArtistUseCase:
 
             favorites = uow.get_artist_favorite_repository()
             if command.is_favorited:
-                changed = await favorites.favorite(
-                    command.artist_id, user_id=command.user_id
-                )
+                changed = await favorites.favorite(artist.id, user_id=command.user_id)
             else:
-                changed = await favorites.unfavorite(
-                    command.artist_id, user_id=command.user_id
-                )
+                changed = await favorites.unfavorite(artist.id, user_id=command.user_id)
             await uow.commit()
 
             return FavoriteArtistResult(
-                artist_id=command.artist_id,
+                artist_id=artist.id,
                 is_favorited=command.is_favorited,
                 changed=changed,
             )

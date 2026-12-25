@@ -34,7 +34,11 @@ from src.domain.transforms.core import require_database_tracks
 from .config_accessors import cfg_bool, cfg_int, cfg_str_list
 from .execution_context import NodeContext
 from .registry import NodeFn
-from .transform_definitions import COMBINER_REGISTRY, TRANSFORM_REGISTRY
+from .transform_definitions import (
+    COMBINER_REGISTRY,
+    TRANSFORM_REGISTRY,
+    TransformEntry,
+)
 
 # Registry type aliases: transform factories take (ctx, config) and return a TrackList→TrackList fn.
 type _TransformFn = Callable[[TrackList], TrackList]
@@ -45,6 +49,15 @@ type _TransformFactory = Callable[[NodeContext, Mapping[str, JsonValue]], _Trans
 logger = get_logger(__name__)
 
 # === SHARED NODE IMPLEMENTATION ===
+
+
+async def _build_transform(
+    entry: TransformEntry, ctx: NodeContext, config: Mapping[str, JsonValue]
+) -> _TransformFn:
+    """The transform of a node, after the database added to its config."""
+    if entry.prepare is not None:
+        config = await entry.prepare(ctx, config)
+    return cast(_TransformFactory, entry.factory)(ctx, config)
 
 
 def make_node(
@@ -69,10 +82,7 @@ def make_node(
     if node_type not in TRANSFORM_REGISTRY[category]:
         raise ValueError(f"Unknown node type: {node_type} in category {category}")
 
-    # Extract factory from TransformEntry
-    transform_factory = cast(
-        _TransformFactory, TRANSFORM_REGISTRY[category][node_type].factory
-    )
+    entry = TRANSFORM_REGISTRY[category][node_type]
     operation = operation_name or f"{category}.{node_type}"
 
     async def node_impl(
@@ -82,7 +92,7 @@ def make_node(
         try:
             tracklist = ctx.extract_tracklist()
             require_database_tracks(tracklist)
-            transform = transform_factory(ctx, config)
+            transform = await _build_transform(entry, ctx, config)
             # Offload the pure-CPU transform to a worker thread so a large
             # tracklist can't starve the event loop (heartbeat + SSE keep
             # ticking via GIL hand-off). Transforms are pure TrackList→TrackList

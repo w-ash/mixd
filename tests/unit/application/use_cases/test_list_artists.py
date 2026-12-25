@@ -1,9 +1,11 @@
 """Unit tests for ListArtistsUseCase.
 
 Command -> result flow with a mocked repository: the use case forwards filters,
-encodes the next-page cursor, and falls back to the default sort on garbage.
+encodes the next-page cursor, falls back to the default sort on garbage, and
+finds the artists that share a name.
 """
 
+from datetime import UTC, datetime
 from uuid import uuid7
 
 import pytest
@@ -13,8 +15,15 @@ from src.application.use_cases.list_artists import (
     ListArtistsCommand,
     ListArtistsUseCase,
 )
+from src.domain.matching.artist_groups import ArtistAnswer, ArtistGroup, pair_of
 from src.domain.repositories.artist import ARTIST_SORTS, ArtistListingPage
-from tests.fixtures import make_artist
+from tests.fixtures import (
+    make_artist,
+    make_artist_profile,
+    make_mock_artist_favorite_repo,
+    make_mock_artist_group_repo,
+    make_mock_artist_repo,
+)
 from tests.fixtures.mocks import make_mock_uow
 
 
@@ -89,6 +98,7 @@ class TestListArtistsUseCase:
             user_id="test-user",
             query="cari",
             favorites_only=True,
+            among=None,
             sort_by="track_count_desc",
             limit=25,
             offset=50,
@@ -175,3 +185,72 @@ class TestListArtistsUseCase:
         command = ListArtistsCommand(user_id="test-user", sort_by="nonsense")
 
         assert command.sort_by == "play_count_desc"
+
+
+class TestSharedNames:
+    async def test_an_artist_whose_name_another_one_has_comes_with_its_profile(
+        self,
+    ) -> None:
+        """ "Burial" is shared too, but the other one is not in the artist list."""
+        mono, other_mono, burial, unheard = (
+            make_artist(name) for name in ("Mono", "MONO", "Burial", "Burial")
+        )
+        profiles = {
+            artist.id: make_artist_profile(artist, track_count=songs)
+            for artist, songs in ((mono, 9), (other_mono, 1), (burial, 5), (unheard, 0))
+        }
+        uow = make_mock_uow(
+            artist_repo=make_mock_artist_repo(
+                list_artists=_page(artists=[mono, burial]),
+                find_namesakes={
+                    mono.id: frozenset({other_mono.id}),
+                    burial.id: frozenset({unheard.id}),
+                },
+                get_profiles=profiles,
+            )
+        )
+
+        result = await ListArtistsUseCase().execute(
+            ListArtistsCommand(user_id="test-user"), uow
+        )
+
+        assert result.namesakes == {mono.id: profiles[mono.id]}
+
+    async def test_the_same_name_filter_keeps_what_nobody_decided(self) -> None:
+        """MusicBrainz tells the first two apart, and says nothing about a favorite."""
+        known, other_act, favorite = (make_artist("Mono") for _ in range(3))
+        ids = {known.id, other_act.id, favorite.id}
+        repo = make_mock_artist_repo(
+            list_artists=_page(),
+            find_namesakes={i: frozenset(ids - {i}) for i in ids},
+            get_profiles={
+                a.id: make_artist_profile(a, track_count=0 if a is favorite else 3)
+                for a in (known, other_act, favorite)
+            },
+        )
+        favorites = make_mock_artist_favorite_repo()
+        favorites.get_favorite_status_batch.return_value = {favorite.id}
+        uow = make_mock_uow(
+            artist_repo=repo,
+            artist_favorite_repo=favorites,
+            artist_group_repo=make_mock_artist_group_repo(
+                ArtistGroup(known.id, {known.id: "mb-1"}),
+                ArtistGroup(other_act.id, {other_act.id: "mb-2"}),
+                get_answers=[
+                    ArtistAnswer(
+                        pair_of(known.id, favorite.id),
+                        same=False,
+                        answered_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    )
+                ],
+            ),
+        )
+
+        _ = await ListArtistsUseCase().execute(
+            ListArtistsCommand(user_id="test-user", same_name=True), uow
+        )
+
+        assert repo.list_artists.await_args.kwargs["among"] == {
+            other_act.id,
+            favorite.id,
+        }

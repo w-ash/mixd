@@ -22,7 +22,7 @@ from src.infrastructure.persistence.database.models import (
 )
 
 
-def in_library(user_id: str) -> ColumnElement[bool]:
+def in_library(user_id: str, *, few: bool = False) -> ColumnElement[bool]:
     """Whether the ``tracks`` row of the statement is in the user's library.
 
     The marks are one list that the database reads once for a statement. As one
@@ -30,6 +30,9 @@ def in_library(user_id: str) -> ColumnElement[bool]:
     artist list. The list has to fit in ``work_mem`` times
     ``hash_mem_multiplier``, or it is read again for each track: about 200,000
     marks at 4 MB and 2. Raise those settings before a user gets there.
+
+    ``few`` is for a statement that reads only the tracks of some artists or
+    albums. It looks up the marks of each track, which takes less than the list.
     """
     marks = [
         select(mark.track_id).where(mark.user_id == user_id)
@@ -42,6 +45,17 @@ def in_library(user_id: str) -> ColumnElement[bool]:
         .join(DBPlaylist, DBPlaylist.id == DBPlaylistTrack.playlist_id)
         .where(DBPlaylist.user_id == user_id, DBPlaylistTrack.track_id.is_not(None))
     )
+    if few:
+        return or_(
+            DBTrack.play_count > 0,
+            *(
+                marked
+                .where(marked.selected_columns.track_id == DBTrack.id)
+                .correlate(DBTrack)
+                .exists()
+                for marked in (*marks, playlist_entries)
+            ),
+        )
     return or_(
         DBTrack.play_count > 0,
         DBTrack.id.in_(union_all(*marks, playlist_entries)),

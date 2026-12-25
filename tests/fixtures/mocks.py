@@ -14,7 +14,7 @@ Usage::
 from __future__ import annotations
 
 from annotationlib import Format
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from functools import cache
 import inspect
@@ -29,12 +29,14 @@ from src.domain.entities.progress import ProgressEmitter
 from src.domain.matching.album_enrichment import AlbumEnrichmentProviderProtocol
 from src.domain.matching.artist_enrichment import ArtistEnrichmentProviderProtocol
 from src.domain.matching.artist_equivalence import EMPTY_EQUIVALENCE
+from src.domain.matching.artist_groups import ArtistGroup
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.repositories.album import AlbumRepositoryProtocol
 from src.domain.repositories.album_placement import AlbumPlacementRepositoryProtocol
 from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
+    ArtistGroupRepositoryProtocol,
     ArtistRepositoryProtocol,
 )
 from src.domain.repositories.chat_feedback import ChatFeedbackRepositoryProtocol
@@ -70,7 +72,7 @@ from src.domain.repositories.resolution import (
 from src.domain.repositories.schedule import ScheduleRepositoryProtocol
 from src.domain.repositories.stats import StatsRepositoryProtocol
 from src.domain.repositories.tag import TagRepositoryProtocol
-from src.domain.repositories.track import LibraryTotals, TrackRepositoryProtocol
+from src.domain.repositories.track import TrackRepositoryProtocol
 from src.domain.repositories.workflow import (
     WorkflowRepositoryProtocol,
     WorkflowRunRepositoryProtocol,
@@ -335,10 +337,36 @@ def make_mock_artist_repo(**overrides) -> NonCallableMagicMock:
     )
     repo.get_owned.return_value = overrides.pop("get_owned", [])
     repo.list_due_ids.return_value = overrides.pop("list_due_ids", [])
-    repo.get_library_totals.return_value = overrides.pop(
-        "get_library_totals", LibraryTotals({}, {})
-    )
+    repo.get_profiles.return_value = overrides.pop("get_profiles", {})
+    repo.find_namesakes.return_value = overrides.pop("find_namesakes", {})
     _every_row_is_there(repo)
+    for k, v in overrides.items():
+        setattr(repo, k, v)
+    return repo
+
+
+def make_mock_artist_group_repo(
+    *groups: ArtistGroup, **overrides
+) -> NonCallableMagicMock:
+    """Build a mock of :class:`ArtistGroupRepositoryProtocol`.
+
+    An artist that none of ``groups`` has is in a group alone, without a page.
+    """
+    repo = protocol_mock(ArtistGroupRepositoryProtocol)
+    group_of = {artist_id: group for group in groups for artist_id in group.ids}
+
+    async def _get_groups(
+        artist_ids: Collection[UUID], *, user_id: str
+    ) -> dict[UUID, ArtistGroup]:
+        del user_id
+        return {i: group_of.get(i, ArtistGroup(i, {i: None})) for i in artist_ids}
+
+    repo.get_groups.side_effect = _get_groups
+    repo.list_joinable.return_value = overrides.pop("list_joinable", [])
+    repo.find_credited_together.return_value = overrides.pop(
+        "find_credited_together", set()
+    )
+    repo.get_answers.return_value = overrides.pop("get_answers", [])
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -863,6 +891,11 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
     uow.get_artist_favorite_repository = MagicMock(
         return_value=repo_overrides.get(
             "artist_favorite_repo", make_mock_artist_favorite_repo()
+        )
+    )
+    uow.get_artist_group_repository = MagicMock(
+        return_value=repo_overrides.get(
+            "artist_group_repo", make_mock_artist_group_repo()
         )
     )
     uow.get_artist_alias_repository = MagicMock(

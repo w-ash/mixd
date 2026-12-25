@@ -35,6 +35,10 @@ import type {
   PaginatedArtistsResponse
 } from '../model/paginatedArtistsResponse.ts';
 
+import type {
+  SameArtistRequest
+} from '../model/sameArtistRequest.ts';
+
 import {
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostResponseMock,
   getGetArtistDetailApiV1ArtistsArtistIdGetResponseMock,
@@ -81,6 +85,26 @@ export const getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler = (overrideRes
   }, options)
 }
 
+export const getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }, SameArtistRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.put<{ artistId: string; otherId: string }, SameArtistRequest>('*/api/v1/artists/:artistId/answers/:otherId', async (info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }, SameArtistRequest>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
+export const getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ artistId: string; otherId: string }>('*/api/v1/artists/:artistId/answers/:otherId', async (info: Parameters<HttpResponseResolver<{ artistId: string; otherId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler = (overrideResponse?: FavoriteArtistResponse | ((info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => Promise<FavoriteArtistResponse> | FavoriteArtistResponse), options?: RequestHandlerOptions) => {
   return http.post<{ artistId: string }>('*/api/v1/artists/:artistId/favorite', async (info: Parameters<HttpResponseResolver<{ artistId: string }>>[0]) => {
 
@@ -106,6 +130,8 @@ export const getArtistsMock = () => [
   getListArtistsApiV1ArtistsGetMockHandler(),
   getMintArtistsApiV1ArtistsMintPostMockHandler(),
   getGetArtistDetailApiV1ArtistsArtistIdGetMockHandler(),
+  getAnswerSameArtistApiV1ArtistsArtistIdAnswersOtherIdPutMockHandler(),
+  getForgetSameArtistAnswerApiV1ArtistsArtistIdAnswersOtherIdDeleteMockHandler(),
   getFavoriteArtistApiV1ArtistsArtistIdFavoritePostMockHandler(),
   getUnfavoriteArtistApiV1ArtistsArtistIdFavoriteDeleteMockHandler()
 ]

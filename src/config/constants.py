@@ -235,6 +235,14 @@ class TrackConstants:
     INGEST_LOCK_CLASS: Final = 0x74726B69
 
 
+class ArtistConstants:
+    """Fixed values for the artist group seam."""
+
+    # pg_advisory_xact_lock class id for the per-user lock that serializes the
+    # writers of artist groups (artist/groups.py). ASCII "artg" (0x61727467).
+    GROUP_LOCK_CLASS: Final = 0x61727467
+
+
 class ReviewStatus:
     """Status of a match review item in the review queue."""
 

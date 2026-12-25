@@ -22,6 +22,7 @@ from src.domain.repositories.artist import (
     ArtistAliasRepositoryProtocol,
     ArtistConnectorRepositoryProtocol,
     ArtistFavoriteRepositoryProtocol,
+    ArtistGroupRepositoryProtocol,
     ArtistMinterProtocol,
     ArtistRepositoryProtocol,
 )
@@ -135,6 +136,10 @@ class UnitOfWorkProtocol(Protocol):
 
     def get_artist_favorite_repository(self) -> ArtistFavoriteRepositoryProtocol:
         """Get the artist-favorites presence store."""
+        ...
+
+    def get_artist_group_repository(self) -> ArtistGroupRepositoryProtocol:
+        """Get what decides which artists are shown as one."""
         ...
 
     def get_artist_alias_repository(self) -> ArtistAliasRepositoryProtocol:

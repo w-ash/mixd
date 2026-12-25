@@ -1,5 +1,8 @@
 """Artist favorites: presence rows, never a state flag.
 
+A group of artists is a favorite when any of them has a row, so each method
+reads or writes the whole group of the artist that it gets.
+
 The row exists while the artist is favorited and is deleted when it is not, so
 ``favorite`` is an idempotent upsert and ``unfavorite`` a delete. Both report
 whether they changed anything, which is what the UI's optimistic toggle needs
@@ -10,16 +13,29 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
-from src.infrastructure.persistence.database.models import DBArtistFavorite
+from src.infrastructure.persistence.database.models import DBArtist, DBArtistFavorite
+from src.infrastructure.persistence.repositories._shared.artist_groups import (
+    shown_as,
+    shown_with,
+)
 from src.infrastructure.persistence.repositories.base_repo import rows_affected
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
 
 logger = get_logger(__name__)
+
+
+def favorite_leads(user_id: str) -> Select[UUID]:
+    """The lead of each artist that the user favorited."""
+    return (
+        select(shown_as())
+        .join(DBArtistFavorite, DBArtistFavorite.artist_id == DBArtist.id)
+        .where(DBArtistFavorite.user_id == user_id, DBArtist.user_id == user_id)
+    )
 
 
 class ArtistFavoriteRepository:
@@ -37,12 +53,14 @@ class ArtistFavoriteRepository:
 
     @db_operation("favorite_artist")
     async def favorite(self, artist_id: UUID, *, user_id: str) -> bool:
-        """Favorite an artist. True when the row was created.
+        """Favorite an artist. False when its group was a favorite already.
 
         ``DO NOTHING`` rather than ``DO UPDATE``: re-favoriting is not a new
         decision, and rewriting ``favorited_at`` would lose when the user
         actually made it.
         """
+        if await self.get_favorite_status_batch([artist_id], user_id=user_id):
+            return False
         now = datetime.now(UTC)
         stmt = (
             pg_insert(DBArtistFavorite)
@@ -61,10 +79,12 @@ class ArtistFavoriteRepository:
 
     @db_operation("unfavorite_artist")
     async def unfavorite(self, artist_id: UUID, *, user_id: str) -> bool:
-        """Unfavorite an artist. True when a row was deleted."""
+        """Take the favorite off every artist of the group. True when there was one."""
         result = await self.session.execute(
             delete(DBArtistFavorite).where(
-                DBArtistFavorite.artist_id == artist_id,
+                DBArtistFavorite.artist_id.in_(
+                    shown_with([artist_id], user_id=user_id)
+                ),
                 DBArtistFavorite.user_id == user_id,
             )
         )
@@ -74,26 +94,26 @@ class ArtistFavoriteRepository:
     async def get_favorite_status_batch(
         self, artist_ids: Sequence[UUID], *, user_id: str
     ) -> set[UUID]:
-        """Which of the given artists are favorited — one query for a page."""
+        """Which of the given artists are in a favorite group — one query for a page."""
         if not artist_ids:
             return set()
         result = await self.session.execute(
-            select(DBArtistFavorite.artist_id).where(
-                DBArtistFavorite.artist_id.in_(artist_ids),
-                DBArtistFavorite.user_id == user_id,
+            select(DBArtist.id).where(
+                DBArtist.id.in_(artist_ids),
+                DBArtist.user_id == user_id,
+                shown_as().in_(favorite_leads(user_id).correlate(None)),
             )
         )
         return set(result.scalars().all())
 
     @db_operation("get_favorite_artist_ids")
     async def get_favorite_artist_ids(self, *, user_id: str) -> frozenset[UUID]:
-        """Every favorited artist id, for filters that need the whole set."""
-        result = await self.session.execute(
-            select(DBArtistFavorite.artist_id).where(
-                DBArtistFavorite.user_id == user_id
-            )
+        """Every artist of the favorite groups, for filters that need the whole set."""
+        favorited = select(DBArtistFavorite.artist_id).where(
+            DBArtistFavorite.user_id == user_id
         )
+        result = await self.session.execute(shown_with(favorited, user_id=user_id))
         return frozenset(result.scalars().all())
 
 
-__all__ = ["ArtistFavoriteRepository"]
+__all__ = ["ArtistFavoriteRepository", "favorite_leads"]

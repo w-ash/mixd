@@ -12,6 +12,8 @@ export type ListArtistsApiV1ArtistsGetParams = {
   search?: string | null;
   /** Only artists the user favorited */
   favorites_only?: boolean;
+  /** Only artists that can be the same act as another one with their name, while nobody said if they are */
+  same_name?: boolean;
   /** Sort field and direction */
   sort?: ArtistSortBy;
   /**

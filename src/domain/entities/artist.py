@@ -68,9 +68,14 @@ class Artist:
     """A canonical artist in one user's library.
 
     ``mbid`` is the identity anchor when present but a *reference, not a key*:
-    a MusicBrainz merge can leave two canonical artists on one MBID, so the
-    column is indexed and non-unique. ``name`` is non-unique too — same-name
-    artists are real. Identity uniqueness lives in the mappings.
+    one act can have two Spotify pages, each page makes an artist, and both get
+    the act's id. ``name`` is no key either: different acts share one. Identity
+    uniqueness lives in the mappings.
+
+    ``lead_id`` is the artist that this one is shown with, or None when it is
+    shown as itself (:mod:`src.domain.matching.artist_groups`). ``page_mbid`` is
+    the one MusicBrainz artist that all its Spotify pages lead to; ``mbid`` can
+    come from the name alone.
     """
 
     name: str = field(validator=validators.instance_of(str))
@@ -78,8 +83,10 @@ class Artist:
     user_id: str = field(kw_only=True)
     mbid: str | None = field(default=None)
     kind: ArtistKind | None = field(default=None)
-    # When MusicBrainz last answered for the artist. Only a read sets it.
+    # When MusicBrainz last answered for the artist. Only a read sets these three.
     enriched_at: datetime | None = field(default=None)
+    page_mbid: str | None = field(default=None)
+    lead_id: UUID | None = field(default=None)
     created_at: datetime | None = field(default=None)
     updated_at: datetime | None = field(default=None)
     id: UUID = field(factory=uuid7)
