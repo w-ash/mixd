@@ -13,6 +13,7 @@ has already stored the ``connector_artists`` record it names. A credit with
 no id (Apple's song payload) stays a pending credit.
 """
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import override
 from uuid import UUID
@@ -223,23 +224,36 @@ def credit_links(
 
     A credit is filled on the canonical track its payload resolved to, by
     credited name and not by payload position: a reused canonical's line-up
-    need not be the payload's. Only a credit without an artist is filled. Rows
-    are ordered by track and position, so two batches that fill the same
-    credits lock them in one order.
+    need not be the payload's. Only a credit without an artist is filled. When a
+    payload credits several artists with one name, each takes one credit, in
+    order. Rows are ordered by track and position, so two batches that fill the
+    same credits lock them in one order.
     """
-    links: dict[tuple[UUID, int], UUID] = {}
+    claimed: defaultdict[tuple[str, str], dict[str, None]] = defaultdict(dict)
     for claim in intake.claims:
-        artist_id = owner_ids.get(claim.identifier)
-        canonical = canonicals.get(claim.key)
-        if artist_id is None or canonical is None:
+        name = normalize_for_comparison(claim.credited_name)
+        claimed[claim.key, name][claim.identifier] = None
+
+    links: dict[tuple[UUID, int], UUID] = {}
+    for (key, name), identifiers in claimed.items():
+        canonical = canonicals.get(key)
+        if canonical is None:
             continue
-        wanted = normalize_for_comparison(claim.credited_name)
-        for position, credit in enumerate(canonical.artists):
-            if credit.artist_id is not None:
-                continue
-            if normalize_for_comparison(credit.credited_name) != wanted:
-                continue
-            _ = links.setdefault((canonical.id, position), artist_id)
+        credits = [
+            (position, credit.artist_id)
+            for position, credit in enumerate(canonical.artists)
+            if normalize_for_comparison(credit.credited_name) == name
+        ]
+        artist_ids = [owner_ids.get(identifier) for identifier in identifiers]
+        if len(artist_ids) == 1:
+            artist_ids *= len(credits)
+        else:
+            settled = {i for _, i in credits if i is not None}.intersection(artist_ids)
+            credits = [credit for credit in credits if credit[1] not in settled]
+            artist_ids = [i for i in artist_ids if i not in settled]
+        for (position, linked), artist_id in zip(credits, artist_ids, strict=False):
+            if linked is None and artist_id is not None:
+                _ = links.setdefault((canonical.id, position), artist_id)
     return [
         (track_id, position, artist_id)
         for (track_id, position), artist_id in sorted(links.items())

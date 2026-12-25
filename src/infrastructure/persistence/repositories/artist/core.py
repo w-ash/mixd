@@ -254,8 +254,16 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
                 DBArtist.lead_id.in_(artist_ids), DBArtist.user_id == user_id
             ),
         ).subquery()
+        owner = aliased(DBArtist)
         songs = (
-            select(credited.c.owner_id, DBTrack.id, DBTrack.title, DBTrack.play_count)
+            select(
+                credited.c.owner_id,
+                owner.name_key,
+                DBTrack.id,
+                DBTrack.title,
+                DBTrack.play_count,
+            )
+            .join(owner, owner.id == credited.c.owner_id)
             .join(DBTrackArtist, DBTrackArtist.artist_id == credited.c.artist_id)
             .join(DBTrack, DBTrack.id == DBTrackArtist.track_id)
             .where(
@@ -266,17 +274,19 @@ class ArtistRepository(CanonicalRepository[DBArtist, Artist]):
             .distinct()
             .subquery()
         )
-        most_played_first = aggregate_order_by(
-            songs.c.title, songs.c.play_count.desc(), songs.c.title
+        named_alike = func.count().over(partition_by=(songs.c.id, songs.c.name_key))
+        told = select(songs, (named_alike > 1).label("credits_both")).subquery()
+        most_telling_first = aggregate_order_by(
+            told.c.title, told.c.credits_both, told.c.play_count.desc(), told.c.title
         )
         totals = (
             select(
-                songs.c.owner_id,
+                told.c.owner_id,
                 func.count().label("track_count"),
-                func.sum(songs.c.play_count).label("play_count"),
-                func.array_agg(most_played_first)[1].label("example_title"),
+                func.sum(told.c.play_count).label("play_count"),
+                func.array_agg(most_telling_first)[1].label("example_title"),
             )
-            .group_by(songs.c.owner_id)
+            .group_by(told.c.owner_id)
             .subquery()
         )
         rows = await self.session.execute(

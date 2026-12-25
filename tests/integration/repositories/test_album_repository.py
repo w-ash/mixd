@@ -626,6 +626,19 @@ class TestCreditArtists:
             == 0
         )
 
+    async def test_a_track_that_credits_the_name_twice_is_no_evidence(self, library):
+        """Two acts called Nirvana are on one song. The others name the album's."""
+        us_band, uk_band = [await library.artist("Nirvana") for _ in range(2)]
+        us, uk = [
+            ArtistCredit(credited_name="Nirvana", artist_id=artist.id)
+            for artist in (us_band, uk_band)
+        ]
+        album = await library.album("Bleach", "Nirvana")
+        await library.tracks(album, "Blew", artists=[us])
+        await library.tracks(album, "Both of Us", artists=[us, uk])
+
+        assert await library.credit_artists(album) == [us_band.id]
+
     @pytest.mark.parametrize("one_is_linked", [False, True])
     async def test_two_credits_of_one_name_take_no_evidence(
         self, library, one_is_linked

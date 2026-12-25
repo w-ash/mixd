@@ -131,7 +131,8 @@ def _evidenced_artists(
     The evidence is a credit of the same name that is linked: on one of the
     album's tracks, or on a service edition mapped to the album. A credit
     whose evidence names two artists has no row, and neither has one whose
-    name the album credits twice, because the evidence is only a name.
+    name the album credits twice, because the evidence is only a name. For the
+    same reason, a track that credits the name twice is no evidence.
 
     ``shown`` is for a read that shows the user artists: it gives the artist that
     the evidence is shown as, so two artists of a group are one.
@@ -154,7 +155,7 @@ def _evidenced_artists(
         DBAlbumArtist.position,
     )
     stated = union(
-        select(*credit, DBTrackArtist.artist_id)
+        select(*credit, func.any_value(DBTrackArtist.artist_id).label("artist_id"))
         .join(
             DBTrack,
             and_(
@@ -169,7 +170,9 @@ def _evidenced_artists(
                 DBTrackArtist.credited_name == DBAlbumArtist.credited_name,
             ),
         )
-        .where(*unlinked, DBTrackArtist.artist_id.is_not(None)),
+        .where(*unlinked)
+        .group_by(*credit, DBTrack.id)
+        .having(func.count() == 1),
         select(*credit, DBArtistMapping.artist_id)
         .join(
             DBAlbumMapping,

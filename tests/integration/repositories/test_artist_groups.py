@@ -216,6 +216,20 @@ class TestTheArtistPageShowsTheGroup:
             "Jungle": (1, 30, "D.A.N.C.E."),
         }
 
+    async def test_a_song_that_credits_both_namesakes_tells_neither_apart(
+        self, library: Library
+    ):
+        one, other = await library.artist("Halo"), await library.artist("HALO")
+        _ = await library.song("Duet", 9, one, other)
+        _ = await library.song("Ashes", 2, one)
+
+        profiles = await library.artists.get_profiles(
+            [one.id, other.id], user_id=TEST_USER_ID
+        )
+
+        # The other one has nothing else.
+        assert [profiles[a.id].example_title for a in (one, other)] == ["Ashes", "Duet"]
+
     async def test_the_description_is_of_the_artist_that_the_page_leads_to(
         self, joined: Joined
     ):

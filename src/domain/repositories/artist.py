@@ -111,7 +111,8 @@ class ArtistProfile:
     """An artist with what tells it from another one that has its name.
 
     ``disambiguation`` is how MusicBrainz describes the artist that its Spotify
-    pages lead to. ``example_title`` is its library song with the most plays.
+    pages lead to. ``example_title`` is its library song with the most plays. A song
+    that credits two artists with one name tells neither apart, so it comes last.
     """
 
     artist: Artist

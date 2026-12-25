@@ -426,6 +426,40 @@ class TestArtistWrites:
             (canonical.id, 1, koushik)
         ]
 
+    @pytest.mark.parametrize(
+        ("stored", "claimed", "filled"),
+        [
+            ([None, None], ["sp-1", "sp-2"], {0: "sp-1", 1: "sp-2"}),
+            (["sp-1", None], ["sp-1", "sp-2"], {1: "sp-2"}),
+            ([None, "sp-1"], ["sp-1", "sp-2"], {0: "sp-2"}),
+            ([None, None], ["sp-1", "sp-1"], {0: "sp-1", 1: "sp-1"}),
+            ([None], ["sp-1", "sp-2"], {0: "sp-1"}),
+            # Another service has its own ids for both, in the same order.
+            (["sp-1", None], ["td-1", "td-2"], {1: "td-2"}),
+            ([None, None], ["without-an-artist", "sp-2"], {1: "sp-2"}),
+        ],
+    )
+    def test_two_artists_with_one_name_on_a_song_each_get_a_credit(
+        self, stored, claimed, filled
+    ):
+        ids = {i: UUID(int=n) for n, i in enumerate(("sp-1", "sp-2", "td-1", "td-2"))}
+        canonical = Track(
+            title="Odessa",
+            artists=[
+                ArtistCredit("Caribou", artist_id=None if i is None else ids[i])
+                for i in stored
+            ],
+            user_id=TEST_USER_ID,
+        )
+        intake = credited_artists(
+            "spotify",
+            [ArtistCreditSource("t1", [_credit("Caribou", i) for i in claimed])],
+        )
+
+        assert credit_links(intake, {"t1": canonical}, ids) == [
+            (canonical.id, position, ids[i]) for position, i in filled.items()
+        ]
+
     def test_rows_are_ordered_by_what_they_lock_not_by_the_payload(self):
         """Two batches that name the same rows in any order lock them alike."""
         stored = _stored("spotify", "sp-1", "sp-2")
