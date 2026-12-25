@@ -160,7 +160,10 @@ describe("Login", () => {
       sent = await request.json();
       return HttpResponse.json({ status: true });
     });
-    renderLogin("sign-in?redirectTo=%2Flibrary");
+    renderLogin(
+      "sign-in?confirmed=1&redirectTo=%2Flibrary&error=TOKEN_EXPIRED",
+    );
+    await screen.findByRole("alert");
 
     await type("Email", "ada@example.com");
     await type("Password", "a-password-1");
@@ -174,6 +177,8 @@ describe("Login", () => {
       callbackURL:
         "http://localhost:3000/auth/sign-in?confirmed=1&redirectTo=%2Flibrary",
     });
+    // The message about the old link has gone.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   describe("after the link in the email to a new user", () => {

@@ -66,7 +66,7 @@ function leave(redirectTo: string | null) {
 }
 
 function SignIn() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   return (
     <>
       <AuthForm
@@ -84,6 +84,10 @@ function SignIn() {
             await authService().sendVerificationEmail({
               email,
               callbackURL: landingUrl("confirmed", redirectTo),
+            });
+            // What the page says about an older link no longer counts.
+            setSearchParams(redirectTo ? { redirectTo } : {}, {
+              replace: true,
             });
             return `Your address isn't confirmed yet. Open the link in the email we just sent to ${email}, then sign in.`;
           }
