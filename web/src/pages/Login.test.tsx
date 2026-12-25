@@ -1,26 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// vi.hoisted runs before vi.mock hoisting — safe to reference in factory
-const { mockAuthView, mockUseAuthenticate } = vi.hoisted(() => ({
-  mockAuthView: vi.fn(),
-  mockUseAuthenticate: vi.fn(),
-}));
-
-vi.mock("@neondatabase/auth/react/ui", () => ({
-  AuthView: (props: { pathname?: string }) => mockAuthView(props),
-  useAuthenticate: () => mockUseAuthenticate(),
-}));
-
-// A marker stub, so the crash test can prove the logo renders outside the
-// error boundary without depending on the logo's own markup.
-vi.mock("#/components/shared/MixdLogo", () => ({
-  MixdLogo: () => <div data-testid="mixd-logo">MixdLogo</div>,
-}));
-
+import { HttpResponse } from "msw";
 import { Route, Routes } from "react-router";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  answerAuth,
+  answerSession,
+  neverAnswers,
+  signedIn,
+  signedOut,
+} from "#/test/auth-service";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "#/test/test-utils";
 
 import { Login } from "./Login";
+
+vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
 
 function renderLogin(path: string) {
   return renderWithProviders(
@@ -32,63 +30,177 @@ function renderLogin(path: string) {
   );
 }
 
+const type = (label: string, value: string) =>
+  userEvent.type(screen.getByLabelText(label), value);
+
+const submit = (name: string) =>
+  userEvent.click(screen.getByRole("button", { name }));
+
 describe("Login", () => {
-  beforeEach(() => {
-    mockAuthView.mockReturnValue(<div data-testid="auth-view">Auth Form</div>);
-    mockUseAuthenticate.mockReturnValue({
-      data: null,
-      isPending: false,
-      error: null,
-    });
+  beforeEach(() => answerSession(signedOut));
+
+  it("sends a signed-in user to the page they came for", async () => {
+    await answerSession(signedIn);
+    renderLogin("sign-in?redirectTo=%2Flibrary");
+
+    expect(await screen.findByText("Library page")).toBeInTheDocument();
   });
 
-  afterEach(() => {
-    mockAuthView.mockReset();
-    mockUseAuthenticate.mockReset();
-  });
-
-  it("renders logo and sign-in text", () => {
-    renderLogin("sign-in");
-
-    expect(screen.getByTestId("mixd-logo")).toBeInTheDocument();
-    expect(screen.getByText("Sign in to continue")).toBeInTheDocument();
-  });
-
-  it("renders sign-up text for sign-up path", () => {
-    renderLogin("sign-up");
+  it("opens the sign-in view at an address that is no view", async () => {
+    renderLogin("magic-link?redirectTo=%2Flibrary");
 
     expect(
-      screen.getByText("Create an account to get started"),
+      await screen.findByRole("button", { name: "Sign in" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Create an account" }),
+    ).toHaveAttribute("href", "/auth/sign-up?redirectTo=%2Flibrary");
   });
 
-  it("passes pathname to AuthView", () => {
+  it.each([
+    [
+      401,
+      { code: "INVALID_EMAIL_OR_PASSWORD" },
+      "That email and password don't match an account. Check both, or reset your password.",
+    ],
+    [
+      403,
+      { code: "EMAIL_NOT_VERIFIED" },
+      "Confirm your address first: open the link in the email we sent you.",
+    ],
+    [
+      429,
+      { message: "Too many requests. Please try again later." },
+      "That was too many tries. Wait a minute, then try again.",
+    ],
+    [500, {}, "The sign-in service had a problem. Try again in a moment."],
+  ])(
+    "says what a %i answer means, and keeps the form",
+    async (status, body, message) => {
+      answerAuth("/sign-in/email", () => HttpResponse.json(body, { status }));
+      renderLogin("sign-in");
+
+      await type("Email", "ada@example.com");
+      await type("Password", "a-password-1");
+      await submit("Sign in");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    },
+  );
+
+  it("says when the service can't be reached", async () => {
+    answerAuth("/sign-in/email", () => HttpResponse.error());
     renderLogin("sign-in");
 
-    expect(mockAuthView).toHaveBeenCalledWith(
-      expect.objectContaining({ pathname: "sign-in" }),
+    await type("Email", "ada@example.com");
+    await type("Password", "a-password-1");
+    await submit("Sign in");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "mixd can't reach its sign-in service. Check your connection and try again.",
     );
   });
 
-  it("sends a signed-in user to the page they came for", () => {
-    mockUseAuthenticate.mockReturnValue({ data: { user: {} } });
+  it("doesn't create an account with two different passwords", async () => {
+    let calls = 0;
+    answerAuth("/sign-up/email", () => {
+      calls += 1;
+      return HttpResponse.json({ token: null, user: {} });
+    });
+    renderLogin("sign-up");
 
-    renderLogin("sign-in?redirectTo=%2Flibrary");
+    await type("Name", "Ada");
+    await type("Email", "ada@example.com");
+    await type("Password", "a-password-1");
+    await type("Confirm password", "a-password-2");
+    await submit("Create account");
 
-    expect(screen.getByText("Library page")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The two passwords are different.",
+    );
+    expect(calls).toBe(0);
   });
 
-  it("shows error boundary fallback when AuthView crashes", () => {
-    mockAuthView.mockImplementation(() => {
-      throw new Error("Auth service unavailable");
+  it("sends a new user without a session to their email", async () => {
+    answerAuth("/sign-up/email", () =>
+      HttpResponse.json({ token: null, user: { id: "u" } }),
+    );
+    renderLogin("sign-up");
+
+    await type("Name", "Ada");
+    await type("Email", "ada@example.com");
+    await type("Password", "a-password-1");
+    await type("Confirm password", "a-password-1");
+    await submit("Create account");
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Almost there: open the link in the email we sent to ada@example.com, then sign in.",
+    );
+  });
+
+  it("offers a new link when a password link has no token", () => {
+    renderLogin("reset-password?error=INVALID_TOKEN");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This link no longer works.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Send me a new one" }),
+    ).toHaveAttribute("href", "/auth/forgot-password");
+  });
+
+  it("lets a signed-in user set a new password", async () => {
+    await answerSession(signedIn);
+    let sent: unknown;
+    answerAuth("/reset-password", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json({ status: true });
+    });
+    renderLogin("reset-password?token=t1");
+
+    await type("New password", "a-password-1");
+    await type("Confirm password", "a-password-1");
+    await submit("Save password");
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Your new password is saved.",
+    );
+    expect(sent).toEqual({ newPassword: "a-password-1", token: "t1" });
+  });
+
+  describe("after a sign-in", () => {
+    it("shows no form while the session is read", async () => {
+      await answerSession(neverAnswers);
+      renderLogin("sign-in?signedIn=1");
+
+      expect(screen.getByText("Signing you in…")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Sign in" }),
+      ).not.toBeInTheDocument();
     });
 
-    renderLogin("sign-in");
+    it("says when the browser did not keep the session", async () => {
+      renderLogin("sign-in?signedIn=1&redirectTo=%2Flibrary");
 
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByText("Auth service unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Try again")).toBeInTheDocument();
-    // Logo should still be visible outside the error boundary
-    expect(screen.getByTestId("mixd-logo")).toBeInTheDocument();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /this browser did not keep the sign-in.*Safari needs version 26\.2 or later/,
+      );
+      expect(
+        screen.getByRole("button", { name: "Sign in" }),
+      ).toBeInTheDocument();
+    });
+
+    it("blames the service, not the browser, when the read fails", async () => {
+      await answerSession(() => HttpResponse.json({}, { status: 500 }));
+      renderLogin("sign-in?signedIn=1");
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "The sign-in service had a problem. Try again in a moment.",
+        ),
+      );
+    });
   });
 });

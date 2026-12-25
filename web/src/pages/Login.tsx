@@ -1,72 +1,47 @@
-import { AuthView } from "@neondatabase/auth/react/ui";
-import { useEffect } from "react";
-import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 import { Navigate, useParams, useSearchParams } from "react-router";
+
+import { AUTH_VIEWS } from "#/components/auth/auth-views";
+import { AlertBanner } from "#/components/shared/AlertBanner";
 import { MixdLogo } from "#/components/shared/MixdLogo";
-import { Button } from "#/components/ui/button";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { returnPath } from "#/lib/return-path";
-import { toasts } from "#/lib/toasts";
+import { authErrorMessage } from "#/lib/auth-errors";
+import { authPath, returnPath } from "#/lib/return-path";
 
-const AUTH_ERROR_MESSAGES: Record<string, string> = {
-  session_expired: "Your session has expired. Please sign in again.",
-};
+const NOT_KEPT =
+  "You signed in, but this browser did not keep the sign-in. Update it (Safari needs version 26.2 or later), or allow cookies from other sites for mixd.";
 
-function AuthErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
-  const message =
-    error instanceof Error
-      ? error.message
-      : "Authentication service unavailable";
-
-  return (
-    <div role="alert" className="space-y-3 text-center">
-      <p className="text-sm text-destructive">{message}</p>
-      <Button onClick={resetErrorBoundary}>Try again</Button>
-    </div>
-  );
-}
-
+/** The pages at /auth/…: sign in, sign up, forgotten password, new password. */
 export function Login() {
-  const { pathname } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { data: session } = useAuthSession();
+  const { pathname = "" } = useParams();
+  const [searchParams] = useSearchParams();
+  const { data: session, isPending, error } = useAuthSession();
+  const redirectTo = searchParams.get("redirectTo");
 
-  useEffect(() => {
-    const error = searchParams.get("error");
-    if (error && AUTH_ERROR_MESSAGES[error]) {
-      toasts.message(AUTH_ERROR_MESSAGES[error]);
-      setSearchParams(
-        (current) => {
-          current.delete("error");
-          return current;
-        },
-        { replace: true },
-      );
-    }
-  }, [searchParams, setSearchParams]);
-
-  // Already signed in — client-side redirect to app
-  if (session) {
-    return <Navigate to={returnPath(searchParams.get("redirectTo"))} replace />;
+  if (!Object.hasOwn(AUTH_VIEWS, pathname)) {
+    return <Navigate to={authPath("sign-in", redirectTo)} replace />;
   }
+  // A link from a password email counts for a signed-in user too.
+  if (session && pathname !== "reset-password") {
+    return <Navigate to={returnPath(redirectTo)} replace />;
+  }
+
+  const { lead, View } = AUTH_VIEWS[pathname];
+  const hasSignedIn = searchParams.has("signedIn");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
+      <title>Sign in — Mixd</title>
       <div className="w-full max-w-sm space-y-6 p-6">
         <div className="flex flex-col items-center gap-2 text-center">
           <MixdLogo size="lg" />
           <p className="text-sm text-muted-foreground">
-            {pathname === "sign-up"
-              ? "Create an account to get started"
-              : "Sign in to continue"}
+            {hasSignedIn && isPending ? "Signing you in…" : lead}
           </p>
         </div>
-        <ErrorBoundary
-          FallbackComponent={AuthErrorFallback}
-          resetKeys={[pathname]}
-        >
-          <AuthView pathname={pathname} />
-        </ErrorBoundary>
+        {hasSignedIn && !isPending && (
+          <AlertBanner title={error ? authErrorMessage(error) : NOT_KEPT} />
+        )}
+        {!(hasSignedIn && isPending) && <View key={pathname} />}
       </div>
       <span className="fixed right-3 bottom-3 font-mono text-[10px] text-text-faint/50">
         v{__APP_VERSION__} ({__BUILD_HASH__})

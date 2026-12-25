@@ -1,26 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-// vi.hoisted runs before vi.mock hoisting — safe to reference in factory
-const { mockUseAuthenticate, mockAuthClient } = vi.hoisted(() => ({
-  mockUseAuthenticate: vi.fn(),
-  mockAuthClient: {
-    signOut: vi.fn(),
-    deleteUser: vi.fn(),
-  },
-}));
-
-vi.mock("@neondatabase/auth/react/ui", () => ({
-  useAuthenticate: mockUseAuthenticate,
-}));
-
-vi.mock("#/api/auth", () => ({
-  authClient: mockAuthClient,
-  authEnabled: true,
-}));
-
+import { HttpResponse } from "msw";
 import { Route, Routes } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toasts } from "#/lib/toasts";
+import {
+  answerAuth,
+  answerSession,
+  neverAnswers,
+  signedIn,
+  signedOut,
+} from "#/test/auth-service";
 import {
   renderWithProviders,
   screen,
@@ -30,213 +19,138 @@ import {
 
 import { Account } from "./Account";
 
-const mockSession = {
-  user: {
-    id: "user-123",
-    name: "Ada Lovelace",
-    email: "ada@example.com",
-    image: null,
-    emailVerified: true,
-    createdAt: "2025-01-01T00:00:00Z",
-    updatedAt: "2025-01-01T00:00:00Z",
-  },
-  session: { token: "jwt-token" },
-};
+vi.hoisted(() => vi.stubEnv("VITE_NEON_AUTH_URL", "http://auth.test/auth"));
+
+function renderAccount(url = "/settings/account") {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/settings/account" element={<Account />} />
+      <Route path="/auth/sign-in" element={<p>Sign-in page</p>} />
+    </Routes>,
+    { routerProps: { initialEntries: [url] } },
+  );
+}
+
+async function openDeleteDialog(typed: string) {
+  await userEvent.click(
+    screen.getByRole("button", { name: /delete account/i }),
+  );
+  await userEvent.type(screen.getByPlaceholderText("DELETE"), typed);
+  return screen.getByRole("button", { name: "Delete account permanently" });
+}
 
 describe("Account", () => {
-  afterEach(() => {
-    mockUseAuthenticate.mockReset();
-    mockAuthClient.signOut.mockReset();
-    mockAuthClient.deleteUser.mockReset();
-  });
+  beforeEach(() => answerSession(signedIn));
 
-  it("renders skeleton while loading", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: undefined,
-      isPending: true,
-      error: null,
-    });
-
-    renderWithProviders(<Account />);
+  it("renders skeleton while loading", async () => {
+    await answerSession(neverAnswers);
+    renderAccount();
 
     const skeletons = document.querySelectorAll('[data-slot="skeleton"]');
     expect(skeletons.length).toBeGreaterThan(0);
     expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
   });
 
-  it("renders profile with user name and email", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
-    });
-
-    renderWithProviders(<Account />);
+  it("renders profile with user name, email and initials", () => {
+    renderAccount();
 
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
-  });
-
-  it("renders avatar with initials when no image", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
-    });
-
-    renderWithProviders(<Account />);
-
     expect(screen.getByText("AL")).toBeInTheDocument();
   });
 
-  it("renders avatar image when provided", () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: {
-        ...mockSession,
-        user: { ...mockSession.user, image: "https://example.com/avatar.jpg" },
-      },
-      isPending: false,
-      error: null,
+  it("renders avatar image when provided", async () => {
+    await answerSession(async (info) => {
+      const answer = await (signedIn(info) as HttpResponse<string>).json();
+      return HttpResponse.json({
+        ...answer,
+        user: { ...answer.user, image: "https://example.com/avatar.jpg" },
+      });
     });
-
-    renderWithProviders(<Account />);
+    renderAccount();
 
     const img = screen.getByRole("img", { name: "Ada Lovelace" });
     expect(img).toHaveAttribute("src", "https://example.com/avatar.jpg");
   });
 
   it("signs out and lands on the sign-in page", async () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
+    let calls = 0;
+    answerAuth("/sign-out", () => {
+      calls += 1;
+      answerAuth("/get-session", signedOut);
+      return HttpResponse.json({ success: true });
     });
-    // The auth SDK reports success through the callback it is handed.
-    mockAuthClient.signOut.mockImplementation(
-      (opts: { fetchOptions: { onSuccess: () => void } }) => {
-        opts.fetchOptions.onSuccess();
-      },
-    );
-
-    renderWithProviders(
-      <Routes>
-        <Route path="/settings/account" element={<Account />} />
-        <Route path="/auth/sign-in" element={<p>Sign-in page</p>} />
-      </Routes>,
-      { routerProps: { initialEntries: ["/settings/account"] } },
-    );
+    renderAccount();
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-    expect(mockAuthClient.signOut).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
+    expect(calls).toBe(1);
   });
 
-  it("opens delete dialog on delete button click", async () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
-    });
+  it("stays, and says so, when signing out fails", async () => {
+    answerAuth("/sign-out", () => HttpResponse.json({}, { status: 500 }));
+    const toast = vi.spyOn(toasts, "message").mockImplementation(() => {});
+    renderAccount();
 
-    renderWithProviders(<Account />);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /delete account/i }),
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("Failed to sign out", {
+        description:
+          "The sign-in service had a problem. Try again in a moment.",
+      }),
     );
-
-    expect(screen.getByText("Delete your account")).toBeInTheDocument();
+    expect(screen.queryByText("Sign-in page")).not.toBeInTheDocument();
+    toast.mockRestore();
   });
 
   it("keeps delete button disabled until DELETE is typed", async () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
-    });
+    renderAccount();
 
-    renderWithProviders(<Account />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: /delete account/i }),
-    );
-
-    const confirmButton = screen.getByRole("button", {
-      name: "Delete account permanently",
-    });
-    expect(confirmButton).toBeDisabled();
+    const confirm = await openDeleteDialog("delete");
+    expect(confirm).toBeDisabled();
 
     const input = screen.getByPlaceholderText("DELETE");
-    await userEvent.type(input, "delete");
-    expect(confirmButton).toBeDisabled();
-
     await userEvent.clear(input);
     await userEvent.type(input, "DELETE");
-    expect(confirmButton).toBeEnabled();
+    expect(confirm).toBeEnabled();
   });
 
-  it("calls deleteUser on confirmed deletion", async () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
+  it("deletes the account and lands on the sign-in page", async () => {
+    let calls = 0;
+    answerAuth("/delete-user", () => {
+      calls += 1;
+      answerAuth("/get-session", signedOut);
+      return HttpResponse.json({ success: true });
     });
-    mockAuthClient.deleteUser.mockResolvedValue({
-      data: { success: true },
-    });
+    renderAccount();
 
-    renderWithProviders(<Account />);
+    await userEvent.click(await openDeleteDialog("DELETE"));
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /delete account/i }),
-    );
-
-    const input = screen.getByPlaceholderText("DELETE");
-    await userEvent.type(input, "DELETE");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Delete account permanently" }),
-    );
-
-    await waitFor(() => {
-      expect(mockAuthClient.deleteUser).toHaveBeenCalledWith({
-        fetchOptions: { throw: true },
-      });
-    });
+    expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
+    expect(calls).toBe(1);
   });
 
   it("shows an error toast and keeps the dialog open when deletion fails", async () => {
-    mockUseAuthenticate.mockReturnValue({
-      data: mockSession,
-      isPending: false,
-      error: null,
-    });
-    const failure = new Error("Password required");
-    mockAuthClient.deleteUser.mockRejectedValue(failure);
+    answerAuth("/delete-user", () =>
+      HttpResponse.json({ message: "Password required" }, { status: 400 }),
+    );
     const errorSpy = vi.spyOn(toasts, "error").mockImplementation(() => {});
+    renderAccount();
 
-    renderWithProviders(<Account />);
-
-    await userEvent.click(
-      screen.getByRole("button", { name: /delete account/i }),
-    );
-
-    const input = screen.getByPlaceholderText("DELETE");
-    await userEvent.type(input, "DELETE");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Delete account permanently" }),
-    );
+    const confirm = await openDeleteDialog("DELETE");
+    await userEvent.click(confirm);
 
     await waitFor(() => {
       expect(errorSpy).toHaveBeenCalledWith(
         "Failed to delete account",
-        failure,
+        expect.objectContaining({ message: "Password required" }),
       );
     });
     // The user can retry: the dialog stays open and the button re-enables.
     expect(screen.getByText("Delete your account")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete account permanently" }),
-    ).toBeEnabled();
+    expect(confirm).toBeEnabled();
     errorSpy.mockRestore();
   });
 });

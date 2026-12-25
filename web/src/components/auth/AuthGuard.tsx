@@ -5,6 +5,8 @@ import { Navigate, useLocation } from "react-router";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
+import { authErrorMessage } from "#/lib/auth-errors";
+import { authPath } from "#/lib/return-path";
 
 /**
  * Redirects unauthenticated users to /auth/sign-in, which brings them back here.
@@ -36,15 +38,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           Authentication error
         </h2>
         <p className="max-w-sm text-sm text-text-muted">
-          {error instanceof Error
-            ? error.message
-            : "Unable to verify your session. The auth service may be unavailable."}
+          {authErrorMessage(error)}
         </p>
         <Button onClick={() => window.location.reload()}>Try again</Button>
       </div>
     );
   }
 
-  const from = encodeURIComponent(pathname + search);
-  return <Navigate to={`/auth/sign-in?redirectTo=${from}`} replace />;
+  return <Navigate to={authPath("sign-in", pathname + search)} replace />;
 }

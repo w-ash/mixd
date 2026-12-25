@@ -8,6 +8,7 @@ import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
+import { authErrorMessage } from "#/lib/auth-errors";
 import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
@@ -65,16 +66,16 @@ export function Account() {
 
   const user = session?.user;
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     if (!authClient) return;
-    authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => navigate("/auth/sign-in", { replace: true }),
-        onError: () => {
-          toasts.message("Failed to sign out");
-        },
-      },
-    });
+    try {
+      await authClient.signOut();
+      navigate("/auth/sign-in", { replace: true });
+    } catch (error) {
+      toasts.message("Failed to sign out", {
+        description: authErrorMessage(error),
+      });
+    }
   };
 
   // Neon Auth (Better Auth) must have deleteUser enabled server-side.
@@ -83,7 +84,7 @@ export function Account() {
     if (!authClient) return;
     setIsDeleting(true);
     try {
-      await authClient.deleteUser({ fetchOptions: { throw: true } });
+      await authClient.deleteUser();
       toasts.success("Account deleted");
       setDeleteOpen(false);
       navigate("/auth/sign-in", { replace: true });
