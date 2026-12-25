@@ -141,7 +141,7 @@ export LOGGING__FILE_LEVEL="INFO"
 ### Quick Fixes
 ```bash
 # Type errors
-uv run basedpyright src/
+uv run basedpyright
 
 # Test failures
 uv run pytest -v --tb=short --lf

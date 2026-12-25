@@ -10,6 +10,7 @@ Scheduling is the sync-side peer of `mixd workflow schedule`; both are thin
 wrappers over the shared ``run_schedule_command`` orchestrator.
 """
 
+from datetime import UTC, datetime, time
 from typing import Annotated, Literal
 
 from rich.table import Table
@@ -28,7 +29,7 @@ from src.interface.cli.cli_helpers import (
     validate_sync_target_arg,
 )
 from src.interface.cli.console import get_console, get_error_console
-from src.interface.cli.ui import display_operation_result
+from src.interface.cli.ui import display_sync_result
 
 console = get_console()
 err_console = get_error_console()
@@ -78,6 +79,11 @@ def run_sync(
     since_at = parse_date_string(since, "since")
     until_at = parse_date_string(until, "until")
     validate_date_range(since_at, until_at)
+    if until_at is not None:
+        # The day itself is part of the range, as far as it has passed.
+        until_at = min(
+            datetime.combine(until_at, time.max, tzinfo=UTC), datetime.now(UTC)
+        )
     try:
         spec = require_sync_target(target)
         options = SyncOptions(
@@ -99,7 +105,7 @@ def run_sync(
     if outcome.error:
         handle_cli_error(outcome.error, f"{spec.label}: sync failed")
     if outcome.result:
-        display_operation_result(outcome.result)
+        display_sync_result(outcome.result)
 
 
 @app.command(name="schedule")

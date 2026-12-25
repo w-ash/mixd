@@ -28,10 +28,8 @@ Reusable primitives:
   break the teardown around it. Every terminal push goes through the latter.
 """
 
-import asyncio
 from asyncio import CancelledError
 from collections.abc import Awaitable, Callable, Mapping
-import contextlib
 from typing import Final
 from uuid import UUID, uuid4
 
@@ -39,7 +37,7 @@ from fastapi import HTTPException
 
 from src.application.services.operation_outcome import audit_outcome, failure_issues
 from src.application.services.operation_run_recorder import (
-    finalize_run,
+    finalize_run_despite_cancellation,
     start_run,
 )
 from src.application.services.progress_broker import get_progress_broker
@@ -91,11 +89,6 @@ CANCELLED_ISSUE_MESSAGE: Final = (
     "Cancelled by server (shutdown or restart) — the run did not finish; "
     "re-run it (what it saved is kept, and nothing is saved twice)"
 )
-
-# Bounded second wait for a shielded audit write that was still in flight when the
-# cancellation arrived. Sized well inside ``SHUTDOWN_DRAIN_TIMEOUT_SECONDS`` so a
-# slow write can't consume the whole drain budget on its own.
-_AUDIT_WRITE_GRACE_SECONDS: Final = 2.0
 
 # A cancelled operation skips the SSE read window: see ``finalize_sse_operation``.
 _CANCELLED_GRACE_PERIOD_SECONDS: Final = 0.0
@@ -225,7 +218,7 @@ async def run_sse_operation(
 
     A cancellation (server shutdown/restart) is recorded as ``error`` with the
     ``CANCELLED_*`` messages and then re-raised, so the task ends cancelled. The
-    audit write is shielded — see ``_finalize_run_shielded``.
+    audit write is shielded — see ``finalize_run_despite_cancellation``.
 
     ``occupies_slot=False`` keeps this operation out of ``_active_operations``
     entirely — the caller's own token (the import queue's) already holds the
@@ -284,9 +277,8 @@ async def run_sse_operation(
             issues = failure_issues(result)
     finally:
         if run_id is not None and user_id is not None:
-            await _finalize_run_shielded(
+            await finalize_run_despite_cancellation(
                 run_id,
-                operation_id,
                 user_id=user_id,
                 status=status,
                 counts=counts,
@@ -317,58 +309,6 @@ async def run_sse_operation(
         # *cancelled*: `_on_task_done` logs it as such and the shutdown drain sees a
         # settled task. Swallowing it would turn a killed run into a normal return.
         raise cancellation
-
-
-async def _finalize_run_shielded(
-    run_id: UUID,
-    operation_id: str,
-    *,
-    user_id: str,
-    status: OperationStatus,
-    counts: JsonDict | None,
-    issues: list[JsonDict],
-) -> None:
-    """Write the terminal audit row so it survives cancellation of this task.
-
-    ``asyncio.shield`` is load-bearing, not defensive. This runs from a ``finally``
-    that can be entered while a cancellation is being delivered, and an ``await``
-    inside such a ``finally`` is re-cancelled at its first suspension point —
-    ``finalize_run`` does real DB I/O, so unshielded the UPDATE would be interrupted
-    before it lands and the run row would stay exactly as the incident found it. The
-    shielded write runs as its own task and completes even as this one dies.
-
-    Status + issues ride ONE ``finalize_run`` call: a separate append could fail
-    after the status write and leave a durable failed run with no reason attached.
-
-    Never raises — the terminal SSE event and registry teardown still have to run.
-    """
-    write = asyncio.ensure_future(
-        finalize_run(
-            run_id,
-            user_id=user_id,
-            status=status,
-            counts=counts,
-            issues=issues,
-        )
-    )
-    try:
-        await asyncio.shield(write)
-    except CancelledError:
-        # Cancelled while the shielded write was in flight. The write itself lives
-        # on (that is what the shield buys); wait a bounded moment for it to land so
-        # the row is durable before the process goes away. Swallowing the
-        # cancellation here doesn't change the task's outcome — `run_sse_operation`
-        # re-raises it after the cleanup completes.
-        with contextlib.suppress(CancelledError, Exception):
-            await asyncio.wait_for(asyncio.shield(write), _AUDIT_WRITE_GRACE_SECONDS)
-    except Exception:
-        logger.error(
-            "Failed to finalize OperationRun row",
-            operation_id=operation_id,
-            run_id=str(run_id),
-            status=status,
-            exc_info=True,
-        )
 
 
 async def safe_start_operation(

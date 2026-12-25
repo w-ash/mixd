@@ -15,7 +15,7 @@ from src.interface.cli.cli_helpers import (
     validate_file_path,
 )
 from src.interface.cli.console import get_console, print_brand_title
-from src.interface.cli.ui import display_operation_result
+from src.interface.cli.ui import display_sync_result
 
 console = get_console()
 
@@ -78,9 +78,8 @@ def _import_single_spotify_file(file_path: Path) -> None:
         "spotify", PlayImportRequest(mode="file", file=file_path)
     )
 
+    display_sync_result(result)
     console.print(f"[bold green]✓ Imported {file_path.name}[/bold green]")
-    if result:
-        display_operation_result(result)
 
 
 def _import_all_spotify_files() -> None:
@@ -133,6 +132,7 @@ def _import_all_spotify_files() -> None:
         console.print("\n[bold]Failed Files:[/bold]")
         for failed_file in result.failed_files:
             console.print(f"  [red]• {failed_file}[/red]")
+        raise typer.Exit(1)
     console.print("[bold green]✓ Batch import completed![/bold green]")
 
 

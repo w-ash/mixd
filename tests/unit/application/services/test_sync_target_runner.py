@@ -15,6 +15,7 @@ a manual one's would. The mapping's own truth table is tested once, at the
 mapping — ``test_operation_outcome.py``.
 """
 
+import asyncio
 import contextlib
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
@@ -22,13 +23,15 @@ from uuid import uuid7
 
 import pytest
 
-from src.application.services import sync_target_runner
+from src.application.services import operation_run_recorder, sync_target_runner
 from src.application.services.sync_target_runner import (
     UnschedulableSyncTargetError,
+    run_sync_by_hand,
     run_sync_target,
 )
 from src.application.use_cases._shared.sync_targets import (
     PollClaim,
+    SyncOptions,
     SyncTargetSpec,
 )
 from src.domain.entities.operations import OperationResult
@@ -48,14 +51,15 @@ def _failed_result() -> OperationResult:
 def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
     """Register one target and stub the audit-row writers."""
     run_id = uuid7()
+    m_finalize = finalize or AsyncMock()
     with (
         patch.object(sync_target_runner, "sync_targets", lambda: {_TARGET: spec}),
         patch.object(
             sync_target_runner, "start_run", AsyncMock(return_value=run_id)
         ) as m_start,
-        patch.object(
-            sync_target_runner, "finalize_run", finalize or AsyncMock()
-        ) as m_finalize,
+        patch.object(sync_target_runner, "finalize_run", m_finalize),
+        # A run that is cancelled is finalized from there.
+        patch.object(operation_run_recorder, "finalize_run", m_finalize),
     ):
         yield run_id, m_start, m_finalize
 
@@ -105,6 +109,29 @@ class TestFailureSignals:
         with _env(_spec(run), finalize=flaky):
             outcome = await run_sync_target("u1", _TARGET, initiated_by="schedule")
         assert outcome.status == "completed"
+
+
+class TestCancelledRun:
+    async def test_a_run_that_is_stopped_does_not_stay_running(self) -> None:
+        """Ctrl-C in the CLI, or a shutdown. A row that stays blocks the next deploy."""
+        started = asyncio.Event()
+
+        async def hang(*_: object) -> OperationResult:
+            started.set()
+            await asyncio.Event().wait()
+            raise AssertionError
+
+        with _env(_spec(hang)) as (run_id, _m_start, m_finalize):
+            run = asyncio.create_task(run_sync_by_hand("u1", _TARGET, SyncOptions()))
+            await started.wait()
+            run.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await run
+
+        assert m_finalize.await_args.args == (run_id,)
+        assert m_finalize.await_args.kwargs["status"] == "error"
+        [issue] = m_finalize.await_args.kwargs["issues"]
+        assert "before it finished" in issue["message"]
 
 
 class TestAuditRowContent:

@@ -5,13 +5,20 @@ from typing import Literal
 from uuid import UUID
 
 from rich.table import Table
+import typer
 
 from src.domain.entities import OperationResult
 from src.domain.entities.summary_metrics import SummaryMetricFormat
-from src.interface.cli.console import GOLD, get_console, print_brand_title
+from src.interface.cli.console import (
+    GOLD,
+    get_console,
+    get_error_console,
+    print_brand_title,
+)
 from src.interface.text import humanize_identifier
 
 console = get_console()
+err_console = get_error_console()
 
 
 def _format_metric_value(value: float, format: SummaryMetricFormat) -> str:
@@ -67,6 +74,19 @@ def display_operation_result(
         _display_json_result(result)
     else:
         _display_table_result(result, title, next_step_message)
+
+
+def display_sync_result(result: OperationResult) -> None:
+    """Show what a sync did. If it reports a failure, say why and exit with code 1.
+
+    Raises:
+        typer.Exit: If the result is a failure, also one that saved something.
+    """
+    display_operation_result(result)
+    if result.is_failure:
+        reason = result.failure_message or "Not everything could be synced"
+        err_console.print(f"[red]Error: {reason}[/red]")
+        raise typer.Exit(1)
 
 
 def _display_table_result(

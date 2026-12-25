@@ -9,7 +9,7 @@ import math
 from typing import Final, override
 
 from src.config import get_logger
-from src.config.constants import BusinessLimits, LastFMConstants
+from src.config.constants import LastFMConstants
 from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
 from src.domain.entities.progress import ProgressEmitter, create_progress_event
 from src.domain.repositories.play import (
@@ -22,7 +22,10 @@ from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
     get_token_storage,
 )
-from src.infrastructure.connectors.lastfm.client import LastFMPartialFetchError
+from src.infrastructure.connectors.lastfm.client import (
+    LastFMPartialFetchError,
+    account_of,
+)
 from src.infrastructure.connectors.lastfm.connector import LastFMConnector
 from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
 from src.infrastructure.services.base_play_importer import BasePlayImporter
@@ -56,6 +59,17 @@ def _decode_cursor(cursor: str) -> tuple[str, str | None]:
     """Split a cursor into (date text, account or None when unrecorded)."""
     day, separator, account = cursor.partition(_CURSOR_ACCOUNT_SEPARATOR)
     return day, account if separator else None
+
+
+def _synced_to(checkpoint: SyncCheckpoint | None) -> date | None:
+    """The last day that an import has read, if the checkpoint says so."""
+    if checkpoint is None or not checkpoint.cursor:
+        return None
+    try:
+        return datetime.fromisoformat(_decode_cursor(checkpoint.cursor)[0]).date()
+    except ValueError as e:
+        logger.warning(f"Invalid checkpoint cursor '{checkpoint.cursor}': {e}")
+        return None
 
 
 class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProtocol):
@@ -103,20 +117,14 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
     async def _resolve_username(self, user_id: str) -> str:
         """The Last.fm account whose plays this user imports.
 
-        The connected account wins. The account in the server's settings stands in
-        for the local user only: anybody else would get the owner's plays.
-
         Raises:
             ConnectorAuthRequiredError: If the user has no account.
         """
         token = await self._token_storage.load_token("lastfm", user_id)
-        if token is not None and (account_name := token.get("account_name")):
-            return account_name
-        if user_id == BusinessLimits.DEFAULT_USER_ID and (
-            own := self.lastfm_connector.lastfm_username
-        ):
-            return own
-        raise sign_in_required("lastfm", "reconnect" if token else "not_connected")
+        account = account_of(token, user_id, own=self.lastfm_connector.lastfm_username)
+        if account is None:
+            raise sign_in_required("lastfm", "reconnect" if token else "not_connected")
+        return account
 
     @override
     async def _fetch_data(
@@ -325,6 +333,11 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             )
             return []
 
+        # The next import goes on from the cursor. If this range begins after it, the
+        # days between them are still to be read, so the cursor stays.
+        synced_to = _synced_to(checkpoint)
+        leaves_a_gap = synced_to is not None and start_date > synced_to
+
         all_connector_plays: list[ConnectorTrackPlay] = []
         windows_processed = 0
         batch_commit = getattr(uow, "commit_batch", None)
@@ -397,16 +410,17 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
             # A partial window can never reach here: the client raises on a
             # failed page instead of returning a truncated span.
             #
-            # Unconditional: ``uow`` is required precisely so this write can
-            # never be skipped while the base class also skips the run-end save.
+            # ``uow`` is required precisely so that the rows are always written:
+            # the base class skips the run-end save.
             _ = await self._persist_fetched_chunk(window_plays, uow, user_id=user_id)
-            await self._save_window_checkpoint(
-                user_id=user_id,
-                account=username,
-                completed_date=window_end_date,
-                window_end=effective_end,
-                uow=uow,
-            )
+            if not leaves_a_gap:
+                await self._save_window_checkpoint(
+                    user_id=user_id,
+                    account=username,
+                    completed_date=window_end_date,
+                    window_end=effective_end,
+                    uow=uow,
+                )
             if batch_commit is not None:
                 await batch_commit()
 
@@ -459,17 +473,8 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         range, so the checkpoint never overrides it (historical fetches work
         even when the checkpoint is ahead).
         """
-        if not (checkpoint and checkpoint.cursor and not explicit_range):
-            return requested_start
-
-        try:
-            checkpoint_date = datetime.fromisoformat(
-                _decode_cursor(checkpoint.cursor)[0]
-            ).date()
-        except (ValueError, TypeError) as e:
-            logger.warning(
-                f"Invalid checkpoint cursor '{checkpoint.cursor}': {e}, starting from beginning"
-            )
+        checkpoint_date = _synced_to(checkpoint)
+        if explicit_range or checkpoint_date is None:
             return requested_start
 
         logger.info(

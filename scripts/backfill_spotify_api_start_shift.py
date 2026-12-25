@@ -92,6 +92,7 @@ from src.infrastructure.connectors.spotify.recently_played_importer import (
 from src.infrastructure.persistence.database.db_connection import get_session
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.database.user_context import user_context
+from src.infrastructure.persistence.repositories.base_repo import rows_affected
 
 logger = get_logger(__name__)
 
@@ -267,7 +268,7 @@ async def _write(verdicts: Sequence[Verdict]) -> int:
                     "shift_key": START_SHIFT_MS_KEY,
                 },
             )
-            written += result.rowcount
+            written += rows_affected(result)
     return written
 
 

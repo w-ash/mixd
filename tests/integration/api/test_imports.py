@@ -261,6 +261,7 @@ class TestRunSyncTarget:
             ("lastfm:plays", {"mode": "invalid_mode"}, 422),
             ("spotify:plays", {"mode": "full"}, 400),
             ("lastfm:likes_export", {"force": True}, 400),
+            ("lastfm:plays", {"since": "2025-03-01T00:00:00"}, 422),
         ],
     )
     async def test_what_a_target_cannot_do_starts_nothing(

@@ -9,6 +9,7 @@ from tenacity import AsyncRetrying, stop_after_attempt
 
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.models import LastFMAPIError
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 
 class TestLastFMClientFix:
@@ -91,7 +92,9 @@ def _make_client() -> LastFMAPIClient:
         s.credentials.lastfm_secret.get_secret_value.return_value = "test_secret"
         s.credentials.lastfm_username = "test_user"
         s.credentials.lastfm_password = None
-        return LastFMAPIClient()
+        client = LastFMAPIClient()
+    client._storage = FakeTokenStorage()
+    return client
 
 
 def _one_shot_retry_policy() -> AsyncRetrying:

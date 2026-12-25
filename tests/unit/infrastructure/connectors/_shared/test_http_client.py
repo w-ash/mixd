@@ -22,6 +22,7 @@ from src.infrastructure.connectors._shared.http_client import (
     _elapsed_ms,
     _log_response,
 )
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 # ---------------------------------------------------------------------------
 # Mock transport helper for end-to-end smoke tests
@@ -472,6 +473,7 @@ class TestClientSmokeViaRealHttpx2:
             s.api.lastfm.retry_max_delay = 30.0
 
             client = LastFMAPIClient()
+            client._storage = FakeTokenStorage()
             result = await client.get_track_info_comprehensive("Radiohead", "Creep")
             await client.aclose()
 

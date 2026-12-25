@@ -1,6 +1,7 @@
-"""Every script still finds the names that it imports from the application.
+"""Every script still loads.
 
-Nothing else reads the scripts: the type checker covers ``src/`` only.
+Some check at import that the application still has the values they rely on. The type
+checker finds a call or a name that is gone, but not that.
 """
 
 import importlib

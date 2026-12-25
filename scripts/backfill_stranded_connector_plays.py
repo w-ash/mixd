@@ -143,6 +143,7 @@ def _to_domain(row: DBConnectorPlay) -> ConnectorTrackPlay:
         track_name=str(meta.get("track_name", "")),
         played_at=row.played_at,
         service=row.connector_name,
+        connector_track_identifier=row.connector_track_identifier,
         user_id=row.user_id,
         album_name=album if isinstance(album, str) else None,
         ms_played=row.ms_played,

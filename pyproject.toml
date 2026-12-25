@@ -396,7 +396,7 @@ omit = [
 
 # Type checking configuration - BasedPyright (modern Python-focused type checker)
 [tool.basedpyright]
-include = ["src"]
+include = ["src", "scripts"]
 exclude = ["tests", "**/__pycache__"]
 typeCheckingMode = "strict"
 reportMissingImports = true
@@ -436,6 +436,26 @@ pythonVersion = "3.15"
 pythonPlatform = "All"
 venvPath = "."
 venv = ".venv"
+
+# A script is run by hand, long after the application has changed under it. This finds
+# a call or a name that the application no longer has. The rules about unknown and
+# loose types are off: the scripts read raw rows and JSON.
+[[tool.basedpyright.executionEnvironments]]
+root = "scripts"
+extraPaths = ["."]
+reportAny = "none"
+reportExplicitAny = "none"
+reportUnknownParameterType = "none"
+reportUnknownVariableType = "none"
+reportUnknownMemberType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownLambdaType = "none"
+reportMissingParameterType = "none"
+reportArgumentType = "none"
+reportReturnType = "none"
+reportOperatorIssue = "none"
+reportPrivateUsage = "none"
+reportImplicitOverride = "none"
 
 # Dead code detection (Vulture 2.14+)
 [tool.vulture]

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from attrs import evolve
+import httpx2
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,7 +44,7 @@ from src.domain.entities.connector import (
 )
 from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors import discovery
-from src.infrastructure.connectors._shared import connections
+from src.infrastructure.connectors._shared import connections, http_client
 from src.infrastructure.connectors._shared.connector_status import get_connector_status
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
@@ -242,6 +243,32 @@ class TestOneLedgerRowPerPlay:
         for _run in range(2):
             await sample.import_once(build(), get_unit_of_work(db_session), tmp_path)
             assert await ledger() == [(name, sample.identifier)]
+
+    @pytest.mark.parametrize(("name", "mode"), SERVICE_PLAYS)
+    async def test_an_import_closes_the_connections_that_it_opened(
+        self,
+        name: str,
+        mode: str,
+        db_session: AsyncSession,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """The server runs one for each user and schedule, for weeks."""
+        opened: list[httpx2.AsyncClient] = []
+        make = http_client._make_client
+
+        def record(**options: object) -> httpx2.AsyncClient:
+            opened.append(make(**options))
+            return opened[-1]
+
+        monkeypatch.setattr(http_client, "_make_client", record)
+        importer = discover_connectors()[name]["play_importer_factories"][mode]()
+
+        await SERVICE_PLAYS[name, mode].import_once(
+            importer, get_unit_of_work(db_session), tmp_path
+        )
+
+        assert [client for client in opened if not client.is_closed] == []
 
 
 _LIKES: frozenset[Capability] = frozenset({

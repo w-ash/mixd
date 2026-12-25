@@ -12,17 +12,10 @@ from .play_resolver import LastfmConnectorPlayResolver
 
 
 def create_play_importer() -> PlayImporterProtocol:
-    """Create Last.fm-specific play importer.
-
-    Returns:
-        Configured LastfmPlayImporter implementing PlayImporterProtocol
-    """
-    from .connector import LastFMConnector
+    """Create a Last.fm play importer, which owns its client and closes it."""
     from .play_importer import LastfmPlayImporter
 
-    return LastfmPlayImporter(
-        lastfm_connector=LastFMConnector(),
-    )
+    return LastfmPlayImporter()
 
 
 def _discover_cross_discovery() -> CrossDiscoveryProvider | None:

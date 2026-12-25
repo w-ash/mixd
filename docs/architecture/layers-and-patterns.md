@@ -29,9 +29,8 @@ Dependencies only flow inward, creating a stable core surrounded by adaptable in
 - **Purpose**: Primary adapters that provide entry points to the application
 - **Contents**: CLI commands, UI components, future FastAPI web controllers
 - **Structure**:
-  - `cli/` - 5 Typer command groups (playlist, workflow, history, likes, track) plus:
+  - `cli/` - one Typer command group per `*_commands.py` (playlist, workflow, history, sync, track, …) plus:
     - `async_runner.py` - sync-to-async bridge for CLI (FastAPI won't need this)
-    - `interactive_menu.py` - reusable Rich menu pattern
     - `ui.py`, `cli_helpers.py` - Rich/Typer utilities (CLI-specific, not shared)
     - `progress_provider.py` - Rich progress display with Live coordination
 - **Key Principle**: Only calls application use cases via `execute_use_case()` runner, never accesses domain or infrastructure directly. All CLI-specific code stays in `cli/` — no `shared/` directory to avoid coupling future web interface to Rich/Typer.

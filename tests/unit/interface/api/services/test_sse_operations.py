@@ -21,6 +21,7 @@ from fastapi import HTTPException
 import pytest
 import structlog.testing
 
+from src.application.services import operation_run_recorder
 from src.config.constants import SSEConstants
 from src.domain.entities.operations import OperationResult
 from src.interface.api.services import sse_operations
@@ -39,7 +40,9 @@ def captured_finalize():
     they are written in a single transaction, so one mock reads all three.
     """
     with (
-        patch.object(sse_operations, "finalize_run", new=AsyncMock()) as finalize,
+        patch.object(
+            operation_run_recorder, "finalize_run", new=AsyncMock()
+        ) as finalize,
         patch.object(sse_operations, "finalize_sse_operation", new=AsyncMock()),
     ):
         yield finalize
@@ -567,7 +570,7 @@ class TestRunSseOperationCancellation:
             await asyncio.Event().wait()
 
         with (
-            patch.object(sse_operations, "finalize_run", new=slow_finalize),
+            patch.object(operation_run_recorder, "finalize_run", new=slow_finalize),
             patch.object(sse_operations, "finalize_sse_operation", new=AsyncMock()),
         ):
             task = asyncio.create_task(
@@ -704,7 +707,7 @@ class TestOnTerminalCallback:
             return OperationResult(operation_name="Import")
 
         with (
-            patch.object(sse_operations, "finalize_run", new=AsyncMock()),
+            patch.object(operation_run_recorder, "finalize_run", new=AsyncMock()),
             patch.object(
                 sse_operations, "finalize_sse_operation", new=fake_finalize_sse
             ),

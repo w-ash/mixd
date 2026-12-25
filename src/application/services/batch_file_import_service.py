@@ -192,8 +192,9 @@ class BatchFileImportService:
             PlayImportRequest(mode="file", file=file_path),
             progress_emitter=progress_emitter,
         )
-        if result.is_failure:
-            # A failed import returns its failure. Its file has to stay.
+        if result.is_failure and not result.is_partial_failure:
+            # A failed import returns its failure. Its file has to stay. One that
+            # only lost some plays would lose the same ones again.
             raise RuntimeError(result.failure_message or "the import failed")
 
         # Archive file after successful import

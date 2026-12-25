@@ -201,6 +201,7 @@ from src.infrastructure.persistence.database.user_context import (
     statement_timeout_context,
     user_context,
 )
+from src.infrastructure.persistence.repositories.base_repo import rows_affected
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 
 logger = get_logger(__name__)
@@ -753,7 +754,7 @@ async def reown(
             # The album is the old owner's own row.
             .values(user_id=user, album_id=None)
         )
-        counts["tracks"] = counts.get("tracks", 0) + result.rowcount
+        counts["tracks"] = counts.get("tracks", 0) + rows_affected(result)
         for name, model, column in (
             ("track_mappings", DBTrackMapping, DBTrackMapping.track_id),
             ("track_metrics", DBTrackMetric, DBTrackMetric.track_id),
@@ -769,7 +770,7 @@ async def reown(
                 .where(model.user_id == owner, column.in_(ids))
                 .values(user_id=user)
             )
-            counts[name] = counts.get(name, 0) + moved.rowcount
+            counts[name] = counts.get(name, 0) + rows_affected(moved)
     return counts
 
 
@@ -1274,8 +1275,8 @@ async def merge_pair(
     )
     return {
         "mappings_conflated": len(edges),
-        "mappings_reowned": reowned_mappings.rowcount,
-        "metrics_reowned": reowned_metrics.rowcount,
+        "mappings_reowned": rows_affected(reowned_mappings),
+        "metrics_reowned": rows_affected(reowned_metrics),
     }
 
 

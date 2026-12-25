@@ -700,6 +700,33 @@ class TestCheckpointDurabilityInvariant:
         assert [play.id for play in persisted] == [play.id for play in plays]
         assert result.summary_metrics.get("imported") == len(plays)
 
+    @pytest.mark.parametrize(
+        ("synced_to", "moves"),
+        [("2023-11-30", False), ("2024-01-01", True), ("2024-03-01", True)],
+        ids=["a gap before the range", "no gap", "the range is read again"],
+    )
+    async def test_a_range_moves_the_cursor_only_if_it_leaves_no_gap(
+        self, importer, journalling_uow, synced_to: str, moves: bool
+    ):
+        """The next import goes on from the cursor, so nothing reads a gap again."""
+        uow, journal = journalling_uow
+        importer._fetch_window_records = AsyncMock(side_effect=_fake_fetch_window())
+
+        await importer._fetch_date_range_strategy(
+            uow=uow,
+            checkpoint=SyncCheckpoint(
+                user_id="mixd-user-1",
+                service="lastfm",
+                entity_type="plays",
+                cursor=f"{synced_to}@test_user",
+            ),
+            explicit_range=True,
+            **self._SPAN,
+        )
+
+        saved = [day for kind, day in journal if kind == "checkpoint"]
+        assert saved == (["2024-01-07", "2024-01-14", "2024-01-21"] if moves else [])
+
 
 class TestReportedCountsAreLedgerTruth:
     """A run reports what the ledger ACCEPTED, not the size of the span.

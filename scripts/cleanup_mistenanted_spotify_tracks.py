@@ -133,6 +133,7 @@ from src.infrastructure.persistence.database.user_context import (
     statement_timeout_context,
     user_context,
 )
+from src.infrastructure.persistence.repositories.base_repo import rows_affected
 
 logger = get_logger(__name__)
 
@@ -325,7 +326,7 @@ async def _reset_resolutions(user: str, track_ids: Sequence[UUID]) -> int:
                 )
                 .values(resolved_track_id=None, resolved_at=None)
             )
-            total += result.rowcount
+            total += rows_affected(result)
     return total
 
 
@@ -611,7 +612,7 @@ async def delete_mappings_and_tracks(
                 DBTrackMapping.id.in_(batch), on_mistenanted_track
             )
         )
-        mappings_deleted += result.rowcount
+        mappings_deleted += rows_affected(result)
     for batch in batched(locked, BATCH_SIZE, strict=False):
         for column in _dependent_columns():
             _ = await session.execute(
@@ -621,7 +622,7 @@ async def delete_mappings_and_tracks(
                 )
             )
         result = await session.execute(delete(DBTrack).where(DBTrack.id.in_(batch)))
-        tracks_deleted += result.rowcount
+        tracks_deleted += rows_affected(result)
     return mappings_deleted, tracks_deleted
 
 

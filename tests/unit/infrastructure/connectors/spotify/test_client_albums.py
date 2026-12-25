@@ -9,7 +9,10 @@ from collections.abc import Callable
 import httpx2
 import pytest
 
-from src.domain.exceptions import ConnectorQuotaExhaustedError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorQuotaExhaustedError,
+)
 from src.infrastructure.connectors._shared import rate_limiting
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from tests.fixtures.connector_transport import recording_client
@@ -150,6 +153,20 @@ class TestLongTrackLists:
         )
         assert album.tracks.next is None
         assert len(requests) == 3
+
+    async def test_a_dead_sign_in_is_no_lost_page(self, serve: Serve):
+        """The user has to act: every further album would fail in the same way."""
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if "offset" in request.url.params:
+                raise ConnectorAuthRequiredError("spotify", "reconnect")
+            page = {"items": _tracks(1, 50), "next": self.NEXT.format(50)}
+            return httpx2.Response(200, json={"albums": [_album("box", tracks=page)]})
+
+        client, _ = serve(handler)
+
+        with pytest.raises(ConnectorAuthRequiredError):
+            await client.get_albums_batched(["box"])
 
     @pytest.mark.parametrize(
         "lost_page",

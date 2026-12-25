@@ -51,7 +51,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Type check
-        run: uv run basedpyright src/
+        run: uv run basedpyright
 
       - name: Dead code (Python)
         run: uv run vulture

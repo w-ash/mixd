@@ -1524,7 +1524,7 @@ def report_albums(cache: Cache, sample: Sample) -> None:
             if td.get("data")
             else "—",
             f"rg={mbrg.get('id', '')[:8]} {mbrg.get('primary-type')}"
-            f"{'+' + ','.join(mbrg.get('secondary-types')) if mbrg.get('secondary-types') else ''} "
+            f"{'+' + ','.join(mbrg.get('secondary-types') or []) if mbrg.get('secondary-types') else ''} "
             f"releases={len(mbrg.get('releases') or [])} media={len(mbr.get('media') or [])} "
             f"[{mb_credit}]"
             if mbrg.get("id")

@@ -13,14 +13,24 @@ emitter wiring. v0.7.7 deliberately keeps the recorder out of the
 audit log; future iterations can add an auto-tee if call sites grow.
 """
 
+import asyncio
 from collections.abc import Sequence
+import contextlib
 from datetime import UTC, datetime
+from typing import Final
 from uuid import UUID
 
 from src.application.runner import execute_use_case
+from src.config import get_logger
 from src.domain.entities.operation_run import OperationRun, OperationStatus
 from src.domain.entities.shared import JsonDict
 from src.domain.repositories.uow import UnitOfWorkProtocol
+
+logger = get_logger(__name__)
+
+# How long to wait for a write that was in flight when the cancellation came. Well
+# inside the server's shutdown drain, so that a slow write can't use all of it.
+_WRITE_GRACE_SECONDS: Final = 2.0
 
 
 async def start_run(
@@ -110,6 +120,43 @@ async def finalize_run(
     await execute_use_case(_update, user_id=user_id)
 
 
+async def finalize_run_despite_cancellation(
+    run_id: UUID,
+    *,
+    user_id: str,
+    status: OperationStatus,
+    counts: JsonDict | None = None,
+    issues: Sequence[JsonDict] | None = None,
+) -> None:
+    """``finalize_run`` for a task that is being cancelled. Never raises.
+
+    An ``await`` in a cancelled task can be cancelled again at its first suspension,
+    and the row would then stay ``running`` for ever. The write is shielded: it runs
+    as a task of its own and lands even as this one dies.
+
+    It also absorbs a cancellation that arrives while it waits, so the caller raises
+    its own ``CancelledError`` again afterwards.
+    """
+    write = asyncio.ensure_future(
+        finalize_run(
+            run_id, user_id=user_id, status=status, counts=counts, issues=issues
+        )
+    )
+    try:
+        await asyncio.shield(write)
+    except asyncio.CancelledError:
+        # The write lives on. Give it a moment to land before the process goes away.
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await asyncio.wait_for(asyncio.shield(write), _WRITE_GRACE_SECONDS)
+    except Exception:
+        logger.error(
+            "Failed to finalize OperationRun row",
+            run_id=str(run_id),
+            status=status,
+            exc_info=True,
+        )
+
+
 async def append_run_issues(
     run_id: UUID,
     *,
@@ -133,4 +180,9 @@ async def append_run_issues(
     await execute_use_case(_append, user_id=user_id)
 
 
-__all__ = ["append_run_issues", "finalize_run", "start_run"]
+__all__ = [
+    "append_run_issues",
+    "finalize_run",
+    "finalize_run_despite_cancellation",
+    "start_run",
+]

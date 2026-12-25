@@ -493,7 +493,7 @@ class SpotifyAPIClient(BaseAPIClient):
         while page.next:
             try:
                 following = await self.get_next_page(page)
-            except ConnectorQuotaExhaustedError:
+            except ConnectorActionRequiredError:
                 raise
             except Exception as e:
                 logger.warning(f"Album {album.id} has an unreadable track page: {e}")

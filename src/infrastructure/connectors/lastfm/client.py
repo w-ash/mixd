@@ -23,6 +23,7 @@ from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
 from src.config.constants import BusinessLimits, LastFMConstants
+from src.domain.entities.operations import Unset
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import parse_json_response
@@ -31,6 +32,7 @@ from src.infrastructure.connectors._shared.retry_policies import (
 )
 from src.infrastructure.connectors._shared.token_storage import (
     SESSION_CREDENTIAL_KIND,
+    StoredToken,
     TokenStorage,
 )
 from src.infrastructure.connectors.base import BaseAPIClient
@@ -116,6 +118,19 @@ def _default_user_id() -> str:
     return get_current_user_id_from_context()
 
 
+def account_of(
+    stored: StoredToken | None, user_id: str, *, own: str | None
+) -> str | None:
+    """The Last.fm account of a mixd user, if they have one.
+
+    The connected account wins. ``own`` is the account in the server's settings. It
+    stands in for the local user only: anybody else would get the owner's plays.
+    """
+    if stored is not None and (account := stored.get("account_name")):
+        return account
+    return (own or None) if user_id == BusinessLimits.DEFAULT_USER_ID else None
+
+
 @define(slots=True)
 class LastFMAPIClient(BaseAPIClient):
     """Last.fm API client using native httpx2 with JSON format.
@@ -139,6 +154,7 @@ class LastFMAPIClient(BaseAPIClient):
     lastfm_username: str | None = field(default=None)
     user_id: str = field(factory=_default_user_id)
     _session_key: str | None = field(default=None, init=False, repr=False)
+    _account: str | Unset | None = field(factory=Unset, init=False, repr=False)
     _session_lock: asyncio.Lock = field(factory=asyncio.Lock, init=False, repr=False)
     _retry_policy: AsyncRetrying = field(init=False, repr=False)
     _client: httpx2.AsyncClient = field(init=False, repr=False)
@@ -307,6 +323,16 @@ class LastFMAPIClient(BaseAPIClient):
             ):
                 raise sign_in_required("lastfm", "not_connected")
             return await self._sign_in_with_password()
+
+    async def _users_account(self) -> str | None:
+        """The account whose play counts belong to this client's user, read once."""
+        async with self._session_lock:
+            if isinstance(self._account, Unset):
+                stored = await self._storage.load_token("lastfm", self.user_id)
+                self._account = account_of(
+                    stored, self.user_id, own=self.lastfm_username
+                )
+            return self._account
 
     async def sign_in_with_password(self) -> str:
         """Get and store a session key for the account in the server's settings.
@@ -497,13 +523,13 @@ class LastFMAPIClient(BaseAPIClient):
             return None
 
         params: dict[str, str] = {"artist": artist, "track": title, "autocorrect": "1"}
-        if self.lastfm_username:
-            params["username"] = self.lastfm_username
+        if account := await self._users_account():
+            params["username"] = account
 
         data = await self._api_request_or_none_if_not_found("track.getInfo", params)
         if data is None:
             return None
-        return _validate_track_info(data, has_user_data=bool(self.lastfm_username))
+        return _validate_track_info(data, has_user_data=account is not None)
 
     async def get_track_info_comprehensive_by_mbid(
         self, mbid: str
@@ -523,11 +549,11 @@ class LastFMAPIClient(BaseAPIClient):
             return None
 
         params: dict[str, str] = {"mbid": mbid, "autocorrect": "1"}
-        if self.lastfm_username:
-            params["username"] = self.lastfm_username
+        if account := await self._users_account():
+            params["username"] = account
 
         data = await self._api_request("track.getInfo", params)
-        return _validate_track_info(data, has_user_data=bool(self.lastfm_username))
+        return _validate_track_info(data, has_user_data=account is not None)
 
     async def get_track_correction(
         self, artist: str, track: str

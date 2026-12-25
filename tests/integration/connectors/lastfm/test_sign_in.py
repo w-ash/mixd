@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from urllib.parse import parse_qs
 from uuid import uuid4
 
 import httpx2
@@ -100,6 +101,32 @@ async def test_nobody_elses_likes_go_to_the_owners_account(
 
     assert raised.value.reason == reason
     assert requests == []
+
+
+@pytest.mark.parametrize(
+    ("user_id", "stored", "asked_about"),
+    [
+        ("u1", StoredToken(session_key="sk", account_name="ash"), ["ash"]),
+        ("u1", None, None),
+        (BusinessLimits.DEFAULT_USER_ID, None, ["owner"]),
+    ],
+    ids=["the user's account", "no account", "the owner's own"],
+)
+async def test_a_play_count_is_the_users_own(
+    user_id: str, stored: StoredToken | None, asked_about: list[str] | None
+) -> None:
+    """Last.fm counts the plays of the account that the request names."""
+    client, requests = _client(
+        {"track": {"name": "Creep", "artist": {"name": "Radiohead"}}},
+        user_id=user_id,
+        storage=FakeTokenStorage(token=stored),
+    )
+
+    await client.get_track_info_comprehensive("Radiohead", "Creep")
+    await client.get_track_info_comprehensive_by_mbid("mbid-1")
+
+    named = [parse_qs(r.url.query.decode()).get("username") for r in requests]
+    assert named == [asked_about, asked_about]
 
 
 class _SlowStorage(FakeTokenStorage):

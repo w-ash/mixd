@@ -1,10 +1,9 @@
 """Pydantic v2 schemas for the sync targets and the runs that a user starts."""
 
 from collections.abc import Mapping
-from datetime import datetime
 from typing import Annotated, Self
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from pydantic.config import JsonDict, JsonValue
 
 from src.application.use_cases._shared.sync_targets import SyncOptions, sync_targets
@@ -71,8 +70,8 @@ class SyncRunRequest(BaseModel):
     """What to ask of one run. An option that the target doesn't take is a 400."""
 
     mode: ImportMode | None = None
-    since: datetime | None = None
-    until: datetime | None = None
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
     # The most items to move. Leave it out to move all.
     limit: int | None = Field(default=None, ge=1)
     # Start again instead of going on from the last run.

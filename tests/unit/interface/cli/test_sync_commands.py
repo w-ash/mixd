@@ -56,7 +56,8 @@ class TestSyncRun:
             SyncOptions(
                 mode="full",
                 since=datetime(2025, 3, 1, tzinfo=UTC),
-                until=datetime(2025, 3, 31, tzinfo=UTC),
+                # The day that the user names is part of the range.
+                until=datetime(2025, 3, 31, 23, 59, 59, 999999, tzinfo=UTC),
             ),
         )
 
@@ -82,6 +83,20 @@ class TestSyncRun:
 
         assert result.exit_code == 1
         assert "mixd connectors auth spotify" in plain(result.output)
+
+    def test_a_sync_that_reports_a_failure_exits_1_and_says_why(
+        self, ran: AsyncMock
+    ) -> None:
+        """A sync returns a failure that it handled; it doesn't raise it."""
+        failed = OperationResult(operation_name="Last.fm Play Import")
+        failed.summary_metrics.add("errors", 1, "Errors")
+        failed.metadata["error"] = "Last.fm gave no answer for page 3"
+        ran.return_value = SyncTargetRunOutcome(status="failed", result=failed)
+
+        result = runner.invoke(app, ["sync", "run", "lastfm:plays"])
+
+        assert result.exit_code == 1
+        assert "Last.fm gave no answer for page 3" in plain(result.output)
 
 
 class TestSyncSchedule:

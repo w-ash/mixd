@@ -159,6 +159,28 @@ class TestBatchImportErrors:
         assert (imports_dir / "file_2.json").exists()
         assert not (imported_dir / "file_2.json").exists()
 
+    def test_a_file_that_lost_one_play_is_archived(self, tmp_path):
+        """It would fail on that play again each time, after all the others."""
+
+        def executor(service, request, **kwargs):
+            result = OperationResult(operation_name="Import")
+            result.summary_metrics.add("track_plays", 14_999, "Plays")
+            result.summary_metrics.add("errors", 1, "Errors")
+            return result
+
+        (tmp_path / "file.json").write_text("{}")
+
+        result = BatchFileImportService(import_executor=executor).import_files_batch(
+            service="spotify",
+            imports_dir=tmp_path,
+            imported_dir=tmp_path / "imported",
+            pattern="*.json",
+            progress_emitter=NullProgressEmitter(),
+        )
+
+        assert result.failed == 0
+        assert (tmp_path / "imported" / "file.json").exists()
+
 
 class TestBatchImportEdgeCases:
     """Test edge cases and boundary conditions."""

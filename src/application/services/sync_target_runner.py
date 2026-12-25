@@ -24,7 +24,11 @@ from uuid import UUID
 from attrs import define
 
 from src.application.services.operation_outcome import audit_outcome, failure_issues
-from src.application.services.operation_run_recorder import finalize_run, start_run
+from src.application.services.operation_run_recorder import (
+    finalize_run,
+    finalize_run_despite_cancellation,
+    start_run,
+)
 from src.application.use_cases._shared.sync_targets import (
     PollClaim,
     PollOutcome,
@@ -105,9 +109,9 @@ async def run_sync_target(
 
     The target's own policy may decline; :func:`run_sync_by_hand` asks no policy.
 
-    ``CancelledError`` is a ``BaseException`` and deliberately not caught around
-    the run itself: a shutdown mid-sync propagates to the caller, which releases
-    its own claim as a drain rather than a fault. It *is* suppressed around the
+    A ``CancelledError`` passes through to the caller: a shutdown mid-sync is a
+    drain rather than a fault, and the caller releases its own claim. It *is*
+    suppressed around the
     lease release in the ``finally``, because otherwise the cancellation would
     re-raise at that await and strand the claim for its whole TTL — see there.
     """
@@ -228,6 +232,19 @@ async def _run_and_record(
 
     try:
         result = await spec.run(user_id, options, emitter)
+    except asyncio.CancelledError:
+        await finalize_run_despite_cancellation(
+            run_id,
+            user_id=user_id,
+            status="error",
+            issues=[
+                {
+                    "message": "Stopped before it finished. Run it again: what it"
+                    " saved is kept, and nothing is saved twice."
+                }
+            ],
+        )
+        raise
     except Exception as exc:
         # The audit row gets the full message where `error_label` gets only
         # the class name: `schedules.last_error` is a persistent banner on the
