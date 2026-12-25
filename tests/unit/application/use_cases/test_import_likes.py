@@ -46,6 +46,7 @@ def _page(
     liked_at: datetime = LIKED,
     total: int | None = None,
     unreadable: int = 0,
+    empty: int = 0,
 ) -> LikesPage:
     return LikesPage(
         [
@@ -55,6 +56,7 @@ def _page(
         cursor=None if last else f"after {number}",
         total=total,
         unreadable=unreadable,
+        empty=empty,
     )
 
 
@@ -162,6 +164,39 @@ async def test_one_bad_song_costs_only_itself(uow):
     assert not result.is_failure
 
 
+async def test_an_import_that_could_store_nothing_has_failed(uow):
+    """Else the schedule and Activity call it a success."""
+    with _ingest(refuses="sp-1-0"):
+        result = await _import(uow, _page(1, songs=1, last=True))
+
+    assert result.failure_message == "None of 1 likes could be stored"
+
+
+async def test_an_entry_without_a_song_doesnt_hold_the_mark(uow):
+    """It never gets one, so each import would read the whole list again."""
+    with _ingest():
+        result = await _import(uow, _page(1, last=True, total=6, empty=1))
+
+    assert result.summary_metrics.get("empty") == 1
+    assert _mark(uow) != LAST_COMPLETE.isoformat()
+
+
+async def test_a_mark_ahead_of_the_clock_is_none(uow):
+    """No import has read up to there, and the likes behind it would stay hidden."""
+    checkpoints = uow.get_checkpoint_repository()
+    ahead = datetime.now(UTC) + timedelta(days=3)
+    checkpoints.get_or_create_sync_checkpoint.side_effect = [
+        SyncCheckpoint(
+            TEST_USER_ID, "spotify", "likes", cursor=f"{ahead.isoformat()}|thom"
+        )
+    ]
+
+    with _ingest():
+        result = await _import(uow, _page(1), _page(2, last=True))
+
+    assert result.summary_metrics.get("imported") == 10
+
+
 @pytest.mark.parametrize(
     ("pages", "options"),
     [
@@ -196,8 +231,8 @@ async def test_an_import_that_left_something_out_leaves_the_mark(uow, pages, opt
 
 @pytest.mark.parametrize(
     ("account_id", "pages_read"),
-    [("thom", 2), ("jonny", 3), (None, 2)],
-    ids=["the same account", "another account", "an account without an id"],
+    [("thom", 2), ("jonny", 3), (None, 3)],
+    ids=["the same account", "another account", "an account that is not known"],
 )
 async def test_the_mark_belongs_to_one_account(uow, account_id: str | None, pages_read):
     """The user can sign in to the service with another account, in the same place."""

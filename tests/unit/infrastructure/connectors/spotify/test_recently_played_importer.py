@@ -546,3 +546,23 @@ class TestTheCheckpointHidesNothing:
                 assert {at for at in plays if at.timestamp() <= read_until} <= ledger
 
         assert set(plays) <= ledger
+
+    async def test_a_stored_time_in_the_future_was_not_reached(self):
+        """Every poll would ask for plays after it, and get none until then."""
+        ahead = datetime.now(UTC) + timedelta(days=9)
+        client = _client([_item()])
+        uow, _ = _uow_with_checkpoint(
+            SyncCheckpoint(
+                user_id="user-1",
+                service="spotify",
+                entity_type="plays",
+                last_timestamp=ahead,
+                cursor=str(int(ahead.timestamp() * 1000)),
+            )
+        )
+
+        await SpotifyRecentlyPlayedImporter(client=client)._fetch_data(
+            PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
+        )
+
+        assert client.get_recently_played.await_args.kwargs["after_ms"] is None

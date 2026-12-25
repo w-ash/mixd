@@ -18,7 +18,7 @@ from src.application.use_cases._shared.connector_resolver import resolve_likes_r
 from src.config import get_logger
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikesPage
-from src.domain.entities.operations import UNSET
+from src.domain.entities.operations import UNSET, checkpoint_time
 from src.domain.entities.progress import (
     NullProgressEmitter,
     ProgressEmitter,
@@ -53,6 +53,8 @@ class _Tally:
     imported: int = 0
     already_liked: int = 0
     failed: int = 0
+    # Entries of the list that have no song.
+    empty: int = 0
 
 
 @define(slots=True)
@@ -123,7 +125,7 @@ class ImportLikesUseCase:
         read_until = (
             None
             if command.force
-            else _last_complete(checkpoint.cursor, connection.account_id)
+            else _last_complete(checkpoint.cursor, connection.account_id, began_at)
         )
 
         tally = _Tally()
@@ -144,7 +146,7 @@ class ImportLikesUseCase:
             await self._save_page(page, command, uow, tally)
             await commit_batch(uow)
 
-            seen += len(page.songs)
+            seen += len(page.songs) + page.empty
             listed = total if page.total is None else page.total
             # A song moves up when one before it goes, maybe to a page that was read.
             shrank = shrank or listed < total
@@ -179,6 +181,7 @@ class ImportLikesUseCase:
             imported=tally.imported,
             already_liked=tally.already_liked,
             failed=tally.failed,
+            empty=tally.empty,
             complete=complete,
             listed=seen,
             remote_total=total,
@@ -216,6 +219,7 @@ class ImportLikesUseCase:
                 for song, track in zip(stored, ingested, strict=True)
             }
         tally.failed += page.unreadable + len(likes) - len(tracks)
+        tally.empty += page.empty
 
         # A like that is here already keeps its date.
         places = [service, "mixd"]
@@ -234,16 +238,18 @@ class ImportLikesUseCase:
         _ = await like_repo.save_track_likes_batch(rows, user_id=user_id)
 
 
-def _last_complete(cursor: str | None, account_id: str | None) -> datetime | None:
+def _last_complete(
+    cursor: str | None, account_id: str | None, now: datetime
+) -> datetime | None:
     """When the last complete import began, if it read the likes of this account.
 
     None reads the whole list, so that is the answer to every doubt.
     """
     began_at, _, account = (cursor or "").partition("|")
-    if account_id is not None and account != account_id:
+    if account_id is None or account != account_id:
         return None
     try:
-        return datetime.fromisoformat(began_at)
+        return checkpoint_time(datetime.fromisoformat(began_at), now)
     except ValueError:
         # No import yet, or the offset of an earlier release.
         return None
@@ -267,6 +273,10 @@ def _summary(name: str, tally: _Tally) -> OperationResult:
         )
     if tally.failed:
         metrics.add("failed", tally.failed, "Could Not Import", significance=5)
+        if not total:
+            result.metadata["error"] = f"None of {tally.failed} likes could be stored"
+    if tally.empty:
+        metrics.add("empty", tally.empty, "Entries Without a Song", significance=6)
     return result
 
 

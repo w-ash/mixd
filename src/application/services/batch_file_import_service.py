@@ -171,11 +171,11 @@ class BatchFileImportService:
     ) -> Path:
         """Import a single file, then archive it. Gives the new path.
 
-        A file is archived when its plays are in the ledger. The ones without a song
-        are there too, as unresolved, so finding their song later needs no file.
+        A file that lost only some plays is archived: the ledger has them, as
+        unresolved, so finding their song later needs no file.
 
         Raises:
-            RuntimeError: If the import failed before that. It says why.
+            RuntimeError: If the import failed and no play found a song. It says why.
         """
         logger.info(f"Importing file: {file_path.name}")
 
@@ -184,9 +184,7 @@ class BatchFileImportService:
             PlayImportRequest(mode="file", file=file_path),
             progress_emitter=progress_emitter,
         )
-        # The plays are committed before an import counts them.
-        is_stored = result.summary_metrics.get("raw_plays") > 0
-        if result.is_failure and not is_stored:
+        if result.is_failure and not result.is_partial_failure:
             raise RuntimeError(result.failure_message or "the import failed")
 
         # Archive file after successful import

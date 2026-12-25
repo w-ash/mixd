@@ -28,6 +28,8 @@ class LikesPage:
     total: int | None = None
     # How many songs of the page mixd can't read.
     unreadable: int = 0
+    # How many entries of the page have no song at all.
+    empty: int = 0
 
 
 type LikeOutcome = Literal["liked", "failed", "unsendable"]

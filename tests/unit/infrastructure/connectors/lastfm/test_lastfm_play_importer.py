@@ -913,6 +913,26 @@ class TestTheCheckpointHidesNothing:
         assert "connection lost" in result.failure_message
         checkpoints.save_sync_checkpoint.assert_not_awaited()
 
+    async def test_a_checkpoint_in_the_future_was_not_reached(self, importer, mock_uow):
+        """Every import would begin there, and read nothing until then."""
+        ahead = datetime.now(UTC) + timedelta(days=3)
+        mock_uow.get_checkpoint_repository().get_sync_checkpoint.return_value = (
+            SyncCheckpoint(
+                user_id="mixd-user-1",
+                service="lastfm",
+                entity_type="plays",
+                last_timestamp=ahead,
+                cursor=f"{ahead.date()}@test_user",
+            )
+        )
+
+        assert (
+            await importer._resolve_checkpoint(
+                user_id="mixd-user-1", account="test_user", uow=mock_uow
+            )
+            is None
+        )
+
 
 class TestReportedCountsAreLedgerTruth:
     """A run reports what the ledger ACCEPTED, not the size of the span.

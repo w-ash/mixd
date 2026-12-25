@@ -174,21 +174,23 @@ class TestBatchImportErrors:
 
         assert _run(executor, tmp_path).failed_files == {"file.json": "TimeoutError"}
 
-    def test_a_file_whose_plays_found_no_song_is_archived(self, tmp_path):
-        """The ledger has its plays, so finding their songs later needs no file."""
+    @pytest.mark.parametrize("found", [0, 1])
+    def test_a_file_stays_when_none_of_its_plays_found_a_song(self, tmp_path, found):
+        """One that lost only some would lose the same ones again."""
 
         def executor(service, request, **kwargs):
             result = OperationResult(operation_name="Import")
             result.summary_metrics.add("raw_plays", 50, "Raw Plays Found")
-            result.summary_metrics.add("errors", 50, "Errors")
+            result.summary_metrics.add("track_plays", found, "Track Plays Created")
+            result.summary_metrics.add("errors", 50 - found, "Errors")
             return result
 
         (tmp_path / "file.json").write_text("{}")
 
         result = _run(executor, tmp_path)
 
-        assert result.failed_files == {}
-        assert (tmp_path / "imported" / "file.json").exists()
+        assert result.failed == (0 if found else 1)
+        assert (tmp_path / "file.json").exists() is not found
 
 
 def _run(executor, folder: Path) -> BatchImportResult:

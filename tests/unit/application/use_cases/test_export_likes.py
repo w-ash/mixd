@@ -130,7 +130,7 @@ async def test_each_result_belongs_to_its_song():
 
 
 @pytest.mark.parametrize("as_a_whole", [False, True])
-async def test_a_batch_in_which_nothing_got_through_ends_the_export(as_a_whole: bool):
+async def test_an_outage_ends_the_export(as_a_whole: bool):
     """The service is down, so the other likes wait for the next export."""
 
     def answer(songs: Sequence[Track]) -> list[LikeResult]:
@@ -147,6 +147,22 @@ async def test_a_batch_in_which_nothing_got_through_ends_the_export(as_a_whole: 
     assert len(writer.batches) == 2
     assert len(_stored(uow)) == 50
     assert result.failure_message == "50 of 100 likes failed to export (e.g. 503)"
+
+
+async def test_ten_failures_in_a_row_end_the_export_whatever_the_batches():
+    """A small limit makes small batches, and one of them can fail by chance."""
+    refused = LikeResult("failed", "No such track")
+    answers = iter([
+        [refused] * 5,
+        [LIKED] + [refused] * 4,
+        [refused] * 3 + [LikeResult("unsendable")],
+        [refused] * 4,
+    ])
+    writer = _Writer(lambda _: next(answers))
+
+    await _export(writer, likes=120, limit=5)
+
+    assert [len(batch) for batch in writer.batches] == [5, 5, 4, 4]
 
 
 async def test_songs_that_cant_be_sent_are_no_outage():

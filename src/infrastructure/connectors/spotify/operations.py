@@ -378,7 +378,8 @@ class SpotifyOperations:
         """Read one page of the user's saved tracks. The cursor is an offset.
 
         Raises:
-            SpotifyPaginationError: If Spotify gave no answer.
+            SpotifyPaginationError: If Spotify gave no answer, or one without the
+                songs that it says are there.
         """
         offset = int(cursor or 0)
         logger.info(f"Fetching liked tracks from offset {offset}")
@@ -394,21 +395,26 @@ class SpotifyOperations:
         remote_total: int | None = total_raw if isinstance(total_raw, int) else None
 
         items_raw = saved_tracks.get("items")
-        if not isinstance(items_raw, list):
-            items_raw = []
+        if not isinstance(items_raw, list) or (
+            not items_raw and offset < (remote_total or 0)
+        ):
+            msg = f"Spotify's page of liked songs at offset {offset} can't be read"
+            raise SpotifyPaginationError(msg)
 
         songs: list[LikedSong] = []
-        unreadable = 0
+        unreadable = empty = 0
         for item_raw in items_raw:
             item = item_raw if isinstance(item_raw, dict) else {}
             track, added_at = item.get("track"), item.get("added_at")
+            if not isinstance(track, dict):
+                logger.warning("An entry of the liked songs has no song", offset=offset)
+                empty += 1
+                continue
             liked_at = (
                 parse_spotify_timestamp(added_at) if isinstance(added_at, str) else None
             )
             try:
-                song = convert_spotify_track_to_connector(
-                    track if isinstance(track, dict) else {}
-                )
+                song = convert_spotify_track_to_connector(track)
             except ValueError as e:
                 logger.warning(
                     "A liked song can't be read", offset=offset, error=str(e)
@@ -423,7 +429,11 @@ class SpotifyOperations:
             next_cursor = str(offset + len(items_raw))
 
         return LikesPage(
-            songs, cursor=next_cursor, total=remote_total, unreadable=unreadable
+            songs,
+            cursor=next_cursor,
+            total=remote_total,
+            unreadable=unreadable,
+            empty=empty,
         )
 
     # Playlist Metadata Operations

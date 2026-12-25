@@ -300,7 +300,6 @@ class _Target:
     songs: dict[UUID, tuple[Track, _Refusal]] = field(factory=dict)
     there: set[UUID] = field(factory=set)
     sent: list[UUID] = field(factory=list)
-    batches: int = 0
     uow: MagicMock = field(init=False)
 
     def __attrs_post_init__(self) -> None:
@@ -331,7 +330,6 @@ class _Target:
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         assert not {song.id for song in songs} & self.there
-        self.batches += 1
         if self.run.down:
             raise ConnectionError("The service is down")
         refusals = [self.songs[song.id][1] for song in songs]
@@ -349,7 +347,6 @@ class _Target:
 
     def export_likes(self, run: _Export) -> OperationResult:
         self.run = run
-        self.batches = 0
         for refusal in run.new:
             song = make_track(connector_track_identifiers={})
             self.songs[song.id] = (song, refusal)
@@ -372,7 +369,8 @@ def test_an_export_gives_every_song_its_turn(runs: list[_Export], limit: int):
         assert run.limit is None or len(arrived) <= run.limit
         assert result.summary_metrics.get("exported") == len(arrived)
         if run.down:
-            assert target.batches <= 1
+            # Ten failures in a row end the run. A batch is never larger than this.
+            assert result.summary_metrics.get("errors") < 10 + (run.limit or 50)
 
     # The likes that can arrive do, however many are there that never will. The order
     # is random, so this has an end that no run of bad luck reaches.

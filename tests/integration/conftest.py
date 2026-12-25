@@ -581,7 +581,11 @@ def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The real one opens a session of its own, which a test in ``db_session`` has not.
     """
-    storage = FakeTokenStorage({"access_token": "at", "account_name": "thom"})
+    storage = FakeTokenStorage({
+        "access_token": "at",
+        "account_name": "thom",
+        "extra_data": {"account_id": "thom"},
+    })
     monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
 
 

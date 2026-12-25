@@ -11,6 +11,7 @@ from typing import Final, override
 from src.config import get_logger
 from src.config.constants import LastFMConstants
 from src.domain.entities import ConnectorTrackPlay, SyncCheckpoint
+from src.domain.entities.operations import checkpoint_time
 from src.domain.entities.progress import ProgressEmitter, create_progress_event
 from src.domain.repositories.play import (
     PlayImporterProtocol,
@@ -201,6 +202,9 @@ class LastfmPlayImporter(BasePlayImporter[ConnectorTrackPlay], PlayImporterProto
         if checkpoint is not None and not self._checkpoint_matches_account(
             checkpoint, account
         ):
+            return None
+        reached = checkpoint.last_timestamp if checkpoint else None
+        if checkpoint_time(reached and _in_utc(reached), datetime.now(UTC)) is None:
             return None
 
         logger.debug(

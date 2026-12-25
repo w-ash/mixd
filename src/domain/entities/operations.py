@@ -36,6 +36,11 @@ class Unset:
 UNSET: Final = Unset()
 
 
+def checkpoint_time(stored: datetime | None, now: datetime) -> datetime | None:
+    """The time a sync goes on from. A stored time later than now is no checkpoint."""
+    return stored if stored is not None and stored <= now else None
+
+
 type SyncKind = Literal["plays", "likes", "likes_export"]
 """What a sync moves. With its service it is a target: ``<service>:<kind>``."""
 

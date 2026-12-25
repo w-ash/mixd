@@ -79,7 +79,8 @@ class LikesReader(Protocol):
     async def get_likes(self, cursor: str | None = None) -> LikesPage:
         """Read one page. No cursor asks for the first one.
 
-        Raises when the service gives no answer.
+        Raises when the page can't be read: an empty page says that the user
+        likes nothing there.
         """
         ...
 

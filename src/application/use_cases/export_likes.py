@@ -7,6 +7,7 @@ like that the user takes back here stays there.
 from collections.abc import Sequence
 from datetime import UTC, datetime
 import random
+from typing import Final
 
 from attrs import define
 
@@ -26,6 +27,9 @@ from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
+
+# When so many likes fail one after the other, the service is not taking any.
+_GIVE_UP_AFTER: Final = 10
 
 
 @define(frozen=True, slots=True)
@@ -47,8 +51,8 @@ class ExportLikesUseCase:
     again. So does one that the service can't be told about: it never gets there, and
     is counted apart, because the user can do nothing about it.
 
-    Only a like that got there counts for the limit. A batch that fails as a whole
-    ends the export: the service is taking none.
+    Only a like that got there counts for the limit. The export ends early when the
+    service takes none any more.
     """
 
     async def execute(
@@ -95,10 +99,14 @@ class ExportLikesUseCase:
         random.shuffle(waiting)
         goal = min(len(waiting), command.max_exports or len(waiting))
 
-        exported = unsendable = tried = 0
+        exported = unsendable = tried = failed_in_a_row = 0
         errors: list[str] = []
         batch_size = settings.api.for_connector(service).batch_size
-        while exported < goal and tried < len(waiting):
+        while (
+            exported < goal
+            and tried < len(waiting)
+            and failed_in_a_row < _GIVE_UP_AFTER
+        ):
             await emitter.emit_progress(
                 create_progress_event(
                     operation_id,
@@ -120,8 +128,11 @@ class ExportLikesUseCase:
                 [(song.id, service, None) for song in taken], user_id=user_id
             )
             await commit_batch(uow)
-            if failed and not taken:
-                break
+            for _, result in answers:
+                if result.outcome == "liked":
+                    failed_in_a_row = 0
+                elif result.outcome == "failed":
+                    failed_in_a_row += 1
 
         checkpoints = uow.get_checkpoint_repository()
         checkpoint = await checkpoints.get_or_create_sync_checkpoint(

@@ -17,7 +17,7 @@ from typing import override
 
 from src.config import get_logger
 from src.domain.entities import ConnectorTrackPlay
-from src.domain.entities.operations import UNSET
+from src.domain.entities.operations import UNSET, checkpoint_time
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
@@ -134,13 +134,15 @@ class SpotifyRecentlyPlayedImporter(
         if checkpoint is None or checkpoint.cursor is None:
             return None
         try:
-            return int(checkpoint.cursor)
+            after_ms = int(checkpoint.cursor)
+            stored = datetime.fromtimestamp(after_ms / _MS_PER_SECOND, UTC)
         except ValueError:
             logger.warning(
                 "Ignoring unparseable recently-played cursor; taking full window",
                 cursor=checkpoint.cursor,
             )
             return None
+        return after_ms if checkpoint_time(stored, datetime.now(UTC)) else None
 
     @override
     async def _process_data(
