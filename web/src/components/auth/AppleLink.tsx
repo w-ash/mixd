@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useSearchParams } from "react-router";
 
@@ -6,6 +5,7 @@ import { authService, refreshSession, sendConfirmationCode } from "#/api/auth";
 import { AlertBanner } from "#/components/shared/AlertBanner";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { StatusIndicator } from "#/components/shared/StatusIndicator";
+import { useAccountProviders } from "#/hooks/useAccountProviders";
 import { useAppleAvailable } from "#/hooks/useAppleAvailable";
 import { useAuthCall } from "#/hooks/useAuthCall";
 import { appleErrorMessage, authAnswer } from "#/lib/auth-errors";
@@ -24,14 +24,10 @@ interface AppleLinkProps {
 export function AppleLink({ user }: AppleLinkProps) {
   const [searchParams] = useSearchParams();
   const isAvailable = useAppleAvailable();
-  const { data: isLinked, isPending } = useQuery({
-    queryKey: ["auth", "accounts", user.id],
-    queryFn: async () => {
-      const { data } = await authService().listAccounts();
-      return Boolean(data?.some(({ providerId }) => providerId === "apple"));
-    },
+  const { data: providers, isPending } = useAccountProviders(user.id, {
     enabled: isAvailable,
   });
+  const isLinked = providers?.includes("apple");
   const box = useRef<HTMLElement>(null);
   const hasConfirmed = useRef(false);
   const link = useAuthCall<string>(async (_, signal) => {

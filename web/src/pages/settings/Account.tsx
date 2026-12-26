@@ -1,17 +1,13 @@
-import { LogOut, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { authService } from "#/api/auth";
+import { LogOut } from "lucide-react";
 import { AppleLink } from "#/components/auth/AppleLink";
+import { DeleteAccount } from "#/components/auth/DeleteAccount";
 import { PageHeader } from "#/components/layout/PageHeader";
-import { DeleteAccountDialog } from "#/components/shared/DeleteAccountDialog";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { StatusIndicator } from "#/components/shared/StatusIndicator";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { useAuthSession } from "#/hooks/useAuthSession";
-import { loadPage } from "#/lib/page-load";
 import { signOut } from "#/lib/sign-out";
-import { toasts } from "#/lib/toasts";
 
 function AccountSkeleton() {
   return (
@@ -62,27 +58,7 @@ function UserAvatar({ name, image }: { name: string; image?: string | null }) {
 
 export function Account() {
   const { data: session, isPending } = useAuthSession();
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-
   const user = session?.user;
-
-  // Neon Auth (Better Auth) must have deleteUser enabled server-side.
-  // The endpoint is implied by Neon Auth shipping DeleteAccountCard UI.
-  const handleDeleteAccount = async () => {
-    setIsDeleting(true);
-    try {
-      await authService().deleteUser();
-      // The session is gone, but only a sign-out tells the other tabs.
-      await authService()
-        .signOut()
-        .catch(() => undefined);
-      loadPage("/auth/sign-in");
-    } catch (error) {
-      toasts.error("Failed to delete account", error);
-      setIsDeleting(false);
-    }
-  };
 
   return (
     <div>
@@ -135,43 +111,7 @@ export function Account() {
 
           <AppleLink user={user} />
 
-          {/* Danger Zone */}
-          <div className="space-y-3">
-            <SectionHeader
-              title="Danger Zone"
-              description="Irreversible actions that affect your account."
-            />
-            <div className="rounded-xl border border-border border-l-2 border-l-destructive/40 bg-surface-elevated shadow-elevated p-5">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0">
-                  <h3 className="font-display text-sm font-semibold text-destructive">
-                    Delete account
-                  </h3>
-                  <p className="mt-0.5 text-sm text-text-muted">
-                    Delete your sign-in for good. Your playlists and listening
-                    history are not deleted with it.
-                  </p>
-                </div>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setDeleteOpen(true)}
-                  className="self-start lg:self-auto"
-                >
-                  <Trash2 className="mr-1.5 size-3.5" />
-                  Delete account
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <DeleteAccountDialog
-            open={deleteOpen}
-            onOpenChange={setDeleteOpen}
-            user={user}
-            isPending={isDeleting}
-            onConfirm={handleDeleteAccount}
-          />
+          <DeleteAccount user={user} />
         </div>
       )}
     </div>
