@@ -183,7 +183,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 
 2. User confirms. Frontend calls `DELETE /connectors/{service}/token`.
    - Backend deletes only the stored credential row. For a service whose plays mixd polls (Spotify, Apple Music), the polling also stops (a poller against a deleted token is harmless but noisy in the run log).
-   - No canonical data — likes, plays, playlists, connector mappings — is touched. Account deletion (v0.6.4 purge) remains the only path that removes a user's data.
+   - No canonical data — likes, plays, playlists, connector mappings — is touched. Deleting the account doesn't remove it either: that deletes only the sign-in ([open story](../backlog/unscheduled.md#data-ownership)).
 
 3. The connector card returns to **Not Connected**; a later **Connect** re-establishes credentials without re-importing anything already in the library.
 
