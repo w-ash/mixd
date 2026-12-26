@@ -6,7 +6,7 @@ entry. ``FakeLikesService`` is a connector of its own that reads, writes and che
 for what no real one does in both directions yet.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, override
 from urllib.parse import parse_qs, unquote
@@ -128,14 +128,20 @@ class FakeLikesService:
         self.looked_for: list[str] = []
         # Titles that a search doesn't find.
         self.lacks: frozenset[str] = frozenset()
+        # How many songs each lookup was about, in order.
+        self.lookups: list[int] = []
         # What a search raises.
         self.search_error: Exception | None = None
+        # What happens while the service looks for a song.
+        self.on_search: Callable[[Track], Awaitable[None]] | None = None
         self.likes: list[LikedSong] = []
         self.page_size = page_size
         self.asked: list[str] = []
         # The title of each song that was sent, in order.
         self.sent: list[str] = []
         self.refuses: frozenset[str] = frozenset()
+        # How many of the next likes it refuses, whatever the song.
+        self.refuses_next = 0
 
     def like(self, title: str, liked_at: datetime | None) -> None:
         """The user, or mixd, likes a song there. It becomes the first of the list."""
@@ -164,7 +170,8 @@ class FakeLikesService:
                 results.append(LikeResult("unsendable"))
                 continue
             self.sent.append(song.title)
-            if song.title in self.refuses:
+            if song.title in self.refuses or self.refuses_next:
+                self.refuses_next = max(0, self.refuses_next - 1)
                 results.append(LikeResult("failed", "refused"))
                 continue
             self.like(song.title, datetime.now(UTC))
@@ -190,9 +197,13 @@ class _FakeSearch(BaseMatchingProvider):
 
     @override
     def _match_strategy(self) -> MatchStrategy:
-        return IsrcOnly(
-            match_by_isrc=lambda songs: self._match_each(songs, "isrc", self._find)
-        )
+        return IsrcOnly(match_by_isrc=self._look_up)
+
+    async def _look_up(
+        self, songs: list[Track]
+    ) -> tuple[dict[UUID, RawProviderMatch], list[MatchFailure]]:
+        self._service.lookups.append(len(songs))
+        return await self._match_each(songs, "isrc", self._find)
 
     async def _find(
         self, song: Track
@@ -200,6 +211,8 @@ class _FakeSearch(BaseMatchingProvider):
         self._service.looked_for.append(song.title)
         if self._service.search_error is not None:
             raise self._service.search_error
+        if self._service.on_search is not None:
+            await self._service.on_search(song)
         if song.title in self._service.lacks:
             return None, MatchFailure(
                 song.id, MatchFailureReason.NO_RESULTS, "newfm", "isrc"
@@ -231,5 +244,6 @@ def fake_likes_config(
             worth="yah", newest_first=newest_first, by_id=service.by_id
         ),
         "matching_provider_factory": lambda _: _FakeSearch(service),
+        "needs_isrc": True,
         "build_auth_url": None,
     }

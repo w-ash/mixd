@@ -1,7 +1,7 @@
 """Track-like repository protocol.
 
-A like is a presence row: a ``(user_id, track_id, service)`` row says that the
-track was liked on that service once, and stays when the like is taken back there.
+A like is a presence row for ``(user_id, track_id, service)``. ``TrackLike`` says
+what becomes of it when the user takes the like back on that service.
 Every query here reads presence; none filters on a status flag.
 """
 
@@ -39,6 +39,24 @@ class LikeRepositoryProtocol(Protocol):
 
         Returns:
             List of saved TrackLike domain objects.
+        """
+        ...
+
+    def delete_track_likes_batch(
+        self,
+        likes: list[tuple[UUID, str]],
+        *,
+        user_id: str,
+    ) -> Awaitable[int]:
+        """Delete like rows in bulk.
+
+        Args:
+            likes: List of (track_id, service) pairs. Pairs with no row are
+                ignored.
+            user_id: Owner's user ID.
+
+        Returns:
+            Number of rows deleted.
         """
         ...
 
@@ -118,11 +136,13 @@ class LikeRepositoryProtocol(Protocol):
         target_services: Sequence[str],
         *,
         by_id: Collection[str],
+        needs_isrc: Collection[str],
         user_id: str,
     ) -> Awaitable[dict[str, int]]:
         """Count the likes that each target still lacks and can take, in one query.
 
         A target in ``by_id`` can't take a song that it was asked for and has no id
-        for. Any other can't take one without an artist.
+        for, nor, if it is in ``needs_isrc`` too, one that has neither an id there
+        nor an ISRC. Any other can't take one without an artist.
         """
         ...

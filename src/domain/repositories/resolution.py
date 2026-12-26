@@ -234,22 +234,29 @@ class ResolutionNegativeRepositoryProtocol(Protocol):
         *,
         user_id: str,
         connector_name: str,
-        track_ids: Sequence[UUID],
+        digests: Mapping[UUID, str],
         matcher_version: str,
     ) -> Awaitable[int]:
-        """Start or extend the clock of songs that a service has no id for."""
+        """Start or extend the clock of songs that a service has no id for.
+
+        ``digests`` has what the service was asked with, by song. A clock with
+        another digest starts again from the beginning.
+        """
         ...
 
     def clear_not_on_service(
         self, *, user_id: str, connector_name: str, track_ids: Sequence[UUID]
     ) -> Awaitable[int]:
-        """Drop the clocks of songs that have an id there now."""
+        """Drop the clocks of these songs."""
         ...
 
     def pending_not_on_service(
-        self, *, user_id: str, connector_name: str, track_ids: Sequence[UUID]
-    ) -> Awaitable[set[UUID]]:
-        """Which of these songs the service is not to be asked for yet."""
+        self, *, user_id: str, connector_name: str, digests: Mapping[UUID, str]
+    ) -> Awaitable[dict[UUID, datetime]]:
+        """The songs that the service is not to be asked for yet, and until when.
+
+        Only a clock with the given digest counts.
+        """
         ...
 
     def record_rejected_pairs(
@@ -472,21 +479,27 @@ class ResolutionRecorderProtocol(Protocol):
         ...
 
     def remember_not_on_service(
-        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+        self, songs: Sequence[Track], *, user_id: str, connector_name: str
     ) -> Awaitable[int]:
-        """Start or extend the clock of songs that a service has no id for."""
+        """Start or extend the clock of songs that a service has no id for.
+
+        The songs are as the service was asked for them.
+        """
         ...
 
     def forget_not_on_service(
         self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
     ) -> Awaitable[int]:
-        """Drop the clocks of songs that have an id there now."""
+        """Drop the clocks of songs that have an id there now, or could get one."""
         ...
 
     def not_to_ask_for(
-        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
-    ) -> Awaitable[set[UUID]]:
-        """The songs whose clock is not due: the service had no id for them."""
+        self, songs: Sequence[Track], *, user_id: str, connector_name: str
+    ) -> Awaitable[dict[UUID, datetime]]:
+        """The songs that the service had no id for, and when each clock is due.
+
+        A song whose ISRC, title or artists changed since is not among them.
+        """
         ...
 
     def connector_track_ids(

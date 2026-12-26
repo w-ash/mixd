@@ -33,8 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import create_matching_config, get_logger
 from src.domain.entities.resolution_event import ResolutionEvent
+from src.domain.entities.track import Track
 from src.domain.entities.track_mapping import SupersessionReason
-from src.domain.matching.content_digest import DigestSide, content_digest, track_side
+from src.domain.matching.content_digest import (
+    DigestSide,
+    content_digest,
+    question_digest,
+    track_side,
+)
 from src.domain.matching.version import (
     album_matcher_version,
     matcher_version as compute_matcher_version,
@@ -444,13 +450,13 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
 
     @override
     async def remember_not_on_service(
-        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
+        self, songs: Sequence[Track], *, user_id: str, connector_name: str
     ) -> int:
         """Start or extend the clock of songs that a service has no id for."""
         return await self._negatives.upsert_not_on_service(
             user_id=user_id,
             connector_name=connector_name,
-            track_ids=track_ids,
+            digests={song.id: question_digest(song) for song in songs},
             matcher_version=self.matcher_version,
         )
 
@@ -458,18 +464,20 @@ class ResolutionRecorder(ResolutionRecorderProtocol):
     async def forget_not_on_service(
         self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
     ) -> int:
-        """Drop the clocks of songs that have an id there now."""
+        """Drop the clocks of songs that have an id there now, or could get one."""
         return await self._negatives.clear_not_on_service(
             user_id=user_id, connector_name=connector_name, track_ids=track_ids
         )
 
     @override
     async def not_to_ask_for(
-        self, track_ids: Sequence[UUID], *, user_id: str, connector_name: str
-    ) -> set[UUID]:
-        """The songs whose clock is not due: the service had no id for them."""
+        self, songs: Sequence[Track], *, user_id: str, connector_name: str
+    ) -> dict[UUID, datetime]:
+        """The songs that the service had no id for, and when each clock is due."""
         return await self._negatives.pending_not_on_service(
-            user_id=user_id, connector_name=connector_name, track_ids=track_ids
+            user_id=user_id,
+            connector_name=connector_name,
+            digests={song.id: question_digest(song) for song in songs},
         )
 
     # ── connector-track plumbing ─────────────────────────────────────

@@ -91,6 +91,12 @@ class UnrejectMappingCandidateUseCase:
                 )
 
             recorder = uow.get_resolution_recorder()
+            # While the pair was refused, a lookup of the song found no id.
+            _ = await recorder.forget_not_on_service(
+                [command.candidate_track_id],
+                user_id=command.user_id,
+                connector_name=ct.connector_name,
+            )
             _ = await recorder.record(
                 [
                     ResolutionDecision(

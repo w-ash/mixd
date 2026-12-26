@@ -27,7 +27,12 @@ from src.infrastructure.persistence.database.models import (
     DBTrackArtist,
     DBTrackMapping,
 )
-from tests.fixtures import make_connector_play, make_connector_track, make_track_tag
+from tests.fixtures import (
+    make_connector_play,
+    make_connector_track,
+    make_track,
+    make_track_tag,
+)
 from tests.fixtures.db_seeds import seed_db_connector_playlist, seed_many_tracks
 from tests.fixtures.tenants import TEST_USER_ID, acting_as, as_owner
 
@@ -143,6 +148,27 @@ async def test_likes(
     # A batch that fails is written again row by row, which hides the failure.
     assert len(captured_sql) < 200
     assert await repo.count_liked_tracks("spotify", user_id=TEST_USER_ID) == 50_000
+
+    removed = await repo.delete_track_likes_batch(
+        [(tid, "spotify") for tid in ids], user_id=TEST_USER_ID
+    )
+    assert removed == 50_000
+
+
+async def test_songs_that_a_service_does_not_have(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
+) -> None:
+    ids = await seed_many_tracks(db_session, _WORKFLOW_TRACKS)
+    songs = [make_track(id=tid) for tid in ids]
+    recorder = real_unit_of_work.get_resolution_recorder()
+    there = {"user_id": TEST_USER_ID, "connector_name": "spotify"}
+
+    async with real_unit_of_work.savepoint():
+        kept = await real_unit_of_work.get_track_repository().hold_existing(ids)
+    assert kept == set(ids)
+    assert await recorder.remember_not_on_service(songs, **there) == 50_000
+    assert set(await recorder.not_to_ask_for(songs, **there)) == set(ids)
+    assert await recorder.forget_not_on_service(ids, **there) == 50_000
 
 
 async def test_tags_removed_by_an_assignment(

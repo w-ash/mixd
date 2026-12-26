@@ -202,6 +202,8 @@ class ConnectorDescriptor:
     import_options: frozenset[ImportOption] = frozenset()
     # None: the service has no likes that mixd can use.
     likes: LikeTraits | None = None
+    # mixd finds a song there by its ISRC alone, so it can't ask for one without.
+    needs_isrc: bool = False
     # The server decides when to look for new plays, not a schedule of the user.
     supports_play_polling: bool = False
     # What a user should know before they use a capability, in one or two sentences.

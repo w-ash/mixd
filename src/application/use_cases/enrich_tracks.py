@@ -17,6 +17,7 @@ from src.application.services.metrics_application_service import (
     MetricsApplicationService,
 )
 from src.application.services.progress_broker import ProgressBroker
+from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.metric_config import MetricConfigProvider
 from src.application.utilities.timing import ExecutionTimer
 from src.config import get_logger
@@ -535,6 +536,9 @@ class EnrichTracksUseCase:
                 error=str(e),
             )
             # Don't raise - metrics collection can proceed with existing mappings
+
+        # The metrics can fail, and what was found here is good without them.
+        await commit_batch(uow)
 
     async def _resolve_track_identities(
         self,

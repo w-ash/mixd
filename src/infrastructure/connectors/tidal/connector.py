@@ -117,6 +117,7 @@ def get_connector_config() -> ConnectorConfig:
         "matching_provider_factory": lambda connector: TidalMatchingProvider(
             cast("TidalConnector", connector).client
         ),
+        "needs_isrc": True,
         # No metrics — enrichment is out of scope this cycle.
         "metrics": {},
         "display_name": "TIDAL",

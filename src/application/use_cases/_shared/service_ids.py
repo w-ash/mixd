@@ -39,7 +39,8 @@ async def with_service_ids(
 
     Raises:
         ConnectorActionRequiredError: If the user has to act first, for example to
-            sign in to the service again.
+            sign in to the service again. The ids that were found before are stored,
+            so the caller commits then too.
     """
     unknown = [s for s in songs if service not in s.connector_track_identifiers]
     if not unknown:

@@ -317,8 +317,8 @@ class DBTrackMetric(BaseEntity):
 class DBTrackLike(BaseEntity):
     """A track liked on one service.
 
-    Presence row: the track was liked on the service once. It stays when the user
-    takes the like back there. There is no status flag.
+    Presence row, with no status flag. The domain's ``TrackLike`` says what becomes
+    of it when the user takes the like back there.
     """
 
     __tablename__: str = "track_likes"

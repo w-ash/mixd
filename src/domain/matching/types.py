@@ -14,6 +14,7 @@ from src.domain.entities.album import ConnectorAlbumPlacement
 from src.domain.entities.shared import JsonValue, empty_json_map
 from src.domain.entities.track import Track
 from src.domain.entities.track_mapping import MatchMethod
+from src.domain.exceptions import ConnectorActionRequiredError
 
 type ProgressCallback = Callable[[int, int, str], Awaitable[None]]
 """Async progress callback: (completed_count, total, description)."""
@@ -49,6 +50,10 @@ class MatchFailureReason(Enum):
 _NO_ANSWER: Final = frozenset({
     MatchFailureReason.API_ERROR,
     MatchFailureReason.INVALID_RESPONSE,
+})
+_NO_QUESTION: Final = frozenset({
+    MatchFailureReason.NO_ISRC,
+    MatchFailureReason.NO_METADATA,
 })
 
 
@@ -276,6 +281,18 @@ class ProviderMatchResult:
 
     matches: dict[UUID, RawProviderMatch] = field(factory=dict)  # Successful matches
     failures: list[MatchFailure] = field(factory=list)  # Failed match attempts
+    # What ended the search before its end: the user has to act first. The matches
+    # and the misses until then hold, and every other song is unanswered.
+    refusal: ConnectorActionRequiredError | None = None
+
+    @property
+    def not_asked(self) -> set[UUID]:
+        """The songs that mixd knows too little of to ask the service about."""
+        return {
+            failure.track_id
+            for failure in self.failures
+            if failure.track_id is not None and failure.reason in _NO_QUESTION
+        }
 
     @property
     def unanswered(self) -> dict[UUID, str]:

@@ -239,6 +239,14 @@ class TrackRepositoryProtocol(Protocol):
         """
         ...
 
+    def hold_existing(self, track_ids: Sequence[UUID]) -> Awaitable[set[UUID]]:
+        """Give the subset of ``track_ids`` that exist, and keep it from being deleted.
+
+        Use it before writes that refer to tracks which were read long ago. The hold
+        ends with the transaction. A track that is being deleted now is left out.
+        """
+        ...
+
     def find_outside_library_ids(
         self, track_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[set[UUID]]:
@@ -468,11 +476,11 @@ class TrackIdentityServiceProtocol(Protocol):
             **additional_options: Options forwarded to providers.
 
         Returns:
-            The raw match data by track ID, and the failures with their reasons.
+            The raw match data by track ID, the failures with their reasons, and
+            what ended the search early, if anything did.
 
         Raises:
             ValueError: If the connector finds no songs.
-            ConnectorActionRequiredError: If the user has to act first.
         """
         ...
 

@@ -60,6 +60,7 @@ def get_connector_config() -> ConnectorConfig:
         },
         "import_options": frozenset({"force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
+        "needs_isrc": True,
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
         "album_url": lambda album: (
             f"https://music.apple.com/album/{album.connector_album_identifier}"

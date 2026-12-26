@@ -260,9 +260,17 @@ class TestWhatIsRemembered:
     async def test_only_an_answer_puts_a_song_on_the_clock(
         self, mock_uow, mock_connector
     ):
-        found, refused, to_review, missing, failed, withheld = songs = [
+        found, refused, to_review, missing, failed, withheld, garbled = songs = [
             _song(title)
-            for title in ("Creep", "Lucky", "Airbag", "Bones", "Just", "Nude")
+            for title in (
+                "Creep",
+                "Lucky",
+                "Airbag",
+                "Bones",
+                "Just",
+                "Nude",
+                "Reckoner",
+            )
         ]
         identity_service = mock_uow.get_track_identity_service()
         identity_service.get_raw_external_matches.return_value = ProviderMatchResult(
@@ -288,6 +296,17 @@ class TestWhatIsRemembered:
                     "isrc",
                     "HTTP 503",
                 ),
+                # Found by its names, after the request with its ISRC failed.
+                MatchFailure(
+                    found.id, MatchFailureReason.API_ERROR, "spotify", "isrc", "503"
+                ),
+                MatchFailure(
+                    garbled.id,
+                    MatchFailureReason.INVALID_RESPONSE,
+                    "spotify",
+                    "isrc",
+                    "No id",
+                ),
             ],
         )
         # The user unlinked this pair before, so it isn't stored.
@@ -309,11 +328,11 @@ class TestWhatIsRemembered:
 
         assert result.errors == []
         assert set(result.identity_mappings) == {found.id}
-        assert result.unanswered == {failed.id: "HTTP 503"}
+        assert result.unanswered == {failed.id: "HTTP 503", garbled.id: "No id"}
         recorder = mock_uow.get_resolution_recorder()
         whose = {"user_id": "test-user", "connector_name": "spotify"}
         recorder.remember_not_on_service.assert_awaited_once_with(
-            [refused.id, to_review.id, missing.id, withheld.id], **whose
+            [refused, to_review, missing, withheld], **whose
         )
         recorder.forget_not_on_service.assert_awaited_once_with([found.id], **whose)
         no_match = [
@@ -323,6 +342,51 @@ class TestWhatIsRemembered:
             if decision.event_type == "no_match"
         ]
         assert no_match == [missing.id]
+
+    async def test_a_song_that_nobody_can_ask_about_is_no_miss(
+        self, mock_uow, mock_connector
+    ):
+        song = _song("Creep")
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult(
+            failures=[
+                MatchFailure(song.id, MatchFailureReason.NO_ISRC, "apple", "isrc")
+            ]
+        )
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=[song]),
+                connector="apple",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert result.unanswered == {}
+        recorder = mock_uow.get_resolution_recorder()
+        assert recorder.remember_not_on_service.await_args.args == ([],)
+        assert [call.args for call in recorder.record.await_args_list] == []
+
+    async def test_a_song_that_waits_says_until_when(self, mock_uow, mock_connector):
+        song, due = _song("Creep"), datetime(2026, 1, 9, tzinfo=UTC)
+        recorder = mock_uow.get_resolution_recorder()
+        recorder.not_to_ask_for.return_value = {song.id: due}
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=[song]),
+                connector="spotify",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert result.waiting == {song.id: due}
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.assert_not_awaited()
 
     async def test_an_error_of_the_whole_run_answers_for_no_song(
         self, mock_uow, mock_connector

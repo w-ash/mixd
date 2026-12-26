@@ -10,7 +10,10 @@ import pytest
 
 from src.config import create_evaluation_service
 from src.config.constants import SpotifyConstants
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ServiceUnavailableError,
+)
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.spotify.client import (
     field_filtered_search_query,
@@ -80,10 +83,17 @@ class TestSpotifyProviderMatchByISRC:
     async def test_a_refused_sign_in_ends_the_search(self):
         """Every other song would fail the same way until the user signs in."""
         provider, connector = _make_provider()
-        connector.search_by_isrc.side_effect = ConnectorAuthRequiredError("spotify")
+        refusal = ConnectorAuthRequiredError("spotify")
+        connector.search_by_isrc.side_effect = refusal
 
-        with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
-            await provider.fetch_raw_matches_for_tracks([make_track(isrc="US0000")])
+        result = await provider.fetch_raw_matches_for_tracks([
+            make_track(isrc="US0000"),
+            make_track(isrc="US0001"),
+        ])
+
+        assert result.refusal is refusal
+        assert connector.search_by_isrc.await_count == 1
+        connector.search_track.assert_not_awaited()
 
     async def test_track_without_isrc_routed_to_artist_title(self):
         """A track lacking ISRC is routed to artist/title matching, not rejected.
@@ -187,6 +197,31 @@ class TestSpotifyProviderSearchWidening:
             field_filtered_search_query("Radiohead", "Creep"),
             SpotifyConstants.SEARCH_DEFAULT_LIMIT,
         )
+
+    async def test_a_refused_filter_still_asks_by_free_text(self):
+        """The filtered query is the longer one, and Spotify limits the length."""
+        provider, connector = _make_provider()
+        track = make_track(title=self.TITLE, artist="Radiohead")
+        connector.search_track.side_effect = [
+            ServiceUnavailableError("400"),
+            [make_spotify_track(spotify_id="sp_acoustic", name="Creep - Acoustic")],
+        ]
+
+        result = await provider.fetch_raw_matches_for_tracks([track])
+
+        assert result.matches[track.id]["connector_id"] == "sp_acoustic"
+
+    @pytest.mark.parametrize("refused", [0, 1])
+    async def test_one_refused_query_is_no_miss(self, refused: int):
+        provider, connector = _make_provider()
+        track = make_track(title=self.TITLE, artist="Radiohead")
+        answers: list[object] = [[], []]
+        answers[refused] = ServiceUnavailableError("Spotify is down")
+        connector.search_track.side_effect = answers
+
+        result = await provider.fetch_raw_matches_for_tracks([track])
+
+        assert result.unanswered == {track.id: "Spotify is down"}
 
     async def test_both_passes_empty_is_still_one_failure(self):
         provider, connector = _make_provider()

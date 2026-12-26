@@ -33,6 +33,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     BaseMatchingProvider,
     IsrcOnly,
     MatchStrategy,
+    SearchEndedError,
 )
 from src.infrastructure.connectors.tidal.client import (
     TIDAL_COUNTRY_CODE,
@@ -89,7 +90,10 @@ class TidalMatchingProvider(BaseMatchingProvider):
         # Multi-ISRC batching returns one match per code, so each code is its own
         # request — bounded concurrency is what keeps a large batch off a serial
         # round trip per track. The shared rate limiter still paces each call.
-        async def _lookup(code: str) -> tuple[str, list[TidalTrack] | None]:
+        # A None answer marks a failed lookup: the code is UNANSWERED, not absent.
+        answers: dict[str, list[TidalTrack] | None] = {}
+
+        async def _lookup(code: str) -> None:
             try:
                 resources = await self._client.get_tracks_by_isrc(
                     code, TIDAL_COUNTRY_CODE
@@ -102,26 +106,29 @@ class TidalMatchingProvider(BaseMatchingProvider):
                     f"its tracks fail as API_ERROR",
                     exc_info=True,
                 )
-                return code, None
-            return code, [tidal_track_from_resource(resource) for resource in resources]
+                answers[code] = None
+            else:
+                answers[code] = [tidal_track_from_resource(r) for r in resources]
 
-        lookups = await bounded_fan_out(
-            dict.fromkeys(isrc_by_track.values()),
-            _lookup,
-            concurrency=settings.api.tidal.concurrency,
-            unwrap=(ConnectorActionRequiredError,),
-        )
-        candidates_by_isrc = {
-            code: candidates for code, candidates in lookups if candidates is not None
-        }
-        # A None answer marks a raised lookup: the code is UNANSWERED, not absent.
-        failed_isrcs = {code for code, candidates in lookups if candidates is None}
+        refusal: ConnectorActionRequiredError | None = None
+        try:
+            _ = await bounded_fan_out(
+                dict.fromkeys(isrc_by_track.values()),
+                _lookup,
+                concurrency=settings.api.tidal.concurrency,
+                unwrap=(ConnectorActionRequiredError,),
+            )
+        except ConnectorActionRequiredError as error:
+            refusal = error
+            tracks = [t for t in tracks if isrc_by_track.get(t.id) in answers]
 
-        return self._correlate_by_code(
+        matches, failures = self._correlate_by_code(
             tracks,
             code_of=isrc_by_track,
-            candidates_by_code=candidates_by_isrc,
-            failed_codes=failed_isrcs,
+            candidates_by_code={
+                code: candidates for code, candidates in answers.items() if candidates
+            },
+            failed_codes={code for code, found in answers.items() if found is None},
             make_match=lambda track, candidates: self._create_raw_match(
                 self._pick_candidate(track, candidates)
             ),
@@ -129,6 +136,9 @@ class TidalMatchingProvider(BaseMatchingProvider):
             method="isrc",
             code_label="ISRC",
         )
+        if refusal is not None:
+            raise SearchEndedError(refusal, matches, failures) from refusal
+        return matches, failures
 
     @staticmethod
     def _pick_candidate(track: Track, candidates: list[TidalTrack]) -> TidalTrack:

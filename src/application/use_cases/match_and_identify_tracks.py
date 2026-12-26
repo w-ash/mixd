@@ -8,6 +8,7 @@ This replaces MatchTracksUseCase and will become the single way to resolve track
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 from uuid import UUID
 
 from attrs import define, field
@@ -101,6 +102,8 @@ class MatchAndIdentifyTracksResult:
         resolved_count: Number of tracks successfully matched and identified.
         unanswered: The tracks that the service gave no answer for, with the reason.
             It may have them. A track in no field is not there, as far as mixd knows.
+        waiting: The tracks that the service didn't have, and was not asked for again,
+            each with the time when it will be.
         execution_time_ms: Time taken to complete the operation.
         errors: List of error messages if any tracks failed to resolve.
     """
@@ -109,6 +112,7 @@ class MatchAndIdentifyTracksResult:
     track_count: int
     resolved_count: int
     unanswered: Mapping[UUID, str] = field(factory=dict[UUID, str])
+    waiting: Mapping[UUID, datetime] = field(factory=dict[UUID, datetime])
     execution_time_ms: int = 0
     errors: list[str] = field(factory=list)
 
@@ -159,7 +163,8 @@ class MatchAndIdentifyTracksUseCase:
 
         Raises:
             ConnectorActionRequiredError: If the user has to act first, for example
-                to sign in to the service again.
+                to sign in to the service again. What the service answered before is
+                stored, and the caller commits it.
         """
         timer = ExecutionTimer()
 
@@ -225,13 +230,12 @@ class MatchAndIdentifyTracksUseCase:
         # STEP 2: Find tracks that need new identity resolution
         unmapped = [t for t in tracks if t.id not in existing_mappings]
         recorder = uow.get_resolution_recorder()
-        too_early = await recorder.not_to_ask_for(
-            [t.id for t in unmapped],
-            user_id=command.user_id,
-            connector_name=command.connector,
+        waiting = await recorder.not_to_ask_for(
+            unmapped, user_id=command.user_id, connector_name=command.connector
         )
-        tracks_needing_resolution = [t for t in unmapped if t.id not in too_early]
+        tracks_needing_resolution = [t for t in unmapped if t.id not in waiting]
         unanswered: dict[UUID, str] = {}
+        identity_mappings = existing_mappings
 
         if tracks_needing_resolution:
             logger.info(
@@ -244,73 +248,20 @@ class MatchAndIdentifyTracksUseCase:
                 tracks=tracks_needing_resolution,
                 command=command,
             )
-            raw_matches, unanswered = answers.matches, answers.unanswered
+            unanswered = answers.unanswered
 
-            # STEP 3b: Compile the batch's alias groups. A service that
-            # states "TEED" where the library says "Totally Enormous Extinct
-            # Dinosaurs" otherwise scores an artist mismatch and drags the
-            # whole track match down with it.
-            artist_equivalence = (
-                await uow.get_artist_alias_repository().get_artist_equivalence(
-                    _credited_names(tracks_needing_resolution, raw_matches)
+            # STEP 4: Decide, and write it down. A failure here leaves the caller's
+            # transaction usable: this use case reports it and returns.
+            async with uow.savepoint():
+                stored = await self._store_answers(
+                    answers, tracks_needing_resolution, command, uow
                 )
-            )
+            if answers.refusal is not None:
+                raise answers.refusal
 
-            # STEP 4: Apply ALL business logic through domain service
-            evaluation = self._evaluation_service.evaluate_raw_matches(
-                tracks=[
-                    t
-                    for t in tracks_needing_resolution
-                    if t.id in raw_matches or t.id not in unanswered
-                ],
-                raw_matches=raw_matches,
-                connector=command.connector,
-                artist_equivalence=artist_equivalence,
-            )
-
-            # STEP 5: Persist auto-accepted identity mappings
-            stored: MatchResultsById = {}
-            if evaluation.accepted:
-                stored = await track_identity_service.persist_identity_mappings(
-                    evaluation.accepted, command.connector
-                )
-                logger.info(f"Persisted {len(stored)} new identity mappings")
-
-            # STEP 5b: Persist review candidates to match_reviews table
-            if evaluation.review_candidates:
-                await self._persist_review_candidates(
-                    evaluation.review_candidates,
-                    command.connector,
-                    uow,
-                    user_id=command.user_id,
-                )
-
-            # STEP 5c: Remember what was refused. Rejections and no-matches
-            # used to be logged and dropped, so every subsequent import
-            # re-fetched, re-scored and re-refused the same candidates —
-            # the user saw the same wrong match proposed forever and the
-            # provider was asked a question mixd had already answered.
-            await self._record_negative_outcomes(evaluation, command, uow)
-
-            # STEP 6: A track without an id waits, unless its request failed.
-            _ = await recorder.forget_not_on_service(
-                list(stored), user_id=command.user_id, connector_name=command.connector
-            )
-            _ = await recorder.remember_not_on_service(
-                [
-                    t.id
-                    for t in tracks_needing_resolution
-                    if t.id not in stored and t.id not in unanswered
-                ],
-                user_id=command.user_id,
-                connector_name=command.connector,
-            )
-
-            # Combine existing and newly accepted mappings
             identity_mappings = {**existing_mappings, **stored}
         else:
-            logger.info("No track to look for", waiting=len(too_early))
-            identity_mappings = existing_mappings
+            logger.info("No track to look for", waiting=len(waiting))
 
         resolved_count = len(identity_mappings)
 
@@ -327,9 +278,83 @@ class MatchAndIdentifyTracksUseCase:
                 for track_id, reason in unanswered.items()
                 if track_id not in identity_mappings
             },
+            waiting=waiting,
             execution_time_ms=timer.stop(),
             errors=[],
         )
+
+    async def _store_answers(
+        self,
+        answers: ProviderMatchResult,
+        asked: list[Track],
+        command: MatchAndIdentifyTracksCommand,
+        uow: UnitOfWorkProtocol,
+    ) -> MatchResultsById:
+        """Judge what the service answered, and store it. Gives the new mappings."""
+        # The lookup can take minutes, and a merge deletes a track.
+        still_there = await uow.get_track_repository().hold_existing([
+            t.id for t in asked
+        ])
+        unknown = (
+            answers.unanswered.keys() | answers.not_asked
+        ) - answers.matches.keys()
+        tracks = [t for t in asked if t.id in still_there and t.id not in unknown]
+        raw_matches = {
+            track_id: match
+            for track_id, match in answers.matches.items()
+            if track_id in still_there
+        }
+
+        # Compile the batch's alias groups. A service that states "TEED" where the
+        # library says "Totally Enormous Extinct Dinosaurs" otherwise scores an
+        # artist mismatch and drags the whole track match down with it.
+        artist_equivalence = (
+            await uow.get_artist_alias_repository().get_artist_equivalence(
+                _credited_names(tracks, raw_matches)
+            )
+        )
+
+        # ALL business logic goes through the domain service
+        evaluation = self._evaluation_service.evaluate_raw_matches(
+            tracks=tracks,
+            raw_matches=raw_matches,
+            connector=command.connector,
+            artist_equivalence=artist_equivalence,
+        )
+
+        # Persist auto-accepted identity mappings
+        stored: MatchResultsById = {}
+        if evaluation.accepted:
+            stored = await uow.get_track_identity_service().persist_identity_mappings(
+                evaluation.accepted, command.connector
+            )
+            logger.info(f"Persisted {len(stored)} new identity mappings")
+
+        # Persist review candidates to match_reviews table
+        if evaluation.review_candidates:
+            await self._persist_review_candidates(
+                evaluation.review_candidates,
+                command.connector,
+                uow,
+                user_id=command.user_id,
+            )
+
+        # Remember what was refused. Without it, every import would re-fetch,
+        # re-score and re-refuse the same candidates, and propose the same wrong
+        # match forever.
+        await self._record_negative_outcomes(evaluation, command, uow)
+
+        # A track that was asked for and has no id waits.
+        recorder = uow.get_resolution_recorder()
+        _ = await recorder.forget_not_on_service(
+            list(stored), user_id=command.user_id, connector_name=command.connector
+        )
+        _ = await recorder.remember_not_on_service(
+            [t for t in tracks if t.id not in stored],
+            user_id=command.user_id,
+            connector_name=command.connector,
+        )
+        return stored
 
     async def _fetch_raw_matches_with_progress(
         self,
@@ -349,7 +374,7 @@ class MatchAndIdentifyTracksUseCase:
             command: The command containing connector and progress configuration.
 
         Returns:
-            The provider's raw matches and failures.
+            The provider's raw matches and failures, and what ended it early.
         """
         from src.application.services.sub_operation_progress import (
             complete_sub_operation,
@@ -379,7 +404,13 @@ class MatchAndIdentifyTracksUseCase:
             )
 
             if command.progress_broker and sub_op_id:
-                await complete_sub_operation(command.progress_broker, sub_op_id)
+                await complete_sub_operation(
+                    command.progress_broker,
+                    sub_op_id,
+                    OperationStatus.FAILED
+                    if raw_matches.refusal
+                    else OperationStatus.COMPLETED,
+                )
         except Exception:
             if command.progress_broker and sub_op_id:
                 await complete_sub_operation(

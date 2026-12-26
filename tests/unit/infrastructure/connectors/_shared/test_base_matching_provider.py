@@ -6,7 +6,10 @@ testing business logic (which stays in domain layer).
 
 from uuid import UUID
 
+import pytest
+
 from src.domain.entities import ArtistCredit, Track
+from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.domain.matching.types import (
     MatchFailure,
     MatchFailureReason,
@@ -17,9 +20,10 @@ from src.infrastructure.connectors._shared.matching_provider import (
     IsrcOnly,
     IsrcThenArtistTitle,
     MatchStrategy,
+    SingleBatch,
     _partition_tracks,
 )
-from tests.fixtures import TEST_USER_ID
+from tests.fixtures import TEST_USER_ID, make_track
 
 
 # Test implementation of BaseMatchingProvider
@@ -445,6 +449,106 @@ class TestIsrcOnlyStrategy:
 
         assert result.matches[t1.id]["connector_id"] == "apple:1"
         assert len(provider.artist_title_calls) == 0
+
+
+class _QuotaProvider(ConcreteProvider):
+    """Answers for so many requests, and then its quota is gone.
+
+    It has the songs whose title begins with "ISRC" by their ISRC, and those with
+    "Name" by their names.
+    """
+
+    def __init__(self, allowed: int) -> None:
+        super().__init__()
+        self.allowed = allowed
+
+    async def _match_by_isrc(self, tracks):
+        return await self._match_each(tracks, "isrc", self._ask("ISRC"))
+
+    async def _match_by_artist_title(self, tracks):
+        return await self._match_each(tracks, "artist_title", self._ask("Name"))
+
+    def _ask(self, has: str):
+        async def ask(track: Track):
+            if self.allowed == 0:
+                raise ConnectorQuotaExhaustedError("test_service")
+            self.allowed -= 1
+            if track.title.startswith(has):
+                return RawProviderMatch(
+                    connector_id=track.title, match_method="isrc", service_data={}
+                ), None
+            return None, MatchFailure(
+                track.id, MatchFailureReason.NO_RESULTS, "test_service", "isrc"
+            )
+
+        return ask
+
+
+class TestAServiceThatRefusesEveryFurtherRequest:
+    """What it said before is kept, and nothing is concluded about the rest."""
+
+    @pytest.mark.parametrize(
+        ("allowed", "found", "answered"),
+        [
+            # The second song is not there by its ISRC, but nobody asked by name.
+            (2, ["ISRC 1"], ["ISRC 1"]),
+            # Three by ISRC, then the song without one, then a miss by both.
+            (4, ["ISRC 1", "Name 2"], ["ISRC 1", "Name 2"]),
+            (5, ["ISRC 1", "Name 2"], ["ISRC 1", "Nowhere", "Name 2"]),
+        ],
+    )
+    async def test_only_what_was_answered_in_full_counts(
+        self, allowed: int, found: list[str], answered: list[str]
+    ):
+        songs = [
+            make_track(title="ISRC 1", isrc="USRC11111111"),
+            make_track(title="Nowhere", isrc="USRC11111112"),
+            make_track(title="Name 1", isrc="USRC11111113"),
+            make_track(title="Name 2"),
+        ]
+
+        result = await _QuotaProvider(allowed).fetch_raw_matches_for_tracks(songs)
+
+        assert isinstance(result.refusal, ConnectorQuotaExhaustedError)
+        assert [s.title for s in songs if s.id in result.matches] == found
+        assert [s.title for s in songs if s.id not in result.unanswered] == answered
+
+    async def test_a_failed_request_before_the_refusal_is_still_no_answer(self):
+        """The search by name missed, but nobody knows about the ISRC."""
+        songs = [
+            make_track(isrc="USRC11111111"),
+            make_track(isrc="USRC11111112"),
+        ]
+        provider = _QuotaProvider(1)
+
+        async def fail_by_isrc(asked: list[Track]):
+            return {}, [
+                MatchFailure(
+                    song.id, MatchFailureReason.API_ERROR, "test_service", "isrc", "503"
+                )
+                for song in asked
+            ]
+
+        provider._match_by_isrc = fail_by_isrc
+
+        result = await provider.fetch_raw_matches_for_tracks(songs)
+
+        assert set(result.unanswered) == {song.id for song in songs}
+
+    async def test_a_batch_that_is_refused_ends_the_search(self):
+        """Last.fm's lookup, whose errors otherwise fail the songs one by one."""
+        song = make_track()
+
+        async def refuse(_: list[Track]):
+            raise ConnectorQuotaExhaustedError("test_service")
+
+        provider = ConcreteProvider()
+        provider._match_strategy = lambda: SingleBatch(match_batch=refuse, label="It")
+
+        result = await provider.fetch_raw_matches_for_tracks([song])
+
+        assert isinstance(result.refusal, ConnectorQuotaExhaustedError)
+        assert set(result.unanswered) == {song.id}
 
 
 class TestBaseMatchingProviderProgressCallback:

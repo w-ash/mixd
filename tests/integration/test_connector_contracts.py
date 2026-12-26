@@ -418,15 +418,34 @@ class TestSearch:
             asked.append(request)
             if fails == "first" and len(asked) > 1:
                 return httpx2.Response(200, json=service.nothing)
-            return httpx2.Response(400, json={"message": "down"})
+            return httpx2.Response(service.failure, json={"message": "down"})
 
-        song = make_track(isrc="GBAYE9200070")
+        # Last.fm asks by the MBID first.
+        song = make_track(isrc="GBAYE9200070").with_connector_metadata(
+            "lastfm", {"lastfm_mbid": "8b4e5d3a"}
+        )
 
         found = await service.provider(answer).fetch_raw_matches_for_tracks([song])
 
         assert found.matches == {}
         assert set(found.unanswered) == {song.id}
         assert found.unanswered[song.id]
+
+    @pytest.mark.parametrize("name", SERVICE_SEARCH)
+    async def test_a_service_that_needs_an_isrc_says_so(self, name: str):
+        """The number of likes to send leaves out a song without one."""
+        service = SERVICE_SEARCH[name]
+        asked: list[httpx2.Request] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            asked.append(request)
+            return httpx2.Response(200, json=service.nothing)
+
+        song = make_track(isrc=None)
+        found = await service.provider(answer).fetch_raw_matches_for_tracks([song])
+
+        assert discovery.describe_connector(name).needs_isrc is (asked == [])
+        assert found.not_asked == ({song.id} if not asked else set())
 
 
 class _RecordingStorage:

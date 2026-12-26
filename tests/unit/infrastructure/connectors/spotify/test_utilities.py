@@ -11,6 +11,7 @@ import pytest
 
 from src.config import create_matching_config
 from src.config.constants import SpotifyConstants
+from src.domain.exceptions import ServiceUnavailableError
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.infrastructure.connectors.spotify.client import (
     field_filtered_search_query,
@@ -662,6 +663,26 @@ class TestSearchAndEvaluateExceptionPropagation:
                 widen=True,
                 require_success=True,
             )
+
+    @pytest.mark.parametrize(("widen", "searches"), [(True, 2), (False, 1)])
+    async def test_an_unanswered_search_is_raised_when_nothing_was_found(
+        self, evaluation_service: MatchEvaluationService, widen: bool, searches: int
+    ):
+        connector = _make_connector()
+        connector.search_track.side_effect = [ServiceUnavailableError("down"), []]
+
+        with pytest.raises(ServiceUnavailableError):
+            _ = await search_and_evaluate_attempt(
+                connector,
+                evaluation_service,
+                make_track(id=1),
+                "Radiohead",
+                "Creep",
+                widen=widen,
+                require_success=True,
+            )
+
+        assert connector.search_track.await_count == searches
 
 
 class TestArtistSimilarityFloor:

@@ -1,14 +1,14 @@
 """Track repository for like operations.
 
-A like is a presence row: ``(user_id, track_id, service)`` says that the track was
-liked on that service once. Liking is an upsert, and every read is a presence check.
+A like is a presence row for ``(user_id, track_id, service)``. Liking is an upsert,
+unliking is a delete, and every read is a presence check.
 """
 
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, exists, func, select
+from sqlalchemy import ColumnElement, String, delete, exists, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -21,11 +21,16 @@ from src.infrastructure.persistence.database.models import (
     DBTrackLike,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
+    rows_affected,
 )
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.resolution import (
+    question_digest_column,
+)
 
 logger = get_logger(__name__)
 
@@ -46,17 +51,22 @@ def _not_liked_on(service: str) -> ColumnElement[bool]:
     )
 
 
-def _may_be_there(service: str) -> ColumnElement[bool]:
-    """``service`` has an id for the song, or was not asked for it yet."""
+def _may_be_there(service: str, *, needs_isrc: bool) -> ColumnElement[bool]:
+    """``service`` has an id for the song, or can be asked for it and was not yet."""
     return exists().where(
         DBTrackMapping.track_id == DBTrackLike.track_id,
         DBTrackMapping.connector_name == service,
         live_only(DBTrackMapping),
-    ) | ~exists().where(
-        DBResolutionNegative.kind == "not_on_service",
-        DBResolutionNegative.user_id == DBTrackLike.user_id,
-        DBResolutionNegative.candidate_track_id == DBTrackLike.track_id,
-        DBResolutionNegative.connector_name == service,
+    ) | exists().where(
+        DBTrack.id == DBTrackLike.track_id,
+        DBTrack.isrc.is_not(None) if needs_isrc else true(),
+        ~exists().where(
+            DBResolutionNegative.kind == "not_on_service",
+            DBResolutionNegative.user_id == DBTrackLike.user_id,
+            DBResolutionNegative.candidate_track_id == DBTrack.id,
+            DBResolutionNegative.connector_name == service,
+            DBResolutionNegative.content_digest == question_digest_column(),
+        ),
     )
 
 
@@ -224,6 +234,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         target_services: Sequence[str],
         *,
         by_id: Collection[str],
+        needs_isrc: Collection[str],
         user_id: str,
     ) -> dict[str, int]:
         """Count the likes that each target still lacks and can take, in one query."""
@@ -233,7 +244,9 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             select(*[
                 func.count().filter(
                     _not_liked_on(target),
-                    _may_be_there(target) if target in by_id else _has_an_artist(),
+                    _may_be_there(target, needs_isrc=target in needs_isrc)
+                    if target in by_id
+                    else _has_an_artist(),
                 )
                 for target in target_services
             ]).where(
@@ -277,3 +290,19 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             entities=entities,
             lookup_keys=["user_id", "track_id", "service"],
         )
+
+    @db_operation("delete_track_likes_batch")
+    async def delete_track_likes_batch(
+        self,
+        likes: list[tuple[UUID, str]],
+        *,
+        user_id: str,
+    ) -> int:
+        """Delete like rows in bulk; pairs with no row are ignored."""
+        if not likes:
+            return 0
+        stmt = delete(DBTrackLike).where(
+            DBTrackLike.user_id == user_id,
+            in_batch([DBTrackLike.track_id, DBTrackLike.service], likes),
+        )
+        return rows_affected(await self.session.execute(stmt))

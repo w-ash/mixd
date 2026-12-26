@@ -111,6 +111,16 @@ def content_digest(connector: DigestSide, candidate: DigestSide) -> str:
     ).hexdigest()[:_DIGEST_LENGTH]
 
 
+def question_digest(song: Track) -> str:
+    """Digest of what a service is asked with, when mixd looks for a song there.
+
+    ``question_digest_column`` in the persistence layer gives the same for a stored
+    song. The text is not normalized, because a service can tell two spellings apart.
+    """
+    question = "\x1f".join((song.isrc or "", song.title, song.artists_display))
+    return hashlib.md5(question.encode(), usedforsecurity=False).hexdigest()
+
+
 def _serialize(side: DigestSide) -> str:
     duration = "" if side.duration_ms is None else str(side.duration_ms)
     return "~".join((

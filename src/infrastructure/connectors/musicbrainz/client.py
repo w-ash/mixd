@@ -112,7 +112,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
 
     async def get_recording_by_isrc(self, isrc: str) -> MusicBrainzRecording | None:
         """Get the full recording (MBID, title, credits, length) by ISRC."""
-        return await self._answered(
+        return await self._recording(
             "musicbrainz_get_recording_by_isrc",
             self._get_recording_by_isrc_impl,
             isrc,
@@ -153,7 +153,7 @@ class MusicBrainzAPIClient(BaseAPIClient):
         self, artist: str, title: str
     ) -> MusicBrainzRecording | None:
         """Search for recording by artist and title."""
-        return await self._answered(
+        return await self._recording(
             "musicbrainz_search_recording",
             self._search_recording_impl,
             artist,
@@ -228,6 +228,22 @@ class MusicBrainzAPIClient(BaseAPIClient):
         )
 
     # ── Shared request shapes ────────────────────────────────────────────
+
+    async def _recording(
+        self,
+        operation: str,
+        impl: Callable[..., Awaitable[MusicBrainzRecording | None]],
+        *args: object,
+    ) -> MusicBrainzRecording | None:
+        """One lookup of a recording. None means that MusicBrainz knows no such one.
+
+        A question that it calls malformed is answered too: it would say so each time.
+        """
+        try:
+            return await self._answered(operation, impl, *args)
+        except httpx2.HTTPStatusError:
+            # ``_answered`` lets only a 400 through.
+            return None
 
     async def _answered[T](
         self, operation: str, impl: Callable[..., Awaitable[T]], *args: object

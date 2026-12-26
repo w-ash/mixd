@@ -11,7 +11,8 @@ mode (Reltio's cannot-link stores accumulate forever and silently undermatch):
 - ``not_on_service``: the same retry state for the other direction — a service was
   asked for one of the user's songs, and the song still has no id there: no match,
   one that was refused, or one that waits for a review. It names the song and no
-  connector track. An id for the song clears it.
+  connector track. An id for the song clears it. It counts only while
+  ``content_digest`` still fits what the service would be asked with.
 - ``rejected_pair``: a sticky cannot-link constraint between one connector
   track and one specific candidate track. It has no TTL — it expires only when
   ``matcher_version`` bumps, when ``content_digest`` changes (either side's
@@ -44,9 +45,10 @@ class ResolutionNegative:
     # for `no_match` (there is no candidate to name — the search came up empty).
     candidate_track_id: UUID | None = None
     matcher_version: str = ""
-    # `rejected_pair` only: digest of the match-relevant fields of both sides,
-    # so an edit to either track's title/artist/duration expires the entry
-    # instead of it silently outliving the data it was computed from.
+    # `rejected_pair`: digest of the match-relevant fields of both sides.
+    # `not_on_service`: digest of what the service was asked with. An edit to
+    # either expires the entry instead of it silently outliving the data it was
+    # computed from.
     content_digest: str | None = None
     # The two retry states: how many consecutive empty searches have happened, and
     # zero for an id that waits though the service has it. The curve is

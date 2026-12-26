@@ -1,9 +1,9 @@
 """Integration tests for TrackLikeRepository.
 
-Likes are presence rows: liking upserts a ``(user, track, service)`` row. Covers
-the round-trip, the grouped counts (one GROUP BY, every requested service present,
-scoped to the owning user), the per-track service sets, and the source-minus-target
-anti-join.
+Likes are presence rows: liking upserts a ``(user, track, service)`` row and
+unliking deletes it. Covers the like/unlike round-trip, the grouped counts
+(one GROUP BY, every requested service present, scoped to the owning user),
+the per-track service sets, and the source-minus-target anti-join.
 """
 
 from datetime import UTC, datetime
@@ -13,7 +13,9 @@ from attrs import evolve
 import pytest
 
 from src.domain.entities.track import ArtistCredit, Track
+from src.domain.matching.content_digest import DigestSide
 from src.domain.repositories.connector import ConnectorMappingSpec
+from src.domain.repositories.resolution import RejectionCandidate
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
@@ -28,10 +30,10 @@ def _new_track(user_id: str) -> Track:
     )
 
 
-class TestLikeRoundTrip:
-    """A like is a row."""
+class TestLikeUnlikeRoundTrip:
+    """A like is a row; an unlike removes it."""
 
-    async def test_a_like_is_stamped_with_the_time_it_was_saved(self, db_session):
+    async def test_like_then_unlike_is_insert_then_delete(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         like_repo = uow.get_like_repository()
@@ -52,6 +54,12 @@ class TestLikeRoundTrip:
             (track.id, "spotify")
         ]
 
+        deleted = await like_repo.delete_track_likes_batch(
+            [(track.id, "spotify")], user_id=user_id
+        )
+        assert deleted == 1
+        assert await like_repo.get_track_likes(track.id, user_id=user_id) == []
+
     async def test_relike_is_an_upsert_on_the_same_row(self, db_session):
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
@@ -71,6 +79,33 @@ class TestLikeRoundTrip:
         likes = await like_repo.get_track_likes(track.id, user_id=user_id)
         assert len(likes) == 1
         assert likes[0].liked_at == liked_at
+
+    @pytest.mark.owner_role(PREDICATE)
+    async def test_delete_ignores_missing_rows_and_other_users(self, db_session):
+        uow = get_unit_of_work(db_session)
+        track_repo = uow.get_track_repository()
+        like_repo = uow.get_like_repository()
+
+        owner = f"rt-owner-{uuid7()}"
+        track = await track_repo.save_track(_new_track(owner))
+        await like_repo.save_track_likes_batch(
+            [(track.id, "spotify", None)], user_id=owner
+        )
+
+        assert (
+            await like_repo.delete_track_likes_batch(
+                [(track.id, "spotify")], user_id=f"rt-other-{uuid7()}"
+            )
+            == 0
+        )
+        assert (
+            await like_repo.delete_track_likes_batch(
+                [(track.id, "lastfm")], user_id=owner
+            )
+            == 0
+        )
+        assert await like_repo.delete_track_likes_batch([], user_id=owner) == 0
+        assert len(await like_repo.get_track_likes(track.id, user_id=owner)) == 1
 
 
 class TestGetLikedStatusBatch:
@@ -143,7 +178,11 @@ class TestGetUnsyncedLikes:
         )
 
         counts = await like_repo.count_likes_to_send(
-            "mixd", ["lastfm", "apple"], by_id={"apple"}, user_id=TEST_USER_ID
+            "mixd",
+            ["lastfm", "apple"],
+            by_id={"apple"},
+            needs_isrc=set(),
+            user_id=TEST_USER_ID,
         )
 
         assert counts == {"lastfm": 1, "apple": 2}
@@ -151,21 +190,31 @@ class TestGetUnsyncedLikes:
     async def test_the_count_leaves_out_what_a_target_cannot_take(self, db_session):
         uow = get_unit_of_work(db_session)
         tracks, likes = uow.get_track_repository(), uow.get_like_repository()
-        named, nameless, found_since = await tracks.save_tracks([
-            _new_track(TEST_USER_ID),
+        named, nameless, found_since, refused = await tracks.save_tracks([
+            evolve(_new_track(TEST_USER_ID), isrc="GBAYE9200070"),
             evolve(
                 _new_track(TEST_USER_ID),
                 artists=[ArtistCredit(credited_name="Unknown")],
             ),
             _new_track(TEST_USER_ID),
+            evolve(_new_track(TEST_USER_ID), isrc="GBAYE9200071"),
         ])
-        songs = [named.id, nameless.id, found_since.id]
+        songs = [named.id, nameless.id, found_since.id, refused.id]
         await likes.save_track_likes_batch(
             [(song, "mixd", None) for song in songs], user_id=TEST_USER_ID
         )
         for service in ("apple", "lastfm"):
             await uow.get_resolution_recorder().remember_not_on_service(
-                [named.id, found_since.id],
+                [named, found_since], user_id=TEST_USER_ID, connector_name=service
+            )
+            # One recording that it isn't. The service can have the right one.
+            await uow.get_resolution_recorder().remember_rejections(
+                [
+                    RejectionCandidate(
+                        connector=DigestSide(identifier="other", title="Other"),
+                        candidate_track=refused,
+                    )
+                ],
                 user_id=TEST_USER_ID,
                 connector_name=service,
             )
@@ -182,15 +231,17 @@ class TestGetUnsyncedLikes:
 
         counts = await likes.count_likes_to_send(
             "mixd",
-            ["apple", "lastfm", "tidal"],
-            by_id={"apple", "tidal"},
+            ["apple", "lastfm", "tidal", "spotify"],
+            by_id={"apple", "tidal", "spotify"},
+            needs_isrc={"apple", "tidal"},
             user_id=TEST_USER_ID,
         )
 
-        # Apple has no id for the first song. Last.fm finds a song by its names, so
-        # what a lookup didn't find there doesn't count, but a song without an artist
-        # does. Tidal was asked for none of them yet.
-        assert counts == {"apple": 2, "lastfm": 2, "tidal": 3}
+        # Apple has no id for the first song, and can't be asked about the second.
+        # Last.fm finds a song by its names, so what a lookup didn't find there doesn't
+        # count, but a song without an artist does. Nobody asked Tidal and Spotify
+        # yet, and only Tidal needs an ISRC for that.
+        assert counts == {"apple": 2, "lastfm": 3, "tidal": 2, "spotify": 4}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_other_users_target_rows_do_not_count(self, db_session):
@@ -257,6 +308,26 @@ class TestCountLikedTracksByService:
         )
 
         assert counts == {"spotify": 1, "tidal": 0}
+
+    async def test_deleted_like_is_absent_from_counts(self, db_session):
+        """An unliked track has no row, so it does not count."""
+        uow = get_unit_of_work(db_session)
+        track_repo = uow.get_track_repository()
+        like_repo = uow.get_like_repository()
+
+        user_id = TEST_USER_ID
+        track = await track_repo.save_track(_new_track(user_id))
+        await like_repo.save_track_likes_batch(
+            [(track.id, "spotify", None)], user_id=user_id
+        )
+        await like_repo.delete_track_likes_batch(
+            [(track.id, "spotify")], user_id=user_id
+        )
+
+        assert await like_repo.count_liked_tracks_by_service(
+            ["spotify"], user_id=user_id
+        ) == {"spotify": 0}
+        assert await like_repo.count_liked_tracks("spotify", user_id=user_id) == 0
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_scoped_to_user(self, db_session):

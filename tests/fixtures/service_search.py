@@ -37,6 +37,8 @@ class ServiceSearch:
     provider: Callable[[Answer], BaseMatchingProvider]
     # The body with which the service says that it doesn't have the song.
     nothing: dict[str, object]
+    # The status of a request that fails. A 400 is no failure where it is an answer.
+    failure: int = 400
 
 
 def _http(answer: Answer) -> httpx2.AsyncClient:
@@ -80,7 +82,7 @@ def _tidal(answer: Answer) -> TidalMatchingProvider:
 SERVICE_SEARCH: Final[Mapping[str, ServiceSearch]] = {
     "apple": ServiceSearch(_apple, {"data": []}),
     "lastfm": ServiceSearch(_lastfm, {"error": 6, "message": "Track not found"}),
-    "musicbrainz": ServiceSearch(_musicbrainz, {"recordings": []}),
+    "musicbrainz": ServiceSearch(_musicbrainz, {"recordings": []}, failure=403),
     "spotify": ServiceSearch(_spotify, {"tracks": {"items": []}}),
     "tidal": ServiceSearch(_tidal, {"data": [], "links": {}}),
 }

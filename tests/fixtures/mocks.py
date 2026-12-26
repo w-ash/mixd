@@ -196,6 +196,7 @@ def make_mock_track_repo(**overrides) -> NonCallableMagicMock:
     repo = protocol_mock(TrackRepositoryProtocol)
     repo.find_tracks_by_ids.return_value = overrides.pop("find_tracks_by_ids", {})
     repo.find_owned_ids.side_effect = _all_owned
+    repo.hold_existing.side_effect = set
     repo.find_outside_library_ids.return_value = overrides.pop(
         "find_outside_library_ids", set()
     )
@@ -767,7 +768,7 @@ def make_mock_resolution_recorder() -> NonCallableMagicMock:
     recorder.backoff_suppressed.return_value = frozenset()
     recorder.remember_not_on_service.return_value = 0
     recorder.forget_not_on_service.return_value = 0
-    recorder.not_to_ask_for.return_value = set()
+    recorder.not_to_ask_for.return_value = {}
     # A real mapping that knows every id asked about: the substitution seam
     # calls .get() on the result, and the collision-review step needs a row
     # id per deferred creation. An unconfigured AsyncMock child there sheds

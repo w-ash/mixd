@@ -64,62 +64,13 @@ class LastFMOperations:
     async def get_track_info_by_mbid(self, mbid: str) -> LastFMTrackInfo:
         """Get comprehensive track information by MusicBrainz ID.
 
-        Uses the same comprehensive parsing approach as artist/title lookups
-        to maintain architectural consistency.
+        Empty info and errors mean what they do in ``get_track_info``.
         """
         if not mbid:
             return LastFMTrackInfo.empty()
-
-        try:
-            result = await self.client.get_track_info_comprehensive_by_mbid(mbid)
-
-            if result:
-                return result
-
-            logger.info(
-                "Track not in Last.FM catalog",
-                mbid=mbid,
-                reason="not_found_in_catalog",
-            )
-            return LastFMTrackInfo.empty()
-
-        except Exception as e:
-            # Use error classifier to determine appropriate log level
-            from src.infrastructure.connectors.lastfm.error_classifier import (
-                LastFMErrorClassifier,
-            )
-
-            error_type, error_code, _error_desc = (
-                LastFMErrorClassifier().classify_error(e)
-            )
-
-            if error_type == "not_found":
-                # Track not found is expected behavior, not an error
-                logger.info(
-                    "Track not in Last.FM catalog",
-                    mbid=mbid,
-                    error_code=error_code,
-                    reason="api_returned_not_found",
-                )
-            elif error_type in ("temporary", "rate_limit"):
-                # Temporary errors are warnings (will be retried)
-                logger.warning(
-                    f"Temporary error fetching track by MBID from Last.FM: '{mbid}': {e}",
-                    error=str(e),
-                    error_type=type(e).__name__,
-                    classified_as=error_type,
-                    error_code=error_code,
-                )
-            else:
-                # Permanent errors or unknown errors are real errors
-                logger.error(
-                    f"Error fetching track by MBID from Last.FM: '{mbid}': {e}",
-                    error=str(e),
-                    error_type=type(e).__name__,
-                    classified_as=error_type,
-                    error_code=error_code,
-                )
-            return LastFMTrackInfo.empty()
+        return await self._answer(
+            self.client.get_track_info_comprehensive_by_mbid(mbid), mbid=mbid
+        )
 
     async def get_track_info(self, artist: str, title: str) -> LastFMTrackInfo:
         """Get comprehensive track information using single optimal API call.
@@ -132,23 +83,19 @@ class LastFMOperations:
         """
         if not artist or not title:
             return LastFMTrackInfo.empty()
+        return await self._answer(
+            self.client.get_track_info_comprehensive(artist, title),
+            artist=artist,
+            title=title,
+        )
 
+    async def _answer(
+        self, request: Awaitable[LastFMTrackInfo | None], **asked: str
+    ) -> LastFMTrackInfo:
+        """Tell "Last.fm doesn't have it" from "it did not answer", and log which."""
         try:
-            result = await self.client.get_track_info_comprehensive(artist, title)
-
-            if result:
-                return result
-
-            logger.info(
-                "Track not in Last.FM catalog",
-                artist=artist,
-                title=title,
-                reason="not_found_in_catalog",
-            )
-            return LastFMTrackInfo.empty()
-
+            result = await request
         except Exception as e:
-            # Use error classifier to determine appropriate log level
             from src.infrastructure.connectors.lastfm.error_classifier import (
                 LastFMErrorClassifier,
             )
@@ -156,30 +103,23 @@ class LastFMOperations:
             error_type, error_code, _error_desc = (
                 LastFMErrorClassifier().classify_error(e)
             )
-
-            if error_type == "not_found":
-                # Track not found is expected behavior, not an error
-                logger.info(
-                    "Track not in Last.FM catalog",
-                    artist=artist,
-                    title=title,
+            if error_type != "not_found":
+                # A temporary one may be gone at the next run.
+                log = logger.warning
+                if error_type not in {"temporary", "rate_limit"}:
+                    log = logger.error
+                log(
+                    f"Last.fm did not answer: {e}",
+                    classified_as=error_type,
                     error_code=error_code,
-                    reason="api_returned_not_found",
+                    **asked,
                 )
-                return LastFMTrackInfo.empty()
-
-            # A temporary one may be gone at the next run.
-            log = logger.warning
-            if error_type not in {"temporary", "rate_limit"}:
-                log = logger.error
-            log(
-                f"Last.fm did not answer: {e}",
-                artist=artist,
-                title=title,
-                classified_as=error_type,
-                error_code=error_code,
-            )
-            raise
+                raise
+            result = None
+        if result:
+            return result
+        logger.info("Track not in Last.FM catalog", **asked)
+        return LastFMTrackInfo.empty()
 
     async def get_track_info_intelligent(self, track: Track) -> LastFMTrackInfo:
         """Get track info using intelligent matching (MBID first, then artist/title).
@@ -188,9 +128,10 @@ class LastFMOperations:
         1. MBID lookup (if available)
         2. Artist/title lookup for each artist (multi-artist support)
 
-        Logs each attempt for observability and debugging. If no artist is found
-        and a request failed, that error is raised: Last.fm may have the song.
+        Logs each attempt for observability and debugging. If nothing is found and
+        a request failed, that error is raised: Last.fm may have the song.
         """
+        failure: Exception | None = None
         # Try MBID first if available (check lastfm or musicbrainz metadata)
         mbid = track.get_connector_attribute(
             "lastfm", "lastfm_mbid"
@@ -203,8 +144,14 @@ class LastFMOperations:
                 track_title=track.title,
                 track_id=track.id,
             )
-            lastfm_info = await self.get_track_info_by_mbid(mbid)
-            if lastfm_info and lastfm_info.lastfm_title:
+            lastfm_info = LastFMTrackInfo.empty()
+            try:
+                lastfm_info = await self.get_track_info_by_mbid(mbid)
+            except ConnectorActionRequiredError:
+                raise
+            except Exception as e:
+                failure = e
+            if lastfm_info.lastfm_title:
                 logger.debug(
                     "Last.FM MBID lookup successful",
                     mbid=mbid,
@@ -220,7 +167,6 @@ class LastFMOperations:
 
         # Fallback to artist/title matching - try all artists in order
         if track.artists and track.title:
-            failure: Exception | None = None
             for idx, artist in enumerate(track.artists):
                 artist_name = artist.credited_name
                 logger.debug(
@@ -256,18 +202,12 @@ class LastFMOperations:
                     track_id=track.id,
                 )
 
-            if failure is not None:
-                raise failure
-            logger.warning(
-                "Last.FM lookup failed with all artists",
-                tried_artists=[a.credited_name for a in track.artists],
-                title=track.title,
-                track_id=track.id,
-            )
-            return LastFMTrackInfo.empty()
-
+        if failure is not None:
+            raise failure
         logger.warning(
-            "Last.FM lookup failed - no MBID or artist/title available",
+            "Last.FM lookup found nothing",
+            tried_artists=[a.credited_name for a in track.artists],
+            title=track.title,
             track_id=track.id,
         )
         return LastFMTrackInfo.empty()

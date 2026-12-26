@@ -231,9 +231,9 @@ class Track:
 class TrackLike:
     """A track liked on one service.
 
-    A like is a presence row: it says that the track was liked on the service
-    once. It stays when the user takes the like back there, so that mixd never
-    sends it again.
+    A like is a presence row. On a service that mixd sends likes to, it says that
+    the track was liked there once: it stays when the user takes the like back, so
+    that mixd never sends it again. On any other, it is deleted then.
     """
 
     track_id: UUID
