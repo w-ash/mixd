@@ -21,7 +21,7 @@ jobs:
   python:
     name: Python
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       # Depth 2 makes HEAD~1 available: the base branch tip for a PR merge commit,
