@@ -43,6 +43,8 @@ class PlayImportRequest:
     file: Path | None = None
     # Start again instead of going on from the last import.
     force: bool = False
+    # Give older uncounted plays another try afterwards.
+    retry_older: bool = True
 
     def __attrs_post_init__(self) -> None:
         if (self.mode == "file") != (self.file is not None):
@@ -132,6 +134,10 @@ class PlayResolutionOutcome:
 
 class PlaysRepositoryProtocol(Protocol):
     """Repository interface for play history operations."""
+
+    def lock_projection(self, *, user_id: str) -> Awaitable[None]:
+        """Keep other projections of the user's plays out until the transaction ends."""
+        ...
 
     def bulk_insert_plays(self, plays: list[TrackPlay]) -> Awaitable[tuple[int, int]]:
         """Bulk insert plays.
@@ -344,7 +350,7 @@ class ConnectorPlayRepositoryProtocol(Protocol):
         """
         ...
 
-    def claim_unresolved(
+    def claim_uncounted(
         self,
         *,
         user_id: str,
@@ -353,15 +359,16 @@ class ConnectorPlayRepositoryProtocol(Protocol):
         tried_before: datetime,
         limit: int,
     ) -> Awaitable[list[ConnectorTrackPlay]]:
-        """Take the plays without a song that were tried longest ago.
+        """Take the plays that should be counted and aren't, tried longest ago first.
 
-        A play that was left out on purpose is not among them. One without a
-        reason is: its import was killed before it asked. Taking a play counts as
-        trying it, whatever comes of it, so no play holds up the others, and two
-        imports at once take different ones.
+        Those are of two kinds: a play without a song, and one that got its song but
+        whose day was not rebuilt after that. A play that was left out on purpose is
+        not among them. Taking a play counts as trying it, whatever comes of it, so
+        no play holds up the others, and two imports at once take different ones.
 
         Args:
             tried_before: Leave out a play that was tried at this time or later.
+            limit: How many of each kind.
         """
         ...
 

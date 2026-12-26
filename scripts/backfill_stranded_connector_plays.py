@@ -59,39 +59,23 @@ Usage:
 import asyncio
 from collections import defaultdict
 from datetime import UTC, datetime
-from typing import Final
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 import typer
 
 from src.config import get_logger, setup_script_logger
 from src.config.constants import BusinessLimits
 from src.domain.entities import ConnectorTrackPlay
-from src.domain.entities.operations import PLAY_EXCLUSION_REASONS
 from src.domain.entities.progress import NullProgressEmitter
 from src.infrastructure.persistence.database.db_connection import get_session
-from src.infrastructure.persistence.database.models import (
-    DBConnectorPlay,
-    DBPlaySource,
-)
+from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.database.user_context import (
     statement_timeout_context,
     user_context,
 )
+from src.infrastructure.persistence.repositories.play.connector import backs_no_play
 
 logger = get_logger(__name__)
-
-# The one ``PlayExclusionReason`` that means "we could not identify the track",
-# as opposed to "we identified it and left it out on purpose". Asserted against
-# the domain vocabulary so a rename there fails loudly here instead of silently
-# widening this script's candidate set back to every skipped play.
-UNRESOLVED_EXCLUSION: Final = "unresolved"
-if UNRESOLVED_EXCLUSION not in PLAY_EXCLUSION_REASONS:
-    raise RuntimeError(
-        f"{UNRESOLVED_EXCLUSION!r} is no longer a PlayExclusionReason — this "
-        f"script's candidate filter is out of date and would re-resolve rows "
-        f"that were excluded on purpose"
-    )
 
 
 async def _find_stranded(since: datetime | None, user: str) -> list[DBConnectorPlay]:
@@ -105,25 +89,8 @@ async def _find_stranded(since: datetime | None, user: str) -> list[DBConnectorP
     the mistenancy repair had just removed. RLS is defence in depth here, never
     the isolation itself.
     """
-    stmt = (
-        select(DBConnectorPlay)
-        .outerjoin(
-            DBPlaySource,
-            DBPlaySource.connector_play_id == DBConnectorPlay.id,
-        )
-        .where(
-            DBConnectorPlay.user_id == user,
-            DBPlaySource.id.is_(None),
-            # A deliberate exclusion is not a stranding: those rows have no
-            # canonical play by design. ``unresolved`` stays a candidate — the
-            # resolver tried and failed, and a later run (relink handling, a
-            # restored id) can still succeed. NULL stays a candidate too: no
-            # verdict was ever recorded, which is the killed-import shape.
-            or_(
-                DBConnectorPlay.exclusion_reason.is_(None),
-                DBConnectorPlay.exclusion_reason == UNRESOLVED_EXCLUSION,
-            ),
-        )
+    stmt = select(DBConnectorPlay).where(
+        DBConnectorPlay.user_id == user, backs_no_play()
     )
     if since is not None:
         stmt = stmt.where(DBConnectorPlay.played_at >= since)

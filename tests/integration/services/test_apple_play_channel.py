@@ -15,6 +15,7 @@ Writes go through the process-global engine (``run_sync_target`` and
 its own user's rows instead of relying on savepoint rollback.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 import time
 from unittest.mock import AsyncMock, patch
@@ -23,6 +24,7 @@ import pytest
 import sqlalchemy as sa
 
 from src.application.runner import execute_use_case
+from src.application.services.play_projection_service import PlayProjectionService
 from src.application.services.sync_target_runner import (
     run_sync_by_hand,
     run_sync_target,
@@ -31,6 +33,7 @@ from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statuses
 from src.domain.entities import PlayExclusionReason
 from src.domain.entities.schedule import Schedule
+from src.domain.exceptions import SyncAlreadyRunningError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
@@ -47,6 +50,7 @@ from src.infrastructure.connectors.apple.models import (
 )
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
+    DBSyncCheckpoint,
     DBTrackPlay,
 )
 from src.infrastructure.persistence.database.system_engine import get_system_session
@@ -131,6 +135,12 @@ async def apple_sign_in(empty_database) -> None:
     )
 
 
+async def _make_the_poll_due() -> None:
+    async with get_system_session() as session:
+        await session.execute(sa.update(DBSyncCheckpoint).values(last_polled_at=None))
+        await session.commit()
+
+
 async def _library_state() -> dict[str, int]:
     async with get_system_session() as session:
         row = (
@@ -164,8 +174,8 @@ class TestApplePlaysSyncTarget:
             patch.object(AppleMusicAPIClient, "aclose", aclose_spy),
         ):
             before = datetime.now(UTC)
-            # A run by hand asks no policy, so the poll after it is due.
             first = await run_sync_by_hand(user_id, "apple:plays", SyncOptions())
+            await _make_the_poll_due()
             second = await run_sync_target(user_id, "apple:plays", initiated_by="test")
             after = datetime.now(UTC)
 
@@ -316,3 +326,111 @@ class TestOlderPlays:
 
         catalog.assert_awaited_once()
         assert (await _library_state())["unresolved"] == 1
+
+    async def _import_nothing_new(self, **patches: AsyncMock) -> dict:
+        """One import by hand of an Apple feed that shows no new song."""
+        with (
+            patch.multiple(
+                AppleMusicAPIClient,
+                get_recently_played=AsyncMock(return_value=_page()),
+                aclose=AsyncMock(),
+                **patches,
+            ),
+        ):
+            run = await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+        assert run.status == "completed"
+        assert run.result is not None
+        return dict(run.result.to_counts())
+
+    @staticmethod
+    async def _a_day_later() -> None:
+        async with get_system_session() as session:
+            await session.execute(
+                sa.update(DBConnectorPlay).values(
+                    updated_at=DBConnectorPlay.updated_at - timedelta(days=1)
+                )
+            )
+            await session.commit()
+
+    async def test_a_rebuild_that_failed_is_made_good_the_next_day(
+        self, apple_sign_in: None
+    ) -> None:
+        """The song is stored by then, so only the missing play shows the loss."""
+        await _store_older_play(exclusion_reason="unresolved")
+        catalog = AsyncMock(
+            return_value=CatalogSongsLookup(songs=[_song()], failed_values=[])
+        )
+        with patch.object(
+            PlayProjectionService,
+            "project_observed_days",
+            AsyncMock(side_effect=RuntimeError("stopped by a deploy")),
+        ):
+            counts = await self._import_nothing_new(get_songs_by_ids=catalog)
+        assert "older_plays_found" not in counts
+        assert (await _library_state())["plays"] == 0
+        assert (await _library_state())["unresolved"] == 0
+
+        await self._a_day_later()
+        counts = await self._import_nothing_new(get_songs_by_ids=catalog)
+
+        assert counts["older_plays_found"] == 1
+        assert (await _library_state())["plays"] == 1
+        catalog.assert_awaited_once()
+
+    async def test_a_retry_that_stops_rests_for_a_day_too(
+        self, apple_sign_in: None
+    ) -> None:
+        """Or the same plays would come first at every import."""
+        await _store_older_play(exclusion_reason="unresolved")
+        broken = AsyncMock(side_effect=RuntimeError("cannot read this one"))
+
+        for _ in range(2):
+            await self._import_nothing_new(get_songs_by_ids=broken)
+
+        broken.assert_awaited_once()
+
+
+class TestTwoSyncsAtOnce:
+    async def test_a_sync_by_hand_waits_for_the_poll_that_runs(
+        self, apple_sign_in: None
+    ) -> None:
+        """Both would compare with the same old window and store the play twice."""
+        await commit_mapped_track(TEST_USER_ID, "apple", _SONG_ID, duration_ms=625_000)
+        answering, answer = asyncio.Event(), asyncio.Event()
+
+        async def _slowly(*_: object, **__: object) -> AppleMusicRecentlyPlayedResponse:
+            answering.set()
+            await answer.wait()
+            return _page(_song())
+
+        with (
+            patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+            patch.object(
+                AppleMusicAPIClient,
+                "get_recently_played",
+                AsyncMock(return_value=_page()),
+            ),
+        ):
+            await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+        await _make_the_poll_due()
+
+        with (
+            patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+            patch.object(AppleMusicAPIClient, "get_recently_played", _slowly),
+        ):
+            poll = asyncio.create_task(
+                run_sync_target(TEST_USER_ID, "apple:plays", initiated_by="schedule")
+            )
+            async with asyncio.timeout(20):
+                await answering.wait()
+            with pytest.raises(
+                SyncAlreadyRunningError, match="syncing Apple Music plays right now"
+            ):
+                await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+            answer.set()
+            await poll
+            # The poll was a moment ago, and the user still gets the sync.
+            again = await run_sync_by_hand(TEST_USER_ID, "apple:plays", SyncOptions())
+
+        assert again.status == "completed"
+        assert len(await _ledger_rows(TEST_USER_ID)) == 1

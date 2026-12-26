@@ -93,7 +93,8 @@ class TestRedundancy:
         )
 
         assert decision.effective_interval_seconds == hours * 60 * 60
-        assert decision.max_age == timedelta(hours=hours)
+        # A minute less, because the schedule counts whole minutes.
+        assert decision.max_age == timedelta(hours=hours) - timedelta(minutes=1)
 
 
 class TestDecideVetoes:
@@ -118,6 +119,20 @@ class TestDecideVetoes:
 
     def test_never_polled_is_always_due(self) -> None:
         assert decide_poll(_inputs(last_polled_at=None)).should_poll is True
+
+
+class TestDecideManual:
+    def test_a_user_who_asks_gets_a_sync(self) -> None:
+        """A poll a moment ago doesn't stop it, and a dead sign-in says so itself."""
+        decision = decide_poll(
+            _inputs(
+                trigger="manual",
+                sign_in_usable=False,
+                last_polled_at=_NOW - timedelta(seconds=5),
+            )
+        )
+        assert decision.should_poll is True
+        assert decision.max_age == timedelta(0)
 
 
 class TestDecideDemand:
@@ -202,44 +217,38 @@ class TestFullnessControlLaw:
         result = _apply(state, raw_plays=30, imported=30)
         assert result.interval_seconds == MIN_INTERVAL_SECONDS
 
-    def test_full_window_floors_the_interval_and_flags_a_gap(self) -> None:
-        # A saturated window may already have discarded plays. Nothing older
-        # survives upstream, so the only responses are to tighten and to say so.
+    @pytest.mark.parametrize(
+        ("raw_plays", "missed"),
+        [
+            (_WINDOW, True),
+            # A first poll finds its whole window new, and another can read back over
+            # more than one window. Neither lost a play.
+            (_WINDOW, False),
+            # Its older half was gone, so the import kept only a few.
+            (3, True),
+        ],
+    )
+    def test_a_poll_that_fell_behind_floors_the_interval(
+        self, raw_plays: int, missed: bool
+    ) -> None:
+        """The importer says whether plays are missing, the count doesn't."""
         state = PollState(interval_seconds=SOLE_OBSERVER_CAP_SECONDS)
-        result = _apply(state, raw_plays=_WINDOW, imported=_WINDOW)
+        result = _apply(
+            state, raw_plays=raw_plays, imported=raw_plays, plays_missed=missed
+        )
         assert result.interval_seconds == MIN_INTERVAL_SECONDS
-        assert result.possible_gap is True
+        assert result.possible_gap is missed
 
-    def test_first_poll_tightens_but_claims_no_gap(self) -> None:
-        """Caught by the first real run against a live account.
+    def test_a_full_window_without_a_loss_keeps_an_earlier_warning(self) -> None:
+        """Such as a first poll after a reset: it can't tell what went before."""
+        gapped = PollState(possible_gap=True)
 
-        A first poll adopts the whole retained window, so 50 of 50 is the
-        expected onboarding result, not evidence of loss — there was no previous
-        poll for plays to have fallen out between. Flagging it would greet a
-        successful connect with a data-loss warning about data that was never
-        ours. The cadence still tightens: the user is plainly listening faster
-        than the base interval assumes.
-        """
-        result = _apply(PollState(), raw_plays=_WINDOW, imported=_WINDOW, resumed=False)
-        assert result.interval_seconds == MIN_INTERVAL_SECONDS
-        assert result.possible_gap is False
+        full = _apply(gapped, raw_plays=_WINDOW, imported=_WINDOW)
 
-    def test_an_unresumed_poll_preserves_a_gap_it_did_not_raise(self) -> None:
-        """A first poll must not *erase* a warning, only decline to raise one.
-
-        Reachable when a cursor is cleared (a forced re-read, a reset
-        connection) after an earlier poll recorded a gap: the next poll runs
-        unresumed, and passing `resumed` straight through would wipe the only
-        surface telling the user plays were lost.
-        """
-        gapped = _apply(PollState(), raw_plays=_WINDOW, imported=_WINDOW)
-        assert gapped.possible_gap is True
-
-        unresumed = _apply(gapped, raw_plays=_WINDOW, imported=_WINDOW, resumed=False)
-        assert unresumed.possible_gap is True
+        assert full.possible_gap is True
 
     def test_gap_flag_is_sticky_until_a_normal_poll(self) -> None:
-        gapped = _apply(PollState(), raw_plays=_WINDOW, imported=_WINDOW)
+        gapped = PollState(possible_gap=True)
         # A near-full poll is still worrying — the flag must survive it.
         still = _apply(gapped, raw_plays=30, imported=30)
         assert still.possible_gap is True

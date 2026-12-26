@@ -101,9 +101,7 @@ def _result(**counts: int) -> OperationResult:
 
 
 def _retry(**outcome):
-    return patch.object(
-        PlayImportOrchestrator, "retry_unresolved", AsyncMock(**outcome)
-    )
+    return patch.object(PlayImportOrchestrator, "retry_uncounted", AsyncMock(**outcome))
 
 
 async def test_an_import_without_new_plays_still_tries_the_older_ones() -> None:
@@ -150,10 +148,19 @@ async def test_an_import_that_read_nothing_because_it_failed_tries_no_older_ones
     None
 ):
     """Each try rests a play for a day, and the service doesn't answer now."""
-    with _two_phase(_result(errors=1)), _retry(return_value=1) as retry:
-        await ImportTracksUseCase().execute(_command(), _uow())
+    with _two_phase(_result(errors=1)), _retry(return_value=1):
+        result = await ImportTracksUseCase().execute(_command(), _uow())
 
-    retry.assert_not_awaited()
+    assert result.to_counts() == {"errors": 1}
+
+
+async def test_a_run_that_somebody_waits_for_tries_no_older_ones() -> None:
+    with _two_phase(_result(raw_plays=0)), _retry(return_value=1):
+        result = await ImportTracksUseCase().execute(
+            _command(retry_older=False), _uow()
+        )
+
+    assert result.to_counts() == {"raw_plays": 0}
 
 
 async def test_a_failed_last_step_does_not_fail_the_import() -> None:

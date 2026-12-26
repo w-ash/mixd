@@ -242,6 +242,14 @@ class ArtistConstants:
     GROUP_LOCK_CLASS: Final = 0x61727467
 
 
+class PlayConstants:
+    """Fixed values for the play projection seam."""
+
+    # pg_advisory_xact_lock class id for the per-user lock that serializes the
+    # projection of a user's plays (track/plays.py). ASCII "plpr" (0x706C7072).
+    PROJECTION_LOCK_CLASS: Final = 0x706C7072
+
+
 class ReviewStatus:
     """Status of a match review item in the review queue."""
 

@@ -25,6 +25,7 @@ from src.config.logging import logging_context
 from src.config.telemetry import ChunkProbe, measure_chunk, phase
 from src.domain.entities import ConnectorTrackPlay, OperationResult
 from src.domain.entities.operations import (
+    PLAYS_MISSED_KEY,
     RESOLUTION_FAILURES_KEY,
     RESOLUTION_FAILURES_TRUNCATED_KEY,
 )
@@ -317,16 +318,20 @@ class PlayImportOrchestrator:
 
         return combined_result
 
-    async def retry_unresolved(
+    async def retry_uncounted(
         self, service: str, uow: UnitOfWorkProtocol, *, user_id: str
     ) -> int:
-        """Ask again for the songs of older plays, and return how many got one.
+        """Give the service's older uncounted plays another try.
 
-        Takes those of this service that were tried longest ago. The service may
-        know an id that it didn't know then, and a request that failed may work.
+        The service may know an id that it didn't know then, and a request that
+        failed may work. A play that got its song from a run that stopped before the
+        rebuild of its day only needs that rebuild.
+
+        Returns:
+            How many of them are counted now.
         """
         now = datetime.now(UTC)
-        plays = await uow.get_connector_play_repository().claim_unresolved(
+        plays = await uow.get_connector_play_repository().claim_uncounted(
             user_id=user_id,
             connector_name=service,
             now=now,
@@ -337,10 +342,19 @@ class PlayImportOrchestrator:
             return 0
         # A try that fails counts too, or the same plays would come first each time.
         await commit_batch(uow)
+        with_song = [p.played_at for p in plays if p.resolved_track_id is not None]
+        if with_song:
+            async with uow:
+                _ = await PlayProjectionService().project_observed_days(
+                    uow, user_id=user_id, played_at=with_song
+                )
         result = await self.execute_resolution_phase(
-            plays, uow, user_id=user_id, progress_emitter=NullProgressEmitter()
+            [play for play in plays if play.resolved_track_id is None],
+            uow,
+            user_id=user_id,
+            progress_emitter=NullProgressEmitter(),
         )
-        found = int(result.summary_metrics.get("resolved"))
+        found = len(with_song) + int(result.summary_metrics.get("resolved"))
         logger.info(
             "Tried older plays again", service=service, tried=len(plays), found=found
         )
@@ -624,6 +638,8 @@ class PlayImportOrchestrator:
             ),
         }
         result.metadata["resolution_phase"] = resolution_result.metadata.copy()
+        if ingestion_result.plays_missed:
+            result.metadata[PLAYS_MISSED_KEY] = True
 
         # Extract values from ingestion result summary metrics
         ingestion_imported = ingestion_result.summary_metrics.get("imported")

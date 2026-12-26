@@ -171,6 +171,15 @@ class WorkflowAlreadyRunningError(DomainError):
         self.workflow_id = workflow_id
 
 
+class SyncAlreadyRunningError(DomainError):
+    """The sync that the user asked for runs already, perhaps in the background."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"mixd is syncing {label} right now. You can sync again when it is done."
+        )
+
+
 class ScheduleAlreadyExistsError(DomainError):
     """Raised when a user already has a schedule for the same target.
 

@@ -26,13 +26,19 @@ import httpx2
 import jwt
 import pytest
 
+from src.application.services.sync_target_runner import run_sync_by_hand
+from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.config.settings import CredentialsConfig, settings
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple.models import AppleMusicStorefront
+from src.infrastructure.connectors.apple.models import (
+    AppleMusicRecentlyPlayedResponse,
+    AppleMusicStorefront,
+)
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
 )
+from tests.fixtures import make_apple_song
 from tests.fixtures.tenants import TEST_USER_ID
 
 TEAM_ID = "TEAMID9999"
@@ -259,6 +265,40 @@ class TestPolling:
         [again] = await self._apple_schedules(client)
         assert again["id"] == stopped["id"]
         assert again["status"] == "enabled"
+
+
+class TestAnotherAccount:
+    async def test_its_songs_are_no_new_plays(self, client: httpx2.AsyncClient) -> None:
+        """Apple gives no times, so a song is new if the last poll didn't see it."""
+
+        def _window(*song_ids: str) -> AsyncMock:
+            return AsyncMock(
+                return_value=AppleMusicRecentlyPlayedResponse(
+                    data=[make_apple_song(song_id=song_id) for song_id in song_ids]
+                )
+            )
+
+        async def _sign_in_and_poll(token: str, *song_ids: str) -> dict:
+            with (
+                patch.object(
+                    AppleMusicAPIClient, "get_storefront", AsyncMock(return_value=None)
+                ),
+                patch.object(
+                    AppleMusicAPIClient, "get_recently_played", _window(*song_ids)
+                ),
+                patch.object(AppleMusicAPIClient, "aclose", AsyncMock()),
+            ):
+                await client.post(TOKEN_URL, json={"music_user_token": token})
+                run = await run_sync_by_hand(TEST_USER, "apple:plays", SyncOptions())
+            assert run.result is not None
+            return dict(run.result.to_counts())
+
+        await _sign_in_and_poll("first", "1", "2", "3")
+        await client.delete(TOKEN_URL)
+
+        counts = await _sign_in_and_poll("second", "7", "8", "9")
+
+        assert counts == {"raw_plays": 0, "imported": 0}
 
 
 class TestDisconnect:

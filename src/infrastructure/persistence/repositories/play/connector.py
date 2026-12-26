@@ -1,7 +1,7 @@
 """Repository for connector play operations."""
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Final, cast
 from uuid import UUID
 
@@ -16,7 +16,7 @@ from src.domain.entities import (
     PlayExclusionReason,
     ensure_utc,
 )
-from src.infrastructure.persistence.database.models import DBConnectorPlay
+from src.infrastructure.persistence.database.models import DBConnectorPlay, DBPlaySource
 from src.infrastructure.persistence.repositories._shared.copy_insert import (
     CopyRow,
     copy_insert_ignore_conflicts,
@@ -44,6 +44,34 @@ def _as_exclusion_reason(stored: str | None) -> PlayExclusionReason | None:
 
 # The one reason that says "no song was found", where the others say "left out".
 _UNRESOLVED: Final[PlayExclusionReason] = "unresolved"
+
+# How long ago a play got its song, at most, to be looked at for a missing projection.
+# Longer than a week, so that a weekly import finds what the one before it left.
+_UNPROJECTED_FOR: Final = timedelta(days=14)
+
+
+def not_left_out_on_purpose() -> sa.ColumnElement[bool]:
+    """The play would count if it had a song.
+
+    One without a reason counts too: its import was killed before it asked.
+    """
+    return sa.or_(
+        DBConnectorPlay.exclusion_reason.is_(None),
+        # Written out, because a partial index is used only for the literal it names.
+        DBConnectorPlay.exclusion_reason == sa.literal_column(f"'{_UNRESOLVED}'"),
+    )
+
+
+def backs_no_play() -> sa.ColumnElement[bool]:
+    """The ledger's play is in no canonical play, though nobody left it out.
+
+    The projection writes one ``play_sources`` row for each play that it counts.
+    """
+    return sa.and_(
+        not_left_out_on_purpose(),
+        ~sa.exists().where(DBPlaySource.connector_play_id == DBConnectorPlay.id),
+    )
+
 
 # Bounded VALUES-list size for the resolution write-back UPDATE — a full
 # Last.fm history import resolves 50k+ plays in one Phase 2 pass.
@@ -252,8 +280,8 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
         rows = (await self.session.execute(stmt)).scalars().all()
         return [self._row_to_domain(row) for row in rows]
 
-    @db_operation("claim_unresolved")
-    async def claim_unresolved(
+    @db_operation("claim_uncounted")
+    async def claim_uncounted(
         self,
         *,
         user_id: str,
@@ -262,11 +290,11 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
         tried_before: datetime,
         limit: int,
     ) -> list[ConnectorTrackPlay]:
-        """Take the plays without a song that were tried longest ago.
+        """Take the plays that should be counted and aren't, tried longest ago first.
 
-        ``updated_at`` is the clock. One statement picks the rows and renews it. The
-        CTE keeps the locked rows to ``limit``: PostgreSQL can run a plain subquery
-        more than once.
+        ``updated_at`` is the clock. One statement picks the rows and renews it, for
+        each of the two kinds. The CTEs keep the locked rows to ``limit``: PostgreSQL
+        can run a plain subquery more than once.
         """
         due = (
             sa
@@ -274,22 +302,32 @@ class ConnectorTrackPlayRepository(BaseRepository[DBConnectorPlay, ConnectorTrac
             .where(
                 DBConnectorPlay.user_id == user_id,
                 DBConnectorPlay.connector_name == connector_name,
-                DBConnectorPlay.resolved_track_id.is_(None),
-                sa.or_(
-                    DBConnectorPlay.exclusion_reason.is_(None),
-                    DBConnectorPlay.exclusion_reason == _UNRESOLVED,
-                ),
                 DBConnectorPlay.updated_at < tried_before,
             )
             .order_by(DBConnectorPlay.updated_at, DBConnectorPlay.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
-            .cte("due")
         )
+        without_song = due.where(
+            DBConnectorPlay.resolved_track_id.is_(None), not_left_out_on_purpose()
+        ).cte("without_song")
+        # Each of these has to be compared with ``play_sources``, so the search ends
+        # somewhere. A play that is tried again stays inside.
+        never_projected = due.where(
+            DBConnectorPlay.resolved_track_id.is_not(None),
+            DBConnectorPlay.updated_at >= now - _UNPROJECTED_FOR,
+            backs_no_play(),
+        ).cte("never_projected")
         stmt = (
             sa
             .update(DBConnectorPlay)
-            .where(DBConnectorPlay.id.in_(sa.select(due.c.id)))
+            .where(
+                DBConnectorPlay.id.in_(
+                    sa.union_all(
+                        sa.select(without_song.c.id), sa.select(never_projected.c.id)
+                    )
+                )
+            )
             .values(updated_at=now)
             .returning(DBConnectorPlay)
             .execution_options(synchronize_session=False, populate_existing=True)

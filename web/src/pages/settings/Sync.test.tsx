@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -201,6 +202,36 @@ describe("sync cards", () => {
     const warning = await within(card).findByText(/some may be missing/);
     expect(warning).toHaveTextContent("than Apple Music keeps");
     expect(warning).not.toHaveTextContent(/\d/);
+  });
+
+  it("says that mixd is syncing already when the user asks too", async () => {
+    const said = vi.spyOn(toast, "error");
+    renderSync(SPOTIFY_LIKES);
+    server.use(
+      http.post("*/api/v1/sync/targets/:target/run", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "SYNC_RUNNING",
+              message: "mixd is syncing Spotify likes right now.",
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const card = await findCard("Spotify likes");
+    await userEvent.click(within(card).getByRole("button", { name: "Import" }));
+
+    await waitFor(() =>
+      expect(said).toHaveBeenCalledWith(
+        "Failed to start Spotify likes",
+        expect.objectContaining({
+          description: "mixd is syncing Spotify likes right now.",
+        }),
+      ),
+    );
   });
 
   it("shows the last sync of the card's own checkpoint", async () => {

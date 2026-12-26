@@ -14,9 +14,9 @@ durations — so this importer's job is honest timestamping:
 - **Midpoint stamping.** Every new item's ``played_at`` is the midpoint of
   the interval it must have happened in: between the previous poll and this
   one. All items in one poll share the midpoint (the feed gives no order in
-  time within the window); the channel's wide ``tolerance_override`` in
-  ``CHANNEL_SPECS`` is what lets the projection pair these guesses with
-  observed timestamps from other channels.
+  time within the window). Half the interval goes into the ledger with it
+  (``TIME_ERROR_MS_KEY``): the projection pairs the guess with a play that
+  another channel observed within that distance.
 - **No ms_played, ever.** Survivorship takes the first non-null ms_played,
   so a synthetic stand-in would win merges and corrupt listening-time stats.
 
@@ -44,7 +44,7 @@ API behavior this module depends on:
   the next poll read the whole window as new) and nothing ingests.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from typing import Final, override
 
@@ -55,6 +55,7 @@ from src.config import get_logger
 from src.domain.entities import ConnectorTrackPlay
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
+from src.domain.matching.play_projection import TIME_ERROR_MS_KEY
 from src.domain.repositories.play import (
     PlayImporterProtocol,
     PlayImportRequest,
@@ -105,6 +106,28 @@ def _find_boundary(window_ids: list[str], fingerprint: list[str]) -> int | None:
     return None
 
 
+def _shows_the_old_window(window_ids: list[str], fingerprint: list[str]) -> bool:
+    """Whether the window reaches back to what the previous poll saw.
+
+    Weaker than a boundary: a song that is played again moves to the front and leaves
+    a hole in the old order. A few old songs that still follow one another in that
+    order are enough. One old song alone can be such a repeat.
+    """
+    place = {song_id: i for i, song_id in enumerate(fingerprint)}
+    needed = min(len(fingerprint), _OVERLAP_CONFIRM_LENGTH)
+    run, last = 0, -1
+    for song_id in window_ids:
+        at = place.get(song_id)
+        if at is None:
+            run, last = 0, -1
+            continue
+        run = run + 1 if at > last else 1
+        last = at
+        if run >= needed:
+            return True
+    return False
+
+
 class AppleMusicRecentlyPlayedImporter(
     BasePlayImporter[AppleMusicSong],
     PlayImporterProtocol,
@@ -128,6 +151,7 @@ class AppleMusicRecentlyPlayedImporter(
         # import, and _fetch_data resets all three at its top.
         self._poll_time: datetime | None = None
         self._played_at: datetime | None = None
+        self._time_error: timedelta = timedelta(0)
         self._pending_fingerprint: list[str] | None = None
 
     @override
@@ -163,6 +187,7 @@ class AppleMusicRecentlyPlayedImporter(
         new_items: list[AppleMusicSong] = []
         boundary_found = False
         first_page_size = 0
+        more_behind = False
         offset = 0
         for page in range(MAX_TURNOVER_PAGES):
             response = await self._client.get_recently_played(offset=offset)
@@ -179,6 +204,7 @@ class AppleMusicRecentlyPlayedImporter(
             if page == 0:
                 first_page_size = len(response.data)
             window.extend(response.data)
+            more_behind = response.next is not None
             if previous is None:
                 # Seeding: the fingerprint is one page deep by definition —
                 # walking further would only fetch items it cannot hold.
@@ -215,6 +241,11 @@ class AppleMusicRecentlyPlayedImporter(
             # page 1 are near-certainly old window content the lost boundary
             # can no longer prove old — the bounded honest floor.
             new_items = window[:first_page_size]
+            self._plays_missed = (
+                more_behind or len(window) > first_page_size
+            ) and not _shows_the_old_window(
+                [song.id for song in window], previous.fingerprint
+            )
 
         if previous is not None and not boundary_found and new_items:
             # Turnover hardening: a fingerprinted id resurfacing here is a
@@ -237,7 +268,8 @@ class AppleMusicRecentlyPlayedImporter(
 
         # The clock can have been ahead at the previous poll. No play is from later on.
         polled_at = min(previous.polled_at, import_timestamp)
-        self._played_at = polled_at + (import_timestamp - polled_at) / 2
+        self._time_error = (import_timestamp - polled_at) / 2
+        self._played_at = polled_at + self._time_error
         logger.info(
             "Fetched Apple Music recently-played window",
             window=len(window),
@@ -302,8 +334,7 @@ class AppleMusicRecentlyPlayedImporter(
             for song in raw_data
         ]
 
-    @staticmethod
-    def _service_metadata(song: AppleMusicSong) -> dict[str, JsonValue]:
+    def _service_metadata(self, song: AppleMusicSong) -> dict[str, JsonValue]:
         """Channel-native metadata.
 
         ``song_id`` is load-bearing: the play resolver reads it back to resolve
@@ -316,6 +347,7 @@ class AppleMusicRecentlyPlayedImporter(
             "duration_ms": song.attributes.duration_in_millis or None,
             "isrc": song.attributes.isrc,
             "release_date": song.attributes.release_date,
+            TIME_ERROR_MS_KEY: round(self._time_error.total_seconds() * 1000),
         }
 
     @override

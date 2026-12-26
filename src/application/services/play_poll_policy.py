@@ -13,9 +13,10 @@ consumes while pulling them into the use-case parity registry.
 
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from typing import Final
 
-from attrs import define
+from attrs import define, evolve
 
 from src.application.runner import execute_use_case
 from src.application.services.schedule_signal import notify_schedule_changed
@@ -90,9 +91,6 @@ class _ClaimPayload:
 
     state: PollState
     cap_seconds: int
-    # False on a first poll (no stored cursor). A saturated window then means
-    # "we just adopted the whole retained window", not "we lost plays".
-    resumed: bool = True
 
 
 async def try_begin_poll(context: TriggerContext) -> PollClaim:
@@ -158,11 +156,7 @@ async def try_begin_poll(context: TriggerContext) -> PollClaim:
                 return PollClaim(granted=False, veto_reason="claimed_elsewhere")
             return PollClaim(
                 granted=True,
-                payload=_ClaimPayload(
-                    state=state,
-                    cap_seconds=decision.cap_seconds,
-                    resumed=own is not None and own.cursor is not None,
-                ),
+                payload=_ClaimPayload(state=state, cap_seconds=decision.cap_seconds),
             )
 
     return await execute_use_case(_decide, user_id=context.user_id)
@@ -226,10 +220,12 @@ async def finish_poll(outcome: PollOutcome) -> None:
         imported=ingested,
         window_limit=_polling(context.service).window,
         cap_seconds=payload.cap_seconds,
-        resumed=payload.resumed,
+        plays_missed=isinstance(outcome.result, OperationResult)
+        and outcome.result.plays_missed,
         jitter_key=context.user_id,
     )
-    interval_minutes = max(1, round(next_state.interval_seconds / 60))
+    # Up, never down: a schedule shorter than the interval comes too early.
+    interval_minutes = ceil(next_state.interval_seconds / 60)
 
     async def _persist(uow: UnitOfWorkProtocol) -> None:
         async with uow:
@@ -248,8 +244,8 @@ async def finish_poll(outcome: PollOutcome) -> None:
                 sync_target=target,
                 interval_minutes=interval_minutes,
             )
-            if context.trigger == "demand":
-                # No scheduler release follows a demand poll, so nothing else
+            if context.trigger != "schedule":
+                # No scheduler release follows such a poll, so nothing else
                 # would push the wake time out — leaving the heartbeat to fire
                 # moments after a poll that just succeeded.
                 await schedules.set_next_run_at(
@@ -386,6 +382,25 @@ async def sync_play_polling_after_auth(user_id: str, service: str) -> None:
         )
 
 
+async def _forget_the_last_poll(user_id: str, service: str) -> None:
+    """Let the next poll start anew, as the first one of an account.
+
+    A feed without times says what is new only by comparison with the last poll. The
+    next sign-in can be for another account, or come weeks later, and each of its
+    songs would be stored as a play of an invented time.
+    """
+
+    async def _forget(uow: UnitOfWorkProtocol) -> None:
+        async with uow:
+            repo = uow.get_checkpoint_repository()
+            checkpoint = await repo.get_sync_checkpoint(user_id, service, _ENTITY)
+            if checkpoint is not None and checkpoint.cursor is not None:
+                _ = await repo.save_sync_checkpoint(evolve(checkpoint, cursor=None))
+                await uow.commit()
+
+    await execute_use_case(_forget, user_id=user_id)
+
+
 async def stop_play_polling_after_disconnect(user_id: str, service: str) -> None:
     """Disable polling when the service is disconnected. Never raises.
 
@@ -394,6 +409,8 @@ async def stop_play_polling_after_disconnect(user_id: str, service: str) -> None
     dead sign-in anyway — untidy, not harmful.
     """
     try:
+        if not _polling(service).dated:
+            await _forget_the_last_poll(user_id, service)
         await disable_play_polling(user_id, service)
     except Exception:
         logger.warning(

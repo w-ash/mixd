@@ -12,7 +12,7 @@ from uuid import uuid4
 from attrs import evolve
 import sqlalchemy as sa
 
-from src.domain.entities import ConnectorTrackPlay
+from src.domain.entities import ConnectorTrackPlay, PlaySource, TrackPlay
 from src.infrastructure.persistence.database.models import DBConnectorPlay
 from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
@@ -322,8 +322,8 @@ class TestBulkUpdateExclusions:
         assert row.exclusion_reason is None
 
 
-class TestClaimUnresolved:
-    """The plays that found no song, those tried longest ago first."""
+class TestClaimUncounted:
+    """The plays that should count and don't, those tried longest ago first."""
 
     _NOW = datetime(2026, 1, 10, tzinfo=UTC)
 
@@ -339,7 +339,7 @@ class TestClaimUnresolved:
         return repo
 
     async def _claim(self, repo, *, now: datetime = _NOW, limit: int = 50) -> set[str]:
-        claimed = await repo.claim_unresolved(
+        claimed = await repo.claim_uncounted(
             user_id=TEST_USER_ID,
             connector_name="lastfm",
             now=now,
@@ -387,18 +387,12 @@ class TestClaimUnresolved:
         assert await self._claim(repo, limit=2) == {"B", "C"}
 
     async def test_only_plays_that_a_song_is_missing_for(self, db_session):
-        saved = (
-            await get_unit_of_work(db_session)
-            .get_track_repository()
-            .save_track(make_track(connector_track_identifiers={}))
-        )
         old = self._NOW - timedelta(days=9)
         repo = await self._store(
             db_session,
             evolve(_scrobble(track_name="refused"), exclusion_reason="unresolved"),
             _scrobble(track_name="killed import"),
             evolve(_scrobble(track_name="skipped"), exclusion_reason="too_short"),
-            evolve(_scrobble(track_name="has a song"), resolved_track_id=saved.id),
             evolve(_scrobble(track_name="another service"), service="spotify"),
             tried=old,
         )
@@ -409,6 +403,40 @@ class TestClaimUnresolved:
         )
 
         assert await self._claim(repo) == {"refused", "killed import"}
+
+    async def test_a_play_with_a_song_is_taken_while_nothing_counts_it(
+        self, db_session
+    ):
+        """Its import stopped between the song and the rebuild of the day."""
+        uow = get_unit_of_work(db_session)
+        track = await uow.get_track_repository().save_track(
+            make_track(connector_track_identifiers={})
+        )
+        lost, counted, long_ago = (
+            evolve(_scrobble(track_name=name), resolved_track_id=track.id)
+            for name in ("lost", "counted", "long ago")
+        )
+        repo = await self._store(
+            db_session, lost, counted, tried=self._NOW - timedelta(days=8)
+        )
+        # The search has an end, so that not each import reads the whole ledger.
+        await self._store(db_session, long_ago, tried=self._NOW - timedelta(days=15))
+        play = TrackPlay(
+            track_id=track.id,
+            service="lastfm",
+            played_at=counted.played_at,
+            user_id=TEST_USER_ID,
+        )
+        await uow.get_plays_repository().bulk_insert_plays([play])
+        await uow.get_plays_repository().bulk_upsert_play_sources([
+            PlaySource(
+                user_id=TEST_USER_ID,
+                track_play_id=play.id,
+                connector_play_id=counted.id,
+            )
+        ])
+
+        assert await self._claim(repo) == {"lost"}
 
     async def test_another_users_plays_are_not_taken(self, db_session):
         repo = await self._store(

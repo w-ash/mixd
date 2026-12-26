@@ -10,15 +10,15 @@ scheduler's ``_dispatch_sync``, which now delegates to it.
 **Order is the specification.** The poll veto runs *before* ``start_run``, so a
 heartbeat that decides not to poll leaves no audit row at all — at a 30-minute
 cadence, vetoing after opening the row would write dozens of no-op runs per user
-per day and drown the surface it was meant to make legible. The release of the
-poll lease sits in a ``finally``, so a crash frees it immediately rather than
+per day and drown the surface it was meant to make legible. The poll lease is held
+as a context (:class:`PollHold`), so a crash frees it immediately rather than
 leaving the next trigger to wait out the TTL.
 """
 
 import asyncio
 import contextlib
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from attrs import define
@@ -42,6 +42,7 @@ from src.config import get_logger
 from src.domain.entities.operation_run import FAILED_STATUSES
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import ProgressEmitter
+from src.domain.exceptions import SyncAlreadyRunningError
 
 logger = get_logger(__name__)
 
@@ -94,6 +95,82 @@ def safe_failure_message(exc: Exception) -> str:
     return type(exc).__name__
 
 
+@define(slots=True)
+class PollHold:
+    """The right to run a target, held while the work goes on.
+
+    A target without a policy grants it to everyone. Leaving the context gives the
+    result back to the target, which then lets the next run in.
+    """
+
+    spec: SyncTargetSpec
+    context: TriggerContext
+    claim: PollClaim
+    result: OperationResult | None = None
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        if self.spec.finish_poll is None:
+            return
+        # Suppressed: the sync itself already succeeded or failed on its own
+        # terms, and a bookkeeping error here must not mask that. The lease's
+        # TTL is the backstop if this write is the thing that failed.
+        #
+        # CancelledError is listed explicitly because it is a BaseException
+        # and would otherwise escape: a deploy cancelling this task mid-poll
+        # would re-raise at *this* await, skip the release, and strand the
+        # lease for the full TTL. Suppressing it here only lets the release
+        # finish — the cancellation still propagates from the enclosing
+        # frame, so the caller drains normally.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            await self.spec.finish_poll(
+                PollOutcome(
+                    context=self.context,
+                    claim=self.claim,
+                    succeeded=self.result is not None and not self.result.is_failure,
+                    result=self.result,
+                )
+            )
+
+
+async def _ask_to_run(
+    spec: SyncTargetSpec,
+    user_id: str,
+    trigger: PollTriggerKind,
+    max_age: timedelta | None = None,
+) -> PollHold:
+    context = TriggerContext(
+        user_id=user_id,
+        service=spec.service,
+        trigger=trigger,
+        now=datetime.now(UTC),
+        max_age=max_age,
+    )
+    claim = (
+        PollClaim(granted=True)
+        if spec.try_begin_poll is None
+        else await spec.try_begin_poll(context)
+    )
+    return PollHold(spec, context, claim)
+
+
+async def hold_by_hand(spec: SyncTargetSpec, user_id: str) -> PollHold:
+    """Take the right to run a target for a user who asked for it.
+
+    How long ago the last run was doesn't matter, but two at once would both compare
+    with the same last state, and store one play twice.
+
+    Raises:
+        SyncAlreadyRunningError: If the target runs already.
+    """
+    hold = await _ask_to_run(spec, user_id, "manual")
+    if not hold.claim.granted:
+        raise SyncAlreadyRunningError(spec.label)
+    return hold
+
+
 async def run_sync_target(
     user_id: str,
     target: str,
@@ -106,70 +183,38 @@ async def run_sync_target(
 ) -> SyncTargetRunOutcome:
     """Run one sync target for a trigger that nobody waits on.
 
-    The target's own policy may decline; :func:`run_sync_by_hand` asks no policy.
+    The target's own policy may decline.
 
     A ``CancelledError`` passes through to the caller: a shutdown mid-sync is a
-    drain rather than a fault, and the caller releases its own claim. It *is*
-    suppressed around the
-    lease release in the ``finally``, because otherwise the cancellation would
-    re-raise at that await and strand the claim for its whole TTL — see there.
+    drain rather than a fault, and the caller releases its own claim.
     """
     spec = _known_target(target)
-    context = TriggerContext(
-        user_id=user_id,
-        service=spec.service,
-        trigger=trigger,
-        now=datetime.now(UTC),
-        max_age=max_age,
-    )
+    hold = await _ask_to_run(spec, user_id, trigger, max_age)
+    if not hold.claim.granted:
+        # Debug, not warning: declining to poll is the expected outcome of
+        # most heartbeats, and the conditions worth a user's attention (a
+        # missing scope) surface on the connector card instead.
+        logger.debug(
+            "Sync target declined to run",
+            target=target,
+            trigger=trigger,
+            reason=hold.claim.veto_reason,
+        )
+        return SyncTargetRunOutcome(status="vetoed", veto_reason=hold.claim.veto_reason)
 
-    claim = PollClaim(granted=True)
-    if spec.try_begin_poll is not None:
-        claim = await spec.try_begin_poll(context)
-        if not claim.granted:
-            # Debug, not warning: declining to poll is the expected outcome of
-            # most heartbeats, and the conditions worth a user's attention (a
-            # missing scope) surface on the connector card instead.
-            logger.debug(
-                "Sync target declined to run",
-                target=target,
-                trigger=trigger,
-                reason=claim.veto_reason,
-            )
-            return SyncTargetRunOutcome(status="vetoed", veto_reason=claim.veto_reason)
-
-    outcome: SyncTargetRunOutcome | None = None
-    try:
+    async with hold:
         outcome = await _run_and_record(
             spec,
             user_id,
             target,
             initiated_by=initiated_by,
+            # A page or a workflow waits for a demand run.
+            options=SyncOptions(urgent=trigger == "demand"),
             trigger_detail=trigger_detail,
             triggered_by_schedule_id=triggered_by_schedule_id,
         )
+        hold.result = outcome.result
         return outcome
-    finally:
-        if spec.finish_poll is not None:
-            # Suppressed: the sync itself already succeeded or failed on its own
-            # terms, and a bookkeeping error here must not mask that. The lease's
-            # TTL is the backstop if this write is the thing that failed.
-            #
-            # CancelledError is listed explicitly because it is a BaseException
-            # and would otherwise escape: a deploy cancelling this task mid-poll
-            # would re-raise at *this* await, skip the release, and strand the
-            # lease for the full TTL. Suppressing it here only lets the release
-            # finish — the cancellation still propagates from the enclosing
-            # frame, so the caller drains normally.
-            with contextlib.suppress(Exception, asyncio.CancelledError):
-                await spec.finish_poll(
-                    PollOutcome(
-                        context=context,
-                        claim=claim,
-                        succeeded=outcome is not None and outcome.status == "completed",
-                        result=outcome.result if outcome else None,
-                    )
-                )
 
 
 async def run_sync_by_hand(
@@ -183,12 +228,21 @@ async def run_sync_by_hand(
 
     Raises:
         ValueError: If the target doesn't take one of the options.
+        SyncAlreadyRunningError: If the target runs already.
     """
     spec = _known_target(target)
     spec.check(options)
-    return await _run_and_record(
-        spec, user_id, target, initiated_by="manual", options=options, emitter=emitter
-    )
+    async with await hold_by_hand(spec, user_id) as hold:
+        outcome = await _run_and_record(
+            spec,
+            user_id,
+            target,
+            initiated_by="manual",
+            options=options,
+            emitter=emitter,
+        )
+        hold.result = outcome.result
+        return outcome
 
 
 def _known_target(target: str) -> SyncTargetSpec:

@@ -61,6 +61,11 @@ def _due(engine: sa.Engine) -> dict[str, datetime]:
         return {row[0]: row[1] for row in conn.execute(sa.text(query))}
 
 
+def _retry_indexes(engine: sa.Engine) -> set[str]:
+    names = {i["name"] for i in sa.inspect(engine).get_indexes("connector_plays")}
+    return {name for name in names if name and name.endswith("_song")}
+
+
 def test_apple_plays_get_an_interval_and_nothing_else_changes(
     migration_db: str,
 ) -> None:
@@ -83,6 +88,8 @@ def test_apple_plays_get_an_interval_and_nothing_else_changes(
         "weekly lastfm:plays": (2, 15, 3, None, "enabled"),
     }
     assert _cadences(engine) == polled
+    indexes = {"ix_connector_plays_without_song", "ix_connector_plays_with_song"}
+    assert _retry_indexes(engine) == indexes
     due = _due(engine)
     assert due["daily apple:plays"] == soon
     assert due["weekly apple:plays"] < now + timedelta(hours=1)
@@ -96,8 +103,10 @@ def test_apple_plays_get_an_interval_and_nothing_else_changes(
         "off apple:plays": (2, 15, None, None, "disabled"),
         "weekly lastfm:plays": (2, 15, 3, None, "enabled"),
     }
+    assert _retry_indexes(engine) == set()
 
     command.upgrade(cfg, _HEAD)
 
     assert _cadences(engine) == polled
+    assert _retry_indexes(engine) == indexes
     engine.dispose()

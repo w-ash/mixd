@@ -118,6 +118,11 @@ class SpotifyRecentlyPlayedImporter(
                 "may need re-authorizing, or the API is unavailable."
             )
 
+        # Spotify gives the plays after the cursor and doesn't say whether it dropped
+        # any. A full page is the only sign: there may have been more.
+        self._plays_missed = (
+            after_ms is not None and len(response.items) >= RECENTLY_PLAYED_PAGE_LIMIT
+        )
         logger.info(
             "Fetched recently-played window",
             plays=len(response.items),

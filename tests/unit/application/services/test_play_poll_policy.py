@@ -111,27 +111,12 @@ class TestTryBeginPoll:
 
         assert claim.granted is True
         assert claim.payload == _ClaimPayload(
-            state=PollState(), cap_seconds=2 * 60 * 60, resumed=True
+            state=PollState(), cap_seconds=2 * 60 * 60
         )
         assert claim_mock.await_args.args == ("u1", service, "plays")
         assert claim_mock.await_args.kwargs["now"] == _NOW
         assert claim_mock.await_args.kwargs["claim_ttl"] == timedelta(minutes=15)
         uow.commit.assert_awaited_once()
-
-    async def test_a_checkpoint_without_a_cursor_is_not_a_resume(
-        self, service: str
-    ) -> None:
-        # No stored cursor: a saturated first window means "adopted the
-        # retained window", not "lost plays".
-        uow = _uow_with(
-            [_checkpoint(service)],
-            try_claim_poll=AsyncMock(return_value=True),
-        )
-        with _run_with(uow):
-            claim = await try_begin_poll(_ctx(service))
-
-        assert claim.granted is True
-        assert claim.payload.resumed is False  # pyright: ignore[reportAttributeAccessIssue]
 
     async def test_a_sign_in_that_cannot_read_plays_vetoes_without_touching_the_lease(
         self, service: str
@@ -289,11 +274,11 @@ class TestFinishPoll:
         assert kwargs["interval_minutes"] > BASE_INTERVAL_SECONDS // 60
 
     @pytest.mark.parametrize(
-        ("polled", "plays", "gap"),
-        [("spotify", 50, True), ("spotify", 30, False), ("apple", 30, True)],
+        ("polled", "plays", "minutes"),
+        [("spotify", 50, 15), ("spotify", 20, 30), ("apple", 30, 15)],
     )
     async def test_a_window_is_full_at_the_size_that_the_service_declares(
-        self, polled: str, plays: int, gap: bool
+        self, polled: str, plays: int, minutes: int
     ) -> None:
         uow = _uow_with()
         with _run_with(uow):
@@ -305,14 +290,27 @@ class TestFinishPoll:
                 )
             )
 
-        kwargs = uow.get_checkpoint_repository().finish_poll.await_args.kwargs
-        assert kwargs["poll_state"]["possible_gap"] is gap
-        assert kwargs["poll_state"]["interval_seconds"] == 15 * 60
+        kwargs = uow.get_schedule_repository().set_poll_interval.await_args.kwargs
+        assert kwargs["interval_minutes"] == minutes
 
-    async def test_demand_poll_also_pushes_the_next_wake_out(
-        self, service: str
+    @pytest.mark.parametrize("missed", [True, False])
+    async def test_the_warning_comes_from_the_importer(
+        self, service: str, missed: bool
     ) -> None:
-        # No scheduler release follows a demand poll, so without this the
+        result = self._import_result(raw=50, imported=50)
+        result.metadata["plays_missed"] = missed
+        uow = _uow_with()
+        with _run_with(uow):
+            await finish_poll(self._outcome(service, succeeded=True, result=result))
+
+        kwargs = uow.get_checkpoint_repository().finish_poll.await_args.kwargs
+        assert kwargs["poll_state"]["possible_gap"] is missed
+
+    @pytest.mark.parametrize("trigger", ["demand", "manual"])
+    async def test_a_poll_outside_the_schedule_pushes_the_next_wake_out(
+        self, service: str, trigger: str
+    ) -> None:
+        # No scheduler release follows such a poll, so without this the
         # heartbeat would fire moments after a poll that just succeeded.
         uow = _uow_with()
         with _run_with(uow):
@@ -321,7 +319,7 @@ class TestFinishPoll:
                     service,
                     succeeded=True,
                     result=self._import_result(raw=1, imported=1),
-                    trigger="demand",
+                    trigger=trigger,
                 )
             )
 
@@ -469,6 +467,25 @@ class TestAuthHooks:
             ),
         ):
             await play_poll_policy.sync_play_polling_after_auth("u1", service)
+
+    async def test_a_disconnect_forgets_the_last_poll_of_a_feed_without_times(
+        self, service: str
+    ) -> None:
+        """The next sign-in can be for another account, whose songs would all look
+        new. Spotify says when each was played, so its cursor still holds."""
+        uow = _uow_with()
+        uow.get_checkpoint_repository().get_sync_checkpoint = AsyncMock(
+            return_value=_checkpoint(service, cursor="c1", last_timestamp=_NOW)
+        )
+        with _run_with(uow):
+            await play_poll_policy.stop_play_polling_after_disconnect("u1", service)
+
+        saved = uow.get_checkpoint_repository().save_sync_checkpoint
+        if service == "apple":
+            [stored] = saved.await_args.args
+            assert (stored.cursor, stored.last_timestamp) == (None, _NOW)
+        else:
+            saved.assert_not_awaited()
 
     async def test_a_failure_never_breaks_the_disconnect_flow(
         self, service: str

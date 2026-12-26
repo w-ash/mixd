@@ -101,6 +101,9 @@ class SyncOptions:
     limit: int | None = None
     # Start again instead of going on from the last run.
     force: bool = False
+    # Somebody waits for the result: leave out what can wait for a later run. The
+    # runner sets this, not a user, so no target refuses it.
+    urgent: bool = False
 
     def asked(self) -> frozenset[str]:
         """The names of the options that are set."""
@@ -128,6 +131,7 @@ async def _run_plays(
         until=options.until,
         limit=options.limit,
         force=options.force,
+        retry_older=not options.urgent,
     )
     return await run_import(user_id, service, request, progress_emitter=emitter)
 

@@ -324,6 +324,9 @@ _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
 # string literal twice. Read through :attr:`OperationResult.resolution_failures`.
 RESOLUTION_FAILURES_KEY: Final = "resolution_failures"
 RESOLUTION_FAILURES_TRUNCATED_KEY: Final = "resolution_failures_truncated"
+# True when an import of plays could not read back to where the last one ended.
+# Read through :attr:`OperationResult.plays_missed`.
+PLAYS_MISSED_KEY: Final = "plays_missed"
 
 
 @define(frozen=False)
@@ -407,6 +410,11 @@ class OperationResult:
         return self.is_failure and any(
             self.summary_metrics.get(name, 0) > 0 for name in _SUCCESS_METRIC_NAMES
         )
+
+    @property
+    def plays_missed(self) -> bool:
+        """True if plays may be gone between the last import and this one."""
+        return self.metadata.get(PLAYS_MISSED_KEY) is True
 
     @property
     def failure_message(self) -> str | None:

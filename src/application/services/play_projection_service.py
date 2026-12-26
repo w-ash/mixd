@@ -33,9 +33,7 @@ from src.config import get_logger
 from src.domain.entities import PlaySource, TrackPlay
 from src.domain.entities.progress import ProgressEmitter, create_progress_event
 from src.domain.matching.play_projection import (
-    CHANNEL_SPECS,
-    CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS,
-    CROSS_CHANNEL_TOLERANCE_SECONDS,
+    MAX_EVENT_SPREAD,
     MAX_ISLAND_SPAN,
     MAX_NORMALIZED_START_SHIFT,
     PlayGroup,
@@ -61,33 +59,16 @@ _CHUNK = timedelta(days=1)
 # chunk". The cost is only a few extra fetched rows per chunk.
 PROJECTION_FETCH_MARGIN = max(MAX_NORMALIZED_START_SHIFT, MAX_ISLAND_SPAN)
 
-# The widest tolerance any single cross-channel pairing can use. Read off the
-# domain's own rules instead of restated, so registering a channel with a wider
-# ``tolerance_override`` widens every window derived from it automatically.
-_WIDEST_PAIR_TOLERANCE_SECONDS = max(
-    CROSS_CHANNEL_TOLERANCE_SECONDS,
-    CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS,
-    *(
-        spec.tolerance_override
-        for spec in CHANNEL_SPECS.values()
-        if spec.tolerance_override is not None
-    ),
-)
-
 # How much EARLIER than an observation's own normalized start its group's
 # anchor (the earliest member's normalized start) can sit — and, symmetrically,
 # how far past the anchor the group's last member can sit.
 #
-# A group holds at most one observation per channel (the grouping invariant),
-# and is built from pairings that are each within the widest pair tolerance, so
-# a chain running through every channel spans at most ``len(CHANNEL_SPECS) - 1``
-# tolerances. Ignoring this is a silent-loss bug in both directions: a chunk
+# The domain says how far that is, so registering a channel widens every window
+# derived from it. Ignoring this is a silent-loss bug in both directions: a chunk
 # derived from an observation's own timestamp alone misses the group its
 # neighbour anchored a day earlier, and a fetch window sized for normalization
 # alone misses the member sitting a tolerance past the core's end.
-MAX_ANCHOR_PULL_BACK = timedelta(
-    seconds=_WIDEST_PAIR_TOLERANCE_SECONDS * (len(CHANNEL_SPECS) - 1)
-)
+MAX_ANCHOR_PULL_BACK = MAX_EVENT_SPREAD
 
 # The greatest distance, measured in raw ``played_at``, between a group's
 # anchor and any of its members — normalization moves a member's start back by
@@ -374,6 +355,10 @@ class PlayProjectionService:
         connector_repo = uow.get_connector_play_repository()
         plays_repo = uow.get_plays_repository()
 
+        if not dry_run:
+            # Held for one chunk: each has its own transaction. A second projection
+            # waits for the day that is being rebuilt, never for a whole history.
+            await plays_repo.lock_projection(user_id=user_id)
         entries = await connector_repo.find_resolved_in_window(
             chunk_start - _ANCHOR_REACH,
             chunk_end + _ANCHOR_REACH,

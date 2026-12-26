@@ -87,7 +87,7 @@
     "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
   },
   "src/domain/matching/play_projection.py": {
-    "count": 77,
+    "count": 75,
     "stays": "How far each observer's clock is trusted is a ranking across services, so no one package can hold it. The context builders read rows that were stored years ago."
   },
   "src/domain/matching/probabilistic.py": {
