@@ -2,6 +2,12 @@
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD:
     "That email and password don't match an account. Check both, or reset your password.",
+  INVALID_PASSWORD:
+    "That isn't this account's password. Check it, then try again.",
+  SESSION_EXPIRED:
+    "You signed in too long ago for this. Sign out, sign in again, then try once more.",
+  CREDENTIAL_ACCOUNT_NOT_FOUND:
+    "This account has no password. Load the page again, then try once more.",
   INVALID_EMAIL: "That isn't an email address.",
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
     "That address already has an account. Sign in, or reset the password.",

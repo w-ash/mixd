@@ -20,6 +20,8 @@ interface ConfirmationDialogProps {
   destructive?: boolean;
   isPending?: boolean;
   disabled?: boolean;
+  /** Stays open while pending, for an action that can't be called back. */
+  holdsWhilePending?: boolean;
   onConfirm: () => void;
 }
 
@@ -39,10 +41,17 @@ export function ConfirmationDialog({
   destructive = false,
   isPending = false,
   disabled = false,
+  holdsWhilePending = false,
   onConfirm,
 }: ConfirmationDialogProps) {
+  const isHeld = holdsWhilePending && isPending;
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!isHeld) onOpenChange(next);
+      }}
+    >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         {description && <DialogDescription>{description}</DialogDescription>}
@@ -51,7 +60,12 @@ export function ConfirmationDialog({
       {children && <div className="py-2">{children}</div>}
 
       <DialogFooter>
-        <Button variant="outline" onClick={() => onOpenChange(false)} autoFocus>
+        <Button
+          variant="outline"
+          disabled={isHeld}
+          onClick={() => onOpenChange(false)}
+          autoFocus
+        >
           Cancel
         </Button>
         <Button

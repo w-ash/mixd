@@ -164,8 +164,13 @@ async function authService(
             redirect: true,
           },
         ];
-      case "/sign-out":
       case "/delete-user":
+        if (posted[path].password !== PASSWORD) {
+          return [400, { code: "INVALID_PASSWORD", message: "Invalid" }];
+        }
+        user = null;
+        return [200, { success: true, message: "User deleted" }];
+      case "/sign-out":
         user = null;
         return [200, { success: true }];
       case "/request-password-reset":
@@ -511,9 +516,10 @@ test.describe("The next user of the same browser", () => {
       "deleted the account",
       async (page: Page) => {
         await page.getByRole("button", { name: "Delete account" }).click();
-        await page.getByPlaceholder("DELETE").fill("DELETE");
+        await page.getByLabel(`Type ${USER.email} to confirm`).fill(USER.email);
+        await page.getByLabel("Your password").fill(PASSWORD);
         await page
-          .getByRole("button", { name: "Delete account permanently" })
+          .getByRole("button", { name: "Delete account for good" })
           .click();
       },
     ],

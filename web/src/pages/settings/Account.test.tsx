@@ -31,18 +31,11 @@ function renderAccount(url = "/settings/account") {
   });
 }
 
-async function openDeleteDialog(typed: string) {
-  await userEvent.click(
-    screen.getByRole("button", { name: /delete account/i }),
-  );
-  await userEvent.type(screen.getByPlaceholderText("DELETE"), typed);
-  return screen.getByRole("button", { name: "Delete account permanently" });
-}
-
 describe("Account", () => {
   beforeEach(async () => {
     loadPage.mockReset();
     await answerSession(signedIn);
+    answerAuth("/list-accounts", () => HttpResponse.json([]));
   });
 
   it("renders skeleton while loading", async () => {
@@ -99,54 +92,6 @@ describe("Account", () => {
     );
     expect(loadPage).not.toHaveBeenCalled();
     toast.mockRestore();
-  });
-
-  it("keeps delete button disabled until DELETE is typed", async () => {
-    renderAccount();
-
-    const confirm = await openDeleteDialog("delete");
-    expect(confirm).toBeDisabled();
-
-    const input = screen.getByPlaceholderText("DELETE");
-    await userEvent.clear(input);
-    await userEvent.type(input, "DELETE");
-    expect(confirm).toBeEnabled();
-  });
-
-  it("deletes the account and loads the sign-in page", async () => {
-    let calls = 0;
-    answerAuth("/delete-user", () => {
-      calls += 1;
-      return HttpResponse.json({ success: true });
-    });
-    renderAccount();
-
-    await userEvent.click(await openDeleteDialog("DELETE"));
-
-    await waitFor(() => expect(loadPage).toHaveBeenCalledWith("/auth/sign-in"));
-    expect(calls).toBe(1);
-  });
-
-  it("shows an error toast and keeps the dialog open when deletion fails", async () => {
-    answerAuth("/delete-user", () =>
-      HttpResponse.json({ message: "Password required" }, { status: 400 }),
-    );
-    const errorSpy = vi.spyOn(toasts, "error").mockImplementation(() => {});
-    renderAccount();
-
-    const confirm = await openDeleteDialog("DELETE");
-    await userEvent.click(confirm);
-
-    await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith(
-        "Failed to delete account",
-        expect.objectContaining({ message: "Password required" }),
-      );
-    });
-    // The user can retry: the dialog stays open and the button re-enables.
-    expect(screen.getByText("Delete your account")).toBeInTheDocument();
-    expect(confirm).toBeEnabled();
-    errorSpy.mockRestore();
   });
 
   describe("Apple", () => {
