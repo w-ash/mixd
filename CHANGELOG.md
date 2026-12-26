@@ -6,6 +6,24 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.1] — 2026-12-26
+
+**A heart on Apple Music reaches mixd, and a like in mixd can become a heart on Apple Music.** Import brings your favorites into your library. Export sends the likes that Apple Music doesn't have yet.
+
+- **Before you export: Apple adds each song to your Apple Music library.** mixd can't take it out again. So Export says how many likes wait and asks how many to send, 100 at first, and a schedule, the assistant and the terminal warn you too. Run the import first.
+- **Apple Music works again.** On a server that has its web address set (`APPLE_ORIGIN`), Apple refused every request that mixd itself made, so no play from it could arrive. Connecting looked fine, because that happens in the browser. **Connect Apple Music once more under Settings → Integrations; that also starts the regular checks for plays.**
+- **Plays from Apple Music are looked for while you listen**, and at least every two hours. Apple doesn't say when you played a song, so the time is only as good as the gap between two checks. A play that Last.fm or Spotify saw too counts once.
+- **Spotify plays are looked for on time.** More than half of the checks were skipped, because the schedule cut off the seconds.
+- **Plays that found no song get another try** after each import, for every service.
+- **A song that a service doesn't have** is asked for again less and less often. A failed request no longer counts as "not there".
+- **A like that you take back on Apple Music isn't sent there again.** A song is no longer rated `star` only because mixd loved it on Last.fm. Ratings you have stay.
+- **Sync.** A sync that runs already says so instead of starting twice.
+- **Account.** "Delete account" is a quiet line at the end of the page. It asks for your address and your password.
+
+**If you run mixd yourself:** migrations 075 and 076 run with the update. `scripts/probe_apple.py` now has two commands, `plays` and `hearts`.
+
+→ [details](docs/backlog/v0.13.x.md#v0131-apple-music-likes)
+
 ## [0.13.0.1] — 2026-12-25
 
 **Link Apple works for an account whose email address was never confirmed.** The sign-in service links Apple only to a confirmed address, and mixd had no way to confirm one: it said "The sign-in service had a problem" and stopped there.
