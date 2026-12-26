@@ -90,6 +90,7 @@ from src.infrastructure.persistence.repositories._shared.credits import (
 )
 from src.infrastructure.persistence.repositories._shared.values import (
     batch_table,
+    in_batch,
     insert_rows,
 )
 from src.infrastructure.persistence.repositories.base_repo import (
@@ -559,6 +560,18 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             select(DBTrack.id).where(
                 DBTrack.id.in_(track_ids), DBTrack.user_id == user_id
             )
+        )
+        return set(result)
+
+    @db_operation("hold_existing")
+    async def hold_existing(self, track_ids: Sequence[UUID]) -> set[UUID]:
+        """Give the subset of ``track_ids`` that exist, and keep it from being deleted."""
+        if not track_ids:
+            return set()
+        result = await self.session.scalars(
+            select(DBTrack.id)
+            .where(in_batch([DBTrack.id], [(track_id,) for track_id in track_ids]))
+            .with_for_update(read=True, key_share=True, skip_locked=True)
         )
         return set(result)
 

@@ -16,7 +16,7 @@ forked exactly this machinery and lost its intra-batch deduplication.
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import cast, override
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from attrs import define
 from sqlalchemy import (
@@ -24,16 +24,17 @@ from sqlalchemy import (
     Interval,
     String,
     case,
+    column,
     delete,
     func,
+    literal,
     literal_column,
     select,
-    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from src.config import get_logger
 from src.domain.entities.resolution_event import (
@@ -65,6 +66,10 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackMapping,
 )
+from src.infrastructure.persistence.repositories._shared.values import (
+    batch_table,
+    in_batch,
+)
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -78,6 +83,7 @@ from src.infrastructure.persistence.repositories.repo_decorator import db_operat
 logger = get_logger(__name__)
 
 _NO_MATCH: NegativeKind = "no_match"
+_NOT_ON_SERVICE: NegativeKind = "not_on_service"
 _REJECTED_PAIR: NegativeKind = "rejected_pair"
 
 
@@ -96,6 +102,18 @@ def active_rejected_pair() -> ColumnElement[bool]:
     """A cannot-link constraint that has not been withdrawn."""
     return (DBResolutionNegative.kind == _REJECTED_PAIR) & (
         DBResolutionNegative.unrejected_at.is_(None)
+    )
+
+
+def question_digest_column() -> ColumnElement[str]:
+    """``question_digest`` of a stored song."""
+    return func.md5(
+        func.concat_ws(
+            "\x1f",
+            func.coalesce(DBTrack.isrc, ""),
+            DBTrack.title,
+            func.coalesce(DBTrack.artists_text, ""),
+        )
     )
 
 
@@ -315,7 +333,7 @@ class ResolutionEventRepository(BaseRepository[DBResolutionEvent, ResolutionEven
 class ResolutionNegativeRepository(
     BaseRepository[DBResolutionNegative, ResolutionNegative]
 ):
-    """Storage for no-match backoff clocks and sticky cannot-link pairs."""
+    """Storage for the two retry clocks and the sticky cannot-link pairs."""
 
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(
@@ -346,9 +364,7 @@ class ResolutionNegativeRepository(
         in. The counter increments and ``check_again`` doubles in the same
         statement, on the 1d→32d curve.
 
-        One statement for the whole batch, not one per id: an import that finds
-        300 absent ids was issuing 300 round-trips inside a single transaction
-        to write 300 rows that differ only in an id and an interval.
+        One statement for the whole batch, of any size.
 
         The jitter key is the connector track id, so a batch of ids that all
         missed together do not all come due in the same second — the same
@@ -357,56 +373,89 @@ class ResolutionNegativeRepository(
         the *first* interval; the doublings inherit it, because they are
         computed from the row's own previous span.
         """
-        if not connector_track_ids:
+        return await self._upsert_clocks(
+            _NO_MATCH,
+            DBResolutionNegative.connector_track_id,
+            dict.fromkeys(connector_track_ids),
+            user_id=user_id,
+            connector_name=connector_name,
+            matcher_version=matcher_version,
+            absent=absent,
+        )
+
+    async def _upsert_clocks(
+        self,
+        kind: NegativeKind,
+        named_by: InstrumentedAttribute[UUID | None],
+        digests: Mapping[UUID, str | None],
+        *,
+        user_id: str,
+        connector_name: str,
+        matcher_version: str,
+        absent: bool = True,
+    ) -> int:
+        """Start or extend the clocks of one kind, whose rows this id column names.
+
+        ``digests`` has the ids, each with the content digest of its row. A clock
+        whose digest changed starts again: it was about another question.
+        """
+        if not digests:
             return 0
         now = datetime.now(UTC)
         model = DBResolutionNegative
-        rows = [
-            {
-                "user_id": user_id,
-                "kind": _NO_MATCH,
-                "connector_name": connector_name,
-                "connector_track_id": connector_track_id,
-                "candidate_track_id": None,
-                "matcher_version": matcher_version,
-                "consecutive_misses": int(absent),
-                # Both clocks read the *database's* now so the span the doubling
-                # measures next time is exactly the interval written here.
-                # `next_no_match_check(0)` is the base interval: the first miss
-                # must schedule 1 day, not the doubled one.
-                "check_again": text(
-                    f"now() + interval "
-                    f"'{next_no_match_check(0, key=str(connector_track_id))} seconds'"
-                ),
-                "last_checked_at": func.now(),
-                "created_at": now,
-                "updated_at": now,
-            }
-            # dict.fromkeys rather than set(): duplicates inside one statement
-            # would be a cardinality violation, and preserving order keeps the
-            # emitted SQL stable across runs.
-            for connector_track_id in dict.fromkeys(connector_track_ids)
-        ]
-        insert_stmt = pg_insert(model).values(rows)
-        upsert = insert_stmt.on_conflict_do_update(
-            index_elements=[
-                model.user_id,
-                model.connector_track_id,
-                model.connector_name,
+        clocks = batch_table(
+            "clocks",
+            [named_by, model.id, model.content_digest, column("wait", Interval())],
+            [
+                (
+                    named_id,
+                    uuid7(),
+                    digest,
+                    # `next_no_match_check(0)` is the base interval: the first miss
+                    # must schedule 1 day, not the doubled one.
+                    timedelta(seconds=next_no_match_check(0, key=str(named_id))),
+                )
+                for named_id, digest in digests.items()
             ],
-            # `uq_resolution_negatives_no_match` is partial; the predicate
-            # is what lets PostgreSQL infer it as the arbiter.
-            index_where=model.kind == _NO_MATCH,
+        )
+        row: dict[str, ColumnElement[object]] = {
+            "id": clocks.c.id,
+            "user_id": literal(user_id),
+            "kind": literal(kind),
+            "connector_name": literal(connector_name),
+            named_by.key: clocks.c[named_by.key],
+            "matcher_version": literal(matcher_version),
+            "content_digest": clocks.c.content_digest,
+            "consecutive_misses": literal(int(absent)),
+            # Both clocks read the *database's* now so the span the doubling
+            # measures next time is exactly the interval written here.
+            "check_again": func.now() + clocks.c.wait,
+            "last_checked_at": func.now(),
+            "created_at": literal(now),
+            "updated_at": literal(now),
+        }
+        insert_stmt = pg_insert(model).from_select(list(row), select(*row.values()))
+        new = insert_stmt.excluded
+        starts_again = model.content_digest.is_distinct_from(new.content_digest)
+        misses = case((starts_again, 1), else_=model.consecutive_misses + 1)
+        upsert = insert_stmt.on_conflict_do_update(
+            index_elements=[model.user_id, named_by, model.connector_name],
+            # The unique index of a kind is partial; the predicate is what lets
+            # PostgreSQL infer it as the arbiter.
+            index_where=model.kind == kind,
             set_={
-                "matcher_version": insert_stmt.excluded.matcher_version,
-                "consecutive_misses": model.consecutive_misses + 1 if absent else 0,
+                "matcher_version": new.matcher_version,
+                "content_digest": new.content_digest,
+                "consecutive_misses": misses if absent else 0,
                 "created_at": case(
-                    (model.consecutive_misses == 0, insert_stmt.excluded.created_at),
+                    ((model.consecutive_misses == 0) | starts_again, new.created_at),
                     else_=model.created_at,
                 ),
                 "last_checked_at": func.now(),
-                "check_again": _DOUBLED_CHECK_AGAIN,
-                "updated_at": insert_stmt.excluded.updated_at,
+                "check_again": case(
+                    (starts_again, new.check_again), else_=_DOUBLED_CHECK_AGAIN
+                ),
+                "updated_at": new.updated_at,
             },
         ).returning(model.id)
         result = await self.session.execute(upsert)
@@ -465,7 +514,69 @@ class ResolutionNegativeRepository(
                 DBResolutionNegative.check_again > func.now(),
             )
         )
-        return set(result.scalars().all())
+        return {ct_id for ct_id in result.scalars() if ct_id is not None}
+
+    @db_operation("upsert_not_on_service")
+    async def upsert_not_on_service(
+        self,
+        *,
+        user_id: str,
+        connector_name: str,
+        digests: Mapping[UUID, str],
+        matcher_version: str,
+    ) -> int:
+        """Start or extend the clock of songs that a service has no id for."""
+        return await self._upsert_clocks(
+            _NOT_ON_SERVICE,
+            DBResolutionNegative.candidate_track_id,
+            digests,
+            user_id=user_id,
+            connector_name=connector_name,
+            matcher_version=matcher_version,
+        )
+
+    @db_operation("clear_not_on_service")
+    async def clear_not_on_service(
+        self, *, user_id: str, connector_name: str, track_ids: Sequence[UUID]
+    ) -> int:
+        """Drop the clocks of these songs."""
+        if not track_ids:
+            return 0
+        result = await self.session.execute(
+            delete(DBResolutionNegative).where(
+                DBResolutionNegative.user_id == user_id,
+                DBResolutionNegative.kind == _NOT_ON_SERVICE,
+                DBResolutionNegative.connector_name == connector_name,
+                DBResolutionNegative.candidate_track_id.in_(track_ids),
+            )
+        )
+        return rows_affected(result)
+
+    @db_operation("pending_not_on_service")
+    async def pending_not_on_service(
+        self, *, user_id: str, connector_name: str, digests: Mapping[UUID, str]
+    ) -> dict[UUID, datetime]:
+        """The songs that the service is not to be asked for yet, and until when."""
+        if not digests:
+            return {}
+        model = DBResolutionNegative
+        result = await self.session.execute(
+            select(model.candidate_track_id, model.check_again).where(
+                model.user_id == user_id,
+                model.kind == _NOT_ON_SERVICE,
+                model.connector_name == connector_name,
+                model.check_again > func.now(),
+                in_batch(
+                    [model.candidate_track_id, model.content_digest],
+                    list(digests.items()),
+                ),
+            )
+        )
+        return {
+            track_id: check_again
+            for track_id, check_again in result
+            if track_id is not None and check_again is not None
+        }
 
     @db_operation("record_rejected_pairs")
     async def record_rejected_pairs(
@@ -546,7 +657,7 @@ class ResolutionNegativeRepository(
         )
         active: set[tuple[UUID, UUID]] = set()
         for connector_track_id, candidate_track_id, stored_digest in result:
-            if candidate_track_id is None:
+            if connector_track_id is None or candidate_track_id is None:
                 continue
             pair = (connector_track_id, candidate_track_id)
             if content_digests is not None:
@@ -621,7 +732,7 @@ class ResolutionNegativeRepository(
         )
         result = await self.session.execute(
             select(
-                DBResolutionNegative.connector_track_id,
+                DBConnectorTrack.id,
                 DBConnectorTrack.connector_name,
                 DBConnectorTrack.connector_track_identifier,
                 track_id,

@@ -26,7 +26,12 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
     It marks the songs for the filters that follow, and corrects the stored likes. A
     song that the service gave no answer for keeps what mixd knew, and a like that is
     stored already keeps its date.
+
+    A like that the user took back there is deleted, so the song leaves the liked
+    songs of that service. It stays on record at a service that mixd sends likes to:
+    without it, the next export would like the song again.
     """
+    gets_likes_from_mixd = "likes_export" in service.capabilities
 
     async def node_impl(
         context: dict[str, object],
@@ -56,14 +61,11 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
                 ],
                 user_id=user_id,
             )
-            _ = await like_repo.delete_track_likes_batch(
-                [
-                    (track_id, service.name)
-                    for track_id in stored
-                    if not liked[track_id]
-                ],
-                user_id=user_id,
-            )
+            if not gets_likes_from_mixd:
+                _ = await like_repo.delete_track_likes_batch(
+                    [(song, service.name) for song in stored if not liked[song]],
+                    user_id=user_id,
+                )
             await uow.commit()
 
         if liked:

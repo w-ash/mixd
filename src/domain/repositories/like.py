@@ -1,11 +1,11 @@
 """Track-like repository protocol.
 
-A like is a presence row: a ``(user_id, track_id, service)`` row exists
-while the track is liked on that service and is deleted when it is not.
+A like is a presence row for ``(user_id, track_id, service)``. ``TrackLike`` says
+what becomes of it when the user takes the like back on that service.
 Every query here reads presence; none filters on a status flag.
 """
 
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Collection, Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -130,8 +130,19 @@ class LikeRepositoryProtocol(Protocol):
         """Get tracks liked in source_service but not in target_service."""
         ...
 
-    def count_unsynced_likes(
-        self, source_service: str, target_services: Sequence[str], *, user_id: str
+    def count_likes_to_send(
+        self,
+        source_service: str,
+        target_services: Sequence[str],
+        *,
+        by_id: Collection[str],
+        needs_isrc: Collection[str],
+        user_id: str,
     ) -> Awaitable[dict[str, int]]:
-        """Count what ``get_unsynced_likes`` gives, for each target, in one query."""
+        """Count the likes that each target still lacks and can take, in one query.
+
+        A target in ``by_id`` can't take a song that it was asked for and has no id
+        for, nor, if it is in ``needs_isrc`` too, one that has neither an id there
+        nor an ISRC. Any other can't take one without an artist.
+        """
         ...

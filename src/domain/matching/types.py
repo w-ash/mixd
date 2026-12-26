@@ -14,6 +14,7 @@ from src.domain.entities.album import ConnectorAlbumPlacement
 from src.domain.entities.shared import JsonValue, empty_json_map
 from src.domain.entities.track import Track
 from src.domain.entities.track_mapping import MatchMethod
+from src.domain.exceptions import ConnectorActionRequiredError
 
 type ProgressCallback = Callable[[int, int, str], Awaitable[None]]
 """Async progress callback: (completed_count, total, description)."""
@@ -44,6 +45,16 @@ class MatchFailureReason(Enum):
     API_ERROR = "api_error"  # External service API failure
     NO_RESULTS = "no_results"  # Service found no matching tracks
     INVALID_RESPONSE = "invalid_response"  # Service returned malformed data
+
+
+_NO_ANSWER: Final = frozenset({
+    MatchFailureReason.API_ERROR,
+    MatchFailureReason.INVALID_RESPONSE,
+})
+_NO_QUESTION: Final = frozenset({
+    MatchFailureReason.NO_ISRC,
+    MatchFailureReason.NO_METADATA,
+})
 
 
 @define(frozen=True, slots=True)
@@ -270,6 +281,30 @@ class ProviderMatchResult:
 
     matches: dict[UUID, RawProviderMatch] = field(factory=dict)  # Successful matches
     failures: list[MatchFailure] = field(factory=list)  # Failed match attempts
+    # What ended the search before its end: the user has to act first. The matches
+    # and the misses until then hold, and every other song is unanswered.
+    refusal: ConnectorActionRequiredError | None = None
+
+    @property
+    def not_asked(self) -> set[UUID]:
+        """The songs that mixd knows too little of to ask the service about."""
+        return {
+            failure.track_id
+            for failure in self.failures
+            if failure.track_id is not None and failure.reason in _NO_QUESTION
+        }
+
+    @property
+    def unanswered(self) -> dict[UUID, str]:
+        """The songs that the service gave no usable answer for, each with the reason.
+
+        It may have them, so this is no miss.
+        """
+        return {
+            failure.track_id: failure.details or failure.exception_type
+            for failure in self.failures
+            if failure.track_id is not None and failure.reason in _NO_ANSWER
+        }
 
     @property
     def total_attempts(self) -> int:

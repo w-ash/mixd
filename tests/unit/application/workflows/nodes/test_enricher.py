@@ -8,6 +8,7 @@ is covered at the use-case layer (test_enrich_tracks_use_case.py).
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
+from attrs import evolve
 import pytest
 
 from src.application.connector_protocols import LikesChecker
@@ -16,6 +17,7 @@ from src.application.use_cases.enrich_tracks import EnrichmentConfig
 # Importing the node catalog runs @node(...) decorators that register every
 # workflow node type — required for get_node() to resolve the new entries.
 from src.application.workflows.nodes import catalog
+from src.application.workflows.nodes.enricher import make_liked_status_enricher
 from src.application.workflows.nodes.factories import (
     static_enrichment_config,
 )
@@ -26,9 +28,15 @@ from tests.fixtures import TEST_USER_ID, make_mock_uow, make_track, make_tracks
 
 
 async def _check_likes(
-    *tracks: Track, answers: dict[UUID, bool], stored: tuple[UUID, ...] = ()
+    *tracks: Track,
+    answers: dict[UUID, bool],
+    stored: tuple[UUID, ...] = (),
+    takes_likes: bool = False,
 ) -> tuple[TrackList, MagicMock]:
     """Run the node of Spotify, which gives these answers. Gives the UoW too."""
+    spotify = describe_connector("spotify")
+    if takes_likes:
+        spotify = evolve(spotify, capabilities=spotify.capabilities | {"likes_export"})
     uow = make_mock_uow()
     uow.get_like_repository().get_liked_status_batch = AsyncMock(
         side_effect=lambda ids, services, *, user_id: {
@@ -42,10 +50,10 @@ async def _check_likes(
         await work(uow)
 
     workflow = MagicMock(user_id=TEST_USER_ID, execute_service=on_the_uow)
-    workflow.connectors.describe.return_value = describe_connector("spotify")
+    workflow.connectors.describe.return_value = spotify
     workflow.connectors.get_connector.return_value = checker
 
-    enrich, _ = get_node("enricher.spotify_liked_status")
+    enrich = make_liked_status_enricher(spotify)
     result = await enrich(
         {
             "tracklist": TrackList(tracks=list(tracks), metadata={"operation": "test"}),
@@ -61,6 +69,8 @@ class TestLikedStatus:
 
     async def test_the_answers_mark_the_songs_for_the_next_node(self):
         liked, not_liked, unanswered = make_tracks(3)
+        # The song was liked there once, so its stored like marked it.
+        not_liked = not_liked.with_connector_metadata("spotify", {"is_liked": True})
 
         checked, _ = await _check_likes(
             liked, not_liked, unanswered, answers={liked.id: True, not_liked.id: False}
@@ -74,8 +84,12 @@ class TestLikedStatus:
         assert checked.tracks[2] is unanswered
         assert checked.metadata == {"operation": "test"}
 
-    async def test_the_stored_likes_follow_the_answers(self):
-        """A song without an answer keeps its like, and an old like keeps its date."""
+    @pytest.mark.parametrize("takes_likes", [False, True])
+    async def test_only_what_changed_is_stored(self, takes_likes: bool):
+        """An old like keeps its date, and a song without an answer keeps its like.
+
+        One that was taken back goes, unless the next export could send it again.
+        """
         new, old, taken_back, unanswered = make_tracks(4)
 
         _, uow = await _check_likes(
@@ -85,15 +99,19 @@ class TestLikedStatus:
             unanswered,
             answers={new.id: True, old.id: True, taken_back.id: False},
             stored=(old.id, taken_back.id, unanswered.id),
+            takes_likes=takes_likes,
         )
 
         likes = uow.get_like_repository()
         likes.save_track_likes_batch.assert_awaited_once_with(
             [(new.id, "spotify", None)], user_id=TEST_USER_ID
         )
-        likes.delete_track_likes_batch.assert_awaited_once_with(
-            [(taken_back.id, "spotify")], user_id=TEST_USER_ID
-        )
+        gone = [
+            like
+            for call in likes.delete_track_likes_batch.await_args_list
+            for like in call.args[0]
+        ]
+        assert gone == ([] if takes_likes else [(taken_back.id, "spotify")])
 
     async def test_without_an_answer_nothing_is_stored(self):
         """Spotify is down, or no song has an id there."""

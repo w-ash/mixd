@@ -14,6 +14,7 @@ from attrs import define
 
 from src.config.constants import SpotifyConstants
 from src.domain.entities import Track
+from src.domain.exceptions import ServiceUnavailableError
 from src.domain.matching.algorithms import select_best_by_title_similarity
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.types import MatchResult, RawProviderMatch
@@ -69,6 +70,8 @@ async def widening_search_passes(
     artist_name: str,
     track_name: str,
     limit: int,
+    *,
+    widen: bool = True,
 ) -> AsyncGenerator[SpotifySearchPass]:
     """Yield the field-filtered search, then its free-text widening.
 
@@ -84,14 +87,34 @@ async def widening_search_passes(
 
     Each pass carries the query it sent, so acceptance and telemetry read the
     same string rather than two independently built ones.
+
+    A search that Spotify gave no answer to does not stop the next one: the
+    filtered query is the longer of the two, and can be refused alone.
+
+    Args:
+        search: What sends the queries.
+        artist_name: Artist name for both queries.
+        track_name: Track name for both queries.
+        limit: Candidates requested per query.
+        widen: Whether the second pass exists at all.
+
+    Raises:
+        ServiceUnavailableError: After the last pass, if one was not answered. A
+            consumer that got what it wanted has stopped before.
     """
-    for query in (
-        field_filtered_search_query(artist_name, track_name),
-        free_text_search_query(artist_name, track_name),
-    ):
-        yield SpotifySearchPass(
-            query=query, candidates=await search.search_track(query, limit)
-        )
+    queries = [field_filtered_search_query(artist_name, track_name)]
+    if widen:
+        queries.append(free_text_search_query(artist_name, track_name))
+    failure: ServiceUnavailableError | None = None
+    for query in queries:
+        try:
+            candidates = await search.search_track(query, limit)
+        except ServiceUnavailableError as error:
+            failure = error
+            continue
+        yield SpotifySearchPass(query=query, candidates=candidates)
+    if failure is not None:
+        raise failure
 
 
 async def search_and_evaluate_attempt(
@@ -146,7 +169,9 @@ async def search_and_evaluate_attempt(
         limit: Candidates requested per query; both passes use the same one.
     """
     queries: list[str] = []
-    passes = widening_search_passes(connector, artist_name, track_name, limit)
+    passes = widening_search_passes(
+        connector, artist_name, track_name, limit, widen=widen
+    )
     async with aclosing(passes):
         async for search_pass in passes:
             queries.append(search_pass.query)
@@ -166,8 +191,6 @@ async def search_and_evaluate_attempt(
                 and _clears_artist_floor(match, min_artist_similarity)
             ):
                 return SpotifySearchAttempt(queries=tuple(queries), match=match)
-            if not widen:
-                break
 
     return SpotifySearchAttempt(queries=tuple(queries), match=None)
 

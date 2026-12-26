@@ -13,6 +13,7 @@ from src.application.use_cases._shared.sync_targets import (
     require_sync_target,
     sync_targets,
 )
+from src.application.use_cases.export_likes import count_likes_to_send
 from src.domain.entities import SyncCheckpoint, SyncCheckpointStatus
 from src.domain.entities.connector import PlayPolling
 from src.domain.entities.operations import PollHealth
@@ -62,9 +63,9 @@ class GetSyncCheckpointStatusUseCase:
             counts = await like_repo.count_liked_tracks_by_service(
                 liked_on, user_id=command.user_id
             )
-            unsent = await like_repo.count_unsynced_likes(
-                "mixd",
+            unsent = await count_likes_to_send(
                 [s.service for s in targets.values() if s.kind == "likes_export"],
+                uow,
                 user_id=command.user_id,
             )
             return [

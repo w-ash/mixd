@@ -12,14 +12,13 @@ A successful resolution is also memoized on the client instance
 (``cached_storefront``, invalidated with the MUT cache) — batch runs that
 resolve once per batch stop re-reading the token row every ~50 ids.
 
-Returns ``None`` rather than raising when no storefront can be determined
-(no stored token, revoked authorization, Apple unreachable): callers own the
-failure shape — the matching provider fails its batch with MatchFailures, the
-inward resolver fails its batch without writing backoff entries.
+Returns ``None`` when Apple can't be reached: callers own the failure shape —
+the matching provider fails its batch with MatchFailures, the inward resolver
+fails its batch without writing backoff entries. A sign-in that is missing or
+refused raises, because the user has to act before anything works again.
 """
 
 from src.config import get_logger
-from src.domain.exceptions import ConnectorActionRequiredError
 from src.infrastructure.connectors._shared.token_storage import TokenStorage
 from src.infrastructure.connectors.apple.client import (
     APPLE_SERVICE,
@@ -41,6 +40,9 @@ async def resolve_storefront(
     resolutions are not, so the next call retries. ``storage``/``user_id``
     default to the shared token storage and the ambient user context; tests
     pass both explicitly.
+
+    Raises:
+        ConnectorActionRequiredError: If the user has to sign in first.
     """
     memoized = client.cached_storefront
     if memoized:
@@ -65,11 +67,7 @@ async def resolve_storefront(
         client.cached_storefront = storefront
         return storefront
 
-    try:
-        live = await client.get_storefront()
-    except ConnectorActionRequiredError:
-        logger.info("No Apple Music storefront: user authorization missing/expired")
-        return None
+    live = await client.get_storefront()
     if live is None:
         logger.warning("Apple Music storefront lookup returned nothing")
         return None

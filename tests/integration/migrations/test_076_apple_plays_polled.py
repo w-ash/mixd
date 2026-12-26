@@ -1,6 +1,6 @@
 """Migration 076 on stored schedules: Apple's plays are polled, others stay.
 
-Marked ``slow``: spins a dedicated container and runs the chain to 074 first.
+Marked ``slow``: spins a dedicated container and runs the chain to 075 first.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import command
 from tests.fixtures.alembic_env import alembic_config
 
-_PRE = "074_sync_target_names"
+_PRE = "075_song_not_on_service"
 _HEAD = "076_apple_plays_polled"
 
 pytestmark = pytest.mark.slow

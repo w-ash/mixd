@@ -48,6 +48,7 @@ from src.infrastructure.persistence.database.models import (
     DBMatchReview,
     DBPlaySource,
     DBResolutionEvent,
+    DBResolutionNegative,
     DBTrack,
     DBTrackLike,
     DBTrackMapping,
@@ -322,6 +323,37 @@ class TestReownDiscoveryAndRefusals:
         reasons = [reason for reason, _ in found[0].blockers]
         assert any("ISRC" in reason for reason in reasons)
         assert found[0].blockers[0][1] == mine.id
+
+    @pytest.mark.parametrize(
+        ("kind", "service", "clashes"),
+        [
+            ("not_on_service", "spotify", True),
+            ("not_on_service", "tidal", False),
+            ("rejected_pair", "spotify", True),
+        ],
+    )
+    async def test_what_both_users_remember_about_the_song_refuses_the_move(
+        self, db_session: AsyncSession, kind: str, service: str, clashes: bool
+    ):
+        """Each has one clock for a song and a service, and one refusal of a pair."""
+        track = await _track(db_session, user_id=_OWNER, suffix="negative")
+        refused = await _connector_track(db_session, suffix="negative")
+        for user_id, where in ((_OWNER, "spotify"), (_USER, service)):
+            db_session.add(
+                DBResolutionNegative(
+                    user_id=user_id,
+                    kind=kind,
+                    connector_name=where,
+                    connector_track_id=refused.id if kind == "rejected_pair" else None,
+                    candidate_track_id=track.id,
+                    matcher_version="1",
+                )
+            )
+        await _depend(db_session, user_id=_USER, track=track)
+
+        [found] = await discover(db_session, user=_USER, from_tenant=_OWNER)
+
+        assert bool(found.blockers) is clashes
 
     async def test_a_normalization_equal_track_refuses_without_any_shared_id(
         self, db_session: AsyncSession

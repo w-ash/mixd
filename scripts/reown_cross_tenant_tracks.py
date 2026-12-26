@@ -314,11 +314,13 @@ SELECT
       LIMIT 1) AS clash_match_review,
     (SELECT mine.id FROM resolution_negatives mine
        JOIN resolution_negatives theirs
-         ON theirs.connector_track_id = mine.connector_track_id
-      WHERE mine.user_id = :user AND mine.kind = 'rejected_pair'
-        AND mine.candidate_track_id = f.id
-        AND theirs.user_id = f.user_id AND theirs.kind = 'rejected_pair'
-        AND theirs.candidate_track_id = f.id
+         ON theirs.kind = mine.kind
+        AND ((mine.kind = 'rejected_pair'
+              AND theirs.connector_track_id = mine.connector_track_id)
+          OR (mine.kind = 'not_on_service'
+              AND theirs.connector_name = mine.connector_name))
+      WHERE mine.user_id = :user AND mine.candidate_track_id = f.id
+        AND theirs.user_id = f.user_id AND theirs.candidate_track_id = f.id
       LIMIT 1) AS clash_negative
 FROM foreign_tracks f
 ORDER BY f.user_id, f.artists_text, f.title
@@ -554,8 +556,9 @@ _CLASH_REASONS: tuple[tuple[str, str], ...] = (
     (
         "clash_negative",
         (
-            "target already owns a rejected_pair negative on the same pair "
-            "(uq_resolution_negatives_pair)"
+            "target already owns a rejected_pair negative on the same pair, or a "
+            "not_on_service one for the same service "
+            "(uq_resolution_negatives_pair, uq_resolution_negatives_not_on_service)"
         ),
     ),
 )

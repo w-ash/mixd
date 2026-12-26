@@ -118,7 +118,8 @@ class ConnectorConfig(TypedDict):
     user does. ``scrobbles_for_others`` marks a service that also records what
     the user plays elsewhere, so a missed poll there is not a lost play.
 
-    ``matching_provider_factory`` builds what finds a library song on the service.
+    ``matching_provider_factory`` builds what finds a library song on the service,
+    and ``needs_isrc`` says that it finds one by its ISRC alone.
     ``likes`` says what a like there is, for a connector with a likes capability.
 
     ``capability_notes`` says what is particular about the service when a user
@@ -144,6 +145,7 @@ class ConnectorConfig(TypedDict):
     capability_notes: NotRequired[Mapping[Capability, str]]
     likes: NotRequired[LikeTraits]
     matching_provider_factory: NotRequired[MatchingProviderFactory]
+    needs_isrc: NotRequired[bool]
     build_auth_url: BuildAuthUrlFn | None
     play_importer_factories: NotRequired[Mapping[ImportMode, PlayImporterFactory]]
     import_options: NotRequired[frozenset[ImportOption]]

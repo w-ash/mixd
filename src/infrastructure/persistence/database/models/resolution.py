@@ -125,10 +125,10 @@ class DBResolutionNegative(BaseEntity):
     id columns are real cascading foreign keys — when the connector track or
     the candidate goes away, so does the constraint about it.
 
-    Uniqueness is two partial indexes, not one constraint: ``no_match`` rows
-    carry a NULL ``candidate_track_id``, and under default NULL semantics a
-    single unique over the triple would admit unlimited duplicates of exactly
-    the row that must be a singleton.
+    Uniqueness is one partial index for each kind, not one constraint: a
+    ``no_match`` row names no candidate and a ``not_on_service`` row no connector
+    track, and under default NULL semantics a single unique over the triple would
+    admit unlimited duplicates of exactly the rows that must be singletons.
     """
 
     __tablename__: str = "resolution_negatives"
@@ -136,12 +136,12 @@ class DBResolutionNegative(BaseEntity):
     user_id: Mapped[str] = mapped_column(String(), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     connector_name: Mapped[str] = mapped_column(String(32), nullable=False)
-    connector_track_id: Mapped[UuidType] = mapped_column(
-        PgUuidCol(as_uuid=True),
-        ForeignKey("connector_tracks.id", ondelete="CASCADE"),
-        nullable=False,
+    # NULL for `not_on_service`: the service has no id for the song.
+    connector_track_id: Mapped[UuidType | None] = mapped_column(
+        PgUuidCol(as_uuid=True), ForeignKey("connector_tracks.id", ondelete="CASCADE")
     )
-    # NULL for `no_match` — an empty search names no candidate.
+    # NULL for `no_match` — an empty search names no candidate. For
+    # `not_on_service` it is the song that was looked for.
     candidate_track_id: Mapped[UuidType | None] = mapped_column(
         PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="CASCADE")
     )
@@ -158,12 +158,16 @@ class DBResolutionNegative(BaseEntity):
     unrejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__: tuple[SchemaItem, ...] = (
-        # The partial indexes below only *assume* the kind/candidate split; a
-        # `no_match` row that acquired a candidate would escape both key spaces
+        # The partial indexes below only *assume* which ids a kind has; a
+        # `no_match` row that acquired a candidate would escape every key space
         # and duplicate without limit. This is what makes the assumption true.
         CheckConstraint(
-            "(kind = 'no_match' AND candidate_track_id IS NULL) "
-            "OR (kind = 'rejected_pair' AND candidate_track_id IS NOT NULL)",
+            "(kind = 'no_match' AND connector_track_id IS NOT NULL"
+            " AND candidate_track_id IS NULL) "
+            "OR (kind = 'rejected_pair' AND connector_track_id IS NOT NULL"
+            " AND candidate_track_id IS NOT NULL) "
+            "OR (kind = 'not_on_service' AND connector_track_id IS NULL"
+            " AND candidate_track_id IS NOT NULL)",
             name="ck_resolution_negatives_kind_candidate",
         ),
         Index(
@@ -184,6 +188,14 @@ class DBResolutionNegative(BaseEntity):
             "candidate_track_id",
             unique=True,
             postgresql_where=text("kind = 'rejected_pair'"),
+        ),
+        Index(
+            "uq_resolution_negatives_not_on_service",
+            "user_id",
+            "candidate_track_id",
+            "connector_name",
+            unique=True,
+            postgresql_where=text("kind = 'not_on_service'"),
         ),
         # Both CASCADE FKs need their own index — the unique indexes above are
         # partial and lead with user_id, so neither serves the delete probe.

@@ -534,11 +534,15 @@ class LastFMAPIClient(BaseAPIClient):
     async def get_track_info_comprehensive_by_mbid(
         self, mbid: str
     ) -> LastFMTrackInfo | None:
-        """Get comprehensive track info by MusicBrainz ID."""
+        """Get comprehensive track info by MusicBrainz ID.
+
+        ``None`` and errors mean what they do in ``get_track_info_comprehensive``.
+        """
         return await self._api_call(
             "get_lastfm_track_info_by_mbid",
             self._get_track_info_comprehensive_by_mbid_impl,
             mbid,
+            suppress=(),
         )
 
     async def _get_track_info_comprehensive_by_mbid_impl(
@@ -552,7 +556,9 @@ class LastFMAPIClient(BaseAPIClient):
         if account := await self._users_account():
             params["username"] = account
 
-        data = await self._api_request("track.getInfo", params)
+        data = await self._api_request_or_none_if_not_found("track.getInfo", params)
+        if data is None:
+            return None
         return _validate_track_info(data, has_user_data=account is not None)
 
     async def get_track_correction(

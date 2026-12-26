@@ -1,7 +1,8 @@
 """Sync preferences from existing likes.
 
 After likes are imported from a service, this use case creates preferences
-automatically. What a like is worth, each connector declares (``LikeTraits``).
+automatically. What a like is worth, each connector declares (``LikeTraits``). The
+likes on a service that mixd reads none from are its own copies, and rate nothing.
 Respects source priority via the shared ``plan_preference_changes()`` so
 manual or playlist_mapping preferences are never overwritten.
 
@@ -58,7 +59,7 @@ class SyncPreferencesFromLikesUseCase:
             # Higher-preference service wins when the same track appears on both.
             desired: dict[UUID, tuple[PreferenceState, datetime]] = {}
             for connector in self.catalog.list_descriptors():
-                if connector.likes is None:
+                if connector.likes is None or connector.likes.worth is None:
                     continue
                 state = connector.likes.worth
                 likes = await like_repo.get_all_liked_tracks(

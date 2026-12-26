@@ -27,6 +27,7 @@ from src.domain.exceptions import (
     ConnectorActionRequiredError,
     ConnectorQuotaExhaustedError,
     PlaylistAccessRefusedError,
+    ServiceUnavailableError,
 )
 from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors._shared.boundary import validated
@@ -512,33 +513,14 @@ class SpotifyAPIClient(BaseAPIClient):
     # -------------------------------------------------------------------------
 
     async def search_by_isrc(self, isrc: str) -> SpotifyTrack | None:
-        """Search for a track using ISRC identifier."""
+        """The first track with this ISRC, or None: Spotify has none.
+
+        Raises:
+            ServiceUnavailableError: If Spotify did not answer.
+        """
         logger.debug(f"Searching Spotify for ISRC: {isrc}")
-        data = await self._json(
-            "search_spotify_by_isrc",
-            "GET",
-            "/search",
-            params={
-                "q": f"isrc:{isrc}",
-                "type": "track",
-                "limit": 1,
-                "market": self.market,
-            },
-        )
-        if data is None:
-            return None
-        tracks_wrapper = data.get("tracks")
-        if not isinstance(tracks_wrapper, dict):
-            logger.warning("Spotify search by ISRC returned no results", isrc=isrc)
-            return None
-        items = tracks_wrapper.get("items")
-        if not isinstance(items, list) or not items:
-            logger.warning("Spotify search by ISRC returned no results", isrc=isrc)
-            return None
-        first = items[0]
-        if not isinstance(first, dict) or not first:
-            return None
-        return _validated(SpotifyTrack, first, "a search result")
+        found = await self._search("search_spotify_by_isrc", f"isrc:{isrc}", limit=1)
+        return found[0] if found else None
 
     async def search_track(
         self, query: str, limit: int = SpotifyConstants.SEARCH_DEFAULT_LIMIT
@@ -553,10 +535,19 @@ class SpotifyAPIClient(BaseAPIClient):
         artist/title: a caller that logs a query it built separately from the
         one this method assembled can print a string that never went on the
         wire, which is worse than no telemetry at all.
+
+        Raises:
+            ServiceUnavailableError: If Spotify did not answer.
         """
         logger.debug(f"Searching Spotify with query: {query}")
+        return await self._search("search_spotify_track", query, limit=limit)
+
+    async def _search(
+        self, operation: str, query: str, *, limit: int
+    ) -> list[SpotifyTrack]:
+        """The tracks that a search finds, best first. None found is an answer."""
         data = await self._json(
-            "search_spotify_track",
+            operation,
             "GET",
             "/search",
             params={
@@ -567,17 +558,15 @@ class SpotifyAPIClient(BaseAPIClient):
             },
         )
         if data is None:
-            return []
-        tracks_wrapper = data.get("tracks")
-        if not isinstance(tracks_wrapper, dict):
-            return []
-        items = tracks_wrapper.get("items")
+            raise ServiceUnavailableError("Spotify did not answer the search")
+        tracks = data.get("tracks")
+        items = tracks.get("items") if isinstance(tracks, dict) else None
         if not isinstance(items, list):
             return []
         return [
             _validated(SpotifyTrack, item, "a search result")
             for item in items
-            if isinstance(item, dict)
+            if isinstance(item, dict) and item
         ]
 
     # -------------------------------------------------------------------------

@@ -20,7 +20,7 @@ from src.domain.matching.artist_equivalence import (
 from src.domain.matching.types import (
     MatchResultsById,
     ProgressCallback,
-    RawProviderMatch,
+    ProviderMatchResult,
 )
 from src.domain.repositories.keyset import KeysetSort, sorts
 from src.domain.repositories.resolution import SupersessionEdge
@@ -236,6 +236,14 @@ class TrackRepositoryProtocol(Protocol):
 
         Use it to authorise a batch without loading the tracks. Another user's
         track is absent, the same as one that does not exist.
+        """
+        ...
+
+    def hold_existing(self, track_ids: Sequence[UUID]) -> Awaitable[set[UUID]]:
+        """Give the subset of ``track_ids`` that exist, and keep it from being deleted.
+
+        Use it before writes that refer to tracks which were read long ago. The hold
+        ends with the transaction. A track that is being deleted now is left out.
         """
         ...
 
@@ -456,7 +464,7 @@ class TrackIdentityServiceProtocol(Protocol):
         connector_instance: object,
         progress_callback: ProgressCallback | None = None,
         **additional_options: object,
-    ) -> Awaitable[dict[UUID, RawProviderMatch]]:
+    ) -> Awaitable[ProviderMatchResult]:
         """Get raw matches from external providers without business logic.
 
         Args:
@@ -468,7 +476,11 @@ class TrackIdentityServiceProtocol(Protocol):
             **additional_options: Options forwarded to providers.
 
         Returns:
-            Track IDs mapped to raw provider match data.
+            The raw match data by track ID, the failures with their reasons, and
+            what ended the search early, if anything did.
+
+        Raises:
+            ValueError: If the connector finds no songs.
         """
         ...
 
@@ -488,12 +500,16 @@ class TrackIdentityServiceProtocol(Protocol):
 
     def persist_identity_mappings(
         self, matches: MatchResultsById, connector: str
-    ) -> Awaitable[None]:
+    ) -> Awaitable[MatchResultsById]:
         """Save identity mappings to database.
 
         Args:
             matches: Track IDs mapped to MatchResult objects.
             connector: Target connector name.
+
+        Returns:
+            The matches that are stored now. A pair that the user refused, or an
+            id that they gave to another track, is not.
         """
         ...
 

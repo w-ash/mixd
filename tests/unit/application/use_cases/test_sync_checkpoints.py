@@ -31,8 +31,8 @@ def mock_uow():
     uow.get_like_repository().count_liked_tracks_by_service = AsyncMock(
         return_value={"spotify": 42, "lastfm": 7}
     )
-    uow.get_like_repository().count_unsynced_likes = AsyncMock(
-        side_effect=lambda source, targets, *, user_id: dict.fromkeys(targets, 312)
+    uow.get_like_repository().count_likes_to_send = AsyncMock(
+        side_effect=lambda source, targets, **_: dict.fromkeys(targets, 312)
     )
     return uow
 
@@ -60,7 +60,7 @@ async def test_three_queries_cover_every_target(mock_uow) -> None:
     checkpoints.get_sync_checkpoint.assert_not_awaited()
     likes = mock_uow.get_like_repository()
     likes.count_liked_tracks_by_service.assert_awaited_once()
-    likes.count_unsynced_likes.assert_awaited_once()
+    likes.count_likes_to_send.assert_awaited_once()
     assert [s.target for s in statuses] == list(sync_targets())
 
 

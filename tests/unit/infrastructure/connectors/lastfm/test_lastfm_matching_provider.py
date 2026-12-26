@@ -7,6 +7,7 @@ Tests batch lookup, raw match creation, failure classification, and the
 from unittest.mock import AsyncMock
 
 from src.config import create_evaluation_service
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.matching.types import MatchFailureReason
 from src.infrastructure.connectors.lastfm.conversions import LastFMTrackInfo
 from src.infrastructure.connectors.lastfm.identifiers import make_lastfm_identifier
@@ -57,10 +58,10 @@ class TestLastFMProviderFetchRawMatches:
             make_track(id=2, title="Song B", artist="Artist B"),
         ]
 
-        connector.get_track_info_batch.return_value = {
+        connector.get_track_info_batch.return_value = BatchAnswers({
             1: _make_lastfm_track_info(title="Song A", artist="Artist A"),
             2: _make_lastfm_track_info(title="Song B", artist="Artist B"),
-        }
+        })
 
         result = await provider.fetch_raw_matches_for_tracks(tracks)
 
@@ -75,9 +76,9 @@ class TestLastFMProviderFetchRawMatches:
         tracks = [make_track(id=1), make_track(id=2)]
 
         # Only track 1 returned
-        connector.get_track_info_batch.return_value = {
+        connector.get_track_info_batch.return_value = BatchAnswers({
             1: _make_lastfm_track_info(),
-        }
+        })
 
         result = await provider.fetch_raw_matches_for_tracks(tracks)
 
@@ -116,11 +117,11 @@ class TestLastFMProviderFetchRawMatches:
         provider, connector = _make_provider()
         tracks = [make_track(id=1)]
 
-        connector.get_track_info_batch.return_value = {
+        connector.get_track_info_batch.return_value = BatchAnswers({
             1: LastFMTrackInfo(
                 lastfm_title="Song", lastfm_artist_name="Artist", lastfm_url=None
             ),
-        }
+        })
 
         result = await provider.fetch_raw_matches_for_tracks(tracks)
 
@@ -136,13 +137,13 @@ class TestLastFMProviderFetchRawMatches:
         provider, connector = _make_provider()
         tracks = [make_track(id=1)]
 
-        connector.get_track_info_batch.return_value = {
+        connector.get_track_info_batch.return_value = BatchAnswers({
             1: _make_lastfm_track_info(
                 title="Song",
                 artist="Artist",
                 url="https://last.fm/music/Artist/_/Song",
             ),
-        }
+        })
 
         result = await provider.fetch_raw_matches_for_tracks(tracks)
 
@@ -230,11 +231,11 @@ class TestLookupThatFindsOnlyAnotherSong:
     async def test_the_wrong_song_is_not_accepted(self):
         provider, connector = _make_provider()
         track = make_track(title="Creep", artist="Radiohead", duration_ms=238_000)
-        connector.get_track_info_batch.return_value = {
+        connector.get_track_info_batch.return_value = BatchAnswers({
             track.id: _make_lastfm_track_info(
                 title="Karma Police", artist="Radiohead", duration=238_000
             )
-        }
+        })
 
         result = await provider.fetch_raw_matches_for_tracks([track])
         evaluation = create_evaluation_service().evaluate_raw_matches(

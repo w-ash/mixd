@@ -31,6 +31,7 @@ async def test_an_accepted_match_carries_the_providers_album_to_the_mapping():
         [track], {track.id: raw_match}, "spotify"
     )
     connector_repo, recorder = AsyncMock(), AsyncMock()
+    connector_repo.get_primary_mapping_details.return_value = {}
     recorder.active_rejections.return_value = set()
     service = TrackIdentityServiceImpl(AsyncMock(), connector_repo, recorder)
 
@@ -38,3 +39,36 @@ async def test_an_accepted_match_carries_the_providers_album_to_the_mapping():
 
     (specs,) = connector_repo.map_tracks_to_connectors.await_args.args
     assert [(spec.connector_id, spec.album) for spec in specs] == [("sp1", placement)]
+
+
+async def test_only_a_match_that_is_stored_counts():
+    """The user gave the id of the second song to another one, so it stays there."""
+    songs = [
+        make_track(title=title, artist="Radiohead", duration_ms=238_000)
+        for title in ("Creep", "Lucky")
+    ]
+    evaluated = create_evaluation_service().evaluate_raw_matches(
+        songs,
+        {
+            song.id: RawProviderMatch(
+                connector_id=f"id-{song.title}",
+                match_method="isrc",
+                service_data={
+                    "title": song.title,
+                    "artist": "Radiohead",
+                    "duration_ms": 238_000,
+                },
+            )
+            for song in songs
+        },
+        "spotify",
+    )
+    connector_repo, recorder = AsyncMock(), AsyncMock()
+    connector_repo.get_primary_mapping_details.return_value = {songs[0].id: {}}
+    recorder.active_rejections.return_value = set()
+    service = TrackIdentityServiceImpl(AsyncMock(), connector_repo, recorder)
+
+    stored = await service.persist_identity_mappings(evaluated.accepted, "spotify")
+
+    assert set(evaluated.accepted) == {song.id for song in songs}
+    assert set(stored) == {songs[0].id}

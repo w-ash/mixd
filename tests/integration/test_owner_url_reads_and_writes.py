@@ -11,6 +11,7 @@ import pytest
 
 from scripts import debug_track_matching
 from src.config.settings import settings
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors.lastfm import LastFMConnector
 from src.infrastructure.connectors.lastfm.conversions import LastFMTrackInfo
 from src.infrastructure.persistence.database.db_connection import reset_engine_cache
@@ -64,15 +65,15 @@ class TestDebugTrackMatching:
 
         async def _exact_match(
             _self: LastFMConnector, **_: object
-        ) -> dict[UUID, LastFMTrackInfo]:
-            return {
+        ) -> BatchAnswers[UUID, LastFMTrackInfo]:
+            return BatchAnswers({
                 track_id: LastFMTrackInfo(
                     lastfm_title="Song",
                     lastfm_artist_name="Artist",
                     lastfm_url="https://www.last.fm/music/Artist/_/Song",
                     lastfm_duration=200000,
                 )
-            }
+            })
 
         monkeypatch.setattr(LastFMConnector, "get_track_info_batch", _exact_match)
         return track_id
@@ -90,3 +91,31 @@ class TestDebugTrackMatching:
             "SELECT count(*) FROM track_mappings WHERE track_id = %s", (track_id,)
         ).fetchone()
         assert count == (saved,)
+
+    def test_a_song_that_waits_is_no_miss(
+        self,
+        track_id: UUID,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        asked: list[object] = []
+
+        async def _not_there(
+            _self: LastFMConnector, **request: object
+        ) -> BatchAnswers[UUID, LastFMTrackInfo]:
+            asked.append(request)
+            return BatchAnswers()
+
+        monkeypatch.setattr(LastFMConnector, "get_track_info_batch", _not_there)
+        with root_logging_unchanged():
+            for _ in range(2):
+                capsys.readouterr()
+                debug_track_matching.main(
+                    track_id, user="alice", connector="lastfm", apply=True
+                )
+
+        said = " ".join(capsys.readouterr().out.split())
+        assert len(asked) == 1
+        assert "lastfm did not have this song" in said
+        assert "asks again on 20" in said
+        assert "No identity mappings found" not in said

@@ -61,6 +61,7 @@ from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
 from tests.fixtures.service_likes import SERVICE_LIKES, FakeLikesService, RemoteLikes
 from tests.fixtures.service_plays import SERVICE_PLAYS
+from tests.fixtures.service_search import SERVICE_SEARCH
 from tests.fixtures.service_songs import SERVICE_SONGS, Song
 from tests.fixtures.tenants import TEST_USER_ID, acting_as
 
@@ -311,6 +312,16 @@ class TestLikes:
         }
         assert with_likes == set(SERVICE_LIKES)
 
+    @pytest.mark.parametrize("name", SERVICE_LIKES)
+    def test_only_a_like_that_mixd_reads_rates_a_song(self, name: str):
+        """One that mixd sent there says nothing new about the user."""
+        service = discovery.describe_connector(name)
+        assert service.likes is not None
+
+        assert (service.likes.worth is not None) == bool(
+            service.capabilities & {"likes_import", "likes_check"}
+        )
+
     @pytest.mark.parametrize("name", _declaring("likes_import"))
     async def test_a_read_gives_each_like_once_with_its_date(self, name: str):
         likes = {f"Song {n}": _LONG_AGO - timedelta(days=n) for n in range(120)}
@@ -365,10 +376,76 @@ class TestLikes:
 
     @pytest.mark.parametrize("name", _declaring("likes_check"))
     async def test_a_check_that_fails_is_no_answer(self, name: str):
-        """A "no" would delete the stored like."""
+        """A "no" would mark the song as not liked for the rest of the workflow."""
         connector = SERVICE_LIKES[name](RemoteLikes(down=True))
 
         assert await connector.check_likes(_songs(name, "Airbag")) == {}
+
+
+class TestSearch:
+    """ "The service doesn't have it" and "it didn't answer" are two things."""
+
+    def test_each_service_that_finds_songs_has_a_sample(self):
+        finding = {_package(cls) for cls in _concrete_adapters(BaseMatchingProvider)}
+
+        assert set(SERVICE_SEARCH) == finding
+
+    @pytest.mark.parametrize("name", SERVICE_SEARCH)
+    async def test_a_song_that_a_service_does_not_have_was_answered_for(
+        self, name: str
+    ):
+        service = SERVICE_SEARCH[name]
+        provider = service.provider(
+            lambda _: httpx2.Response(200, json=service.nothing)
+        )
+
+        found = await provider.fetch_raw_matches_for_tracks([
+            make_track(isrc="GBAYE9200070")
+        ])
+
+        assert (found.matches, dict(found.unanswered)) == ({}, {})
+
+    @pytest.mark.parametrize("name", SERVICE_SEARCH)
+    @pytest.mark.parametrize("fails", ["first", "every"])
+    async def test_a_song_whose_request_failed_was_not_answered_for(
+        self, name: str, fails: str
+    ):
+        """Else mixd would not ask for it again for a day or more."""
+        service = SERVICE_SEARCH[name]
+        asked: list[httpx2.Request] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            asked.append(request)
+            if fails == "first" and len(asked) > 1:
+                return httpx2.Response(200, json=service.nothing)
+            return httpx2.Response(service.failure, json={"message": "down"})
+
+        # Last.fm asks by the MBID first.
+        song = make_track(isrc="GBAYE9200070").with_connector_metadata(
+            "lastfm", {"lastfm_mbid": "8b4e5d3a"}
+        )
+
+        found = await service.provider(answer).fetch_raw_matches_for_tracks([song])
+
+        assert found.matches == {}
+        assert set(found.unanswered) == {song.id}
+        assert found.unanswered[song.id]
+
+    @pytest.mark.parametrize("name", SERVICE_SEARCH)
+    async def test_a_service_that_needs_an_isrc_says_so(self, name: str):
+        """The number of likes to send leaves out a song without one."""
+        service = SERVICE_SEARCH[name]
+        asked: list[httpx2.Request] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            asked.append(request)
+            return httpx2.Response(200, json=service.nothing)
+
+        song = make_track(isrc=None)
+        found = await service.provider(answer).fetch_raw_matches_for_tracks([song])
+
+        assert discovery.describe_connector(name).needs_isrc is (asked == [])
+        assert found.not_asked == ({song.id} if not asked else set())
 
 
 class _RecordingStorage:
@@ -416,14 +493,16 @@ class TestOneNamePerConnector:
                 resolver = await plays.create_play_resolver(name)
                 assert {_package(type(importer)), _package(type(resolver))} == {name}
 
-    def test_a_connector_that_enriches_songs_can_find_them(self):
-        """Enrichment asks for a song by the id that the matching provider found."""
+    def test_a_connector_that_wants_its_own_ids_can_find_them(self):
+        """Enrichment, and a like that goes by id, need what the provider finds."""
         for name, config in discover_connectors().items():
             if "matching_provider_factory" in config:
                 provider = config["matching_provider_factory"](config["factory"]())
                 assert provider.service_name == name
             else:
                 assert "track_enrichment" not in config["capabilities"], name
+                likes = config.get("likes")
+                assert likes is None or not likes.by_id, name
 
     def test_matching_and_resolving_adapters_name_their_package(self):
         providers = {

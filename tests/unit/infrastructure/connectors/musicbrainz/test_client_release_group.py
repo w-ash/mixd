@@ -45,6 +45,23 @@ class TestRecordingByIsrc:
         assert found.id == "rec-1"
 
 
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda client: client.get_recording_by_isrc("NOT-AN-ISRC"),
+        lambda client: client.search_recording("Caribou", "Sun"),
+    ],
+    ids=["by ISRC", "by name"],
+)
+async def test_a_question_that_musicbrainz_calls_malformed_was_answered(
+    serve: Serve, ask: Callable[[MusicBrainzAPIClient], Awaitable[object]]
+):
+    """It would say so each time, so there is nothing to ask again."""
+    client, _ = serve(lambda _: httpx2.Response(400, json={"error": "Invalid isrc."}))
+
+    assert await ask(client) is None
+
+
 async def test_a_quoted_song_title_stays_inside_its_phrase(serve: Serve):
     client, requests = serve({"recordings": []})
 

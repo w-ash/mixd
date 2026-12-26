@@ -10,7 +10,7 @@ while this does. A user who saves the schedule there in that minute gives it bac
 old cadence; its first poll puts it on an interval again.
 
 Revision ID: 076_apple_plays_polled
-Revises: 074_sync_target_names
+Revises: 075_song_not_on_service
 Create Date: 2026-12-25
 """
 
@@ -22,7 +22,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "076_apple_plays_polled"
-down_revision: str | None = "074_sync_target_names"
+down_revision: str | None = "075_song_not_on_service"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

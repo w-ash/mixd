@@ -22,6 +22,7 @@ from src.application.use_cases._shared.connector_catalog import (
 )
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
 from src.application.use_cases._shared.playlist_resolver import require_playlist_link
+from src.application.use_cases.export_likes import count_likes_to_send
 from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
@@ -203,13 +204,10 @@ async def load_link(ctx: ToolContext, link_id: UUID) -> tuple[PlaylistLink, str]
     return link, f"{quoted(name)} and {other}"
 
 
-async def count_likes_to_send(ctx: ToolContext, service: str) -> int:
+async def likes_to_send(ctx: ToolContext, service: str) -> int:
     """How many likes an export to this service would send now."""
     counts = await _read(
-        ctx,
-        lambda uow: uow.get_like_repository().count_unsynced_likes(
-            "mixd", [service], user_id=ctx.user_id
-        ),
+        ctx, lambda uow: count_likes_to_send([service], uow, user_id=ctx.user_id)
     )
     return counts[service]
 

@@ -1,19 +1,22 @@
 """Unit tests for SyncPreferencesFromLikesUseCase.
 
-Tests the likes→preferences sync logic: service mapping (Spotify→yah,
-Last.fm→star), source priority, idempotency, timestamp preservation,
+Tests the likes→preferences sync logic: what a like is worth, source priority, idempotency, timestamp preservation,
 and batch-write semantics.
 """
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
+
+from attrs import evolve
 
 from src.application.use_cases.sync_preferences_from_likes import (
     SyncPreferencesFromLikesCommand,
     SyncPreferencesFromLikesUseCase,
 )
+from src.domain.entities.connector import LikeTraits
 from src.domain.entities.track import TrackLike
+from src.infrastructure.connectors.discovery import describe_connector
 from tests.fixtures import make_mock_uow, make_track_preference
 
 
@@ -43,6 +46,19 @@ def _uow_with_likes(
     return uow
 
 
+def _with_starring_lastfm() -> SyncPreferencesFromLikesUseCase:
+    """The use case, if mixd read loves and each was worth a star."""
+    lastfm = describe_connector("lastfm")
+    return SyncPreferencesFromLikesUseCase(
+        catalog=MagicMock(
+            list_descriptors=lambda: [
+                describe_connector("spotify"),
+                evolve(lastfm, likes=LikeTraits(worth="star")),
+            ]
+        )
+    )
+
+
 def _written_prefs(uow):
     """Return the list of preferences passed to set_preferences (or [])."""
     call = uow.get_preference_repository().set_preferences.call_args
@@ -67,20 +83,25 @@ class TestNewPreferences:
         assert pref.state == "yah"
         assert pref.source == "service_import"
 
-    async def test_lastfm_love_creates_star(self) -> None:
-        tid = uuid7()
-        uow = _uow_with_likes([], [_like(tid, "lastfm")])
+    async def test_a_like_that_went_on_to_lastfm_stays_yah(self) -> None:
+        """The love is mixd's own copy, and says nothing new about the user."""
+        both, only_loved = uuid7(), uuid7()
+        uow = _uow_with_likes(
+            [_like(both, "spotify")],
+            [_like(both, "lastfm"), _like(only_loved, "lastfm")],
+        )
 
         result = await SyncPreferencesFromLikesUseCase().execute(_cmd(), uow)
 
         assert result.created == 1
-        assert _written_pref_by_track(uow)[tid].state == "star"
+        [pref] = _written_prefs(uow)
+        assert (pref.track_id, pref.state) == (both, "yah")
 
-    async def test_both_services_same_track_star_wins(self) -> None:
+    async def test_the_service_where_a_like_is_worth_more_wins(self) -> None:
         tid = uuid7()
         uow = _uow_with_likes([_like(tid, "spotify")], [_like(tid, "lastfm")])
 
-        result = await SyncPreferencesFromLikesUseCase().execute(_cmd(), uow)
+        result = await _with_starring_lastfm().execute(_cmd(), uow)
 
         assert result.created == 1
         assert _written_pref_by_track(uow)[tid].state == "star"
@@ -112,7 +133,7 @@ class TestSameSourceUpgrade:
         )
         uow = _uow_with_likes([], [_like(tid, "lastfm")], {tid: existing})
 
-        result = await SyncPreferencesFromLikesUseCase().execute(_cmd(), uow)
+        result = await _with_starring_lastfm().execute(_cmd(), uow)
 
         assert result.upgraded == 1
         assert _written_pref_by_track(uow)[tid].state == "star"

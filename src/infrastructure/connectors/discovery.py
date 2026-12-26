@@ -110,5 +110,6 @@ def describe_connector(name: str) -> ConnectorDescriptor:
         likes=config.get("likes"),
         play_polling=config.get("play_polling"),
         scrobbles_for_others=config.get("scrobbles_for_others", False),
+        needs_isrc=config.get("needs_isrc", False),
         capability_notes=config.get("capability_notes", {}),
     )

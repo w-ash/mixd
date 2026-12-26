@@ -25,6 +25,7 @@ from uuid import UUID
 from src.config import get_logger
 from src.config.logging import logging_context
 from src.domain.entities import Track
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.types import (
     MatchFailure,
     MatchFailureReason,
@@ -43,6 +44,25 @@ logger = get_logger(__name__)
 
 type MatchOutcome = tuple[dict[UUID, RawProviderMatch], list[MatchFailure]]
 type MatchPhase = Callable[[list[Track]], Awaitable[MatchOutcome]]
+
+
+class SearchEndedError(ConnectorActionRequiredError):
+    """The service refuses every further request until the user acts.
+
+    Carries what it answered before: the matches, and the failures of the songs
+    that nobody has to ask for again.
+    """
+
+    def __init__(
+        self,
+        refusal: ConnectorActionRequiredError,
+        matches: dict[UUID, RawProviderMatch],
+        failures: list[MatchFailure],
+    ) -> None:
+        super().__init__(refusal.service, str(refusal))
+        self.refusal = refusal
+        self.matches = matches
+        self.failures = failures
 
 
 def _lookup_failure_detail(
@@ -223,7 +243,12 @@ class MatchStrategy(Protocol):
         service_name: str,
         progress_callback: ProgressCallback | None,
     ) -> MatchOutcome:
-        """Run the match phases over a non-empty track list."""
+        """Run the match phases over a non-empty track list.
+
+        Raises:
+            SearchEndedError: If the service refused in the middle.
+            ConnectorActionRequiredError: If it refused at the start.
+        """
         ...
 
 
@@ -252,21 +277,35 @@ class IsrcThenArtistTitle:
         progress_callback: ProgressCallback | None,
     ) -> MatchOutcome:
         """Run the ISRC phase, then artist/title over the undecided remainder."""
-        phase = await _run_isrc_phase(
-            tracks,
-            match_by_isrc=self._match_by_isrc,
-            service_name=service_name,
-            progress_callback=progress_callback,
-            retry_misses=True,
-        )
+        try:
+            phase = await _run_isrc_phase(
+                tracks,
+                match_by_isrc=self._match_by_isrc,
+                service_name=service_name,
+                progress_callback=progress_callback,
+                retry_misses=True,
+            )
+        except SearchEndedError as ended:
+            # An ISRC miss is no miss yet: nobody asked by the names.
+            raise SearchEndedError(ended.refusal, ended.matches, []) from ended
 
         artist_title_matches: dict[UUID, RawProviderMatch] = {}
         artist_title_failures: list[MatchFailure] = []
         if phase.remainder:
-            (
-                artist_title_matches,
-                artist_title_failures,
-            ) = await self._match_by_artist_title(phase.remainder)
+            try:
+                (
+                    artist_title_matches,
+                    artist_title_failures,
+                ) = await self._match_by_artist_title(phase.remainder)
+            except SearchEndedError as ended:
+                undecided = {track.id for track in phase.remainder}
+                undecided -= {failure.track_id for failure in ended.failures}
+                raise SearchEndedError(
+                    ended.refusal,
+                    phase.matches | ended.matches,
+                    [f for f in phase.failures if f.track_id not in undecided]
+                    + ended.failures,
+                ) from ended
             if progress_callback is not None:
                 await progress_callback(
                     phase.completed + len(phase.remainder),
@@ -328,7 +367,8 @@ class SingleBatch:
 
     A batch API answers every track at once (Last.fm), so there are no
     phases: the hook runs once, a hook exception fails every id-bearing
-    track, and one progress report closes the workflow.
+    track, and one progress report closes the workflow. A service that waits
+    for the user to act ends the run instead.
     """
 
     _match_batch: MatchPhase
@@ -351,6 +391,8 @@ class SingleBatch:
         failures: list[MatchFailure] = []
         try:
             matches, failures = await self._match_batch(tracks)
+        except ConnectorActionRequiredError:
+            raise
         except Exception as e:
             # Batch API failed - all tracks failed
             failures = [
@@ -418,7 +460,9 @@ class BaseMatchingProvider(ABC):
             **additional_options: Additional options (acknowledged but unused).
 
         Returns:
-            ProviderMatchResult with matches and structured failures.
+            ProviderMatchResult with matches and structured failures. If the service
+            refused before the end, it says why, and the songs that were not
+            decided until then have failed.
         """
         # Acknowledge additional options to satisfy linter
         _ = additional_options
@@ -429,13 +473,23 @@ class BaseMatchingProvider(ABC):
         with logging_context(
             operation=f"match_{self.service_name}", track_count=len(tracks)
         ):
-            matches, failures = await self._match_strategy().run(
-                tracks,
-                service_name=self.service_name,
-                progress_callback=progress_callback,
-            )
+            refusal: ConnectorActionRequiredError | None = None
+            try:
+                matches, failures = await self._match_strategy().run(
+                    tracks,
+                    service_name=self.service_name,
+                    progress_callback=progress_callback,
+                )
+            except ConnectorActionRequiredError as error:
+                ended = (
+                    error
+                    if isinstance(error, SearchEndedError)
+                    else SearchEndedError(error, {}, [])
+                )
+                refusal, matches = ended.refusal, ended.matches
+                failures = self._with_the_rest(tracks, ended)
 
-            final_result = ProviderMatchResult(matches=matches, failures=failures)
+            final_result = ProviderMatchResult(matches, failures, refusal)
 
             # Log summary
             log_failure_summary(
@@ -446,6 +500,24 @@ class BaseMatchingProvider(ABC):
             )
 
             return final_result
+
+    def _with_the_rest(
+        self, tracks: list[Track], ended: SearchEndedError
+    ) -> list[MatchFailure]:
+        """The failures until then, and one for each song that was not decided."""
+        decided = set(ended.matches) | {f.track_id for f in ended.failures}
+        return ended.failures + [
+            MatchFailure(
+                track.id,
+                MatchFailureReason.API_ERROR,
+                self.service_name,
+                "unknown",
+                str(ended),
+                type(ended.refusal).__name__,
+            )
+            for track in tracks
+            if track.id not in decided
+        ]
 
     def _normalized_isrc_by_track(self, tracks: list[Track]) -> dict[UUID, str]:
         """Map track id -> normalized ISRC for a pre-partitioned ISRC batch.
@@ -553,6 +625,9 @@ class BaseMatchingProvider(ABC):
 
         Returns:
             Tuple of (matches dict, failures list).
+
+        Raises:
+            SearchEndedError: If the service refuses every other song too.
         """
         matches: dict[UUID, RawProviderMatch] = {}
         failures: list[MatchFailure] = []
@@ -562,6 +637,8 @@ class BaseMatchingProvider(ABC):
                 continue
             try:
                 match, failure = await matcher(track)
+            except ConnectorActionRequiredError as refusal:
+                raise SearchEndedError(refusal, matches, failures) from refusal
             except Exception as e:
                 failures.append(
                     handle_track_processing_failure(

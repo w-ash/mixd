@@ -18,7 +18,7 @@ Workflow nodes take the same gate through `NodeContext.get_connector(name, port)
 
 - **The application and the domain name no service.** Ask for a capability with `descriptors_with(...)`, or let the connector declare the fact in `ConnectorConfig`. `scripts/check_service_names.py` counts what is left, and a count never rises.
 - **A sync is a capability that a connector declares.** `_shared/sync_targets.py` derives the targets; nothing lists them.
-- **Likes are only added.** A like that is stored keeps its date, and a service that gives no answer is not a no.
+- **Likes are only added.** A like that is stored keeps its date, and a service that gives no answer is not a no. A like that the user takes back at a service goes when a workflow checks it, except at a service that declares `likes_export`: there it stays on record, so that no export sends it again.
 
 Two resolvers keep a fixed service name (`resolve_discogs_collection_connector`, `resolve_tidal_favorites_connector`): their raw read seams have no registry capability, so there is nothing for another connector to declare. `resolve_album_payload_connector(service, uow)` has no registry capability either: it serves album enrichment and is not an operation that a user picks, so only its protocol check guards it.
 

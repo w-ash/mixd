@@ -9,9 +9,13 @@ the per-track service sets, and the source-minus-target anti-join.
 from datetime import UTC, datetime
 from uuid import uuid7
 
+from attrs import evolve
 import pytest
 
 from src.domain.entities.track import ArtistCredit, Track
+from src.domain.matching.content_digest import DigestSide
+from src.domain.repositories.connector import ConnectorMappingSpec
+from src.domain.repositories.resolution import RejectionCandidate
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID
 
@@ -173,11 +177,71 @@ class TestGetUnsyncedLikes:
             user_id=TEST_USER_ID,
         )
 
-        counts = await like_repo.count_unsynced_likes(
-            "mixd", ["lastfm", "apple"], user_id=TEST_USER_ID
+        counts = await like_repo.count_likes_to_send(
+            "mixd",
+            ["lastfm", "apple"],
+            by_id={"apple"},
+            needs_isrc=set(),
+            user_id=TEST_USER_ID,
         )
 
         assert counts == {"lastfm": 1, "apple": 2}
+
+    async def test_the_count_leaves_out_what_a_target_cannot_take(self, db_session):
+        uow = get_unit_of_work(db_session)
+        tracks, likes = uow.get_track_repository(), uow.get_like_repository()
+        named, nameless, found_since, refused = await tracks.save_tracks([
+            evolve(_new_track(TEST_USER_ID), isrc="GBAYE9200070"),
+            evolve(
+                _new_track(TEST_USER_ID),
+                artists=[ArtistCredit(credited_name="Unknown")],
+            ),
+            _new_track(TEST_USER_ID),
+            evolve(_new_track(TEST_USER_ID), isrc="GBAYE9200071"),
+        ])
+        songs = [named.id, nameless.id, found_since.id, refused.id]
+        await likes.save_track_likes_batch(
+            [(song, "mixd", None) for song in songs], user_id=TEST_USER_ID
+        )
+        for service in ("apple", "lastfm"):
+            await uow.get_resolution_recorder().remember_not_on_service(
+                [named, found_since], user_id=TEST_USER_ID, connector_name=service
+            )
+            # One recording that it isn't. The service can have the right one.
+            await uow.get_resolution_recorder().remember_rejections(
+                [
+                    RejectionCandidate(
+                        connector=DigestSide(identifier="other", title="Other"),
+                        candidate_track=refused,
+                    )
+                ],
+                user_id=TEST_USER_ID,
+                connector_name=service,
+            )
+        # A play brought the id, so the export never asked again.
+        await uow.get_connector_repository().map_tracks_to_connectors([
+            ConnectorMappingSpec(
+                track=found_since,
+                connector="apple",
+                connector_id="1613600188",
+                match_method="isrc",
+                confidence=100,
+            )
+        ])
+
+        counts = await likes.count_likes_to_send(
+            "mixd",
+            ["apple", "lastfm", "tidal", "spotify"],
+            by_id={"apple", "tidal", "spotify"},
+            needs_isrc={"apple", "tidal"},
+            user_id=TEST_USER_ID,
+        )
+
+        # Apple has no id for the first song, and can't be asked about the second.
+        # Last.fm finds a song by its names, so what a lookup didn't find there doesn't
+        # count, but a song without an artist does. Nobody asked Tidal and Spotify
+        # yet, and only Tidal needs an ISRC for that.
+        assert counts == {"apple": 2, "lastfm": 3, "tidal": 2, "spotify": 4}
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_other_users_target_rows_do_not_count(self, db_session):

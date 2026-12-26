@@ -93,7 +93,14 @@ async def _run_and_show_matching(
             console.print(f"   • {error}")
 
     # Show identity mappings
-    if result.identity_mappings:
+    if result.waiting:
+        for due in result.waiting.values():
+            console.print(
+                f"\n[yellow]⏳ {command.connector} did not have this song. It was not "
+                f"asked now: mixd asks again on {due:%Y-%m-%d %H:%M} UTC, or when the "
+                "ISRC, the title or the artists change.[/yellow]"
+            )
+    elif result.identity_mappings:
         console.print("\n[green]✅ Identity Mappings Found:[/green]")
         for matched_id, match_result in result.identity_mappings.items():
             console.print(f"   Track {matched_id}:")

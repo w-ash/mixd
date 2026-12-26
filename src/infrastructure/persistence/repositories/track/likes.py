@@ -1,20 +1,26 @@
 """Track repository for like operations.
 
-A like is a presence row: ``(user_id, track_id, service)`` exists while the
-track is liked on that service. Liking is an upsert, unliking is a delete,
-and every read is a presence check.
+A like is a presence row for ``(user_id, track_id, service)``. Liking is an upsert,
+unliking is a delete, and every read is a presence check.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, exists, func, select
+from sqlalchemy import ColumnElement, String, delete, exists, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import TrackLike
-from src.infrastructure.persistence.database.models import DBTrack, DBTrackLike
+from src.domain.entities.track import UNKNOWN_ARTIST
+from src.infrastructure.persistence.database.live_rows import live_only
+from src.infrastructure.persistence.database.models import (
+    DBResolutionNegative,
+    DBTrack,
+    DBTrackLike,
+    DBTrackMapping,
+)
 from src.infrastructure.persistence.repositories._shared.values import in_batch
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
@@ -22,6 +28,9 @@ from src.infrastructure.persistence.repositories.base_repo import (
 )
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
+from src.infrastructure.persistence.repositories.resolution import (
+    question_digest_column,
+)
 
 logger = get_logger(__name__)
 
@@ -40,6 +49,31 @@ def _not_liked_on(service: str) -> ColumnElement[bool]:
         there.c.track_id == DBTrackLike.track_id,
         there.c.service == service,
     )
+
+
+def _may_be_there(service: str, *, needs_isrc: bool) -> ColumnElement[bool]:
+    """``service`` has an id for the song, or can be asked for it and was not yet."""
+    return exists().where(
+        DBTrackMapping.track_id == DBTrackLike.track_id,
+        DBTrackMapping.connector_name == service,
+        live_only(DBTrackMapping),
+    ) | exists().where(
+        DBTrack.id == DBTrackLike.track_id,
+        DBTrack.isrc.is_not(None) if needs_isrc else true(),
+        ~exists().where(
+            DBResolutionNegative.kind == "not_on_service",
+            DBResolutionNegative.user_id == DBTrackLike.user_id,
+            DBResolutionNegative.candidate_track_id == DBTrack.id,
+            DBResolutionNegative.connector_name == service,
+            DBResolutionNegative.content_digest == question_digest_column(),
+        ),
+    )
+
+
+def _has_an_artist() -> ColumnElement[bool]:
+    """A service finds the song by its names."""
+    first = func.jsonb_extract_path_text(DBTrack.artists, "names", "0", type_=String())
+    return exists().where(DBTrack.id == DBTrackLike.track_id, first != UNKNOWN_ARTIST)
 
 
 class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
@@ -193,16 +227,28 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             _not_liked_on(target_service),
         ])
 
-    @db_operation("count_unsynced_likes")
-    async def count_unsynced_likes(
-        self, source_service: str, target_services: Sequence[str], *, user_id: str
+    @db_operation("count_likes_to_send")
+    async def count_likes_to_send(
+        self,
+        source_service: str,
+        target_services: Sequence[str],
+        *,
+        by_id: Collection[str],
+        needs_isrc: Collection[str],
+        user_id: str,
     ) -> dict[str, int]:
-        """Count what ``get_unsynced_likes`` gives, for each target, in one query."""
+        """Count the likes that each target still lacks and can take, in one query."""
         if not target_services:
             return {}
         row = await self.session.execute(
             select(*[
-                func.count().filter(_not_liked_on(target)) for target in target_services
+                func.count().filter(
+                    _not_liked_on(target),
+                    _may_be_there(target, needs_isrc=target in needs_isrc)
+                    if target in by_id
+                    else _has_an_artist(),
+                )
+                for target in target_services
             ]).where(
                 DBTrackLike.service == source_service, DBTrackLike.user_id == user_id
             )

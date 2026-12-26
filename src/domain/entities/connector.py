@@ -79,8 +79,12 @@ type ImportOption = Literal["since", "until", "limit", "force"]
 class LikeTraits:
     """What a like on one service is, for a connector with a likes capability."""
 
-    # What the user says about a song when they like it there.
-    worth: PreferenceState
+    # What the user says about a song when they like it there. None: mixd reads no
+    # likes there, so the ones on record are those that it sent.
+    worth: PreferenceState | None = None
+    # It takes a like by its own id of the song, not by the names. A song that it
+    # has no id for can't be sent.
+    by_id: bool = False
     # Its list begins with the like that was set last, and dates each one.
     newest_first: bool = False
 
@@ -217,5 +221,7 @@ class ConnectorDescriptor:
     play_polling: PlayPolling | None = None
     # It also records what the user plays on other services.
     scrobbles_for_others: bool = False
+    # mixd finds a song there by its ISRC alone, so it can't ask for one without.
+    needs_isrc: bool = False
     # What a user should know before they use a capability, in one or two sentences.
     capability_notes: Mapping[Capability, str] = field(factory=dict[Capability, str])

@@ -11,6 +11,7 @@ interval arithmetic over the backoff row, none of which anyone could stub.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from attrs import evolve
 import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -667,6 +668,104 @@ class TestNoMatchBackoff:
             [candidate], user_id=_USER, connector_name="spotify"
         )
         assert active == frozenset({(identifier, track_id)})
+
+
+class TestSongsThatAServiceDoesNotHave:
+    """The same clock, for a song that has no id at a service."""
+
+    async def test_a_song_waits_longer_after_each_miss_until_it_is_found(
+        self, db_session: AsyncSession, recorder: ResolutionRecorder
+    ):
+        asked, other = [_domain_track(await _make_track(db_session)) for _ in range(2)]
+        at_apple = {"user_id": _USER, "connector_name": "apple"}
+
+        waits: list[int] = []
+        for _ in range(2):
+            await recorder.remember_not_on_service([asked], **at_apple)
+            checked, again = (
+                await db_session.execute(
+                    select(
+                        DBResolutionNegative.last_checked_at,
+                        DBResolutionNegative.check_again,
+                    )
+                )
+            ).one()
+            waits.append(round((again - checked).total_seconds() / _DAY, 1))
+
+        assert waits[1] == pytest.approx(2 * waits[0], abs=0.11)
+        assert 0.9 <= waits[0] <= 1.1
+        waiting = await recorder.not_to_ask_for([asked, other], **at_apple)
+        assert waiting == {asked.id: again}
+        # Each service, and each user, has clocks of its own.
+        for elsewhere in (
+            {"user_id": _USER, "connector_name": "tidal"},
+            {"user_id": "someone-else", "connector_name": "apple"},
+        ):
+            assert await recorder.not_to_ask_for([asked], **elsewhere) == {}
+
+        await db_session.execute(
+            update(DBResolutionNegative).values(
+                check_again=datetime.now(UTC) - timedelta(minutes=1)
+            )
+        )
+        assert await recorder.not_to_ask_for([asked], **at_apple) == {}
+
+        ids = [asked.id, other.id]
+        assert await recorder.forget_not_on_service(ids, **at_apple) == 1
+        assert (await db_session.scalars(select(DBResolutionNegative))).all() == []
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"isrc": "GBAYE9200070"},
+            {"title": "Creep"},
+            {"artists": [ArtistCredit(credited_name="Radiohead")]},
+        ],
+    )
+    async def test_a_song_that_changed_begins_a_new_clock(
+        self,
+        db_session: AsyncSession,
+        recorder: ResolutionRecorder,
+        change: dict[str, object],
+    ):
+        before = _domain_track(await _make_track(db_session))
+        after = evolve(before, **change)
+        at_apple = {"user_id": _USER, "connector_name": "apple"}
+        for _ in range(4):
+            await recorder.remember_not_on_service([before], **at_apple)
+
+        assert await recorder.not_to_ask_for([after], **at_apple) == {}
+
+        await recorder.remember_not_on_service([after], **at_apple)
+        [row] = (await db_session.scalars(select(DBResolutionNegative))).all()
+        await db_session.refresh(row)
+        assert row.consecutive_misses == 1
+        assert (row.check_again - row.last_checked_at).total_seconds() == pytest.approx(
+            _DAY, rel=0.11
+        )
+        assert set(await recorder.not_to_ask_for([after], **at_apple)) == {after.id}
+        assert await recorder.not_to_ask_for([before], **at_apple) == {}
+
+    async def test_it_is_not_counted_among_the_ids_of_a_service(
+        self,
+        db_session: AsyncSession,
+        recorder: ResolutionRecorder,
+        negatives: ResolutionNegativeRepository,
+    ):
+        song = _domain_track(await _make_track(db_session))
+        for _ in range(3):
+            await recorder.remember_not_on_service(
+                [song], user_id=_USER, connector_name="apple"
+            )
+        await db_session.execute(
+            update(DBResolutionNegative).values(
+                created_at=datetime.now(UTC) - timedelta(days=30)
+            )
+        )
+
+        size = await negatives.count_active_negatives(user_id=_USER)
+
+        assert (size.no_match_pending, size.dead_id_candidates) == (0, 0)
 
 
 class TestRetirementReplacesDeletion:

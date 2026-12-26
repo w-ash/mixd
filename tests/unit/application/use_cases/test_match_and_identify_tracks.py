@@ -16,7 +16,14 @@ from src.application.use_cases.match_and_identify_tracks import (
 )
 from src.domain.entities.progress import OperationStatus
 from src.domain.entities.track import TrackList
-from src.domain.matching.types import ConfidenceEvidence, EvaluationResult, MatchResult
+from src.domain.matching.types import (
+    ConfidenceEvidence,
+    EvaluationResult,
+    MatchFailure,
+    MatchFailureReason,
+    MatchResult,
+    ProviderMatchResult,
+)
 from tests.fixtures import make_track
 from tests.fixtures.mocks import make_mock_uow
 
@@ -46,8 +53,8 @@ def mock_uow():
 
     identity_service = AsyncMock()
     identity_service.get_existing_identity_mappings.return_value = {}
-    identity_service.get_raw_external_matches.return_value = {}
-    identity_service.persist_identity_mappings.return_value = None
+    identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
+    identity_service.persist_identity_mappings.side_effect = lambda matches, _: matches
     uow.get_track_identity_service = MagicMock(return_value=identity_service)
 
     return uow
@@ -149,7 +156,9 @@ class TestMatchAndIdentifyTracksUseCase:
                 "service_data": {"title": "Song", "artist": "Artist"},
             }
         }
-        identity_service.get_raw_external_matches.return_value = raw_matches
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult(
+            raw_matches
+        )
 
         command = MatchAndIdentifyTracksCommand(
             user_id="test-user",
@@ -233,6 +242,174 @@ class TestMatchAndIdentifyTracksUseCase:
         assert result.execution_time_ms == 250
 
 
+def _song(title: str):
+    return make_track(title=title, artist="Radiohead", duration_ms=239_000)
+
+
+def _answer(title: str, **stated) -> dict[str, object]:
+    return {
+        "connector_id": f"id-{title}",
+        "match_method": "isrc",
+        "service_data": {"title": title, "artist": "Radiohead", **stated},
+    }
+
+
+class TestWhatIsRemembered:
+    """A song that still has no id waits, unless nobody answered for it."""
+
+    async def test_only_an_answer_puts_a_song_on_the_clock(
+        self, mock_uow, mock_connector
+    ):
+        found, refused, to_review, missing, failed, withheld, garbled = songs = [
+            _song(title)
+            for title in (
+                "Creep",
+                "Lucky",
+                "Airbag",
+                "Bones",
+                "Just",
+                "Nude",
+                "Reckoner",
+            )
+        ]
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult(
+            matches={
+                found.id: _answer("Creep", duration_ms=239_000),
+                refused.id: {
+                    "connector_id": "other",
+                    "match_method": "artist_title",
+                    "service_data": {"title": "Yesterday", "artist": "The Beatles"},
+                },
+                # Without a length, the ISRC alone doesn't settle it.
+                to_review.id: _answer("Airbag"),
+                withheld.id: _answer("Nude", duration_ms=239_000),
+            },
+            failures=[
+                MatchFailure(
+                    missing.id, MatchFailureReason.NO_RESULTS, "spotify", "isrc"
+                ),
+                MatchFailure(
+                    failed.id,
+                    MatchFailureReason.API_ERROR,
+                    "spotify",
+                    "isrc",
+                    "HTTP 503",
+                ),
+                # Found by its names, after the request with its ISRC failed.
+                MatchFailure(
+                    found.id, MatchFailureReason.API_ERROR, "spotify", "isrc", "503"
+                ),
+                MatchFailure(
+                    garbled.id,
+                    MatchFailureReason.INVALID_RESPONSE,
+                    "spotify",
+                    "isrc",
+                    "No id",
+                ),
+            ],
+        )
+        # The user unlinked this pair before, so it isn't stored.
+        identity_service.persist_identity_mappings.side_effect = lambda matches, _: {
+            track_id: match
+            for track_id, match in matches.items()
+            if track_id != withheld.id
+        }
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=songs),
+                connector="spotify",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert result.errors == []
+        assert set(result.identity_mappings) == {found.id}
+        assert result.unanswered == {failed.id: "HTTP 503", garbled.id: "No id"}
+        recorder = mock_uow.get_resolution_recorder()
+        whose = {"user_id": "test-user", "connector_name": "spotify"}
+        recorder.remember_not_on_service.assert_awaited_once_with(
+            [refused, to_review, missing, withheld], **whose
+        )
+        recorder.forget_not_on_service.assert_awaited_once_with([found.id], **whose)
+        no_match = [
+            decision.track_id
+            for call in recorder.record.await_args_list
+            for decision in call.args[0]
+            if decision.event_type == "no_match"
+        ]
+        assert no_match == [missing.id]
+
+    async def test_a_song_that_nobody_can_ask_about_is_no_miss(
+        self, mock_uow, mock_connector
+    ):
+        song = _song("Creep")
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult(
+            failures=[
+                MatchFailure(song.id, MatchFailureReason.NO_ISRC, "apple", "isrc")
+            ]
+        )
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=[song]),
+                connector="apple",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert result.unanswered == {}
+        recorder = mock_uow.get_resolution_recorder()
+        assert recorder.remember_not_on_service.await_args.args == ([],)
+        assert [call.args for call in recorder.record.await_args_list] == []
+
+    async def test_a_song_that_waits_says_until_when(self, mock_uow, mock_connector):
+        song, due = _song("Creep"), datetime(2026, 1, 9, tzinfo=UTC)
+        recorder = mock_uow.get_resolution_recorder()
+        recorder.not_to_ask_for.return_value = {song.id: due}
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=[song]),
+                connector="spotify",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert result.waiting == {song.id: due}
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.assert_not_awaited()
+
+    async def test_an_error_of_the_whole_run_answers_for_no_song(
+        self, mock_uow, mock_connector
+    ):
+        song = _song("Creep")
+        identity_service = mock_uow.get_track_identity_service()
+        identity_service.get_raw_external_matches.side_effect = RuntimeError("down")
+
+        result = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id="test-user",
+                tracklist=TrackList(tracks=[song]),
+                connector="spotify",
+                connector_instance=mock_connector,
+            ),
+            mock_uow,
+        )
+
+        assert set(result.unanswered) == {song.id}
+        recorder = mock_uow.get_resolution_recorder()
+        recorder.remember_not_on_service.assert_not_awaited()
+
+
 class TestMatchAndIdentifyTracksProgress:
     """Test progress reporting integration in the use case."""
 
@@ -245,7 +422,7 @@ class TestMatchAndIdentifyTracksProgress:
 
         identity_service = mock_uow.get_track_identity_service()
         identity_service.get_existing_identity_mappings.return_value = {}
-        identity_service.get_raw_external_matches.return_value = {}
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
 
         mock_progress = AsyncMock()
         mock_progress.start_operation = AsyncMock(return_value="sub-op-1")
@@ -298,7 +475,7 @@ class TestMatchAndIdentifyTracksProgress:
 
         identity_service = mock_uow.get_track_identity_service()
         identity_service.get_existing_identity_mappings.return_value = {}
-        identity_service.get_raw_external_matches.return_value = {}
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
 
         command = MatchAndIdentifyTracksCommand(
             user_id="test-user",
@@ -475,7 +652,7 @@ class TestPersistReviewCandidates:
         uow = mock_uow
         identity_service = uow.get_track_identity_service()
         identity_service.get_existing_identity_mappings.return_value = {}
-        identity_service.get_raw_external_matches.return_value = {}
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
 
         connector_repo = uow.get_connector_repository()
         connector_repo.ensure_connector_tracks.return_value = review_setup["ct_id_map"]
@@ -536,7 +713,7 @@ class TestPersistReviewCandidates:
         uow = mock_uow
         identity_service = uow.get_track_identity_service()
         identity_service.get_existing_identity_mappings.return_value = {}
-        identity_service.get_raw_external_matches.return_value = {}
+        identity_service.get_raw_external_matches.return_value = ProviderMatchResult()
 
         # Use only the second candidate (no evidence)
         track = review_setup["tracks"][1]

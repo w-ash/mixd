@@ -26,9 +26,11 @@ Every sync also has a card in the web app under Settings → Sync, where you can
 
 ## Good to know
 
-- Likes are only added. Taking one back doesn't travel.
+- Likes are only added. When you take one back on one service, it stays on the others and in mixd.
+- A like that you take back on a service that mixd sends likes to isn't sent there again: mixd remembers that it was there once.
+- A like that you take back on a service that mixd only reads likes from, such as Spotify, goes when a workflow checks your likes there: the song leaves the liked songs of that service, and gets no rating for that like. A rating that it has already stays.
 - The card of an export says how many likes it will send, before you start it.
-- Last.fm finds a song by artist and title. The run says how many songs Last.fm refused, and the next export tries them again. A song without an artist's name is not sent.
+- Last.fm finds a song by artist and title. The run says how many songs Last.fm refused, and the next export tries them again. A song without an artist's name is not sent, and doesn't count as a like to send.
 
 ## Related Documentation
 
