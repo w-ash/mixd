@@ -71,22 +71,25 @@ MAX_NORMALIZED_START_SHIFT: Final = timedelta(hours=6)
 # listening-time statistics the moment it won a merge.
 START_SHIFT_MS_KEY: Final = "start_shift_ms"
 
+# Ledger key naming how far the true start of a play can be from ``played_at``, in
+# milliseconds, on a channel that observes no clock (:attr:`ChannelSpec.timed`). Such
+# an importer knows only that the play came between two polls. It stamps the middle and
+# writes half the gap here, so the error of a play is data and no fixed number.
+TIME_ERROR_MS_KEY: Final = "time_error_ms"
+
+# The largest such error that pairing trusts: a gap of three and a half hours, where
+# polls come two hours apart at most. Every chunk of the projection fetches this much
+# more on each side (:data:`MAX_EVENT_SPREAD`), so that a guess and the play it joins
+# are never in two chunks. Two plays that compete for one guess can be twice this
+# apart, which the normalization clamp in the same margin covers.
+MAX_TIME_ERROR: Final = timedelta(minutes=105)
+
 # Same-channel duplicate window (v0.10.3 C2). Spotify's export emits a play
 # twice with timestamps 1-3s apart and byte-identical ``ms_played`` — 435 such
 # pairs in the reference corpus, invisible to both the ledger's ON CONFLICT key
 # and the exact-instant collapse because ``played_at`` differs. Sized from the
 # observed jitter band; the *safety* argument is the ``ms_played`` bound in
 # :func:`_one_observation` rather than this constant.
-APPLE_PLAY_TOLERANCE_SECONDS: Final = 1800.0
-"""Half-open poll window midpoint uncertainty; starting point, revisit after
-calibration.
-
-Apple's recently-played feed reports no timestamps, so the importer stamps
-each new item with the midpoint of the poll interval it appeared in. A true
-start can sit anywhere in that interval — up to half the polling cadence from
-the midpoint — and the channel pairs at that half-window rather than any
-observed-clock tolerance."""
-
 SAME_CHANNEL_JITTER_SECONDS: Final = 3.0
 
 # Listening-island continuation window (v0.10.3 C9). A player that is
@@ -282,7 +285,7 @@ def _generic_context(entry: ConnectorTrackPlay) -> dict[str, JsonValue]:
         "album_name": entry.album_name,
         "resolution_method": "play_projection",
         "architecture_version": _ARCHITECTURE_VERSION,
-        **dict(entry.service_metadata),
+        **_passthrough(entry.service_metadata, (TIME_ERROR_MS_KEY,)),
     }
 
 
@@ -334,10 +337,9 @@ class ChannelSpec:
             (shuffle, skip reasons) the recently-played API never sees, so a
             per-service builder would hand API plays an export-shaped context
             full of nulls.
-        tolerance_override: Pairing tolerance forced by this channel, for one
-            whose timestamp semantics are declared but not yet calibrated. No
-            channel sets it today; it is the seam a newly registered one uses
-            to err toward merging until its own calibration lands.
+        timed: The channel observes a clock. One that doesn't writes the error of
+            its guess into the ledger (:data:`TIME_ERROR_MS_KEY`), and pairs with
+            at most one play that the others agree on.
         completion_signal: How this channel declares a record ran to the end of
             the track. Islands are only consolidated on a channel that has one:
             without it, "interrupted then resumed" and "played twice" are
@@ -351,7 +353,7 @@ class ChannelSpec:
     time_semantics: Literal["start", "end"]
     timestamp_quality: int
     context_builder: Callable[[ConnectorTrackPlay], dict[str, JsonValue]]
-    tolerance_override: float | None = None
+    timed: bool = True
     completion_signal: CompletionSignal | None = None
 
 
@@ -420,12 +422,20 @@ CHANNEL_SPECS: Final[Mapping[tuple[str, str], ChannelSpec]] = {
         # guessed timestamp must never win a merge against an observed one.
         timestamp_quality=0,
         context_builder=_generic_context,
-        tolerance_override=APPLE_PLAY_TOLERANCE_SECONDS,
+        timed=False,
         # No completion vocabulary: islands never consolidate here, so an
         # interrupted-and-resumed listen is not guessed into one play.
         completion_signal=None,
     ),
 }
+
+
+# How far apart the starts of one event's observations can be. An event holds at most
+# one observation per channel. Those with a clock form a chain of pairs, and each one
+# without a clock hangs on that chain by one pair of its own.
+MAX_EVENT_SPREAD: Final = timedelta(
+    seconds=CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS * (len(CHANNEL_SPECS) - 1)
+) + MAX_TIME_ERROR * sum(not spec.timed for spec in CHANNEL_SPECS.values())
 
 
 class UnknownChannelError(ValueError):
@@ -470,15 +480,24 @@ def start_shift(entry: ConnectorTrackPlay, spec: ChannelSpec) -> timedelta | Non
     """
     if spec.time_semantics == "start":
         return timedelta(0)
-    shift_ms = entry.ms_played or _derived_shift_ms(entry)
+    shift_ms = entry.ms_played or _stored_ms(entry, START_SHIFT_MS_KEY)
     if not shift_ms:
         return None
     return min(timedelta(milliseconds=shift_ms), MAX_NORMALIZED_START_SHIFT)
 
 
-def _derived_shift_ms(entry: ConnectorTrackPlay) -> int | None:
-    """The importer-derived END→START shift on this observation, if it has one."""
-    value = entry.service_metadata.get(START_SHIFT_MS_KEY)
+def time_error(entry: ConnectorTrackPlay, spec: ChannelSpec) -> timedelta:
+    """How far the play can have started from where this observation puts it.
+
+    Zero on a channel that observes a clock.
+    """
+    error_ms = None if spec.timed else _stored_ms(entry, TIME_ERROR_MS_KEY)
+    return min(timedelta(milliseconds=error_ms or 0), MAX_TIME_ERROR)
+
+
+def _stored_ms(entry: ConnectorTrackPlay, key: str) -> int | None:
+    """A duration that the importer derived for this observation, if it has one."""
+    value = entry.service_metadata.get(key)
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         return None
     return value
@@ -526,20 +545,14 @@ def _pair_tolerance(
     b_spec: ChannelSpec,
 ) -> float:
     """Pairing tolerance for two observations (seconds)."""
-    overrides = [
-        spec.tolerance_override
-        for spec in (a_spec, b_spec)
-        if spec.tolerance_override is not None
-    ]
-    if overrides:
-        return max(overrides)
+    error = (time_error(a, a_spec) + time_error(b, b_spec)).total_seconds()
     # An end stamp that could not be normalized still sits a play-length from
     # its start, so the pair only gets the tight window when both sides were
     # normalizable.
     for entry, spec in ((a, a_spec), (b, b_spec)):
         if start_shift(entry, spec) is None:
-            return CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS
-    return CROSS_CHANNEL_TOLERANCE_SECONDS
+            return error + CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS
+    return error + CROSS_CHANNEL_TOLERANCE_SECONDS
 
 
 def bridge_key(entry: ConnectorTrackPlay) -> str:
@@ -946,6 +959,9 @@ def group_ledger_entries(
     3. Greedy nearest-first one-to-one assignment: pairs sorted by
        (|Δstart|, channel priority, id); a union only happens when the two
        components share no channel (one observation per channel per event).
+    4. Then each observation without a clock joins the nearest event that has room
+       for it, and only that one. With two it would bridge events that lie on
+       either side of it, and two listens would become one.
 
     Entries must all belong to one user and be resolved
     (``resolved_track_id`` set) — the caller's fetch guarantees both.
@@ -962,21 +978,14 @@ def group_ledger_entries(
     specs = [channel_for(e) for e in reps]
     starts = list(map(normalized_start_time, reps, specs, strict=True))
 
-    max_window = max(
-        CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS,
-        max(
-            (
-                spec.tolerance_override
-                for spec in CHANNEL_SPECS.values()
-                if spec.tolerance_override is not None
-            ),
-            default=0.0,
-        ),
-    )
+    largest_error = max(
+        map(time_error, reps, specs, strict=True), default=timedelta(0)
+    ).total_seconds()
+    max_window = CROSS_CHANNEL_TOLERANCE_FALLBACK_SECONDS + 2 * largest_error
 
     # Enumerate candidate pairs via a sliding window over start-sorted entries.
     order = sorted(range(len(reps)), key=lambda i: (starts[i], reps[i].id))
-    candidates: list[tuple[float, int, int, UUID, UUID, int, int]] = []
+    candidates: list[tuple[bool, float, int, int, UUID, UUID, int, int]] = []
     for pos, i in enumerate(order):
         for nxt in range(pos + 1, len(order)):
             j = order[nxt]
@@ -995,6 +1004,7 @@ def group_ledger_entries(
                 (i, j), key=lambda k: (specs[k].priority, reps[k].id)
             )
             candidates.append((
+                not (specs[i].timed and specs[j].timed),
                 abs(delta),
                 specs[first].priority,
                 specs[second].priority,
@@ -1004,11 +1014,14 @@ def group_ledger_entries(
                 second,
             ))
 
-    # Plain tuple sort: (|Δ|, priorities, ids) lead the tuple and are unique
-    # per pair, so the trailing indices never influence the order.
+    # Plain tuple sort: (guessed, |Δ|, priorities, ids) lead the tuple and are
+    # unique per pair, so the trailing indices never influence the order.
     uf = _UnionFind([spec.name for spec in specs])
+    placed: set[int] = set()
     for *_sort_key, first, second in sorted(candidates):
-        _ = uf.try_union(first, second)
+        untimed = {k for k in (first, second) if not specs[k].timed}
+        if not untimed & placed and uf.try_union(first, second):
+            placed |= untimed
 
     components: dict[int, list[int]] = defaultdict(list)
     for i in range(len(reps)):

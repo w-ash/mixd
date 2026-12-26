@@ -216,6 +216,30 @@ class TestFetchData:
             )
 
 
+class TestPlaysMissed:
+    @pytest.mark.parametrize(
+        ("cursor", "plays", "missed"),
+        [("1753012800000", 50, True), ("1753012800000", 49, False), (None, 50, False)],
+    )
+    async def test_a_full_page_after_the_cursor_may_hide_more(
+        self, cursor: str | None, plays: int, missed: bool
+    ):
+        """Spotify doesn't say whether there were more, and a first poll has no
+        earlier one to have lost plays since."""
+        importer = SpotifyRecentlyPlayedImporter(client=_client([_item()] * plays))
+        uow, _ = _uow_with_checkpoint(
+            SyncCheckpoint(
+                user_id="user-1", service="spotify", entity_type="plays", cursor=cursor
+            )
+        )
+
+        await importer._fetch_data(
+            PlayImportRequest(), uow=uow, user_id="user-1", **_RUN
+        )
+
+        assert importer._plays_missed is missed
+
+
 class TestProcessData:
     """Field mapping onto the spotify_api ledger channel."""
 

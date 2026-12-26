@@ -4,17 +4,20 @@ from datetime import UTC, datetime
 
 from attrs import define
 
-from src.application.services.play_poll_policy import PLAY_POLL_TARGET
+from src.application.services.play_poll_policy import newest_scrobble
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases._shared.sync_targets import (
     SyncTargetSpec,
     require_sync_target,
     sync_targets,
 )
 from src.domain.entities import SyncCheckpoint, SyncCheckpointStatus
+from src.domain.entities.connector import PlayPolling
 from src.domain.entities.operations import PollHealth
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.domain.services.play_poll_decision import (
-    PollDecisionInputs,
     PollState,
     cap_for,
     poll_health,
@@ -51,6 +54,7 @@ class GetSyncCheckpointStatusUseCase:
                 command.user_id
             )
             by_key = {(c.service, c.entity_type): c for c in checkpoints}
+            last_scrobble = newest_scrobble(checkpoints)
             liked_on = sorted({
                 spec.service for spec in targets.values() if spec.kind != "plays"
             })
@@ -74,7 +78,7 @@ class GetSyncCheckpointStatusUseCase:
                     unsent_count=unsent[spec.service]
                     if spec.kind == "likes_export"
                     else None,
-                    lastfm_plays=by_key.get(("lastfm", "plays")),
+                    last_scrobble=last_scrobble,
                 )
                 for target, spec in targets.items()
             ]
@@ -97,10 +101,15 @@ def _build_status(
     *,
     local_count: int | None,
     unsent_count: int | None,
-    lastfm_plays: SyncCheckpoint | None,
+    last_scrobble: datetime | None,
 ) -> SyncCheckpointStatus:
     """Assemble one checkpoint's read model from already-loaded rows."""
-    poll = _poll_status(target, checkpoint, lastfm_plays)
+    polling = default_connector_catalog().describe(spec.service).play_polling
+    poll = (
+        _poll_status(polling, checkpoint, last_scrobble)
+        if polling is not None and checkpoint is not None and spec.kind == "plays"
+        else _PollStatus()
+    )
     return SyncCheckpointStatus(
         target=target,
         service=spec.service,
@@ -118,23 +127,18 @@ def _build_status(
 
 
 def _poll_status(
-    target: str,
-    checkpoint: SyncCheckpoint | None,
-    lastfm: SyncCheckpoint | None,
+    polling: PlayPolling, checkpoint: SyncCheckpoint, last_scrobble: datetime | None
 ) -> _PollStatus:
-    """Polling status for the adaptively-polled channel; empty for every other.
+    """Polling status of a service whose plays mixd polls.
 
-    Only ``PLAY_POLL_TARGET`` is polled, so the other checkpoints report
-    nothing rather than a misleading "never polled" — they are not *supposed* to
-    be polled, and rendering them as overdue would be a false alarm.
+    The other checkpoints report nothing rather than a misleading "never polled" —
+    they are not *supposed* to be polled, and rendering them as overdue would be a
+    false alarm.
 
     Health cannot be derived from ``last_polled_at`` alone: under adaptive
     backoff a 20-hour-old check is healthy at the daily floor and broken at the
     sole-observer cap, so the interval it was judged against travels with it.
     """
-    if target != PLAY_POLL_TARGET or checkpoint is None:
-        return _PollStatus()
-
     now = datetime.now(UTC)
     state = PollState.from_json(checkpoint.poll_state)
     # Through the domain's own selector rather than re-deriving the rule here:
@@ -142,16 +146,7 @@ def _poll_status(
     # surface must change together, or a checkpoint reads "healthy" against an
     # interval the poller is no longer using — which is the entire reason the
     # interval travels with the status.
-    cap = cap_for(
-        PollDecisionInputs(
-            now=now,
-            trigger="schedule",
-            last_polled_at=checkpoint.last_polled_at,
-            state=state,
-            sign_in_usable=True,
-            lastfm_last_timestamp=lastfm.last_timestamp if lastfm else None,
-        )
-    )
+    cap = cap_for(polling, last_scrobble=last_scrobble, now=now)
     interval = state.effective_interval_seconds(cap_seconds=cap)
     return _PollStatus(
         last_polled_at=checkpoint.last_polled_at,

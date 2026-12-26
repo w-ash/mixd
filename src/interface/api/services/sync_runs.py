@@ -1,5 +1,6 @@
 """Starts a sync that a user asked for, from the Sync page or the chat."""
 
+from src.application.services.sync_target_runner import hold_by_hand
 from src.application.use_cases._shared.sync_targets import (
     SyncOptions,
     sync_operation_type,
@@ -21,6 +22,7 @@ async def launch_sync(
         NotFoundError: If no connector has the target.
         ValueError: If the target doesn't take one of the options.
         ConnectorAuthRequiredError: If the user's sign-in can't do it.
+        SyncAlreadyRunningError: If it runs already.
     """
     spec = sync_targets().get(target)
     if spec is None:
@@ -28,13 +30,22 @@ async def launch_sync(
     spec.check(options)
     await require_sync_target_access(spec, user_id)
 
-    async def _sync(emitter: OperationBoundEmitter) -> object:
-        return await spec.run(user_id, options, emitter)
+    hold = await hold_by_hand(spec, user_id)
 
-    return await launch_sse_operation(
-        user_id=user_id,
-        operation_type=sync_operation_type(target),
-        coro_factory=_sync,
-        name_prefix="sync",
-        initiated_by=initiated_by,
-    )
+    async def _sync(emitter: OperationBoundEmitter) -> object:
+        async with hold:
+            hold.result = await spec.run(user_id, options, emitter)
+            return hold.result
+
+    try:
+        return await launch_sse_operation(
+            user_id=user_id,
+            operation_type=sync_operation_type(target),
+            coro_factory=_sync,
+            name_prefix="sync",
+            initiated_by=initiated_by,
+        )
+    except BaseException:
+        # It never started, so nothing else gives the hold back.
+        async with hold:
+            raise

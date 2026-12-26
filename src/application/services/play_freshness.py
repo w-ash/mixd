@@ -1,6 +1,6 @@
 """Demand-pulled play freshness — refresh at the moments plays are consumed.
 
-The coverage heartbeat keeps plays from ageing out of Spotify's window between
+The coverage heartbeat keeps plays from ageing out of a service's window between
 sessions. This module covers the other half: making counts current at the moments
 they are actually read — someone opening the app, an agent querying over MCP, a
 scheduled workflow about to filter on play history.
@@ -23,12 +23,11 @@ from collections.abc import Callable, Coroutine
 from datetime import timedelta
 
 from src.application.services.sync_target_runner import run_sync_target
+from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config import get_logger
 from src.domain.services.play_poll_decision import DEMAND_MAX_AGE
 
 logger = get_logger(__name__)
-
-PLAY_TARGET = "spotify:plays"
 
 # How long the workflow executor waits before running anyway. Long enough for a
 # cursor poll (one API call plus resolution), short enough that a hung connector
@@ -134,21 +133,34 @@ async def ensure_fresh_plays(
     trigger_detail: str,
     max_age: timedelta = DEMAND_MAX_AGE,
 ) -> None:
-    """Poll recently-played if it has not been checked lately.
+    """Poll the recent plays of each service that has not been checked lately.
+
+    One service after the other, because two imports at once would rebuild the same
+    days of history side by side. One that fails doesn't stop the next.
 
     Runs through the shared sync-target runner, so a demand poll produces the
     same audit row, checkpoint update, and run-log entry as a scheduled one. The
     staleness gate and single-flight both live in the target's own poll hooks —
     this only supplies the trigger's provenance.
     """
-    await run_sync_target(
-        user_id,
-        PLAY_TARGET,
-        initiated_by="demand",
-        trigger="demand",
-        trigger_detail=trigger_detail,
-        max_age=max_age,
-    )
+    for target, spec in sync_targets().items():
+        if spec.try_begin_poll is None:
+            continue
+        try:
+            await run_sync_target(
+                user_id,
+                target,
+                initiated_by="demand",
+                trigger="demand",
+                trigger_detail=trigger_detail,
+                max_age=max_age,
+            )
+        except Exception:
+            # Not actionable: the read it was serving already returned, and the next
+            # trigger will try again.
+            logger.debug(
+                "Play refresh failed", user_id=user_id, target=target, exc_info=True
+            )
 
 
 def spawn_ensure_fresh_plays(

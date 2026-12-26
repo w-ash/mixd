@@ -103,4 +103,4 @@ async def test_disconnect_withdraws_playlist_access() -> None:
 
     forget.assert_awaited_once_with("spotify", user_id="user-1")
     storage.delete_token.assert_awaited_once_with("spotify", "user-1")
-    stop.assert_awaited_once_with("user-1")
+    stop.assert_awaited_once_with("user-1", "spotify")

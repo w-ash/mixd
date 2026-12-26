@@ -10,6 +10,7 @@ from attrs import define
 from src.application.connector_protocols import Closeable
 from src.config import get_logger
 from src.domain.entities import ConnectorTrackPlay, OperationResult
+from src.domain.entities.operations import PLAYS_MISSED_KEY
 from src.domain.entities.progress import (
     NullProgressEmitter,
     OperationStatus,
@@ -124,6 +125,10 @@ class BasePlayImporter[TRawData](ABC):
     # importer per import (``create_play_importer``), so no two runs share one.
     _fetch_write_totals: LedgerWriteTotals | None = None
 
+    # Whether this run could not read back to where the last one ended, so that plays
+    # may be gone. :meth:`_fetch_data` says so: only it knows what the service gave.
+    _plays_missed: bool = False
+
     def _run_write_totals(self) -> LedgerWriteTotals:
         """This run's accumulated ledger-write outcome.
 
@@ -192,6 +197,8 @@ class BasePlayImporter[TRawData](ABC):
             )
         finally:
             await self._aclose_owned_client()
+        if self._plays_missed:
+            result.metadata[PLAYS_MISSED_KEY] = True
 
         logger.info(
             f"{self.operation_name} complete",

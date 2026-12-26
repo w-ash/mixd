@@ -250,8 +250,8 @@ async def check_spotify_api_lastfm_delta(session: AsyncSession) -> CheckResult:
     one that answered it — median ``lastfm - api`` offset -205.8s against a
     219.7s median track duration, corroborated by a 90/90 one-directional sign
     test and by consecutive-stamp gap analysis. ``CHANNEL_SPECS`` now declares
-    ``time_semantics="end"`` for the channel and the ``tolerance_override`` is
-    gone; the correction rides as ledger-carried ``start_shift_ms``.
+    ``time_semantics="end"`` for the channel; the correction rides as
+    ledger-carried ``start_shift_ms``.
 
     Retained as a regression guard rather than an open question. Read the
     median: it should now sit near 0 for stamped rows. A drift back toward

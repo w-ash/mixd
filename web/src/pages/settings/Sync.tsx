@@ -174,7 +174,10 @@ function OperationCard({
 
       {target && <SyncScheduleField target={target} />}
 
-      <PollStatusLine checkpoint={checkpoint} />
+      <PollStatusLine
+        service={getConnectorLabel(connector)}
+        checkpoint={checkpoint}
+      />
 
       {/* Only work that keeps a resume position has a last sync to report —
           "Never" on work that keeps none reads as a failed run. */}
@@ -201,8 +204,10 @@ function OperationCard({
  * them an empty status would read as a fault.
  */
 function PollStatusLine({
+  service,
   checkpoint,
 }: {
+  service: string;
   checkpoint: CheckpointStatusSchema | undefined;
 }) {
   if (!checkpoint?.last_polled_at && !checkpoint?.poll_health) return null;
@@ -222,14 +227,14 @@ function PollStatusLine({
         )}
       </p>
       {checkpoint.possible_gap && (
-        // A saturated window means plays may already be gone from Spotify's
-        // side, where nothing can recover them. The actionable remedy is a
-        // second observer, so the copy says that rather than colouring a dot.
+        // A saturated window means plays may already be gone from the service,
+        // where nothing can recover them. The actionable remedy is a second
+        // observer, so the copy says that rather than colouring a dot.
         <p className="flex items-center justify-end gap-1 text-status-warning">
           <AlertTriangle className="h-3 w-3" aria-hidden />
           <span>
-            Listening outpaced the 50-play window — connect Last.fm so nothing
-            is missed.
+            You played more songs between two checks than {service} keeps, so
+            some may be missing. Connect Last.fm so nothing is missed.
           </span>
         </p>
       )}

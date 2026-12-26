@@ -47,6 +47,7 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       id: "apple:plays",
       label: "Apple Music plays",
       service: "apple",
+      self_managed: true,
     }),
     makeSyncTarget({
       id: "lastfm:likes_export",

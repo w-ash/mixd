@@ -593,7 +593,8 @@ class TestOneAnswerPerConnection:
 
 # ── A service's songs become library tracks ──────────────────────────────────
 
-_ISRC_ONLY = ["apple", "tidal"]
+_ISRC_ONLY = ["tidal"]
+_NAMES_DECIDE = sorted(SERVICE_SONGS.keys() - _ISRC_ONLY)
 
 
 async def _play(
@@ -720,6 +721,43 @@ class TestOneSongPerService:
             text("SELECT track_id, match_method FROM match_reviews")
         )
         assert (track_id, method) == (owner.id, "isrc_suspect")
+
+    @pytest.mark.parametrize("service", _NAMES_DECIDE)
+    @pytest.mark.parametrize("isrc", [None, "GBAYE9300009"])
+    async def test_a_song_of_the_same_name_artist_and_length_is_reused(
+        self, db_session: AsyncSession, service: str, isrc: str | None
+    ):
+        owner = await _save_owner(db_session, seconds=239)
+
+        tracks, _ = await _play(db_session, service, Song(isrc=isrc))
+
+        assert tracks["song-1"].id == owner.id
+
+    @pytest.mark.parametrize("service", _NAMES_DECIDE)
+    @pytest.mark.parametrize("isrc", [None, "GBAYE9300009"])
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"title": "Lurgee"},
+            {"artist": "Another Band"},
+            # A live version: the same name, two minutes longer.
+            {"seconds": 359},
+        ],
+        ids=["title", "artist", "length"],
+    )
+    async def test_a_song_that_differs_becomes_one_of_its_own(
+        self,
+        db_session: AsyncSession,
+        service: str,
+        isrc: str | None,
+        other: dict,
+    ):
+        owner = await _save_owner(db_session, seconds=239)
+
+        tracks, _ = await _play(db_session, service, Song(isrc=isrc, **other))
+
+        assert tracks["song-1"].id != owner.id
+        assert tracks["song-1"].isrc == isrc
 
     @pytest.mark.parametrize("service", _ISRC_ONLY)
     async def test_a_song_without_an_isrc_is_not_stored_and_not_asked_again(

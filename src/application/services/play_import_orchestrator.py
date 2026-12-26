@@ -9,7 +9,7 @@ pluggable importer instances from the infrastructure layer.
 """
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from attrs import define, field
@@ -25,6 +25,7 @@ from src.config.logging import logging_context
 from src.config.telemetry import ChunkProbe, measure_chunk, phase
 from src.domain.entities import ConnectorTrackPlay, OperationResult
 from src.domain.entities.operations import (
+    PLAYS_MISSED_KEY,
     RESOLUTION_FAILURES_KEY,
     RESOLUTION_FAILURES_TRUNCATED_KEY,
 )
@@ -58,6 +59,12 @@ logger = get_logger(__name__)
 # Chunk size is a transaction-boundary policy, so it is owned here, never by
 # a resolver.
 _RESOLUTION_COMMIT_CHUNK_SIZE: Final = 50
+
+
+# How many older plays without a song one import asks about again, and how long each
+# of them then rests.
+_RETRIES_PER_IMPORT: Final = 50
+_RETRY_AFTER: Final = timedelta(days=1)
 
 
 # Bounds the JSONB ``issues`` array on the audit row: every recorded failure
@@ -310,6 +317,48 @@ class PlayImportOrchestrator:
         )
 
         return combined_result
+
+    async def retry_uncounted(
+        self, service: str, uow: UnitOfWorkProtocol, *, user_id: str
+    ) -> int:
+        """Give the service's older uncounted plays another try.
+
+        The service may know an id that it didn't know then, and a request that
+        failed may work. A play that got its song from a run that stopped before the
+        rebuild of its day only needs that rebuild.
+
+        Returns:
+            How many of them are counted now.
+        """
+        now = datetime.now(UTC)
+        plays = await uow.get_connector_play_repository().claim_uncounted(
+            user_id=user_id,
+            connector_name=service,
+            now=now,
+            tried_before=now - _RETRY_AFTER,
+            limit=_RETRIES_PER_IMPORT,
+        )
+        if not plays:
+            return 0
+        # A try that fails counts too, or the same plays would come first each time.
+        await commit_batch(uow)
+        with_song = [p.played_at for p in plays if p.resolved_track_id is not None]
+        if with_song:
+            async with uow:
+                _ = await PlayProjectionService().project_observed_days(
+                    uow, user_id=user_id, played_at=with_song
+                )
+        result = await self.execute_resolution_phase(
+            [play for play in plays if play.resolved_track_id is None],
+            uow,
+            user_id=user_id,
+            progress_emitter=NullProgressEmitter(),
+        )
+        found = len(with_song) + int(result.summary_metrics.get("resolved"))
+        logger.info(
+            "Tried older plays again", service=service, tried=len(plays), found=found
+        )
+        return found
 
     async def execute_resolution_phase(
         self,
@@ -589,6 +638,8 @@ class PlayImportOrchestrator:
             ),
         }
         result.metadata["resolution_phase"] = resolution_result.metadata.copy()
+        if ingestion_result.plays_missed:
+            result.metadata[PLAYS_MISSED_KEY] = True
 
         # Extract values from ingestion result summary metrics
         ingestion_imported = ingestion_result.summary_metrics.get("imported")

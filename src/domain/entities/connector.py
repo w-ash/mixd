@@ -85,6 +85,21 @@ class LikeTraits:
     newest_first: bool = False
 
 
+@define(frozen=True, slots=True, kw_only=True)
+class PlayPolling:
+    """What one poll of a service's recent plays gives.
+
+    A connector declares it when the server decides how often to look for new
+    plays, not a schedule of the user.
+    """
+
+    # The most plays that one look can show. Older ones are gone.
+    window: int
+    # The service says when each song was played. Without it, the time of a play is
+    # only as good as the gap between two polls.
+    dated: bool
+
+
 type ConnectionState = Literal["usable", "not_connected", "reconnect", "scope_missing"]
 """The one answer to "does this connection work?".
 
@@ -198,7 +213,9 @@ class ConnectorDescriptor:
     import_options: frozenset[ImportOption] = frozenset()
     # None: the service has no likes that mixd can use.
     likes: LikeTraits | None = None
-    # The server decides when to look for new plays, not a schedule of the user.
-    supports_play_polling: bool = False
+    # None: the user schedules the import of plays, if the service has one.
+    play_polling: PlayPolling | None = None
+    # It also records what the user plays on other services.
+    scrobbles_for_others: bool = False
     # What a user should know before they use a capability, in one or two sentences.
     capability_notes: Mapping[Capability, str] = field(factory=dict[Capability, str])

@@ -831,7 +831,7 @@ POST   /sync/targets/{target}/run
 ```
 - **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
 - **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`
-- **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it. Nothing starts.
+- **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it, and `409 SYNC_RUNNING` where mixd syncs the target already, by itself or by hand. Nothing starts.
 - **Background**: returns at once; progress comes over SSE. The run is listed as `sync:<target>`, like a scheduled one.
 - **Status**: ✅ Implemented (v0.13.0)
 

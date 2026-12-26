@@ -16,7 +16,6 @@ import pytest
 
 from src.domain.entities import ConnectorTrackPlay
 from src.domain.matching.play_projection import (
-    APPLE_PLAY_TOLERANCE_SECONDS,
     CHANNEL_SPECS,
     ISLAND_CONTINUATION_GAP_SECONDS,
     MAX_ISLAND_SPAN,
@@ -874,13 +873,13 @@ def _apple_obs(
     artist: str = "Carwash",
     title: str = "Striptease",
     song_id: str = "1440857781",
+    gap: timedelta = timedelta(hours=2),
 ) -> ConnectorTrackPlay:
     """One Apple recently-played observation.
 
     ``played_at`` is a poll-window midpoint, not an observed time — the feed
     carries no timestamps, so the importer stamps the midpoint of the interval
-    the play must have happened in. That is what the channel's wide tolerance
-    and floor timestamp quality encode.
+    the play must have happened in, and writes half that ``gap`` beside it.
     """
     return make_connector_play(
         service="apple",
@@ -888,7 +887,10 @@ def _apple_obs(
         track_name=title,
         played_at=played_at,
         ms_played=None,
-        service_metadata={"song_id": song_id},
+        service_metadata={
+            "song_id": song_id,
+            "time_error_ms": int(gap.total_seconds() * 500),
+        },
         resolved_track_id=track_id,
         import_source="apple_api",
         import_batch_id="batch-apple",
@@ -902,7 +904,7 @@ class TestAppleApiChannel:
     Apple's feed says WHAT played but never WHEN, so the channel may create a
     play no other channel saw but must never win a timestamp from one that
     observed the clock — priority below every existing channel, timestamp
-    quality at the floor, pairing at the uncalibrated half-window tolerance.
+    quality at the floor, pairing within half the gap between two polls.
     """
 
     def test_channel_registered_with_floor_quality_and_wide_tolerance(self):
@@ -912,7 +914,7 @@ class TestAppleApiChannel:
         assert spec.priority == 4
         assert spec.time_semantics == "start"
         assert spec.timestamp_quality == 0
-        assert spec.tolerance_override == APPLE_PLAY_TOLERANCE_SECONDS == 1800.0
+        assert spec.timed is False
         # No completion vocabulary: islands must never consolidate here, or an
         # interrupted-and-resumed listen would be guessed into one play.
         assert spec.completion_signal is None
@@ -923,7 +925,7 @@ class TestAppleApiChannel:
         assert all(spec.timestamp_quality < other.timestamp_quality for other in others)
 
     def test_apple_midpoint_and_scrobble_minutes_apart_are_one_listen(self):
-        """A midpoint can sit far from the true start; the override absorbs it."""
+        """A midpoint can sit far from the true start."""
         scrobble = _lastfm_obs(played_at=_BASE)
         apple = _apple_obs(played_at=_BASE + timedelta(minutes=12))
 
@@ -951,7 +953,7 @@ class TestAppleApiChannel:
         """The one-observation-per-channel invariant holds at the wide tolerance.
 
         Cross-channel pairing never proposes a same-channel pair, so two apple
-        midpoints 12 minutes apart — same track, well inside the 1800s window —
+        midpoints 12 minutes apart — same track, well inside the gap —
         stay two events: they came from two polls, hence two listens.
         """
         first = _apple_obs(played_at=_BASE)
@@ -972,13 +974,63 @@ class TestAppleApiChannel:
         assert merged.ms_played is None
         assert merged.source_services == ("apple",)
 
-    def test_midpoint_outside_the_override_stays_a_separate_play(self):
-        """The wide window is a tolerance, not an unconditional merge."""
+    @pytest.mark.parametrize(
+        ("gap", "minutes", "plays"),
+        [
+            # The last poll was two hours ago: the play can be 55 minutes off.
+            (timedelta(hours=2), 55, 1),
+            (timedelta(minutes=30), 55, 2),
+            (timedelta(hours=2), 65, 2),
+            # A gap of days says too little to join plays that are hours apart.
+            (timedelta(days=3), 105, 1),
+            (timedelta(days=3), 106, 2),
+        ],
+    )
+    def test_a_guess_pairs_as_far_as_it_can_be_wrong(
+        self, gap: timedelta, minutes: int, plays: int
+    ):
         scrobble = _lastfm_obs(played_at=_BASE)
-        apple = _apple_obs(
-            played_at=_BASE + timedelta(seconds=APPLE_PLAY_TOLERANCE_SECONDS + 60)
-        )
+        for direction in (1, -1):
+            apple = _apple_obs(
+                played_at=_BASE + direction * timedelta(minutes=minutes), gap=gap
+            )
 
-        groups, _stats = group_ledger_entries([scrobble, apple])
+            groups, _stats = group_ledger_entries([scrobble, apple])
 
-        assert len(groups) == 2
+            assert len(groups) == plays
+
+    def test_two_listens_around_one_guess_stay_two(self):
+        """It joins the nearer one, whichever services saw them.
+
+        Two listens that two other services saw, one each, share no channel, so
+        only the rule that a guess joins one event keeps them apart.
+        """
+        near = _BASE + timedelta(minutes=95)
+        for second in (
+            _lastfm_obs(played_at=near),
+            _export_obs(ended_at=near + timedelta(seconds=201)),
+        ):
+            first = _lastfm_obs(played_at=_BASE)
+            apple = _apple_obs(played_at=_BASE + timedelta(minutes=50))
+
+            groups, _stats = group_ledger_entries([first, second, apple])
+
+            assert {frozenset(m.id for m in g.members) for g in groups} == {
+                frozenset({first.id}),
+                frozenset({second.id, apple.id}),
+            }
+
+    def test_a_guess_does_not_part_two_records_of_one_listen(self):
+        scrobble = _lastfm_obs(played_at=_BASE)
+        export = _export_obs(ended_at=_BASE + timedelta(seconds=221))
+        apple = _apple_obs(played_at=_BASE + timedelta(seconds=10))
+
+        groups, _stats = group_ledger_entries([scrobble, export, apple])
+
+        assert len(groups) == 1
+
+    def test_the_error_is_not_part_of_the_plays_context(self):
+        [play] = project_ledger_entries([_apple_obs(played_at=_BASE)]).plays
+
+        assert play.context is not None
+        assert "time_error_ms" not in play.context

@@ -6,9 +6,11 @@ the whole milestone exists for — projecting the same ledger again changes
 nothing, and opposite arrival orders converge to the same canonical state.
 """
 
+from asyncio import TaskGroup
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from attrs import evolve
 import sqlalchemy as sa
 
 from src.application.services.play_projection_service import PlayProjectionService
@@ -17,6 +19,7 @@ from src.infrastructure.persistence.database.models import (
     DBPlaySource,
     DBTrackPlay,
 )
+from src.infrastructure.persistence.database.system_engine import get_system_session
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_play, make_track
 from tests.fixtures.tenants import TEST_USER_ID
@@ -270,7 +273,7 @@ def _apple(user_id: str, *, minutes_after_start: int = 12) -> ConnectorTrackPlay
 
     ``played_at`` is a poll-window midpoint — the feed carries no timestamps —
     so it can sit many minutes from the true start and still be the same
-    listen; the channel's wide tolerance override is what pairs it.
+    listen. The importer writes how far it can be off.
     """
     return make_connector_play(
         service="apple",
@@ -279,7 +282,7 @@ def _apple(user_id: str, *, minutes_after_start: int = 12) -> ConnectorTrackPlay
         played_at=_START + timedelta(minutes=minutes_after_start),
         ms_played=None,
         user_id=user_id,
-        service_metadata={"song_id": "1440857781"},
+        service_metadata={"song_id": "1440857781", "time_error_ms": 6_300_000},
         import_timestamp=datetime.now(UTC),
         import_source="apple_api",
         import_batch_id=f"TEST_{uuid4()}",
@@ -439,3 +442,65 @@ class TestRebuildPlayHistory:
         assert rerun.stats["groups_unchanged"] == 1
         assert rerun.stats["groups_merged"] == 0
         assert rerun.stats["unsourced_deleted"] == 0
+
+
+class TestTwoProjectionsAtOnce:
+    """Two polls that end together rebuild the same day."""
+
+    async def test_both_finish_and_the_play_is_there_once(self, empty_database):
+        scrobble, export = _scrobble(TEST_USER_ID), _export(TEST_USER_ID)
+        async with get_system_session() as session:
+            uow = get_unit_of_work(session)
+            track = await uow.get_track_repository().save_track(
+                make_track(connector_track_identifiers={})
+            )
+            await _seed_resolved(uow, TEST_USER_ID, [scrobble, export], track.id)
+            await session.commit()
+
+        async def _project() -> dict[str, int]:
+            async with get_system_session() as session:
+                return await PlayProjectionService().project_observed_days(
+                    get_unit_of_work(session),
+                    user_id=TEST_USER_ID,
+                    played_at=[scrobble.played_at],
+                )
+
+        async with TaskGroup() as group:
+            runs = [group.create_task(_project()) for _ in range(4)]
+
+        assert sum(run.result()["groups_created"] for run in runs) == 1
+        async with get_system_session() as session:
+            plays, sources = await _canonical_state(session, TEST_USER_ID)
+        assert len(plays) == 1
+        assert {s.connector_play_id for s in sources} == {scrobble.id, export.id}
+
+
+class TestAGuessAroundMidnight:
+    async def test_two_scrobbles_and_one_guess_are_two_plays_on_every_rebuild(
+        self, db_session
+    ):
+        """Each day is rebuilt by itself, and both have to choose the same scrobble."""
+        uow = get_unit_of_work(db_session)
+        track = await uow.get_track_repository().save_track(
+            make_track(connector_track_identifiers={})
+        )
+        midnight = datetime(2024, 11, 6, tzinfo=UTC)
+        before = evolve(
+            _scrobble(TEST_USER_ID), played_at=midnight - timedelta(minutes=90)
+        )
+        guess = evolve(_apple(TEST_USER_ID), played_at=midnight + timedelta(minutes=5))
+        after = evolve(
+            _scrobble(TEST_USER_ID), played_at=midnight + timedelta(minutes=95)
+        )
+        await _seed_resolved(uow, TEST_USER_ID, [before, guess, after], track.id)
+
+        for changes in (2, 0):
+            stats = await PlayProjectionService().project_observed_days(
+                uow, user_id=TEST_USER_ID, played_at=[guess.played_at]
+            )
+            assert stats["groups_created"] == changes
+
+        plays, sources = await _canonical_state(db_session, TEST_USER_ID)
+        assert {p.played_at for p in plays} == {before.played_at, after.played_at}
+        play_of = {s.connector_play_id: s.track_play_id for s in sources}
+        assert play_of[guess.id] == play_of[after.id] != play_of[before.id]

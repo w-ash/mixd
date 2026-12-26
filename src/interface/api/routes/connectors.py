@@ -203,16 +203,9 @@ async def delete_connector_token(
 
 
 def _require_play_polling(service: str) -> None:
-    """Gate the play-polling routes on config declarations, not service names.
-
-    Capability alone is not enough: Apple Music declares ``history_import_api``
-    but the poll policy still targets ``spotify:plays`` (see the "Generalize
-    adaptive play polling" backlog note), so the routes also require
-    ``supports_play_polling`` — a service enables polling by declaring the
-    flag in its own package once the policy covers it.
-    """
+    """Refuse a service whose plays the user schedules, or that has none."""
     config = _require_connector(service, capability="history_import_api")
-    if not config.get("supports_play_polling", False):
+    if "play_polling" not in config:
         raise HTTPException(
             status_code=400, detail=f"{service} does not support play polling"
         )
@@ -233,7 +226,7 @@ async def set_connector_play_polling(
     callback, stranding anyone who consented before the feature shipped.
     """
     _require_play_polling(service)
-    state = await set_play_polling(user_id, enabled=body.enabled)
+    state = await set_play_polling(user_id, service, enabled=body.enabled)
     return PlayPollingResponse(
         enabled=state.enabled,
         interval_minutes=state.interval_minutes,
@@ -248,7 +241,7 @@ async def get_connector_play_polling(
 ) -> PlayPollingResponse:
     """Current polling state — off, or on with its live backed-off cadence."""
     _require_play_polling(service)
-    state = await get_play_polling_state(user_id)
+    state = await get_play_polling_state(user_id, service)
     return PlayPollingResponse(
         enabled=state.enabled,
         interval_minutes=state.interval_minutes,

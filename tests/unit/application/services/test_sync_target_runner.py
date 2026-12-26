@@ -35,6 +35,7 @@ from src.application.use_cases._shared.sync_targets import (
     SyncTargetSpec,
 )
 from src.domain.entities.operations import OperationResult
+from src.domain.exceptions import SyncAlreadyRunningError
 
 _TARGET = "lastfm:plays"
 
@@ -264,6 +265,53 @@ class TestProvenance:
             with pytest.raises(UnschedulableSyncTargetError):
                 await run_sync_target("u1", "x:gone", initiated_by="schedule")
         m_start.assert_not_awaited()
+
+
+class TestWhoWaits:
+    @pytest.mark.parametrize(
+        ("trigger", "urgent"), [("demand", True), ("schedule", False)]
+    )
+    async def test_a_run_that_a_page_or_a_workflow_waits_for_is_urgent(
+        self, trigger: str, urgent: bool
+    ) -> None:
+        run = AsyncMock(return_value=OperationResult(operation_name="import"))
+        with _env(_spec(run)):
+            await run_sync_target("u1", _TARGET, initiated_by="x", trigger=trigger)  # pyright: ignore[reportArgumentType]
+
+        assert run.await_args.args[2] == SyncOptions(urgent=urgent)
+
+
+class TestByHand:
+    async def test_it_holds_the_poll_and_gives_it_back_with_the_result(self) -> None:
+        result = OperationResult(operation_name="import")
+        begin = AsyncMock(return_value=PollClaim(granted=True))
+        finish = AsyncMock()
+        spec = _spec(
+            AsyncMock(return_value=result), try_begin_poll=begin, finish_poll=finish
+        )
+        with _env(spec):
+            await run_sync_by_hand("u1", _TARGET, SyncOptions())
+
+        assert begin.await_args.args[0].trigger == "manual"
+        assert finish.await_args.args[0].succeeded is True
+        assert finish.await_args.args[0].result is result
+
+    async def test_it_says_so_when_the_target_runs_already(self) -> None:
+        run, finish = AsyncMock(), AsyncMock()
+        begin = AsyncMock(return_value=PollClaim(granted=False))
+        with _env(_spec(run, try_begin_poll=begin, finish_poll=finish)) as (
+            _,
+            start,
+            _f,
+        ):
+            with pytest.raises(
+                SyncAlreadyRunningError, match="syncing Test target right now"
+            ):
+                await run_sync_by_hand("u1", _TARGET, SyncOptions())
+
+        run.assert_not_awaited()
+        start.assert_not_awaited()
+        finish.assert_not_awaited()
 
 
 class TestPollHooks:

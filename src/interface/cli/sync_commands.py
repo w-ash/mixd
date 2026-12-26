@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from rich.table import Table
 import typer
 
+from src.domain.exceptions import SyncAlreadyRunningError
 from src.interface.cli.cli_helpers import (
     ScheduleCommandSpec,
     describe_cadence,
@@ -101,11 +102,14 @@ def run_sync(
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
 
-    outcome = run_with_progress(
-        lambda emitter: run_sync_by_hand(
-            get_cli_user_id(), target, options, emitter=emitter
+    try:
+        outcome = run_with_progress(
+            lambda emitter: run_sync_by_hand(
+                get_cli_user_id(), target, options, emitter=emitter
+            )
         )
-    )
+    except SyncAlreadyRunningError as e:
+        handle_cli_error(e, spec.label)
     if outcome.error:
         handle_cli_error(outcome.error, f"{spec.label}: sync failed")
     if outcome.result:

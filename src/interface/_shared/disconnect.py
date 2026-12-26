@@ -27,7 +27,7 @@ async def disconnect(service: str, user_id: str) -> None:
         raise ValueError(f"{service} does not store credentials to disconnect")
     await forget_playlist_access(service, user_id=user_id)
     await get_token_storage().delete_token(service, user_id)
-    if config.get("supports_play_polling", False):
+    if "play_polling" in config:
         # Without this the poller keeps firing against a sign-in that no longer
         # exists — harmless (every tick vetoes) but it clutters the run log.
-        await stop_play_polling_after_disconnect(user_id)
+        await stop_play_polling_after_disconnect(user_id, service)

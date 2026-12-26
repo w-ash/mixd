@@ -22,13 +22,15 @@ from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.play_projection import START_SHIFT_MS_KEY
 from src.domain.repositories.play import (
-    RECENTLY_PLAYED_PAGE_LIMIT,
     PlayImporterProtocol,
     PlayImportRequest,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.connections import require_connection
-from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.client import (
+    RECENTLY_PLAYED_PAGE_LIMIT,
+    SpotifyAPIClient,
+)
 from src.infrastructure.connectors.spotify.models import SpotifyPlayHistoryItem
 from src.infrastructure.services.base_play_importer import BasePlayImporter
 
@@ -116,6 +118,11 @@ class SpotifyRecentlyPlayedImporter(
                 "may need re-authorizing, or the API is unavailable."
             )
 
+        # Spotify gives the plays after the cursor and doesn't say whether it dropped
+        # any. A full page is the only sign: there may have been more.
+        self._plays_missed = (
+            after_ms is not None and len(response.items) >= RECENTLY_PLAYED_PAGE_LIMIT
+        )
         logger.info(
             "Fetched recently-played window",
             plays=len(response.items),

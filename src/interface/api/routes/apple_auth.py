@@ -29,6 +29,7 @@ from typing import Final
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from src.application.services.play_poll_policy import sync_play_polling_after_auth
 from src.config import get_logger
 from src.infrastructure.connectors._shared.token_storage import (
     MUSIC_USER_CREDENTIAL_KIND,
@@ -90,7 +91,7 @@ async def store_apple_token(
     """Persist the Music User Token under the authenticated user.
 
     The storefront lookup is best-effort: Apple being unreachable must not
-    fail the connect.
+    fail the connect. The sign-in also starts the polling of recent plays.
     """
     now = int(datetime.now(UTC).timestamp())
     token: StoredToken = {
@@ -103,6 +104,7 @@ async def store_apple_token(
     await storage.save_token("apple", user_id, token)
 
     await backfill_storefront(storage, user_id)
+    await sync_play_polling_after_auth(user_id, "apple")
 
     logger.info("Apple Music web auth completed successfully", user_id=user_id)
     return Response(status_code=204)

@@ -22,7 +22,7 @@ from src.application.use_cases._shared.sync_targets import (
     user_schedulable_targets,
     validate_sync_target,
 )
-from src.domain.entities.connector import ConnectorDescriptor
+from src.domain.entities.connector import ConnectorDescriptor, PlayPolling
 from src.domain.repositories.play import PlayImportRequest
 
 _PLAY_POLL = "spotify:plays"
@@ -128,7 +128,6 @@ class TestValidateSyncTarget:
             "lastfm:plays",
             "spotify:likes",
             "lastfm:likes_export",
-            "apple:plays",
         ):
             assert validate_sync_target(target) == target
 
@@ -167,7 +166,10 @@ class TestDispatchableVersusSchedulable:
         monkeypatch.setattr(play_poll_policy, "try_begin_poll", begin)
         monkeypatch.setattr(play_poll_policy, "finish_poll", finish)
         context = TriggerContext(
-            user_id="u1", trigger="schedule", now=datetime(2025, 1, 1, tzinfo=UTC)
+            user_id="u1",
+            service="spotify",
+            trigger="schedule",
+            now=datetime(2025, 1, 1, tzinfo=UTC),
         )
         outcome = PollOutcome(context=context, claim=claim, succeeded=True)
         spec = sync_targets()[_PLAY_POLL]
@@ -185,21 +187,13 @@ class TestDispatchableVersusSchedulable:
             _connector(
                 capabilities=frozenset({"history_import_api", "likes_import"}),
                 import_modes=("incremental",),
-                supports_play_polling=True,
+                play_polling=PlayPolling(window=50, dated=True),
             )
         ])
 
         assert targets["newfm:plays"].try_begin_poll is not None
         assert targets["newfm:likes"].try_begin_poll is None
         assert targets["newfm:likes"].user_schedulable is True
-
-    def test_apple_plays_is_plain_schedulable_without_poll_hooks(self) -> None:
-        """The adaptive poll policy hardcodes Spotify and Last.fm, so Apple's
-        plays have an ordinary cadence that the user sets."""
-        spec = sync_targets()["apple:plays"]
-        assert spec.user_schedulable is True
-        assert spec.try_begin_poll is None
-        assert spec.finish_poll is None
 
     def test_self_managed_target_still_has_a_label(self) -> None:
         # Its schedule row is real and appears in listings, so a raw id would

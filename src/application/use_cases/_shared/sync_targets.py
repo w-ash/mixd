@@ -15,7 +15,7 @@ every poll so the scheduler sleeps through a backed-off interval instead of
 waking to be told no. There is exactly one schedule row per (user, sync_target),
 so a user editing that row through the generic daily/weekly picker would silently
 convert it to a fixed cadence and switch the adaptivity off. A connector that
-declares ``supports_play_polling`` therefore has a plays target that
+declares ``play_polling`` therefore has a plays target that
 ``validate_sync_target`` refuses, while the scheduler still runs it.
 """
 
@@ -50,9 +50,10 @@ type PollTriggerKind = PollTrigger
 
 @define(frozen=True, slots=True)
 class TriggerContext:
-    """Why and when a sync target is being asked to run."""
+    """Which sync target is asked to run, why and when."""
 
     user_id: str
+    service: str
     trigger: PollTriggerKind
     now: datetime
     # Demand callers may require a tighter freshness bound than the target's own
@@ -100,6 +101,9 @@ class SyncOptions:
     limit: int | None = None
     # Start again instead of going on from the last run.
     force: bool = False
+    # Somebody waits for the result: leave out what can wait for a later run. The
+    # runner sets this, not a user, so no target refuses it.
+    urgent: bool = False
 
     def asked(self) -> frozenset[str]:
         """The names of the options that are set."""
@@ -127,6 +131,7 @@ async def _run_plays(
         until=options.until,
         limit=options.limit,
         force=options.force,
+        retry_older=not options.urgent,
     )
     return await run_import(user_id, service, request, progress_emitter=emitter)
 
@@ -266,6 +271,11 @@ async def _finish_play_poll(outcome: PollOutcome) -> None:
     await finish(outcome)
 
 
+def sync_target_name(service: str, kind: SyncKind) -> str:
+    """The name of the target that does this kind of sync for a service."""
+    return f"{service}:{kind}"
+
+
 def derive_sync_targets(
     descriptors: Iterable[ConnectorDescriptor],
 ) -> dict[str, SyncTargetSpec]:
@@ -275,8 +285,8 @@ def derive_sync_targets(
         for kind, work in _KINDS.items():
             if work.capability not in connector.capabilities:
                 continue
-            polled = kind == "plays" and connector.supports_play_polling
-            targets[f"{connector.name}:{kind}"] = SyncTargetSpec(
+            polled = kind == "plays" and connector.play_polling is not None
+            targets[sync_target_name(connector.name, kind)] = SyncTargetSpec(
                 service=connector.name,
                 kind=kind,
                 label=work.label.format(connector.display_name),

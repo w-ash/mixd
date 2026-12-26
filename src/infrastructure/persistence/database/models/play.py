@@ -171,6 +171,27 @@ class DBConnectorPlay(BaseEntity):
             "resolved_track_id",
             postgresql_where=text("resolved_track_id IS NULL"),
         ),  # Partial: only unresolved rows — the query this index exists for
+        # The next plays to try again (``claim_uncounted``), without the many that
+        # were left out on purpose.
+        Index(
+            "ix_connector_plays_without_song",
+            "user_id",
+            "connector_name",
+            "updated_at",
+            "id",
+            postgresql_where=text(
+                "resolved_track_id IS NULL AND (exclusion_reason IS NULL"
+                " OR exclusion_reason = 'unresolved')"
+            ),
+        ),
+        Index(
+            "ix_connector_plays_with_song",
+            "user_id",
+            "connector_name",
+            "updated_at",
+            "id",
+            postgresql_where=text("resolved_track_id IS NOT NULL"),
+        ),
         Index("ix_connector_plays_import_batch", "import_batch_id"),
     )
 

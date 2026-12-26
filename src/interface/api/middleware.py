@@ -45,6 +45,7 @@ from src.domain.exceptions import (
     ScheduleAlreadyExistsError,
     ScheduleInvariantError,
     ServiceUnavailableError,
+    SyncAlreadyRunningError,
     ToolExecutionError,
     TrackStillReferencedError,
     WorkflowAlreadyRunningError,
@@ -331,6 +332,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     )
     app.add_exception_handler(ConfirmationRequiredError, confirmation_required_handler)
     app.add_exception_handler(WorkflowAlreadyRunningError, workflow_running_handler)
+    app.add_exception_handler(
+        SyncAlreadyRunningError,
+        _simple_handler(SyncAlreadyRunningError, 409, "SYNC_RUNNING"),
+    )
     app.add_exception_handler(ScheduleAlreadyExistsError, schedule_exists_handler)
     app.add_exception_handler(ScheduleInvariantError, schedule_invariant_handler)
     app.add_exception_handler(

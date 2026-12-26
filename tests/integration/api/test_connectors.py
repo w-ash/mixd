@@ -362,23 +362,29 @@ class TestPlayPolling:
     async def test_other_connectors_are_rejected(
         self, client: httpx2.AsyncClient
     ) -> None:
-        # Only Spotify declares supports_play_polling; a silent no-op would
+        # Last.fm's plays have a schedule that the user sets; a silent no-op would
         # imply the switch did something.
         response = await client.put(
             "/api/v1/connectors/lastfm/play-polling", json={"enabled": True}
         )
         assert response.status_code == 400
 
-    async def test_apple_rejected_until_policy_generalizes(
+    async def test_each_service_has_a_switch_of_its_own(
         self, client: httpx2.AsyncClient
     ) -> None:
-        # Apple declares history_import_api, but the poll policy still targets
-        # spotify:plays — the supports_play_polling flag is the gate, not the
-        # capability.
-        response = await client.put(
-            "/api/v1/connectors/apple/play-polling", json={"enabled": True}
+        for service in ("spotify", "apple"):
+            await client.put(
+                f"/api/v1/connectors/{service}/play-polling", json={"enabled": True}
+            )
+
+        await client.put(
+            "/api/v1/connectors/apple/play-polling", json={"enabled": False}
         )
-        assert response.status_code == 400
+
+        apple = await client.get("/api/v1/connectors/apple/play-polling")
+        spotify = await client.get("/api/v1/connectors/spotify/play-polling")
+        assert apple.json()["enabled"] is False
+        assert spotify.json()["enabled"] is True
 
     async def test_connector_without_the_capability_gets_501(
         self, client: httpx2.AsyncClient
@@ -393,8 +399,7 @@ class TestPlayPolling:
         assert response.status_code == 404
 
     async def test_disconnect_stops_polling(self, client: httpx2.AsyncClient) -> None:
-        # supports_play_polling drives the disconnect teardown too — the
-        # heartbeat must not outlive the credential it polls with.
+        # The heartbeat must not outlive the credential it polls with.
         await client.put(
             "/api/v1/connectors/spotify/play-polling", json={"enabled": True}
         )

@@ -74,6 +74,8 @@ export function formatApiError(err: unknown): {
       case "CONNECTOR_RECONNECT":
       case "CONNECTOR_SCOPE_MISSING":
         return { title: "Reconnect needed", description: err.message };
+      case "SYNC_RUNNING":
+        return { title: "Already syncing", description: err.message };
       case "VALIDATION_ERROR":
       case "VALIDATION_FAILED":
         return { title: "Invalid input", description: err.message };

@@ -15,6 +15,7 @@ that consumes them; declaring them now would be interface without behavior.
 
 from attrs import define, field
 
+from src.domain.entities.connector import PlayPolling
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
@@ -44,6 +45,9 @@ class AppleMusicConnector:
 def get_connector_config() -> ConnectorConfig:
     """Apple Music connector configuration."""
     from src.infrastructure.connectors.apple import factory as play_factory
+    from src.infrastructure.connectors.apple.recently_played_importer import (
+        FINGERPRINT_LENGTH,
+    )
 
     return {
         "factory": AppleMusicConnector,
@@ -60,6 +64,8 @@ def get_connector_config() -> ConnectorConfig:
         },
         "import_options": frozenset({"force"}),
         "play_resolver_factory": play_factory.create_play_resolver,
+        # When the last window isn't found again, one page is all that is stored.
+        "play_polling": PlayPolling(window=FINGERPRINT_LENGTH, dated=False),
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
         "album_url": lambda album: (
             f"https://music.apple.com/album/{album.connector_album_identifier}"

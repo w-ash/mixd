@@ -6,7 +6,7 @@ real FastAPI app with an isolated test database.
 """
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 import shutil
@@ -17,9 +17,11 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
+from src.application.runner import execute_use_case
 from src.application.use_cases._shared.sync_targets import sync_targets
 from src.config.constants import SSEConstants
 from src.domain.repositories.play import PlayImportRequest
+from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
@@ -355,6 +357,39 @@ class TestConnectorConnectPreflight:
         error = response.json()["error"]
         assert error["code"] == "CONNECTOR_NOT_CONNECTED"
         assert error["details"]["connector"] == target.partition(":")[0]
+
+    async def test_a_sync_that_runs_already_is_a_409_in_plain_words(
+        self, client: httpx2.AsyncClient
+    ):
+        await DatabaseTokenStorage().save_token(
+            "apple", TEST_USER_ID, StoredToken(access_token="mut")
+        )
+
+        async def _claim(uow: UnitOfWorkProtocol) -> None:
+            now = datetime.now(UTC)
+            async with uow:
+                assert await uow.get_checkpoint_repository().try_claim_poll(
+                    TEST_USER_ID,
+                    "apple",
+                    "plays",
+                    now=now,
+                    max_age=timedelta(0),
+                    claim_ttl=timedelta(minutes=15),
+                )
+                await uow.commit()
+
+        await execute_use_case(_claim, user_id=TEST_USER_ID)
+
+        response = await client.post("/api/v1/sync/targets/apple:plays/run", json={})
+
+        assert response.status_code == 409
+        assert response.json()["error"] == {
+            "code": "SYNC_RUNNING",
+            "message": "mixd is syncing Apple Music plays right now."
+            " You can sync again when it is done.",
+        }
+        runs = await client.get("/api/v1/operation-runs")
+        assert runs.json()["data"] == []
 
     async def test_a_dead_sign_in_starts_nothing(self, client: httpx2.AsyncClient):
         storage = DatabaseTokenStorage()

@@ -203,6 +203,8 @@ class TestPrefixDiff:
         plays = await _poll(importer, uow)
 
         assert {p.played_at for p in plays} == {_MIDPOINT}
+        half_the_gap = (_NOW - _MIDPOINT).total_seconds() * 1000
+        assert {p.service_metadata["time_error_ms"] for p in plays} == {half_the_gap}
 
     async def test_field_mapping_onto_the_apple_api_channel(self):
         importer = AppleMusicRecentlyPlayedImporter(client=_client(_window("n1", "s1")))
@@ -376,6 +378,57 @@ class TestFullTurnover:
         plays = await _poll(importer, uow)
 
         assert [p.service_metadata["song_id"] for p in plays] == ["a1", "a2"]
+
+
+class TestPlaysMissed:
+    """Whether the window reached back to what the last poll saw."""
+
+    _OLD = tuple(f"s{i}" for i in range(30))
+
+    @staticmethod
+    async def _missed(*pages: list, has_next: bool = True, seen: tuple = _OLD) -> bool:
+        importer = AppleMusicRecentlyPlayedImporter(
+            client=_client(*pages, has_next=has_next)
+        )
+        uow, _ = _uow_with_checkpoint(_checkpoint(list(seen)))
+        result, _plays = await importer.import_plays(
+            uow, PlayImportRequest(), user_id="user-1"
+        )
+        assert not result.is_failure
+        return result.plays_missed
+
+    async def test_more_than_a_page_of_new_songs_in_front_of_the_old_ones(self):
+        new = [f"n{i}" for i in range(35)]
+        assert not await self._missed(
+            _window(*new[:30]), _window(*new[30:], *self._OLD[:25])
+        )
+
+    async def test_three_pages_of_new_songs_and_one_old_one_among_them(self):
+        """The old one was played again. Two pages of new songs are dropped."""
+        new = [f"n{i}" for i in range(89)]
+        assert await self._missed(
+            _window(*new[:10], "s4", *new[10:29]),
+            _window(*new[29:59]),
+            _window(*new[59:]),
+        )
+
+    async def test_a_repeat_that_only_breaks_the_old_order(self):
+        """The head of the old window isn't found, but nothing is lost."""
+        page = _window("s1", "s0", *self._OLD[2:])
+        assert not await self._missed(page, _window("x1", "x2"), _window("x3", "x4"))
+
+    async def test_a_feed_that_ends_on_its_first_page_dropped_nothing(self):
+        assert not await self._missed(_window("n1", "n2"), has_next=False)
+
+    async def test_a_first_poll_has_nothing_to_miss(self):
+        importer = AppleMusicRecentlyPlayedImporter(client=_client(_window(*self._OLD)))
+        uow, _ = _uow_with_checkpoint(None)
+
+        result, _plays = await importer.import_plays(
+            uow, PlayImportRequest(), user_id="user-1"
+        )
+
+        assert not result.plays_missed
 
 
 class TestEmptyFeedAnomaly:

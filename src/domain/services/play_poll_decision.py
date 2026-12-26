@@ -1,14 +1,16 @@
-"""Should we poll the recently-played API right now, and when again after that?
+"""Should we poll a service's recent plays right now, and when again after that?
 
 **This is not a freshness mechanism.** Demand triggers own freshness: a play
 surface being read, an agent asking, a workflow about to filter on play history.
-This module governs the *coverage heartbeat*, whose only job is stopping plays
-ageing out of Spotify's ~50-item window between sessions — the window has no
-paging, so anything that falls off is gone for good.
+This module governs the *coverage heartbeat*. It stops plays ageing out of the
+service's window between sessions: the window has no paging, so anything that falls
+off is gone for good. For a service that gives its plays no time, it also bounds how
+wrong the time can be that mixd gives them, the middle of the gap between two polls.
 
 Every constant below follows from that framing, and from how fast the window
-fills rather than from any staleness target. Only plays over 30s are recorded,
-so 50 slots is ~3.3h of album listening but only ~37min of skip-heavy listening:
+fills rather than from any staleness target. For a window of 50 plays that holds
+only those over 30s, that is ~3.3h of album listening but only ~37min of
+skip-heavy listening:
 
     continuous, 4-min tracks   200 min
     mixed, ~2-min average      100 min
@@ -33,6 +35,7 @@ from typing import Final, Literal
 
 from attrs import define
 
+from src.domain.entities.connector import PlayPolling
 from src.domain.entities.operations import PollHealth
 from src.domain.entities.shared import JsonDict
 from src.domain.services.backoff import BackoffPolicy
@@ -50,14 +53,14 @@ MIN_INTERVAL_SECONDS: Final = 15 * 60
 # Ceiling when this channel is the user's ONLY live observer: a missed window is
 # permanent loss, so the cap stays inside the window-turnover bound.
 SOLE_OBSERVER_CAP_SECONDS: Final = 2 * 60 * 60
-# Ceiling when Last.fm is also scrobbling. A missed window is recoverable from
-# the other observer, so the poll only needs to keep the cursor warm and catch a
-# day with no mixd activity at all. Lands on the same daily default that Merge
-# and Plaid use for third-party data sync.
+# Ceiling when another service also records these plays. A missed window is
+# recoverable from that observer, so the poll only needs to keep the cursor warm and
+# catch a day with no mixd activity at all. Lands on the same daily default that
+# Merge and Plaid use for third-party data sync.
 REDUNDANT_CAP_SECONDS: Final = 24 * 60 * 60
 
-# How recently Last.fm must have scrobbled for us to trust it as a second
-# observer. Generous: the question is "is this account still scrobbling at all",
+# How recently the other service must have recorded a play for us to trust it as a
+# second observer. Generous: the question is "is this account still scrobbling at all",
 # not "did they listen today".
 REDUNDANCY_WINDOW: Final = timedelta(days=7)
 
@@ -67,6 +70,10 @@ REDUNDANCY_WINDOW: Final = timedelta(days=7)
 # that "open the app and see today's plays" works, long enough that a burst of
 # page views doesn't become a burst of API calls.
 DEMAND_MAX_AGE: Final = timedelta(minutes=10)
+# How much too early a scheduled poll may be. The schedule counts whole minutes and
+# cuts the seconds off, so its next run comes up to a minute before the interval is
+# over. Without the slack every second run would be told that it is not due.
+SCHEDULE_SLACK: Final = timedelta(minutes=1)
 # How long a poll may hold the lease before another caller may reclaim it. Well
 # above a normal poll (one API call plus resolution) and well below the base
 # interval, so a dead process costs at most one skipped cycle.
@@ -90,7 +97,8 @@ _POLICY: Final = BackoffPolicy(
     cap_seconds=REDUNDANT_CAP_SECONDS,
 )
 
-type PollTrigger = Literal["schedule", "demand"]
+# ``manual`` is a user who asked for the sync itself and gets it, however fresh.
+type PollTrigger = Literal["schedule", "demand", "manual"]
 # "claimed_elsewhere" is raised by the application-layer lease rather than by
 # decide_poll, but it is the most frequent veto in practice and belongs in the
 # same vocabulary — a consumer matching exhaustively must see it.
@@ -114,8 +122,8 @@ class PollState:
     # restart. Zero means "unset" — treated as the base interval.
     interval_seconds: int = 0
     last_trigger: PollTrigger | None = None
-    # Set when a poll returned a completely full window, meaning plays may
-    # already have aged out unrecoverably. Sticky until a non-full poll clears
+    # Set when the importer could not read back to where the last poll ended,
+    # meaning plays may have aged out unrecoverably. Sticky until a non-full poll clears
     # it, so a gap that happened overnight is still visible in the morning.
     possible_gap: bool = False
 
@@ -156,7 +164,7 @@ def _as_int(value: object) -> int:
 
 
 def _as_trigger(value: object) -> PollTrigger | None:
-    return value if value in ("schedule", "demand") else None
+    return value if value in ("schedule", "demand", "manual") else None
 
 
 @define(frozen=True, slots=True)
@@ -170,8 +178,10 @@ class PollDecisionInputs:
     state: PollState
     # False when the stored sign-in can't read recent plays.
     sign_in_usable: bool
-    # Newest Last.fm scrobble we know of, or None if that channel is unused.
-    lastfm_last_timestamp: datetime | None = None
+    # What the connector declares about its feed of recent plays.
+    polling: PlayPolling
+    # The newest play that a service which records others' plays gave us, or None.
+    last_scrobble: datetime | None = None
 
 
 @define(frozen=True, slots=True)
@@ -190,26 +200,30 @@ class PollDecision:
     veto_reason: VetoReason | None = None
 
 
-def has_redundant_observer(
-    lastfm_last_timestamp: datetime | None, *, now: datetime
-) -> bool:
-    """True if Last.fm is scrobbling recently enough to cover a missed window.
+def has_redundant_observer(last_scrobble: datetime | None, *, now: datetime) -> bool:
+    """True if another service records plays recently enough to cover a missed window.
 
     Keyed on an actual recent scrobble, not on the connector being linked: a
     token that exists but hasn't scrobbled in months is not a second observer,
     and treating it as one would quietly relax the cap on a user who is in fact
     relying on this channel alone.
     """
-    if lastfm_last_timestamp is None:
+    if last_scrobble is None:
         return False
-    return now - lastfm_last_timestamp <= REDUNDANCY_WINDOW
+    return now - last_scrobble <= REDUNDANCY_WINDOW
 
 
-def cap_for(inputs: PollDecisionInputs) -> int:
-    """The redundancy-aware ceiling on this user's poll interval."""
+def cap_for(
+    polling: PlayPolling, *, last_scrobble: datetime | None, now: datetime
+) -> int:
+    """The redundancy-aware ceiling on this user's poll interval.
+
+    A feed without times always keeps the low one: the time of its plays is a guess
+    that gets worse with the gap.
+    """
     return (
         REDUNDANT_CAP_SECONDS
-        if has_redundant_observer(inputs.lastfm_last_timestamp, now=inputs.now)
+        if polling.dated and has_redundant_observer(last_scrobble, now=now)
         else SOLE_OBSERVER_CAP_SECONDS
     )
 
@@ -222,8 +236,18 @@ def decide_poll(inputs: PollDecisionInputs) -> PollDecision:
     into a failed run as well would bury the run log in noise describing one
     condition the user has already been told about.
     """
-    cap = cap_for(inputs)
+    cap = cap_for(inputs.polling, last_scrobble=inputs.last_scrobble, now=inputs.now)
     interval = inputs.state.effective_interval_seconds(cap_seconds=cap)
+
+    if inputs.trigger == "manual":
+        # Not even a sign-in that is known to be dead stops it: the import says what
+        # to do about that, and the user is there to read it.
+        return PollDecision(
+            should_poll=True,
+            max_age=timedelta(0),
+            effective_interval_seconds=interval,
+            cap_seconds=cap,
+        )
 
     if not inputs.sign_in_usable:
         return PollDecision(
@@ -257,7 +281,7 @@ def decide_poll(inputs: PollDecisionInputs) -> PollDecision:
             cap_seconds=cap,
         )
 
-    max_age = timedelta(seconds=interval)
+    max_age = timedelta(seconds=interval) - SCHEDULE_SLACK
     if (
         inputs.last_polled_at is not None
         and inputs.now - inputs.last_polled_at < max_age
@@ -286,7 +310,7 @@ def apply_poll_result(
     imported: int,
     window_limit: int,
     cap_seconds: int,
-    resumed: bool = True,
+    plays_missed: bool = False,
     jitter_key: str = "",
 ) -> PollState:
     """Fold one poll's outcome into the next interval.
@@ -304,12 +328,9 @@ def apply_poll_result(
     nothing about how much the user is listening, and stretching on it would let
     a transient failure quietly widen the window through which plays are lost.
 
-    ``resumed`` is False for a first poll, one with no stored cursor to continue
-    from. That case still tightens the cadence on a full window, but raises no
-    gap: "plays fell out since we last looked" is meaningless when there was no
-    last look, and a fresh connection legitimately finds the whole retained
-    window new. Warning there would greet a successful first connect with a
-    data-loss notice about data that was never ours to lose.
+    ``plays_missed`` is the importer's own word that plays may be gone since the last
+    poll. Only the importer knows how far back it could read: a full window can be
+    complete, and one that is not full can have lost its older half.
 
     ``jitter_key`` should be the user id. It only affects the stretch path, which
     is the one where every idle user converges on the same cap and would
@@ -321,25 +342,20 @@ def apply_poll_result(
         return _with_interval(state, current, trigger=trigger, cap_seconds=cap_seconds)
 
     near_full = raw_plays >= max(1, round(window_limit * NEAR_FULL_RATIO))
-    saturated = raw_plays >= window_limit
 
-    if saturated:
-        # The window came back completely full: on a resumed poll it may already
-        # have discarded plays before we read it, and nothing older survives
-        # upstream, so re-polling cannot recover them — all we can do is tighten
-        # the cadence and say so. A first poll tightens too (the user is clearly
-        # listening faster than the base cadence assumes) but claims no gap.
+    if raw_plays >= window_limit or plays_missed:
+        # The user listens faster than the cadence assumes. What fell out of the
+        # window is gone upstream too, so re-polling cannot recover it — all we can
+        # do is tighten the cadence and say so.
         return _with_interval(
             state,
             MIN_INTERVAL_SECONDS,
             trigger=trigger,
             cap_seconds=cap_seconds,
             consecutive_empty=0,
-            # None preserves; only a resumed poll may *raise* the flag. Passing
-            # ``resumed`` directly would let an unresumed poll clear a gap an
-            # earlier poll recorded — the flag is meant to survive until a
-            # comfortably-under-capacity poll shows the backlog has drained.
-            possible_gap=True if resumed else None,
+            # None preserves: a gap that an earlier poll found stays until a poll
+            # well under capacity shows that the backlog has drained.
+            possible_gap=True if plays_missed else None,
         )
 
     if near_full:
@@ -398,7 +414,7 @@ def poll_health(
 
     Judged against the channel's *own* effective interval, never a fixed age.
     Under adaptive backoff a 20-hour-old check can be perfectly healthy (the
-    daily floor for a user with Last.fm redundancy) while a 3-hour-old one is
+    daily floor for a user with a second observer) while a 3-hour-old one is
     broken (past the sole-observer cap) — so a client cannot derive this from a
     timestamp alone, and the interval has to travel with the status.
 

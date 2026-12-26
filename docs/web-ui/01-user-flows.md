@@ -182,7 +182,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 1. A confirmation dialog states exactly what disconnect does: credentials are removed; imported likes, plays, playlists, and mappings stay; syncing stops until the user reconnects. The CLI's `mixd connectors disconnect <service>` prints the same meaning after it runs.
 
 2. User confirms. Frontend calls `DELETE /connectors/{service}/token`.
-   - Backend deletes only the stored credential row. For Spotify, background play polling is also stopped (a poller against a deleted token is harmless but noisy in the run log).
+   - Backend deletes only the stored credential row. For a service whose plays mixd polls (Spotify, Apple Music), the polling also stops (a poller against a deleted token is harmless but noisy in the run log).
    - No canonical data — likes, plays, playlists, connector mappings — is touched. Account deletion (v0.6.4 purge) remains the only path that removes a user's data.
 
 3. The connector card returns to **Not Connected**; a later **Connect** re-establishes credentials without re-importing anything already in the library.

@@ -23,7 +23,7 @@ from src.application.use_cases.schedules import (
 )
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.schedule import Schedule
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, SyncAlreadyRunningError
 from src.interface.cli.app import app
 from tests.fixtures import plain
 
@@ -71,6 +71,17 @@ class TestSyncRun:
 
         assert result.exit_code == 2  # typer.BadParameter
         ran.assert_not_awaited()
+
+    def test_a_sync_that_runs_already_exits_1_in_plain_words(
+        self, ran: AsyncMock
+    ) -> None:
+        ran.side_effect = SyncAlreadyRunningError("Apple Music plays")
+
+        result = runner.invoke(app, ["sync", "run", "apple:plays"])
+
+        assert result.exit_code == 1
+        said = " ".join(result.output.split())
+        assert "mixd is syncing Apple Music plays right now." in said
 
     def test_a_dead_sign_in_exits_1_and_says_how_to_connect(
         self, ran: AsyncMock

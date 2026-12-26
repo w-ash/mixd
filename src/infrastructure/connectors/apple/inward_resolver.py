@@ -1,35 +1,25 @@
-"""Apple Music-specific inward track resolver — conservative, ISRC-only.
+"""Apple Music's inward track resolver: catalog ids to library songs.
 
-Apple Music Track ID Resolution Strategy
-========================================
-Catalog ids are asked about in chunks via ``GET /catalog/{sf}/songs?ids=``
-(the client owns chunking), which yields four outcomes:
+Catalog ids are asked about in chunks via ``GET /catalog/{sf}/songs?ids=`` (the
+client owns chunking), which yields three outcomes:
 
-1. ANSWERED with ISRC: the song is minted or deduped through the ISRC arms
-   (reuse the canonical holding the ISRC, defer a suspect collision to
-   review, or create a plain new canonical).
-2. ANSWERED without ISRC: deliberately NOT minted. The conservative contract
-   is ISRC-or-nothing — an ISRC-less song gets a no-match backoff entry
-   (present-but-unresolvable; the same clock the v0.13.0 re-resolution
-   drain reads) and counts as failed.
-3. SUCCESSOR ID via ``playParams.catalogId``: Apple's own assertion that the
-   requested id is stale. Dual mapping — primary on the successor id,
-   secondary on the requested id (``DIRECT_IMPORT_STALE_ID``) — plus a
-   ``substituted`` event, mirroring Spotify's relink shape without the
-   search fallback or chunk folding. Dormant in practice: catalog and
-   recent-played playParams are ``{id, kind}`` only — ``catalogId`` arrives
-   with v0.13 library objects, so this arm waits armed but untraveled until
-   then.
-4. ABSENT from the response: the same no-match backoff as (2) — truly absent.
+1. ANSWERED: the shared planner decides, as for Spotify. It reuses the library's song
+   that holds the ISRC, else the one with the same name, artist and length, else it
+   creates a song. A suspect ISRC goes to review.
+2. SUCCESSOR ID via ``playParams.catalogId``: Apple's own assertion that the
+   requested id is stale. Dual mapping: primary on the successor id, secondary on
+   the requested id (``DIRECT_IMPORT_STALE_ID``), plus a ``substituted`` event.
+   Names don't decide here. Catalog and recent-played playParams are ``{id, kind}``
+   only; ``catalogId`` arrives with library objects.
+3. ABSENT from the response: the id goes on the no-match backoff clock.
 
-Unlike Spotify there is no artist/title search fallback of any kind: an id
-Apple cannot account for stays unresolved (``resolved_track_id = NULL`` in
-the plays ledger) until a later import or the re-resolution drain retries it.
+An id in a chunk that failed is in none of them: Apple gave no answer, so it goes on no
+clock. There is no artist/title search for an id that Apple cannot account for. Its
+play stays in the ledger without a song, and a later import tries it again.
 
 Planning and persistence run through the shared planned-write pipeline
-(``WritePlanningResolver``): the domain planner decides each answered id
-under its ISRC-only contract (names never decide), and this module owns
-the ``playparams_catalog_id`` detection label only.
+(``WritePlanningResolver``). This module owns the ``playparams_catalog_id`` detection
+label only.
 """
 
 from typing import override
@@ -56,7 +46,7 @@ logger = get_logger(__name__)
 
 
 class AppleMusicInwardResolver(WritePlanningResolver):
-    """Resolves Apple Music catalog ids → canonical tracks (ISRC-only)."""
+    """Resolves Apple Music catalog ids to library songs."""
 
     _client: AppleMusicAPIClient
 
@@ -79,7 +69,7 @@ class AppleMusicInwardResolver(WritePlanningResolver):
 
     @override
     def _extract_reuse_metadata(self, identifier: str) -> ReuseMetadata | None:
-        """No canonical reuse: a catalog id resolves by ISRC or not at all."""
+        """None: a catalog id says nothing before Apple is asked about it."""
         return None
 
     @override
@@ -90,11 +80,7 @@ class AppleMusicInwardResolver(WritePlanningResolver):
         *,
         user_id: str,
     ) -> dict[str, Track]:
-        """Fetch songs from the catalog in batch, mint tracks + mappings.
-
-        ISRC-or-nothing: an answered song without a usable ISRC creates
-        nothing and joins the truly-absent ids on the no-match backoff clock.
-        """
+        """Fetch songs from the catalog in batch, mint tracks + mappings."""
         storefront = await resolve_storefront(self._client)
         if storefront is None:
             # Our problem (missing authorization / Apple unreachable), not the
@@ -122,9 +108,15 @@ class AppleMusicInwardResolver(WritePlanningResolver):
             records.setdefault(song.id, apple_connector_track(song))
 
         answers = [
-            ProviderAnswer(requested_id=aid, record=record, names_decide=False)
+            ProviderAnswer(
+                requested_id=aid,
+                record=record,
+                # A successor is Apple's own assertion of identity, and a reuse by
+                # name would not record it.
+                names_decide=record.connector_track_identifier == aid,
+            )
             for aid in missing_ids
-            if (record := records.get(aid)) is not None and record.isrc
+            if (record := records.get(aid)) is not None
         ]
         writes = await self._plan_writes(answers, uow, user_id=user_id)
         result, failed_ids = await self._persist_planned_writes(
@@ -136,21 +128,14 @@ class AppleMusicInwardResolver(WritePlanningResolver):
                 f"persist — retried next import"
             )
 
-        # One backoff clock for both unresolvable shapes: songs Apple answered
-        # for but that carry no ISRC (present-but-unresolvable under the
-        # conservative contract), and ids ABSENT from a successful chunk's
-        # response. Unanswered ids (failed chunks) are excluded — they were
-        # never asked-and-denied. The entries are what the v0.13.0
-        # re-resolution drain reads.
-        planned = {answer.requested_id for answer in answers}
-        unresolvable = [
+        absent = [
             aid
             for aid in missing_ids
-            if aid not in planned and aid not in unanswered_ids
+            if aid not in records and aid not in unanswered_ids
         ]
-        if unresolvable:
+        if absent:
             _ = await uow.get_resolution_recorder().remember_no_match(
-                [self._no_match_side(aid, records.get(aid)) for aid in unresolvable],
+                [self._no_match_side(aid, None) for aid in absent],
                 user_id=user_id,
                 connector_name=self.connector_name,
             )

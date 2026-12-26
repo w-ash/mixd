@@ -14,7 +14,7 @@ Components:
 - AppleMusicDeveloperAuth: httpx2 auth flow injecting the developer token
 - AppleMusicErrorClassifier: JSON:API-aware error classification
 - AppleMusicMatchingProvider: Conservative ISRC-only track matching
-- AppleMusicInwardResolver: Catalog ids → canonical tracks (ISRC-only)
+- AppleMusicInwardResolver: Catalog ids → library songs, by ISRC, then by name
 - AppleMusicConnectorPlayResolver: connector_plays rows for service "apple"
 - get_connector_config: Registry entry (``browser_bridge``)
 

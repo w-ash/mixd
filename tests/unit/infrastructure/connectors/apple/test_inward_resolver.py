@@ -1,9 +1,8 @@
-"""Tests for AppleMusicInwardResolver — conservative ISRC-only track minting.
+"""What is Apple's own in AppleMusicInwardResolver.
 
-Validates what is Apple's own: the playParams.catalogId dual-mapping path, the
-ids that get no backoff because Apple gave no answer, and backoff suppression
-inherited from the base class. The cases that every service shares are in
-``tests/integration/test_connector_contracts.py``.
+The playParams.catalogId dual-mapping path, the ids that get no backoff because Apple
+gave no answer, and backoff suppression inherited from the base class. The cases that
+every service shares are in ``tests/integration/test_connector_contracts.py``.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -107,7 +106,10 @@ class TestUnresolvable:
 
 class TestCatalogIdDivergence:
     async def test_playparams_divergence_creates_dual_mapping(self):
-        """(f) catalogId != id → primary on successor, stale-id secondary."""
+        """(f) catalogId != id → primary on successor, stale-id secondary.
+
+        Names don't decide here: a reuse by name would record no successor.
+        """
         song = make_apple_song(
             song_id="old101", isrc="USUM72309818", catalog_id="new202"
         )
@@ -123,6 +125,7 @@ class TestCatalogIdDivergence:
         # The canonical carries the successor id as its apple identifier.
         saved = track_repo.save_track.await_args.args[0]
         assert saved.connector_track_identifiers["apple"] == "new202"
+        track_repo.find_tracks_by_title_artist.assert_not_awaited()
 
         specs = _mapping_specs(connector_repo)
         assert len(specs) == 2

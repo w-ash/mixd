@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
+from src.config.constants import PlayConstants
 from src.domain.entities import PlaySource, TrackPlay, ensure_utc
 from src.domain.entities.shared import JsonDict
 from src.domain.repositories.play import (
@@ -30,6 +31,10 @@ from src.infrastructure.persistence.database.models import (
     DBPlaySource,
     DBTrack,
     DBTrackPlay,
+)
+from src.infrastructure.persistence.repositories._shared.advisory_lock import (
+    advisory_lock_keys,
+    take_advisory_lock,
 )
 from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import (
@@ -536,6 +541,16 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
                 import_batch_id = fields.get("import_batch_id")
                 if import_batch_id is None or isinstance(import_batch_id, str):
                     db_play.import_batch_id = import_batch_id
+
+    @db_operation("lock_projection")
+    async def lock_projection(self, *, user_id: str) -> None:
+        """Keep other projections of the user's plays out until the transaction ends.
+
+        Two that rebuild one day at a time would both insert the play that is
+        missing, and one would link its observations to a row that isn't there.
+        """
+        keys = advisory_lock_keys(PlayConstants.PROJECTION_LOCK_CLASS, user_id)
+        await take_advisory_lock(self.session, keys)
 
     @db_operation("find_unsourced_play_ids")
     async def find_unsourced_play_ids(self, *, user_id: str) -> list[UUID]:

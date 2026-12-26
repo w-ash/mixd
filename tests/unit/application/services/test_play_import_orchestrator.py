@@ -362,6 +362,18 @@ class TestResolutionPhaseErrors:
 class TestCombinePhaseResults:
     """Test _combine_phase_results() metric aggregation."""
 
+    @pytest.mark.parametrize("missed", [True, False])
+    def test_the_importers_word_on_lost_plays_is_kept(self, orchestrator, missed):
+        """The poll policy sees only the combined result."""
+        ingestion = _make_ingestion_result(imported=1, raw_plays=1, duplicates=0)
+        ingestion.metadata["plays_missed"] = missed
+
+        result = orchestrator._combine_phase_results(
+            ingestion, OperationResult(operation_name="Connector Play Resolution")
+        )
+
+        assert result.plays_missed is missed
+
     def test_combined_metrics_calculated(self, orchestrator):
         ingestion = _make_ingestion_result(imported=10, raw_plays=15, duplicates=5)
 
