@@ -56,7 +56,7 @@ class SyncPreferencesFromLikesUseCase:
             pref_repo = uow.get_preference_repository()
 
             # Build track_id → (state, preferred_at) from likes across services.
-            # Higher-preference service wins when the same track appears on both.
+            # The service where a like is worth more wins, then the earliest like.
             desired: dict[UUID, tuple[PreferenceState, datetime]] = {}
             for connector in self.catalog.list_descriptors():
                 if connector.likes is None or connector.likes.worth is None:
@@ -71,6 +71,7 @@ class SyncPreferencesFromLikesUseCase:
                     if (
                         prior is None
                         or PREFERENCE_ORDER[state] > PREFERENCE_ORDER[prior[0]]
+                        or (state == prior[0] and liked_at < prior[1])
                     ):
                         desired[like.track_id] = (state, liked_at)
 

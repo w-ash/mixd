@@ -4,6 +4,7 @@ Tests the likes→preferences sync logic: what a like is worth, source priority,
 and batch-write semantics.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
@@ -34,11 +35,15 @@ def _like(track_id=None, service="spotify", liked_at=None) -> TrackLike:
 
 
 def _uow_with_likes(
-    spotify: list[TrackLike], lastfm: list[TrackLike], existing: dict | None = None
+    spotify: list[TrackLike],
+    lastfm: list[TrackLike],
+    existing: dict | None = None,
+    *,
+    apple: Sequence[TrackLike] = (),
 ):
     """Build a mock UoW with prewired likes + existing preferences."""
     uow = make_mock_uow()
-    likes = {"spotify": spotify, "lastfm": lastfm}
+    likes = {"spotify": spotify, "lastfm": lastfm, "apple": apple}
     uow.get_like_repository().get_all_liked_tracks = AsyncMock(
         side_effect=lambda service, *, user_id: likes[service]
     )
@@ -171,6 +176,21 @@ class TestTimestampPreservation:
 
         event = uow.get_preference_repository().add_events.call_args[0][0][0]
         assert event.preferred_at == source_time
+
+    async def test_the_earliest_of_equal_likes_gives_the_date(self) -> None:
+        """A heart is dated when mixd imports or sends it, maybe years later."""
+        tid = uuid7()
+        liked, sent_on = (
+            datetime(2019, 5, 1, tzinfo=UTC),
+            datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        uow = _uow_with_likes(
+            [_like(tid, "spotify", liked)], [], apple=[_like(tid, "apple", sent_on)]
+        )
+
+        await SyncPreferencesFromLikesUseCase().execute(_cmd(), uow)
+
+        assert _written_pref_by_track(uow)[tid].preferred_at == liked
 
 
 class TestBatchWrites:
