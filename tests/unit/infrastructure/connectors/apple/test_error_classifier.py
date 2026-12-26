@@ -49,7 +49,8 @@ def make_status_error(
     url: str = "https://api.music.apple.com/v1/me/storefront",
 ) -> httpx2.HTTPStatusError:
     """HTTPStatusError with a real response carrying a JSON:API body."""
-    request = httpx2.Request("GET", url)
+    headers = {"Music-User-Token": "mut"} if "/v1/me/" in url else None
+    request = httpx2.Request("GET", url, headers=headers)
     if body is not None:
         response = httpx2.Response(status_code, request=request, json=body)
     else:

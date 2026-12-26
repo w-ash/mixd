@@ -243,7 +243,7 @@ export type runSyncTargetApiV1SyncTargetsTargetRunPostResponseError = (runSyncTa
 
 export type runSyncTargetApiV1SyncTargetsTargetRunPostResponse = (runSyncTargetApiV1SyncTargetsTargetRunPostResponseSuccess | runSyncTargetApiV1SyncTargetsTargetRunPostResponseError)
 
-export const getRunSyncTargetApiV1SyncTargetsTargetRunPostUrl = (target: 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays',) => {
+export const getRunSyncTargetApiV1SyncTargetsTargetRunPostUrl = (target: 'apple:likes' | 'apple:likes_export' | 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays',) => {
 
 
 
@@ -255,7 +255,7 @@ export const getRunSyncTargetApiV1SyncTargetsTargetRunPostUrl = (target: 'apple:
  * Start one sync in the background and return the handle of its progress.
  * @summary Run Sync Target
  */
-export const runSyncTargetApiV1SyncTargetsTargetRunPost = async (target: 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays',
+export const runSyncTargetApiV1SyncTargetsTargetRunPost = async (target: 'apple:likes' | 'apple:likes_export' | 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays',
     syncRunRequest: SyncRunRequest, options?: Parameters<typeof customFetch>[1]): Promise<runSyncTargetApiV1SyncTargetsTargetRunPostResponse> => {
 
   return customFetch<runSyncTargetApiV1SyncTargetsTargetRunPostResponse>(getRunSyncTargetApiV1SyncTargetsTargetRunPostUrl(target),
@@ -303,7 +303,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RunSyncTargetApiV1SyncTargetsTargetRunPostMutationResult = NonNullable<Awaited<ReturnType<typeof runSyncTargetApiV1SyncTargetsTargetRunPost>>>
     export type RunSyncTargetApiV1SyncTargetsTargetRunPostMutationBody = SyncRunRequest
     export type RunSyncTargetApiV1SyncTargetsTargetRunPostMutationError = HTTPValidationError
-    export type RunSyncTargetApiV1SyncTargetsTargetRunPostMutationVariables = {target: 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays';data: SyncRunRequest}
+    export type RunSyncTargetApiV1SyncTargetsTargetRunPostMutationVariables = {target: 'apple:likes' | 'apple:likes_export' | 'apple:plays' | 'lastfm:likes_export' | 'lastfm:plays' | 'spotify:likes' | 'spotify:plays';data: SyncRunRequest}
 
     /**
  * Start one sync in the background and return the handle of its progress.

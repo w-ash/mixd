@@ -56,6 +56,7 @@ from src.domain.matching.content_digest import service_side
 from src.domain.repositories.resolution import RejectionCandidate
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections
+from src.infrastructure.connectors.apple.inward_resolver import AppleMusicInwardResolver
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.database.models import (
     DBTrack,
@@ -326,6 +327,78 @@ async def test_spotifys_likes_come_in_once(
     assert await _likes(db_session) == expected
     assert first.summary_metrics.get("imported") == 2
     assert second.summary_metrics.get("imported") == 0
+
+
+@pytest.fixture
+def apple(monkeypatch: pytest.MonkeyPatch, remote: RemoteLikes) -> RemoteLikes:
+    """What the user likes on Apple Music, apart from the other services."""
+    apple = RemoteLikes()
+    registry = discover_connectors()
+    config = registry["apple"] | {"factory": partial(SERVICE_LIKES["apple"], apple)}
+    monkeypatch.setattr(discovery, "_connectors_cache", registry | {"apple": config})
+    return apple
+
+
+async def test_a_heart_becomes_a_like_here_and_a_love_on_lastfm(
+    db_session: AsyncSession, apple: RemoteLikes, remote: RemoteLikes
+):
+    apple.liked = {"Lucky": LONG_AGO}
+
+    for _ in range(2):
+        await _import(db_session, "apple")
+        await _export(db_session, "lastfm")
+        await _export(db_session, "apple")
+    await SyncPreferencesFromLikesUseCase().execute(
+        SyncPreferencesFromLikesCommand(user_id=TEST_USER_ID),
+        get_unit_of_work(db_session),
+    )
+
+    assert {(title, place) for title, place, _ in await _likes(db_session)} == {
+        ("Lucky", "apple"),
+        ("Lucky", "mixd"),
+        ("Lucky", "lastfm"),
+    }
+    assert [*remote.liked] == ["Lucky"]
+    rated = await db_session.execute(text("SELECT state FROM track_preferences"))
+    assert rated.scalars().all() == ["yah"]
+
+
+async def test_a_heart_belongs_to_the_song_that_was_played(
+    db_session: AsyncSession, apple: RemoteLikes
+):
+    """The playlist names no ISRC, so without the catalog it would be a second song."""
+    connector = SERVICE_LIKES["apple"](apple)
+    played, _ = await AppleMusicInwardResolver(
+        connector.client
+    ).resolve_to_canonical_tracks(
+        ["Lucky"], get_unit_of_work(db_session), user_id=TEST_USER_ID
+    )
+    apple.liked = {"Lucky": LONG_AGO}
+
+    await _import(db_session, "apple")
+
+    songs = await db_session.execute(
+        text(
+            "SELECT t.id, t.isrc FROM tracks t JOIN track_likes l ON l.track_id = t.id"
+        )
+    )
+    assert set(songs.tuples()) == {(played["Lucky"].id, isrc_of("Lucky"))}
+
+
+async def test_a_like_from_here_gets_a_heart_unless_the_user_dislikes_the_song(
+    db_session: AsyncSession, apple: RemoteLikes
+):
+    apple.has = frozenset({"Lucky", "Creep"})
+    apple.disliked = {"Creep"}
+    await _like_here(db_session, "Lucky", "Creep", "Not on Apple Music")
+
+    result = await _export(db_session, "apple")
+
+    assert [*apple.liked] == ["Lucky"]
+    assert result.summary_metrics.get("exported") == 1
+    assert result.summary_metrics.get("unsendable") == 2
+    assert not result.is_failure
+    assert await _liked_on(db_session, "apple") == {"Lucky"}
 
 
 async def test_likes_go_to_lastfm_once(db_session: AsyncSession, remote: RemoteLikes):

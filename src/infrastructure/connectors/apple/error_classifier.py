@@ -5,12 +5,11 @@ Modern hook pattern: overrides only ``service_name`` and
 ``classify_error()`` handles HTTP status dispatch, RequestError → temporary,
 and text-pattern fallbacks. The hook adds the Apple-specific rules:
 
-- 403 on a ``/v1/me/*`` request → permanent auth error (Music User Token
+- 403 on a request with a Music User Token → permanent auth error (Music User Token
   rejected; MUTs cannot refresh, so re-authorization is the fix). Apple
   answers a dead/invalid MUT with 403 and the JSON:API body ``{code:
   "40300", title: "Forbidden", detail: "Invalid authentication"}`` — there
-  is no TOKEN_EXPIRED-style marker to match on. Only ``/v1/me/*`` requests
-  carry the MUT, so only they can be rejected because of it: a catalog 403
+  is no TOKEN_EXPIRED-style marker to match on. A 403 without a MUT
   falls through to the template's permanent ``403`` (instance problem, no
   reauth prompt). Developer-token problems arrive as 401, which the
   template classifies as permanent ``401`` (an instance-configuration
@@ -26,7 +25,7 @@ user-token read.
 """
 
 from http import HTTPStatus
-from typing import override
+from typing import Final, override
 
 import httpx2
 
@@ -40,16 +39,17 @@ from src.infrastructure.connectors._shared.json_api import (
     first_json_api_error,
 )
 
+# The header that says which user a request is about.
+MUT_HEADER: Final = "Music-User-Token"
+
 
 def is_music_user_token_request(request: httpx2.Request) -> bool:
     """Whether this request rode the per-user Music User Token.
 
-    The client injects the MUT header on ``/v1/me/*`` calls only, so the
-    path prefix is the discriminator. Only these requests can be rejected
-    *because of* the MUT — a 403 anywhere else is an instance problem, not
-    a reauth condition.
+    Only these requests can be rejected *because of* the MUT — a 403 anywhere
+    else is an instance problem, not a reauth condition.
     """
-    return request.url.path.startswith("/v1/me/")
+    return MUT_HEADER in request.headers
 
 
 def indicates_user_token_rejection(error: JsonApiError | None) -> bool:
@@ -106,8 +106,8 @@ class AppleMusicErrorClassifier(HTTPErrorClassifier):
         if "developer token" in error_text:
             return ("permanent", "token", "Developer token issue")
 
-        # Only a 403 on a MUT-bearing (/v1/me/*) request reads as a user-token
-        # rejection; a catalog 403 falls through to the template's permanent
+        # Only a 403 on a MUT-bearing request reads as a user-token
+        # rejection; any other 403 falls through to the template's permanent
         # ``403`` — an instance problem, never a reauth prompt.
         if (
             status == HTTPStatus.FORBIDDEN

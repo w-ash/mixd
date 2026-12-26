@@ -815,16 +815,16 @@ With one operation running, the badge leads straight to that run.
 
 ### 4.7 The Same Likes on Every Service (v0.13.1)
 
-> 🔜 Planned for Apple Music (v0.13.1) and Tidal (v0.13.6). The page with one card for each sync comes in v0.13.0. Last.fm works today as Flow 4.4. Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
+> ✅ Works with Spotify (likes in), Last.fm (likes out, Flow 4.4) and Apple Music (both, v0.13.1). 🔜 Planned for Tidal (v0.13.6). Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
 
 **Trigger**: User opens Settings → Sync with a service connected that can take or give likes.
 
 **Steps**:
 
 1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
-2. "Likes to Apple Music" is off at first and says how many likes it will send. The user turns it on, or runs it once.
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. The user turns it on, or runs it once.
 3. "Likes from Apple Music" brings hearts in. Each becomes a like in mixd, rated `yah`, and goes on to the other services that are turned on.
-4. The result names the songs that the service doesn't have.
+4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that the user dislikes there.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -834,6 +834,7 @@ With one operation running, the badge leads straight to that run.
 
 **Edge cases**:
 - A song saved in the Apple library without a heart isn't a like and isn't imported.
+- An Apple Music account without a favorites playlist has no hearts. If mixd can't tell which playlist holds them, the import stops and says so.
 - Taking a like back on one service doesn't take it back on the others.
 - A song the service doesn't have is looked for again later, less often each time.
 

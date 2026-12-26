@@ -46,7 +46,8 @@ async def test_an_export_says_how_many_likes_it_will_send(mock_uow) -> None:
     )
 
     assert {s.target: s.unsent_count for s in statuses if s.unsent_count} == {
-        "lastfm:likes_export": 312
+        "apple:likes_export": 312,
+        "lastfm:likes_export": 312,
     }
 
 

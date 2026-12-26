@@ -30,6 +30,7 @@ from src.infrastructure.connectors._shared.matching_provider import (
     MatchStrategy,
 )
 from src.infrastructure.connectors._shared.token_storage import StoredToken
+from src.infrastructure.connectors.apple.connector import AppleMusicConnector
 from src.infrastructure.connectors.lastfm import LastFMConnector
 from src.infrastructure.connectors.protocols import ConnectorConfig
 from src.infrastructure.connectors.spotify import SpotifyConnector
@@ -47,6 +48,10 @@ class RemoteLikes:
     liked: dict[str, datetime] = field(factory=dict)
     # Titles that the service takes no like for.
     refuses: frozenset[str] = frozenset()
+    # Titles that a search by ISRC finds there.
+    has: frozenset[str] = frozenset()
+    # Titles that the user dislikes there, on a service that knows that.
+    disliked: set[str] = field(factory=set)
     # Every request fails.
     down: bool = False
 
@@ -105,7 +110,95 @@ def _lastfm(remote: RemoteLikes) -> LastFMConnector:
     return connector
 
 
+def _apple(remote: RemoteLikes) -> AppleMusicConnector:
+    def attributes(title: str) -> dict[str, object]:
+        return {
+            "name": title,
+            "artistName": "Radiohead",
+            "albumName": "Pablo Honey",
+            "durationInMillis": 200_000,
+        }
+
+    def in_playlist(title: str) -> dict[str, object]:
+        play_params = {"id": f"i.{title}", "isLibrary": True, "catalogId": title}
+        return {
+            "id": f"i.{title}",
+            "type": "library-songs",
+            "attributes": attributes(title) | {"playParams": play_params},
+        }
+
+    def in_catalog(title: str) -> dict[str, object]:
+        known = attributes(title) | {
+            "isrc": isrc_of(title),
+            "inFavorites": title in remote.liked,
+        }
+        return {"id": title, "type": "songs", "attributes": known}
+
+    def rating(title: str) -> dict[str, object]:
+        value = 1 if title in remote.liked else -1
+        return {"id": title, "type": "ratings", "attributes": {"value": value}}
+
+    def playlists() -> list[dict[str, object]]:
+        flags = {"canEdit": False, "hasCatalog": False, "isPublic": False}
+        favorites = {
+            "id": "p.1",
+            "type": "library-playlists",
+            "attributes": {"name": "Favorite Songs"} | flags,
+        }
+        return [favorites] if remote.liked else []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        asked = request.url.params.get("ids", "").split(",")
+        title = path.rpartition("/")[2]
+        if remote.down or (request.method == "PUT" and title in remote.refuses):
+            return httpx2.Response(400, json={"errors": [{"status": "400"}]})
+        if request.method == "PUT":
+            remote.liked = {title: datetime.now(UTC), **remote.liked}
+            return httpx2.Response(200, json={"data": [rating(title)]})
+        match path:
+            case "/v1/me/storefront":
+                tags = {"supportedLanguageTags": ["en-US"]}
+                data = [{"id": "us", "type": "storefronts", "attributes": tags}]
+            case "/v1/me/library/playlists":
+                data = playlists()
+            case "/v1/me/library/playlists/p.1/tracks":
+                start = int(request.url.params.get("offset", 0))
+                end = start + int(request.url.params["limit"])
+                more = (
+                    {"next": f"{path}?offset={end}"} if end < len(remote.liked) else {}
+                )
+                return httpx2.Response(
+                    200,
+                    json={
+                        "data": [in_playlist(t) for t in [*remote.liked][start:end]],
+                        "meta": {"total": len(remote.liked)},
+                    }
+                    | more,
+                )
+            case "/v1/me/ratings/songs":
+                rated = remote.liked.keys() | remote.disliked
+                data = [rating(t) for t in asked if t in rated]
+            case "/v1/catalog/us/songs":
+                isrcs = request.url.params.get("filter[isrc]", "").split(",")
+                found = [t for t in remote.has if isrc_of(t) in isrcs]
+                data = [in_catalog(t) for t in found or asked if t]
+            case _:
+                return httpx2.Response(404, json={"errors": [{"status": "404"}]})
+        return httpx2.Response(200, json={"data": data})
+
+    connector = AppleMusicConnector()
+    client = connector.client
+    client.cached_storefront = "us"
+    client._storage = FakeTokenStorage(StoredToken(access_token="mut"))
+    client._client = httpx2.AsyncClient(
+        base_url="https://api.music.apple.com", transport=httpx2.MockTransport(answer)
+    )
+    return connector
+
+
 SERVICE_LIKES: Final[Mapping[str, Callable[[RemoteLikes], object]]] = {
+    "apple": _apple,
     "lastfm": _lastfm,
     "spotify": _spotify,
 }
@@ -184,7 +277,7 @@ class FakeLikesService:
         return {song.id: song.title in liked for song in songs}
 
 
-class _FakeSearch(BaseMatchingProvider):
+class FakeSearch(BaseMatchingProvider):
     """Finds a song by its ISRC."""
 
     def __init__(self, service: FakeLikesService) -> None:
@@ -243,7 +336,7 @@ def fake_likes_config(
         "likes": LikeTraits(
             worth="yah", newest_first=newest_first, by_id=service.by_id
         ),
-        "matching_provider_factory": lambda _: _FakeSearch(service),
+        "matching_provider_factory": lambda _: FakeSearch(service),
         "needs_isrc": True,
         "build_auth_url": None,
     }

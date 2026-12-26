@@ -59,7 +59,12 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
-from tests.fixtures.service_likes import SERVICE_LIKES, FakeLikesService, RemoteLikes
+from tests.fixtures.service_likes import (
+    SERVICE_LIKES,
+    FakeLikesService,
+    FakeSearch,
+    RemoteLikes,
+)
 from tests.fixtures.service_plays import SERVICE_PLAYS
 from tests.fixtures.service_search import SERVICE_SEARCH
 from tests.fixtures.service_songs import SERVICE_SONGS, Song
@@ -162,6 +167,7 @@ class TestEverySync:
             name: config
             | {
                 "factory": lambda: fake,
+                "matching_provider_factory": lambda _: FakeSearch(fake),
                 "play_importer_factories": dict.fromkeys(
                     config.get("play_importer_factories", {}), lambda: fake
                 ),
@@ -324,6 +330,7 @@ class TestLikes:
 
     @pytest.mark.parametrize("name", _declaring("likes_import"))
     async def test_a_read_gives_each_like_once_with_its_date(self, name: str):
+        """A service that doesn't list the newest first may leave out the dates."""
         likes = {f"Song {n}": _LONG_AGO - timedelta(days=n) for n in range(120)}
         connector = SERVICE_LIKES[name](RemoteLikes(likes))
 
@@ -333,7 +340,13 @@ class TestLikes:
             page = await connector.get_likes(page.cursor)
             read += page.songs
 
-        assert [(like.song.title, like.liked_at) for like in read] == [*likes.items()]
+        dates = {like.song.title: like.liked_at for like in read}
+        assert [like.song.title for like in read] == [*likes]
+        traits = discovery.describe_connector(name).likes
+        if traits is not None and traits.newest_first:
+            assert dates == likes
+        else:
+            assert dates in (likes, dict.fromkeys(likes))
         assert {like.song.connector_name for like in read} == {name}
 
     @pytest.mark.parametrize("name", _declaring("likes_import"))

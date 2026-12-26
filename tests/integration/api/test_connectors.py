@@ -92,7 +92,12 @@ class TestGetConnectors:
 
         apple = next(c for c in response.json() if c["name"] == "apple")
         assert apple["auth_method"] == "browser_bridge"
-        assert apple["capabilities"] == ["history_import_api"]
+        assert set(apple["capabilities"]) == {
+            "history_import_api",
+            "likes_import",
+            "likes_export",
+            "likes_check",
+        }
 
     async def test_apple_card_shows_the_time_of_its_last_sync(
         self, client: httpx2.AsyncClient

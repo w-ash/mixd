@@ -11,18 +11,29 @@ Connect both services: `mixd connectors` shows their state.
 ```bash
 mixd sync run spotify:likes          # Spotify's liked songs into your library
 mixd sync run lastfm:likes_export    # love on Last.fm what you like in mixd
+mixd sync run apple:likes            # your Apple Music favorites into your library
+mixd sync run apple:likes_export     # a heart on Apple Music for what you like in mixd
 ```
 
-Run both again at any time. The import reads back to the last run that read everything, and the export sends only what is not there yet.
+Run them again at any time. An import from Spotify reads back to the last run that read everything, one from Apple Music reads the whole list each time, and an export sends only what is not there yet.
 
 | Option | On | What it does |
 |---|---|---|
-| `--limit 100` | both | Stops after 100 songs, for example for a first try. The import finishes its page of 50 |
+| `--limit 100` | both | Stops after 100 songs, for example for a first try. An import finishes its page: 50 songs on Spotify, 100 on Apple Music |
 | `--force` | the import | Reads the whole list again |
 
 Every sync also has a card in the web app under Settings → Sync, where you can put it on a schedule. From the shell: `mixd sync schedule spotify:likes --daily --at 03:30`.
 
 `mixd sync run` and `mixd sync schedule` list the valid targets when they get an unknown one.
+
+## Apple Music
+
+- **Each like that mixd sends also adds the song to your Apple Music library.** Apple does that by itself. mixd can't take the song out again, so you remove it in the app, by hand. Try `--limit 5` first.
+- A song that you dislike on Apple Music is left alone. It counts as one that can't be sent.
+- mixd looks a song up by its ISRC, the recording's own code. A song that Apple Music doesn't have is looked for again later, less often each time, and the result counts it as one that can't be sent.
+- Apple Music doesn't say when you liked a song, so a like gets the time of the import that brings it.
+- mixd reads the playlist "Favorite Songs". If it can't tell which of your playlists that is, the import stops and says so.
+- A song in your library without a heart is not a like.
 
 ## Good to know
 

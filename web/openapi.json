@@ -5612,6 +5612,8 @@
             "schema": {
               "type": "string",
               "enum": [
+                "apple:likes",
+                "apple:likes_export",
                 "apple:plays",
                 "lastfm:likes_export",
                 "lastfm:plays",
@@ -7027,6 +7029,8 @@
           "target": {
             "type": "string",
             "enum": [
+              "apple:likes",
+              "apple:likes_export",
               "apple:plays",
               "lastfm:likes_export",
               "lastfm:plays",
@@ -11440,6 +11444,8 @@
           "id": {
             "type": "string",
             "enum": [
+              "apple:likes",
+              "apple:likes_export",
               "apple:plays",
               "lastfm:likes_export",
               "lastfm:plays",

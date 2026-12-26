@@ -10,6 +10,8 @@ export type SyncTargetSchemaId = typeof SyncTargetSchemaId[keyof typeof SyncTarg
 
 
 export const SyncTargetSchemaId = {
+  'apple:likes': 'apple:likes',
+  'apple:likes_export': 'apple:likes_export',
   'apple:plays': 'apple:plays',
   'lastfm:likes_export': 'lastfm:likes_export',
   'lastfm:plays': 'lastfm:plays',

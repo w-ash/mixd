@@ -10,19 +10,23 @@ Authentication is two-layered:
   ``AppleMusicDeveloperAuth`` on the pooled client. There is no refresh flow.
 - The per-user Music User Token (MUT) is loaded from token storage (service
   key ``"apple"``, ``access_token`` field) and injected per-call as the
-  ``Music-User-Token`` header on ``/v1/me/*`` endpoints only. MUTs cannot be
-  refreshed: when Apple rejects one — HTTP 403 on a ``/v1/me/*`` request,
+  ``Music-User-Token`` header, on ``/v1/me/*`` endpoints and where a catalog
+  song shall say whether the user likes it. MUTs cannot be
+  refreshed: when Apple rejects one — HTTP 403 on such a request,
   body ``{code: "40300", title: "Forbidden", detail: "Invalid
   authentication"}`` — the client raises ``ConnectorAuthRequiredError`` and
   best-effort records ``extra_data["reauth_required"]`` on the stored token
   so the connector status surface can prompt re-authorization. A 403 on a
-  catalog request carried no MUT and stays an instance-flavored permanent
+  request about one song or playlist can also be about that song, so the client
+  asks for the storefront first, which any working MUT may read. A 403 on a
+  request without a MUT stays an instance-flavored permanent
   error. 401 is the developer token being rejected (instance
   configuration), never a per-user condition.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
+from itertools import batched
 from typing import ClassVar, Final, override
 
 from attrs import define, field
@@ -52,12 +56,17 @@ from src.infrastructure.connectors.apple.auth import (
     DeveloperTokenProvider,
 )
 from src.infrastructure.connectors.apple.error_classifier import (
+    MUT_HEADER,
     AppleMusicErrorClassifier,
     first_json_api_error,
     indicates_user_token_rejection,
     is_music_user_token_request,
 )
 from src.infrastructure.connectors.apple.models import (
+    AppleMusicLibraryPlaylist,
+    AppleMusicLibraryPlaylistsResponse,
+    AppleMusicPlaylistTracksResponse,
+    AppleMusicRatingsResponse,
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
     AppleMusicSongsResponse,
@@ -89,15 +98,27 @@ class CatalogSongsLookup:
 
 # Apple documents a 25-code cap for filter[isrc] lookups.
 CATALOG_ISRC_CHUNK_SIZE: Final = 25
-# Apple does not clearly document an ids-per-request cap for
-# /catalog/{storefront}/songs?ids= — chunk conservatively at the same 25.
-CATALOG_IDS_CHUNK_SIZE: Final = 25
+# Apple documents a 300-id cap for /catalog/{storefront}/songs?ids=.
+CATALOG_IDS_CHUNK_SIZE: Final = 300
 # filter[equivalents] accepts up to ~300 ids per request.
 CATALOG_EQUIVALENTS_CHUNK_SIZE: Final = 300
 
 # Fixed page size for /v1/me/recent/played/tracks — the endpoint maximum
 # (limit=50 → 400 with code "40005", "less than or equal to 30").
 RECENTLY_PLAYED_LIMIT: Final = 30
+
+# The maximum that Apple documents for the tracks of a library playlist.
+PLAYLIST_TRACKS_LIMIT: Final = 100
+# Apple documents no cap for /v1/me/ratings/songs?ids=.
+RATINGS_CHUNK_SIZE: Final = 25
+
+_STOREFRONT_PATH: Final = "/v1/me/storefront"
+# Requests that name a song or a playlist, so Apple can refuse that one alone.
+_ABOUT_ONE_THING: Final = (
+    "/v1/catalog/",
+    "/v1/me/library/playlists/",
+    "/v1/me/ratings/",
+)
 
 
 @define(slots=True)
@@ -155,7 +176,7 @@ class AppleMusicAPIClient(BaseAPIClient):
     # -------------------------------------------------------------------------
 
     async def _music_user_headers(self) -> dict[str, str]:
-        """Header block for ``/v1/me/*`` calls; loads and caches the stored MUT.
+        """Header block for calls about the user; loads and caches the stored MUT.
 
         Raises:
             ConnectorAuthRequiredError: No working Music User Token is stored
@@ -167,20 +188,21 @@ class AppleMusicAPIClient(BaseAPIClient):
                 self._storage, APPLE_SERVICE, self._user_id
             )
             self._music_user_token = token
-        return {"Music-User-Token": token}
+        return {MUT_HEADER: token}
 
     async def _raise_if_auth_rejected(self, response: httpx2.Response) -> None:
         """Convert Apple's auth rejections into actionable domain errors.
 
         401 rejects the developer token — an instance configuration problem
         (no reauth marker: the user cannot fix it by re-authorizing). A 403
-        on a ``/v1/me/*`` request is Apple rejecting the Music User Token —
+        on a request with a Music User Token is Apple rejecting that token —
         the body is ``code "40300" / "Invalid authentication"`` with no
         token-marker string, and dev-token failures use 401 instead — so the
         user must re-authorize (MUTs cannot refresh), and the stored sign-in is
-        marked as rejected. Exempt 403s: one on a catalog request (it carried no
-        MUT — an instance problem, left to ``raise_for_status`` and the
-        classifier), and one explicitly naming the developer token. Any
+        marked as rejected. Exempt 403s: one on a request without a MUT (an
+        instance problem, left to ``raise_for_status`` and the
+        classifier), one explicitly naming the developer token, and one about a
+        single song or playlist while the token still works elsewhere. Any
         other status falls through to ``raise_for_status`` and the ordinary
         classifier path.
         """
@@ -194,12 +216,25 @@ class AppleMusicAPIClient(BaseAPIClient):
             return
         if not indicates_user_token_rejection(first_json_api_error(response)):
             return
+        token = response.request.headers[MUT_HEADER]
+        if response.request.url.path.startswith(
+            _ABOUT_ONE_THING
+        ) and await self._still_works(token):
+            return
         # The cached MUT is dead — drop it, and the storefront memoized off
         # it, so a later call reloads storage.
         self._music_user_token = None
         self._storefront = None
-        await self._mark_rejected(response.request.headers["Music-User-Token"])
+        await self._mark_rejected(token)
         raise sign_in_required(APPLE_SERVICE)
+
+    async def _still_works(self, token: str) -> bool:
+        """Whether Apple takes this token for a request that names no song."""
+        response = await self._client.get(_STOREFRONT_PATH, headers={MUT_HEADER: token})
+        if response.status_code == HTTPStatus.FORBIDDEN:
+            return False
+        _ = response.raise_for_status()
+        return True
 
     async def _mark_rejected(self, token: str) -> None:
         """Best-effort: a storage failure must not mask the error being raised."""
@@ -207,6 +242,25 @@ class AppleMusicAPIClient(BaseAPIClient):
             await self._storage.mark_rejected(APPLE_SERVICE, self._user_id, token)
         except Exception:
             logger.warning("Failed to mark the Apple Music sign-in", exc_info=True)
+
+    async def _get_as_user(
+        self,
+        url: str | httpx2.URL,
+        params: Mapping[str, str | int] | None = None,
+        *,
+        absent: JsonDict | None = None,
+    ) -> JsonDict:
+        """Pure implementation without retry logic, with the Music User Token.
+
+        ``absent`` is the answer that a 404 stands for, where it is one.
+        """
+        headers = await self._music_user_headers()
+        response = await self._client.get(url, params=params, headers=headers)
+        await self._raise_if_auth_rejected(response)
+        if absent is not None and response.status_code == HTTPStatus.NOT_FOUND:
+            return absent
+        _ = response.raise_for_status()
+        return parse_json_response(response)
 
     # -------------------------------------------------------------------------
     # Storefront
@@ -227,19 +281,13 @@ class AppleMusicAPIClient(BaseAPIClient):
 
     async def get_storefront(self) -> AppleMusicStorefront | None:
         """Fetch the authorized user's storefront (requires Music-User-Token)."""
-        data = await self._api_call("get_apple_storefront", self._get_storefront_impl)
+        data = await self._api_call(
+            "get_apple_storefront", self._get_as_user, _STOREFRONT_PATH
+        )
         if data is None:
             return None
         parsed = AppleMusicStorefrontResponse.model_validate(data)
         return parsed.data[0] if parsed.data else None
-
-    async def _get_storefront_impl(self) -> JsonDict:
-        """Pure implementation without retry logic."""
-        headers = await self._music_user_headers()
-        response = await self._client.get("/v1/me/storefront", headers=headers)
-        await self._raise_if_auth_rejected(response)
-        _ = response.raise_for_status()
-        return parse_json_response(response)
 
     # -------------------------------------------------------------------------
     # Catalog lookups
@@ -266,13 +314,26 @@ class AppleMusicAPIClient(BaseAPIClient):
     async def get_songs_by_ids(
         self, storefront: str, ids: Sequence[str]
     ) -> CatalogSongsLookup:
-        """Fetch catalog songs by id via ``?ids=``, chunked at 25 per request."""
+        """Fetch catalog songs by id via ``?ids=``, chunked at 300 per request."""
         return await self._get_catalog_songs(
             "get_apple_songs_by_ids",
             storefront,
             "ids",
             ids,
             CATALOG_IDS_CHUNK_SIZE,
+        )
+
+    async def get_songs_with_favorites(
+        self, storefront: str, ids: Sequence[str]
+    ) -> CatalogSongsLookup:
+        """Fetch catalog songs that say whether the user likes them (requires MUT)."""
+        return await self._get_catalog_songs(
+            "get_apple_songs_with_favorites",
+            storefront,
+            "ids",
+            ids,
+            CATALOG_IDS_CHUNK_SIZE,
+            with_favorites=True,
         )
 
     async def get_song_equivalents(
@@ -294,6 +355,8 @@ class AppleMusicAPIClient(BaseAPIClient):
         param: str,
         values: Sequence[str],
         chunk_size: int,
+        *,
+        with_favorites: bool = False,
     ) -> CatalogSongsLookup:
         """Shared chunk-and-merge loop for the catalog songs endpoint.
 
@@ -307,7 +370,12 @@ class AppleMusicAPIClient(BaseAPIClient):
         for start in range(0, len(values), chunk_size):
             chunk = list(values[start : start + chunk_size])
             data = await self._api_call(
-                operation, self._get_catalog_songs_impl, storefront, param, chunk
+                operation,
+                self._get_catalog_songs_impl,
+                storefront,
+                param,
+                chunk,
+                with_favorites,
             )
             if data is None:
                 logger.warning(
@@ -321,13 +389,14 @@ class AppleMusicAPIClient(BaseAPIClient):
         return CatalogSongsLookup(songs=songs, failed_values=failed_values)
 
     async def _get_catalog_songs_impl(
-        self, storefront: str, param: str, values: list[str]
+        self, storefront: str, param: str, values: list[str], with_favorites: bool
     ) -> JsonDict:
         """Pure implementation without retry logic."""
-        response = await self._client.get(
-            f"/v1/catalog/{storefront}/songs",
-            params={param: ",".join(values)},
-        )
+        path = f"/v1/catalog/{storefront}/songs"
+        params = {param: ",".join(values)}
+        if with_favorites:
+            return await self._get_as_user(path, params | {"extend": "inFavorites"})
+        response = await self._client.get(path, params=params)
         await self._raise_if_auth_rejected(response)
         _ = response.raise_for_status()
         return parse_json_response(response)
@@ -346,19 +415,109 @@ class AppleMusicAPIClient(BaseAPIClient):
         """
         data = await self._api_call(
             "get_apple_recently_played",
-            self._get_recently_played_impl,
-            offset,
+            self._get_as_user,
+            "/v1/me/recent/played/tracks",
+            {"types": "songs", "limit": RECENTLY_PLAYED_LIMIT, "offset": offset},
         )
         return AppleMusicRecentlyPlayedResponse.model_validate(data) if data else None
 
-    async def _get_recently_played_impl(self, offset: int) -> JsonDict:
+    # -------------------------------------------------------------------------
+    # Favorites
+    # -------------------------------------------------------------------------
+
+    async def get_library_playlists(
+        self, language: str | None = None
+    ) -> list[AppleMusicLibraryPlaylist] | None:
+        """Fetch every playlist in the user's library, in the order of the names.
+
+        ``language`` is a tag that the storefront supports. Without one the names
+        are in the storefront's own language. ``None``: Apple gave no answer.
+        """
+        in_language = {} if language is None else {"l": language}
+        playlists: list[AppleMusicLibraryPlaylist] = []
+        path: str | None = "/v1/me/library/playlists"
+        while path is not None:
+            data = await self._api_call(
+                "get_apple_library_playlists",
+                self._get_as_user,
+                httpx2.URL(path).copy_merge_params(in_language),
+            )
+            if data is None:
+                return None
+            page = AppleMusicLibraryPlaylistsResponse.model_validate(data)
+            playlists.extend(page.data)
+            if page.next is not None and not page.data:
+                return None
+            path = page.next
+        return playlists
+
+    async def get_playlist_tracks(
+        self, playlist_id: str, cursor: str | None = None
+    ) -> AppleMusicPlaylistTracksResponse | None:
+        """Fetch one page of a library playlist. The cursor is Apple's ``next``.
+
+        A playlist without a song can answer 404 instead of an empty page.
+        ``None``: Apple gave no answer.
+        """
+        path = cursor or f"/v1/me/library/playlists/{playlist_id}/tracks"
+        data = await self._api_call(
+            "get_apple_playlist_tracks",
+            self._get_playlist_tracks_impl,
+            httpx2.URL(path).copy_merge_params({"limit": PLAYLIST_TRACKS_LIMIT}),
+            cursor is None,
+        )
+        if data is None:
+            return None
+        return AppleMusicPlaylistTracksResponse.model_validate(data)
+
+    async def _get_playlist_tracks_impl(
+        self, url: httpx2.URL, is_first: bool
+    ) -> JsonDict:
         """Pure implementation without retry logic."""
-        headers = await self._music_user_headers()
-        response = await self._client.get(
-            "/v1/me/recent/played/tracks",
-            params={"types": "songs", "limit": RECENTLY_PLAYED_LIMIT, "offset": offset},
-            headers=headers,
+        nothing: JsonDict = {"data": [], "meta": {"total": 0}}
+        return await self._get_as_user(url, absent=nothing if is_first else None)
+
+    async def get_song_ratings(self, ids: Sequence[str]) -> dict[str, int | None]:
+        """What the user said about catalog songs, by id: 1 likes, -1 dislikes.
+
+        ``None`` is a song without a rating. One whose request failed is left out.
+        """
+        ratings: dict[str, int | None] = {}
+        for chunk in batched(ids, RATINGS_CHUNK_SIZE, strict=False):
+            data = await self._api_call(
+                "get_apple_song_ratings", self._get_song_ratings_impl, chunk
+            )
+            if data is None:
+                continue
+            answer = AppleMusicRatingsResponse.model_validate(data)
+            ratings |= dict.fromkeys(chunk)
+            ratings |= {rating.id: rating.attributes.value for rating in answer.data}
+        return ratings
+
+    async def _get_song_ratings_impl(self, ids: Sequence[str]) -> JsonDict:
+        """Pure implementation without retry logic."""
+        return await self._get_as_user(
+            "/v1/me/ratings/songs", {"ids": ",".join(ids)}, absent={"data": []}
+        )
+
+    async def like_song(self, song_id: str) -> None:
+        """Rate a catalog song with 1, which is its heart in the Apple Music app.
+
+        Apple also adds the song to the user's library.
+
+        Raises:
+            httpx2.HTTPError: If Apple refused the rating or gave no answer.
+        """
+        _ = await self._api_call(
+            "like_apple_song", self._like_song_impl, song_id, suppress=()
+        )
+
+    async def _like_song_impl(self, song_id: str) -> None:
+        """Pure implementation without retry logic."""
+        response = await self._client.put(
+            f"/v1/me/ratings/songs/{song_id}",
+            json={"type": "rating", "attributes": {"value": 1}},
+            headers=await self._music_user_headers(),
         )
         await self._raise_if_auth_rejected(response)
         _ = response.raise_for_status()
-        return parse_json_response(response)

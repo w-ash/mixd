@@ -78,7 +78,12 @@ const connectorDefaults: Record<
   apple: {
     category: "streaming",
     auth_method: "browser_bridge",
-    capabilities: ["history_import_api"],
+    capabilities: [
+      "history_import_api",
+      "likes_check",
+      "likes_export",
+      "likes_import",
+    ],
   },
   discogs: {
     category: "physical",

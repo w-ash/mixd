@@ -36,7 +36,8 @@ type LikeOutcome = Literal["liked", "failed", "unsendable"]
 """What became of one like that mixd sent to a service.
 
 ``failed`` — it can work the next time.
-``unsendable`` — mixd knows too little of the song to name it to that service.
+``unsendable`` — mixd knows too little of the song to name it to that service, or
+the user dislikes the song there.
 """
 
 

@@ -44,6 +44,20 @@ const CONNECTORS: ConnectorMetadataSchema[] = [
 const SYNC_TARGETS: SyncTargetListResponse = {
   data: [
     makeSyncTarget({
+      id: "apple:likes",
+      label: "Apple Music likes",
+      service: "apple",
+      kind: "likes",
+      note: "Apple Music doesn't say when you liked a song, so a like gets the time of the import that brings it.",
+    }),
+    makeSyncTarget({
+      id: "apple:likes_export",
+      label: "Likes to Apple Music",
+      service: "apple",
+      kind: "likes_export",
+      note: "Apple Music also adds each song to your library when mixd likes it there, and you can only remove it there by hand. A song that you dislike there is left alone.",
+    }),
+    makeSyncTarget({
       id: "apple:plays",
       label: "Apple Music plays",
       service: "apple",
@@ -97,6 +111,12 @@ const CHECKPOINTS: CheckpointStatusSchema[] = [
     last_sync_timestamp: null,
     has_previous_sync: false,
     unsent_count: 312,
+  },
+  {
+    target: "apple:likes_export",
+    last_sync_timestamp: null,
+    has_previous_sync: false,
+    unsent_count: 4_190,
   },
 ];
 

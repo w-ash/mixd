@@ -219,6 +219,8 @@ class TestSyncTargetsList:
         rows = (await client.get("/api/v1/sync/targets")).json()["data"]
 
         assert {r["id"]: r["service"] for r in rows} == {
+            "apple:likes": "apple",
+            "apple:likes_export": "apple",
             "apple:plays": "apple",
             "lastfm:likes_export": "lastfm",
             "lastfm:plays": "lastfm",

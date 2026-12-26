@@ -235,6 +235,7 @@ def test_enricher_metric_defs_covers_all_enrichers() -> None:
     # sorter.by_metric dropdown. They feed purpose-built consumer nodes
     # (filter.by_preference, filter.by_tag, …) with fixed semantics.
     non_metric_enrichers = {
+        "enricher.apple_liked_status",
         "enricher.spotify_liked_status",
         "enricher.preferences",
         "enricher.tags",

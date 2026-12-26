@@ -7,22 +7,27 @@ mediated, not OAuth): the SPA fetches the developer token from
 Token is stored by ``interface/api/routes/apple_auth.py``. There is no
 redirect URL to build, so ``build_auth_url`` is ``None``.
 
-``AppleMusicConnector`` is deliberately minimal — it holds the API client and
-satisfies the registry's ``Closeable`` cleanup contract. Playlist/track
-operations (and a ``BaseAPIConnector`` facade) land with the first importer
-that consumes them; declaring them now would be interface without behavior.
+``AppleMusicConnector`` holds the API client, lists, takes and checks likes
+(``hearts.py``), and satisfies the registry's ``Closeable`` cleanup contract.
 """
+
+from collections.abc import Sequence
+from typing import cast
+from uuid import UUID
 
 from attrs import define, field
 
-from src.domain.entities.connector import PlayPolling
+from src.domain.entities import Track
+from src.domain.entities.connector import LikeTraits, PlayPolling
+from src.domain.entities.likes import LikeResult, LikesPage
+from src.infrastructure.connectors.apple import hearts
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
 
 @define(slots=True)
 class AppleMusicConnector:
-    """Minimal Apple Music connector holding the API client.
+    """Apple Music connector holding the API client.
 
     Exposes the client for direct use and implements ``aclose()`` so the
     registry / UoW cleanup path can release the pooled httpx2 client.
@@ -37,6 +42,18 @@ class AppleMusicConnector:
         """Access to the underlying Apple Music API client."""
         return self._client
 
+    async def get_likes(self, cursor: str | None = None) -> LikesPage:
+        """Read one page of the user's hearts. Apple dates none of them."""
+        return await hearts.read_hearts(self._client, cursor)
+
+    async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
+        """Give each song a heart. Apple also adds it to the user's library."""
+        return await hearts.send_hearts(self._client, songs)
+
+    async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
+        """Whether each song has a heart, by the song's own id."""
+        return await hearts.check_hearts(self._client, songs)
+
     async def aclose(self) -> None:
         """Close the underlying API client's HTTP connection pool."""
         await self._client.aclose()
@@ -45,18 +62,41 @@ class AppleMusicConnector:
 def get_connector_config() -> ConnectorConfig:
     """Apple Music connector configuration."""
     from src.infrastructure.connectors.apple import factory as play_factory
+    from src.infrastructure.connectors.apple.matching_provider import (
+        AppleMusicMatchingProvider,
+    )
     from src.infrastructure.connectors.apple.recently_played_importer import (
         FINGERPRINT_LENGTH,
     )
 
     return {
         "factory": AppleMusicConnector,
+        "matching_provider_factory": lambda connector: AppleMusicMatchingProvider(
+            cast("AppleMusicConnector", connector).client
+        ),
         # No metrics yet — enrichment is out of scope this cycle.
         "metrics": {},
         "display_name": "Apple Music",
         "category": "streaming",
         "auth_method": "browser_bridge",
-        "capabilities": frozenset({"history_import_api"}),
+        "capabilities": frozenset({
+            "history_import_api",
+            "likes_import",
+            "likes_export",
+            "likes_check",
+        }),
+        "capability_notes": {
+            "likes_import": (
+                "Apple Music doesn't say when you liked a song, so a like gets the"
+                " time of the import that brings it."
+            ),
+            "likes_export": (
+                "Apple Music also adds each song to your library when mixd likes it"
+                " there, and you can only remove it there by hand. A song that you"
+                " dislike there is left alone."
+            ),
+        },
+        "likes": LikeTraits(worth="yah", by_id=True),
         # In-app MusicKit connect — no redirect URL exists for this method.
         "build_auth_url": None,
         "play_importer_factories": {

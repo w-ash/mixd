@@ -1,0 +1,218 @@
+"""The user's hearts on Apple Music: read, set and check them.
+
+Apple lists them in the library playlist "Favorite Songs", without a date. A heart
+is a rating of 1 on the song, and -1 is a dislike. ``API_NOTES.md`` says which of
+this Apple documents, which it was seen to do, and what is inference.
+"""
+
+from collections.abc import Sequence
+from typing import Final
+from uuid import UUID
+
+import httpx2
+from pydantic import ValidationError
+
+from src.config import get_logger, settings
+from src.domain.entities import Track
+from src.domain.entities.likes import LikedSong, LikeResult, LikesPage
+from src.domain.exceptions import (
+    ConnectorActionRequiredError,
+    ServiceUnavailableError,
+)
+from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
+from src.infrastructure.connectors.apple.client import (
+    APPLE_SERVICE,
+    AppleMusicAPIClient,
+)
+from src.infrastructure.connectors.apple.conversions import apple_connector_track
+from src.infrastructure.connectors.apple.models import (
+    AppleMusicLibraryPlaylist,
+    AppleMusicSong,
+)
+from src.infrastructure.connectors.apple.storefront import resolve_storefront
+
+logger = get_logger(__name__).bind(service="apple_hearts")
+
+# American and British English.
+_PLAYLIST_NAMES: Final = frozenset({"favorite songs", "favourite songs"})
+_NO_HEARTS: Final = LikesPage(total=0)
+_DISLIKED: Final = -1
+_LIKED: Final = 1
+
+
+async def read_hearts(client: AppleMusicAPIClient, cursor: str | None) -> LikesPage:
+    """Read one page of the favorites playlist. The cursor is Apple's own link.
+
+    A user without that playlist has no hearts.
+
+    Raises:
+        ServiceUnavailableError: If Apple gave no answer, or one without the songs
+            that it says are there.
+        ConnectorActionRequiredError: If the user has to sign in again, or if mixd
+            can't tell which playlist holds the favorites.
+    """
+    playlist_id = "" if cursor else await _find_playlist(client)
+    if playlist_id is None:
+        return _NO_HEARTS
+    page = await client.get_playlist_tracks(playlist_id, cursor)
+    if page is None or (not page.data and (cursor or page.meta.total)):
+        raise ServiceUnavailableError("Apple Music did not list your favorite songs")
+
+    entries: dict[str, AppleMusicSong] = {}
+    unreadable = empty = 0
+    for raw in page.data:
+        if raw.get("type") != "library-songs":
+            empty += 1
+            continue
+        try:
+            song = AppleMusicSong.model_validate(raw)
+        except ValidationError as error:
+            logger.warning("A favorite song can't be read", error=str(error))
+            unreadable += 1
+            continue
+        play_params = song.attributes.play_params
+        if play_params is None or play_params.catalog_id is None:
+            empty += 1
+        else:
+            entries[play_params.catalog_id] = song
+
+    songs = await _catalog_songs(client, entries)
+    return LikesPage(
+        [LikedSong(apple_connector_track(song)) for song in songs],
+        cursor=page.next,
+        total=page.meta.total,
+        unreadable=unreadable,
+        empty=empty,
+    )
+
+
+async def _find_playlist(client: AppleMusicAPIClient) -> str | None:
+    """The id of the favorites playlist, or None if the user has none."""
+    storefront = await client.get_storefront()
+    if storefront is None:
+        raise ServiceUnavailableError("Apple Music did not answer")
+    # The name comes in the language that the request asks for.
+    english = next(
+        (
+            tag
+            for tag in storefront.attributes.supported_language_tags
+            if tag.casefold().partition("-")[0] == "en"
+        ),
+        None,
+    )
+    playlists = await client.get_library_playlists(english)
+    if playlists is None:
+        raise ServiceUnavailableError("Apple Music did not list your playlists")
+
+    def has_the_name(playlist: AppleMusicLibraryPlaylist) -> bool:
+        return playlist.attributes.name.strip().casefold() in _PLAYLIST_NAMES
+
+    fixed = [p for p in playlists if not p.attributes.can_edit]
+    own = [p for p in fixed if not p.attributes.has_catalog]
+    named = [p for p in own if has_the_name(p)]
+    if len(named) == 1:
+        return named[0].id
+    if named:
+        raise ConnectorActionRequiredError(
+            APPLE_SERVICE,
+            f"Apple Music has {len(named)} playlists named “Favorite Songs” that "
+            "can't be edited, and mixd can't tell which one holds your favorites.",
+        )
+    if own or any(has_the_name(p) for p in fixed):
+        raise ConnectorActionRequiredError(
+            APPLE_SERVICE,
+            "mixd can't tell which of your Apple Music playlists holds your "
+            "favorites: none that can't be edited has the name “Favorite Songs”. "
+            "If you have no favorites yet, give a song a heart and try again.",
+        )
+    return None
+
+
+async def _catalog_songs(
+    client: AppleMusicAPIClient, entries: dict[str, AppleMusicSong]
+) -> list[AppleMusicSong]:
+    """The catalog song of each entry, which has the ISRC that the entry lacks.
+
+    An entry whose song left the catalog stands for itself.
+    """
+    if not entries:
+        return []
+    storefront = await resolve_storefront(client)
+    lookup = storefront and await client.get_songs_by_ids(storefront, list(entries))
+    if not lookup or lookup.failed_values:
+        raise ServiceUnavailableError(
+            "Apple Music did not answer about your favorite songs"
+        )
+    known = {song.id: song for song in lookup.songs}
+    return list((entries | known).values())
+
+
+async def send_hearts(
+    client: AppleMusicAPIClient, songs: Sequence[Track]
+) -> list[LikeResult]:
+    """Give each song a heart, with one result for each, in the order given.
+
+    A song that the user dislikes there keeps that, and one that has a heart needs
+    no second one. If Apple doesn't say which it is, the song has failed.
+
+    Raises:
+        ConnectorActionRequiredError: If the user has to sign in again.
+    """
+    ids = _apple_ids(songs)
+    ratings = await client.get_song_ratings(list(dict.fromkeys(ids.values())))
+
+    async def _send(song: Track) -> LikeResult:
+        apple_id = ids.get(song.id)
+        if apple_id is None:
+            return LikeResult("unsendable")
+        if apple_id not in ratings:
+            return LikeResult("failed", "Apple Music did not say how the song is rated")
+        if ratings[apple_id] == _DISLIKED:
+            return LikeResult("unsendable")
+        if ratings[apple_id] == _LIKED:
+            return LikeResult("liked")
+        try:
+            await client.like_song(apple_id)
+        except httpx2.HTTPStatusError as error:
+            status = error.response.status_code
+            return LikeResult("failed", f"Apple Music refused it (HTTP {status})")
+        except httpx2.RequestError:
+            return LikeResult("failed", "Apple Music did not answer")
+        return LikeResult("liked")
+
+    return await bounded_fan_out(
+        songs,
+        _send,
+        concurrency=settings.api.apple.concurrency,
+        unwrap=(ConnectorActionRequiredError,),
+    )
+
+
+async def check_hearts(
+    client: AppleMusicAPIClient, songs: Sequence[Track]
+) -> dict[UUID, bool]:
+    """Whether each song has a heart, by the song's own id.
+
+    A song without an Apple id is left out, and so is one that Apple said nothing of.
+    """
+    ids = _apple_ids(songs)
+    storefront = await resolve_storefront(client) if ids else None
+    if storefront is None:
+        return {}
+    lookup = await client.get_songs_with_favorites(
+        storefront, list(dict.fromkeys(ids.values()))
+    )
+    hearts = {song.id: song.attributes.in_favorites for song in lookup.songs}
+    return {
+        song: heart
+        for song, apple_id in ids.items()
+        if (heart := hearts.get(apple_id)) is not None
+    }
+
+
+def _apple_ids(songs: Sequence[Track]) -> dict[UUID, str]:
+    return {
+        song.id: apple_id
+        for song in songs
+        if (apple_id := song.connector_track_identifiers.get(APPLE_SERVICE))
+    }

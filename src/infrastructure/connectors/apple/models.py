@@ -9,14 +9,17 @@ Key design decisions:
 - Apple's attribute names are camelCase; fields are snake_case with a
   to_camel alias generator (populate_by_name keeps test construction easy).
 - Catalog and recent-played songs reliably carry isrc + durationInMillis,
-  and their playParams are ``{id, kind}`` only — ``catalogId`` appears on
-  library resources (v0.13), so that field stays declared but dormant.
+  and their playParams are ``{id, kind}`` only. A library song has no isrc, and
+  names its catalog song in ``playParams.catalogId``.
 
 Endpoint coverage:
 - GET /v1/me/storefront                     → AppleMusicStorefrontResponse
 - GET /v1/catalog/{storefront}/songs        → AppleMusicSongsResponse
   (ids=, filter[isrc]=, filter[equivalents]= all share the envelope)
 - GET /v1/me/recent/played/tracks           → AppleMusicRecentlyPlayedResponse
+- GET /v1/me/library/playlists              → AppleMusicLibraryPlaylistsResponse
+- GET /v1/me/library/playlists/{id}/tracks  → AppleMusicPlaylistTracksResponse
+- GET /v1/me/ratings/songs                  → AppleMusicRatingsResponse
 
 JSON:API error bodies parse via the shared ``_shared.json_api`` models.
 """
@@ -25,6 +28,8 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
+
+from src.domain.entities.shared import JsonDict
 
 
 class AppleMusicBaseModel(BaseModel):
@@ -44,8 +49,7 @@ class AppleMusicPlayParams(AppleMusicBaseModel):
     ``catalog_id`` matters on library resources: the resource ``id`` is the
     library identifier while ``playParams.catalogId`` carries the catalog
     identity the rest of the system matches on. Catalog and recent-played
-    playParams are ``{id, kind}`` with no ``catalogId`` — the field is
-    dormant until v0.13 library objects arrive.
+    playParams are ``{id, kind}`` with no ``catalogId``.
     """
 
     id: str | None = Field(default=None)
@@ -62,6 +66,8 @@ class AppleMusicSongAttributes(AppleMusicBaseModel):
     isrc: str | None = Field(default=None)
     release_date: str | None = Field(default=None)
     play_params: AppleMusicPlayParams | None = Field(default=None)
+    # Whether the user likes the song. Only where the request asked for it.
+    in_favorites: bool | None = Field(default=None, exclude=True)
     # Position on the album. Excluded from ``model_dump()``, which is what
     # ``raw_metadata`` stores.
     disc_number: int | None = Field(default=None, exclude=True)
@@ -101,10 +107,20 @@ class AppleMusicSong(AppleMusicBaseModel):
     )
 
 
+class AppleMusicStorefrontAttributes(AppleMusicBaseModel):
+    """Consumed attributes of a storefront."""
+
+    # The values that the ``l`` parameter of a request takes, such as ``"en-US"``.
+    supported_language_tags: list[str] = Field(default_factory=list)
+
+
 class AppleMusicStorefront(AppleMusicBaseModel):
-    """Storefront resource — only the id (e.g. ``"us"``) is consumed."""
+    """Storefront resource: the country of an account, such as ``"us"``."""
 
     id: str
+    attributes: AppleMusicStorefrontAttributes = Field(
+        default_factory=AppleMusicStorefrontAttributes
+    )
 
 
 class AppleMusicStorefrontResponse(AppleMusicBaseModel):
@@ -125,3 +141,64 @@ class AppleMusicRecentlyPlayedResponse(AppleMusicBaseModel):
 
     data: list[AppleMusicSong] = Field(default_factory=list)
     next: str | None = Field(default=None)
+
+
+class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
+    """Consumed attributes of a playlist in the user's library."""
+
+    name: str
+    can_edit: bool
+    # Whether it is also a playlist of the public catalog.
+    has_catalog: bool
+
+
+class AppleMusicLibraryPlaylist(AppleMusicBaseModel):
+    """A playlist in the user's library."""
+
+    id: str
+    attributes: AppleMusicLibraryPlaylistAttributes
+
+
+class AppleMusicLibraryPlaylistsResponse(AppleMusicBaseModel):
+    """Paged envelope for GET /v1/me/library/playlists."""
+
+    data: list[AppleMusicLibraryPlaylist]
+    next: str | None = Field(default=None)
+
+
+class AppleMusicListMeta(AppleMusicBaseModel):
+    """What Apple says about a whole list, next to one page of it."""
+
+    total: int | None = Field(default=None)
+
+
+class AppleMusicPlaylistTracksResponse(AppleMusicBaseModel):
+    """Paged envelope for the tracks of a library playlist.
+
+    The entries stay raw, so that one that can't be read doesn't cost the page.
+    """
+
+    data: list[JsonDict]
+    next: str | None = Field(default=None)
+    meta: AppleMusicListMeta = Field(default_factory=AppleMusicListMeta)
+
+
+class AppleMusicRatingAttributes(AppleMusicBaseModel):
+    """What the user said about a song: 1 likes it, -1 dislikes it."""
+
+    value: int | None = Field(default=None)
+
+
+class AppleMusicRating(AppleMusicBaseModel):
+    """The user's rating of one song, under the song's id."""
+
+    id: str
+    attributes: AppleMusicRatingAttributes = Field(
+        default_factory=AppleMusicRatingAttributes
+    )
+
+
+class AppleMusicRatingsResponse(AppleMusicBaseModel):
+    """Envelope for GET /v1/me/ratings/songs. A song without a rating is left out."""
+
+    data: list[AppleMusicRating]
