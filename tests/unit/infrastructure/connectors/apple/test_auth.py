@@ -11,12 +11,16 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+import httpx2
 import jwt
 import pytest
 
 from src.config.settings import CredentialsConfig, settings
 import src.infrastructure.connectors.apple.auth as auth_module
-from src.infrastructure.connectors.apple.auth import DeveloperTokenProvider
+from src.infrastructure.connectors.apple.auth import (
+    AppleMusicDeveloperAuth,
+    DeveloperTokenProvider,
+)
 
 TEAM_ID = "TEAM123456"
 KEY_ID = "KEYID12345"
@@ -135,6 +139,25 @@ class TestMint:
         with patch.object(settings, "credentials", creds):
             token = DeveloperTokenProvider().get_token()
         assert _decode(token, key_pair[1])["origin"] == [ORIGIN]
+
+
+class TestRequests:
+    """What the server's own requests to Apple carry."""
+
+    @pytest.mark.parametrize(
+        ("origin", "sent"), [(ORIGIN, ORIGIN), ("", None)], ids=["limited", "local"]
+    )
+    def test_a_token_limited_to_an_origin_goes_out_with_it(
+        self, key_pair: tuple[str, str], origin: str, sent: str | None
+    ):
+        """Apple answers 401 to a limited token without the header."""
+        auth = AppleMusicDeveloperAuth(DeveloperTokenProvider())
+        request = httpx2.Request("GET", "https://api.music.apple.com/v1/test")
+        creds = _credentials(key_pair[0], origin=origin)
+        with patch.object(settings, "credentials", creds):
+            signed = next(auth.auth_flow(request))
+
+        assert signed.headers.get("Origin") == sent
 
 
 class TestCache:

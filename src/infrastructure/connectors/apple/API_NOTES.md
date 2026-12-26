@@ -5,6 +5,7 @@ Facts verified against the live API. Probe date: 2026-08-22. Storefront: `us`.
 ## Authentication errors: 401 vs 403
 
 - A bad developer token causes HTTP 401.
+- So does a token with an `origin` claim on a request without that `Origin` header (2026-12-26). Apple's cache can hide this: a public song that others asked for too answers 200 (`x-cache: TCP_HIT` or `TCP_MEM_HIT`). Test with a request that is not cached.
 - A bad or dead Music User Token (MUT) causes HTTP 403.
 - The 403 body does not contain a `TOKEN_EXPIRED` string.
 - Rule: 401 = instance problem (developer token). 403 on a MUT-bearing endpoint = user problem (reauthorize).

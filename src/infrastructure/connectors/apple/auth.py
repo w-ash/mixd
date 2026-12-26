@@ -126,6 +126,9 @@ class AppleMusicDeveloperAuth(httpx2.Auth):
         self, request: httpx2.Request
     ) -> collections.abc.Generator[httpx2.Request, httpx2.Response]:
         request.headers["Authorization"] = f"Bearer {self._token_provider.get_token()}"
+        # Apple takes a token with an ``origin`` claim only from that origin.
+        if settings.credentials.apple_origin:
+            request.headers["Origin"] = settings.credentials.apple_origin
         yield request
 
 
