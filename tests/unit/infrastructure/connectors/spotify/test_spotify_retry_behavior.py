@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock, patch
 import httpx2
 import pytest
 
-from src.domain.exceptions import PlaylistAccessRefusedError
+from src.domain.exceptions import PlaylistAccessRefusedError, ServiceUnavailableError
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from src.infrastructure.connectors.spotify.models import SpotifyPaginatedPlaylistItems
 
@@ -220,11 +220,7 @@ class TestComprehensiveErrorClassification:
             # get_tracks_batched is absent by design: its result is a
             # SpotifyTracksFetch, not a falsy None, and the classification
             # tests above already drive every error class through it.
-            ("search_by_isrc", ("USRC17607839",)),
-            (
-                "search_track",
-                ('artist:"Test Artist" track:"Test Track"',),
-            ),
+            # The searches are below: they raise.
             ("get_playlist", ("test_playlist_id",)),
             ("create_playlist", ("Test Playlist",)),
             ("get_saved_tracks", ()),
@@ -266,14 +262,29 @@ class TestComprehensiveErrorClassification:
             method = getattr(fast_retry_client, method_name)
             result = await method(*method_args)
 
-        # The suppressed failure's empty value: [] for search_track, else None.
-        assert result == ([] if method_name == "search_track" else None)
+        assert result is None
 
         # Should retry 3 times for rate limit errors
         assert mock_request.call_count == 3, (
             f"Method {method_name} expected 3 calls for rate limit error, "
             f"got {mock_request.call_count}"
         )
+
+    @pytest.mark.parametrize(
+        ("method_name", "argument"),
+        [("search_by_isrc", "USRC17607839"), ("search_track", "track:Test")],
+    )
+    async def test_a_search_without_an_answer_is_not_an_empty_one(
+        self, fast_retry_client, method_name: str, argument: str
+    ) -> None:
+        """An empty answer says that Spotify doesn't have the song."""
+        mock_request = AsyncMock(side_effect=make_httpx_error(429))
+        with (
+            patch.object(SpotifyAPIClient, "_request_json", mock_request),
+            pytest.raises(ServiceUnavailableError),
+        ):
+            await getattr(fast_retry_client, method_name)(argument)
+        assert mock_request.call_count == 3
 
     @pytest.mark.parametrize("status", [403, 404])
     async def test_a_playlist_refusal_is_not_an_outage(
