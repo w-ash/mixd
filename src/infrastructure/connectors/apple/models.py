@@ -160,9 +160,12 @@ class AppleMusicLibraryPlaylist(AppleMusicBaseModel):
 
 
 class AppleMusicLibraryPlaylistsResponse(AppleMusicBaseModel):
-    """Paged envelope for GET /v1/me/library/playlists."""
+    """Paged envelope for GET /v1/me/library/playlists.
 
-    data: list[AppleMusicLibraryPlaylist]
+    The playlists stay raw, so that one that can't be read doesn't cost the others.
+    """
+
+    data: list[JsonDict]
     next: str | None = Field(default=None)
 
 

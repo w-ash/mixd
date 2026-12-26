@@ -36,6 +36,7 @@ from src.application.chat.dispatchers._common import (
     user_text,
 )
 from src.application.chat.dispatchers._targets import (
+    likes_to_send,
     load_workflow,
     quoted,
     require_schedule,
@@ -45,6 +46,7 @@ from src.application.chat.protocols import ToolContext
 from src.application.chat.workflow_schema import workflow_def_to_dict
 from src.application.use_cases._shared.sync_targets import (
     sync_target_label,
+    sync_targets,
     user_schedulable_targets,
 )
 from src.application.use_cases.schedules import (
@@ -377,6 +379,14 @@ async def _target_name(
     return sync_target_label(str(sync_target))
 
 
+async def _what_it_does(ctx: ToolContext, sync_target: str | None) -> list[str]:
+    """What the user should know before a sync runs by itself."""
+    spec = sync_targets().get(sync_target or "")
+    if spec is None:
+        return []
+    return [*await likes_to_send(ctx, spec), *([spec.note] if spec.note else [])]
+
+
 async def handle_manage_schedule(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
@@ -421,7 +431,10 @@ async def handle_manage_schedule(
             "minute": minute,
             "day_of_week": day_of_week,
             "timezone": timezone,
-            "changes": [f"It runs {cadence} at {hour:02d}:{minute:02d}, {timezone}"],
+            "changes": [
+                f"It runs {cadence} at {hour:02d}:{minute:02d}, {timezone}",
+                *await _what_it_does(ctx, sync_target),
+            ],
         }
     elif operation == "toggle":
         enabled = require_bool(tool_input, "enabled")
@@ -434,10 +447,11 @@ async def handle_manage_schedule(
             "sync_target": sync_target,
             "enabled": enabled,
             "changes": [
-                "It runs at its usual times again"
-                if enabled
-                else "It keeps its times, and does not run"
-            ],
+                "It runs at its usual times again",
+                *await _what_it_does(ctx, sync_target),
+            ]
+            if enabled
+            else ["It keeps its times, and does not run"],
         }
     else:  # delete
         description = f"Delete the schedule of {target}"

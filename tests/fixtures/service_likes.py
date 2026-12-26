@@ -15,6 +15,7 @@ from zlib import crc32
 
 from attrs import define, field
 import httpx2
+from tenacity import wait_none
 
 from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits
@@ -48,6 +49,8 @@ class RemoteLikes:
     liked: dict[str, datetime] = field(factory=dict)
     # Titles that the service takes no like for.
     refuses: frozenset[str] = frozenset()
+    # Titles whose like gets no answer, though it may have arrived.
+    loses: frozenset[str] = frozenset()
     # Titles that a search by ISRC finds there.
     has: frozenset[str] = frozenset()
     # Titles that the user dislikes there, on a service that knows that.
@@ -99,6 +102,8 @@ def _lastfm(remote: RemoteLikes) -> LastFMConnector:
         # Last.fm decodes every value twice.
         [title] = parse_qs(request.content.decode())["track"]
         title = unquote(title)
+        if title in remote.loses:
+            raise httpx2.ReadTimeout("slow", request=request)
         if remote.down or title in remote.refuses:
             return httpx2.Response(200, json={"error": 6, "message": "No such track"})
         remote.liked = {title: datetime.now(UTC), **remote.liked}
@@ -106,6 +111,7 @@ def _lastfm(remote: RemoteLikes) -> LastFMConnector:
 
     connector = LastFMConnector(api_key="key", api_secret="secret")
     connector._client._storage = FakeTokenStorage(StoredToken(session_key="sk"))
+    connector._client._retry_policy.wait = wait_none()
     connector._client._client._transport = httpx2.MockTransport(answer)
     return connector
 
@@ -151,6 +157,8 @@ def _apple(remote: RemoteLikes) -> AppleMusicConnector:
         path = request.url.path
         asked = request.url.params.get("ids", "").split(",")
         title = path.rpartition("/")[2]
+        if request.method == "PUT" and title in remote.loses:
+            raise httpx2.ReadTimeout("slow", request=request)
         if remote.down or (request.method == "PUT" and title in remote.refuses):
             return httpx2.Response(400, json={"errors": [{"status": "400"}]})
         if request.method == "PUT":
@@ -190,6 +198,7 @@ def _apple(remote: RemoteLikes) -> AppleMusicConnector:
     connector = AppleMusicConnector()
     client = connector.client
     client.cached_storefront = "us"
+    client._retry_policy.wait = wait_none()
     client._storage = FakeTokenStorage(StoredToken(access_token="mut"))
     client._client = httpx2.AsyncClient(
         base_url="https://api.music.apple.com", transport=httpx2.MockTransport(answer)

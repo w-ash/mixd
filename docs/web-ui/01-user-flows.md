@@ -822,9 +822,9 @@ With one operation running, the badge leads straight to that run.
 **Steps**:
 
 1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
-2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. The user turns it on, or runs it once.
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. Export then asks how many to send now, with 100 filled in, and a schedule repeats the number and the note before it is saved. An export without such a side effect starts with one click.
 3. "Likes from Apple Music" brings hearts in. Each becomes a like in mixd, rated `yah`, and goes on to the other services that are turned on.
-4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that the user dislikes there.
+4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |

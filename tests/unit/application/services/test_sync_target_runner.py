@@ -278,7 +278,20 @@ class TestWhoWaits:
         with _env(_spec(run)):
             await run_sync_target("u1", _TARGET, initiated_by="x", trigger=trigger)  # pyright: ignore[reportArgumentType]
 
-        assert run.await_args.args[2] == SyncOptions(urgent=urgent)
+        assert run.await_args.args[2].urgent is urgent
+
+    async def test_a_scheduled_run_gets_less_time_than_the_scheduler_gives(
+        self,
+    ) -> None:
+        """The scheduler stops a run after 900 seconds, and records a failure."""
+        run = AsyncMock(return_value=OperationResult(operation_name="import"))
+        with _env(_spec(run)):
+            await run_sync_target("u1", _TARGET, initiated_by="schedule")
+            await run_sync_by_hand("u1", _TARGET, SyncOptions())
+
+        scheduled, by_hand = (call.args[2] for call in run.await_args_list)
+        assert scheduled.time_limit == timedelta(minutes=10)
+        assert by_hand.time_limit is None
 
 
 class TestByHand:

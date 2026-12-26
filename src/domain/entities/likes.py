@@ -36,8 +36,8 @@ type LikeOutcome = Literal["liked", "failed", "unsendable"]
 """What became of one like that mixd sent to a service.
 
 ``failed`` — it can work the next time.
-``unsendable`` — mixd knows too little of the song to name it to that service, or
-the user dislikes the song there.
+``unsendable`` — mixd knows too little of the song to name it to that service, the
+user dislikes the song there, or the service refuses it for good.
 """
 
 
@@ -48,3 +48,7 @@ class LikeResult:
     outcome: LikeOutcome
     # What went wrong, for a like that failed.
     error: str = ""
+    # It failed with one request that was about several songs.
+    shares_request: bool = False
+    # It failed without an answer, so the like can be there all the same.
+    may_be_there: bool = False

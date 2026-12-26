@@ -29,6 +29,7 @@ from typing import Final, override
 
 import httpx2
 
+from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors._shared.error_classifier import (
     HTTPErrorClassifier,
 )
@@ -85,6 +86,9 @@ class AppleMusicErrorClassifier(HTTPErrorClassifier):
         self, exception: Exception
     ) -> tuple[str, str, str] | None:
         """Apple-specific classification; None falls through to the template."""
+        if isinstance(exception, ServiceUnavailableError):
+            # The request itself was refused, so sending it again changes nothing.
+            return ("permanent", "refused", str(exception))
         error_text = str(exception).lower()
         parsed_error: JsonApiError | None = None
         status: int | None = None

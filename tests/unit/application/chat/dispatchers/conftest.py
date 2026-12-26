@@ -173,7 +173,10 @@ def library(monkeypatch: pytest.MonkeyPatch):
     uow.get_track_repository().find_owned_ids.side_effect = owned
     uow.get_track_repository().find_tracks_by_ids.side_effect = tracks
     uow.get_artist_repository().get_artist_by_id.side_effect = artist
-    uow.get_like_repository().count_likes_to_send.return_value = {"lastfm": 1250}
+    uow.get_like_repository().count_likes_to_send.return_value = {
+        "apple": 11570,
+        "lastfm": 1250,
+    }
     uow.get_workflow_repository().get_workflow_by_id.side_effect = workflow
     uow.get_workflow_version_repository().get_version.side_effect = version
     uow.get_schedule_repository().get_for_target.side_effect = schedule

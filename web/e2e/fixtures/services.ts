@@ -55,7 +55,7 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       label: "Likes to Apple Music",
       service: "apple",
       kind: "likes_export",
-      note: "Apple Music also adds each song to your library when mixd likes it there, and you can only remove it there by hand. A song that you dislike there is left alone.",
+      note: "Apple Music also adds each song to your library when mixd likes it there, and you can only remove it there by hand. A song that Apple says you dislike is left alone.",
     }),
     makeSyncTarget({
       id: "apple:plays",

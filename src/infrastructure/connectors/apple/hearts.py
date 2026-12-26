@@ -6,6 +6,7 @@ this Apple documents, which it was seen to do, and what is inference.
 """
 
 from collections.abc import Sequence
+from http import HTTPStatus
 from typing import Final
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from src.domain.exceptions import (
     ServiceUnavailableError,
 )
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
+from src.infrastructure.connectors._shared.http_client import got_no_answer
 from src.infrastructure.connectors.apple.client import (
     APPLE_SERVICE,
     AppleMusicAPIClient,
@@ -37,6 +39,9 @@ logger = get_logger(__name__).bind(service="apple_hearts")
 _PLAYLIST_NAMES: Final = frozenset({"favorite songs", "favourite songs"})
 _NO_HEARTS: Final = LikesPage(total=0)
 _DISLIKED: Final = -1
+# The song itself is refused, whatever its rating: the sign-in still works, or the
+# client would have raised.
+_REFUSED_FOR_GOOD: Final = frozenset({HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND})
 _LIKED: Final = 1
 
 
@@ -80,7 +85,8 @@ async def read_hearts(client: AppleMusicAPIClient, cursor: str | None) -> LikesP
     return LikesPage(
         [LikedSong(apple_connector_track(song)) for song in songs],
         cursor=page.next,
-        total=page.meta.total,
+        # A playlist that answers 404 has no songs, and no total either.
+        total=page.meta.total if page.data else 0,
         unreadable=unreadable,
         empty=empty,
     )
@@ -154,10 +160,12 @@ async def send_hearts(
 
     A song that the user dislikes there keeps that, and one that has a heart needs
     no second one. If Apple doesn't say which it is, the song has failed.
+    Each call reads the stored sign-in again, so a disconnect ends an export.
 
     Raises:
         ConnectorActionRequiredError: If the user has to sign in again.
     """
+    client.forget_sign_in()
     ids = _apple_ids(songs)
     ratings = await client.get_song_ratings(list(dict.fromkeys(ids.values())))
 
@@ -166,7 +174,11 @@ async def send_hearts(
         if apple_id is None:
             return LikeResult("unsendable")
         if apple_id not in ratings:
-            return LikeResult("failed", "Apple Music did not say how the song is rated")
+            return LikeResult(
+                "failed",
+                "Apple Music did not say how the song is rated",
+                shares_request=True,
+            )
         if ratings[apple_id] == _DISLIKED:
             return LikeResult("unsendable")
         if ratings[apple_id] == _LIKED:
@@ -175,9 +187,17 @@ async def send_hearts(
             await client.like_song(apple_id)
         except httpx2.HTTPStatusError as error:
             status = error.response.status_code
-            return LikeResult("failed", f"Apple Music refused it (HTTP {status})")
+            if status in _REFUSED_FOR_GOOD:
+                return LikeResult("unsendable")
+            return LikeResult(
+                "failed",
+                f"Apple Music refused it (HTTP {status})",
+                may_be_there=got_no_answer(error),
+            )
         except httpx2.RequestError:
-            return LikeResult("failed", "Apple Music did not answer")
+            return LikeResult("failed", "Apple Music did not answer", may_be_there=True)
+        except ServiceUnavailableError as error:
+            return LikeResult("failed", str(error))
         return LikeResult("liked")
 
     return await bounded_fan_out(

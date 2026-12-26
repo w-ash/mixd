@@ -104,6 +104,9 @@ class SyncOptions:
     # Somebody waits for the result: leave out what can wait for a later run. The
     # runner sets this, not a user, so no target refuses it.
     urgent: bool = False
+    # The runner stops the sync after a longer time, so one that can go on in its
+    # next run ends itself before. The runner sets this too.
+    time_limit: timedelta | None = None
 
     def asked(self) -> frozenset[str]:
         """The names of the options that are set."""
@@ -155,6 +158,7 @@ async def _run_likes_export(
         user_id,
         connector=service,
         max_exports=options.limit,
+        time_limit=options.time_limit,
         progress_emitter=emitter,
     )
 

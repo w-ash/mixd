@@ -185,6 +185,27 @@ class TestThePlaylist:
 
         assert len(page.songs) == 1
 
+    async def test_one_that_cant_be_read_doesnt_hide_the_favorites(self, connect):
+        broken = {"id": "p.broken", "type": "library-playlists"}
+
+        page = await read_hearts(connect(_apple(broken, FAVORITES)), None)
+
+        assert len(page.songs) == 1
+
+    @pytest.mark.parametrize("refused", ["/v1/me/library/playlists", TRACKS])
+    async def test_a_refusal_there_is_no_dead_sign_in_while_apple_takes_it_elsewhere(
+        self, connect, storage: FakeTokenStorage, refused: str
+    ):
+        base = _apple(FAVORITES)
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            return REFUSED if request.url.path == refused else base(request)
+
+        with pytest.raises(ServiceUnavailableError):
+            await read_hearts(connect(answer), None)
+
+        assert storage.rejected == []
+
 
 class TestAnEntry:
     async def test_the_song_is_the_one_of_the_catalog(self, connect):
@@ -219,6 +240,13 @@ class TestAnEntry:
         page = await read_hearts(connect(handler), None)
 
         assert (page.songs, page.total) == ((), 0)
+
+    async def test_an_empty_later_page_is_not_the_end(self, connect):
+        """Apple gives a next page only when there is more."""
+        handler = _apple(FAVORITES, tracks=httpx2.Response(200, json={"data": []}))
+
+        with pytest.raises(ServiceUnavailableError):
+            await read_hearts(connect(handler), f"{TRACKS}?offset=100")
 
     @pytest.mark.parametrize(
         "answers",
@@ -275,35 +303,102 @@ class TestSending:
             "attributes": {"value": 1},
         }
 
-    async def test_no_rating_at_all_can_answer_404(self, connect):
-        handler, _ = self._handler(httpx2.Response(404, json={"errors": []}))
+    async def test_a_404_for_several_songs_says_nothing_of_each(self, connect):
+        """One id that Apple doesn't know must not hide the dislike of another song."""
 
-        [result] = await send_hearts(connect(handler), [_song("1")])
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            if request.method == "PUT":
+                return httpx2.Response(200, json={"data": []})
+            if request.url.params["ids"] == "2":
+                return _rated(song2=-1)
+            return httpx2.Response(404, json={"errors": []})
 
-        assert result.outcome == "liked"
+        handler, requests = recording(answer)
+
+        results = await send_hearts(connect(handler), [_song("1"), _song("2")])
+
+        assert [r.outcome for r in results] == ["liked", "unsendable"]
+        assert [r.url.path for r in requests if r.method == "PUT"] == [f"{RATINGS}/1"]
 
     async def test_nothing_is_written_while_the_rating_is_not_known(self, connect):
-        """It could be a dislike."""
+        """It could be a dislike. One request failed, however many songs it was for."""
         handler, requests = self._handler(httpx2.Response(500))
 
-        [result] = await send_hearts(connect(handler), [_song("1")])
+        results = await send_hearts(connect(handler), [_song("1"), _song("2")])
 
-        assert result.outcome == "failed"
+        assert [(r.outcome, r.shares_request) for r in results] == [
+            ("failed", True)
+        ] * 2
         assert [r for r in requests if r.method == "PUT"] == []
 
-    async def test_a_song_that_apple_refuses_costs_only_itself(
-        self, connect, storage: FakeTokenStorage
+    @pytest.mark.parametrize(
+        "refusal", [REFUSED, httpx2.Response(404, json={"errors": []})]
+    )
+    async def test_a_song_that_apple_refuses_for_good_costs_only_itself(
+        self, connect, storage: FakeTokenStorage, refusal: httpx2.Response
     ):
         """The storefront still answers, so the sign-in is not what it refused."""
-        handler, _ = self._handler(_rated(), put=REFUSED)
+        handler, _ = self._handler(_rated(), put=refusal)
 
         [result] = await send_hearts(connect(handler), [_song("1")])
 
-        assert (result.outcome, result.error) == (
-            "failed",
-            "Apple Music refused it (HTTP 403)",
-        )
+        assert result.outcome == "unsendable"
         assert storage.rejected == []
+
+    @pytest.mark.parametrize(
+        ("status", "may_be_there"), [(400, False), (429, False), (503, True)]
+    )
+    async def test_only_a_like_without_an_answer_may_be_there(
+        self, connect, status: int, may_be_there: bool
+    ):
+        handler, _ = self._handler(_rated(), put=httpx2.Response(status))
+
+        [result] = await send_hearts(connect(handler), [_song("1")])
+
+        assert (result.outcome, result.may_be_there) == ("failed", may_be_there)
+
+    async def test_a_like_whose_answer_got_lost_may_be_there(self, connect):
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            if request.method == "PUT":
+                raise httpx2.ReadTimeout("slow", request=request)
+            return _rated()
+
+        [result] = await send_hearts(connect(answer), [_song("1")])
+
+        assert (result.outcome, result.may_be_there) == ("failed", True)
+
+    async def test_a_refusal_that_cant_be_explained_is_sent_once(
+        self, connect, storage: FakeTokenStorage
+    ):
+        """The storefront is down, so nobody knows whether the sign-in is dead."""
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            if request.method == "PUT":
+                return REFUSED
+            if request.url.path == RATINGS:
+                return _rated()
+            return httpx2.Response(503)
+
+        handler, requests = recording(answer)
+
+        [result] = await send_hearts(connect(handler), [_song("1")])
+
+        assert (result.outcome, result.may_be_there) == ("failed", False)
+        assert len([r for r in requests if r.method == "PUT"]) == 1
+        assert storage.rejected == []
+
+    async def test_a_disconnect_ends_a_run_at_its_next_batch(
+        self, connect, storage: FakeTokenStorage
+    ):
+        handler, requests = self._handler(_rated())
+        client = connect(handler)
+        await send_hearts(client, [_song("1")])
+        storage.token = None
+
+        with pytest.raises(ConnectorAuthRequiredError):
+            await send_hearts(client, [_song("2")])
+
+        assert [r.url.path for r in requests if r.method == "PUT"] == [f"{RATINGS}/1"]
 
     async def test_a_dead_sign_in_ends_it(self, connect, storage: FakeTokenStorage):
         with pytest.raises(ConnectorAuthRequiredError):
@@ -330,12 +425,23 @@ class TestChecking:
             no.id: False,
         }
 
-    async def test_300_songs_take_one_request(self, connect):
+    async def test_a_request_asks_about_300_songs_at_most(self, connect):
+        """Apple documents that limit."""
         handler, requests = recording(lambda _: _data())
 
-        await check_hearts(connect(handler), [_song(str(n)) for n in range(300)])
+        await check_hearts(connect(handler), [_song(str(n)) for n in range(301)])
 
-        assert len(requests) == 1
+        asked = [len(r.url.params["ids"].split(",")) for r in requests]
+        assert asked == [300, 1]
+
+    async def test_a_refusal_there_is_no_dead_sign_in_either(
+        self, connect, storage: FakeTokenStorage
+    ):
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            return REFUSED if request.url.path == CATALOG else _apple()(request)
+
+        assert await check_hearts(connect(answer), [_song("1")]) == {}
+        assert storage.rejected == []
 
     async def test_a_dead_sign_in_is_no_empty_answer(
         self, connect, storage: FakeTokenStorage

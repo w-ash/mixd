@@ -9,7 +9,7 @@ Facts verified against the live API. Probe date: 2026-08-22. Storefront: `us`. A
 - A bad or dead Music User Token (MUT) causes HTTP 403.
 - The 403 body does not contain a `TOKEN_EXPIRED` string.
 - Rule: 401 = instance problem (developer token). 403 on a MUT-bearing endpoint = user problem (reauthorize).
-- The client treats a 403 as a MUT rejection and sets `reauth_required`. A 403 on a request about one song or playlist counts only if `GET /v1/me/storefront` answers 403 too.
+- The client treats a 403 as a MUT rejection and sets `reauth_required`. It counts only if `GET /v1/me/storefront` answers 403 too.
 - How a 403 for one song or playlist differs from one for a dead MUT: not found. Apple's [status codes](https://developer.apple.com/documentation/applemusicapi/http-status-codes) name only the token, and privacy settings of the account.
 - A 401 never sets `reauth_required`.
 
@@ -103,7 +103,8 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 
 - Documented: [1 likes, -1 dislikes](https://developer.apple.com/documentation/applemusicapi/get-multiple-personal-content-ratings-6wab5). A rating without a `value` is none. Inference: a song without a rating is left out. No limit of ids is documented; mixd sends 25.
 - How a "Suggest Less" of the app reads: not tried. Inference: -1.
-- Inference: a 404 means that none of the songs has a rating.
+- A 404 for several ids doesn't say which one it means, so mixd asks about each alone. Inference: a 404 for one id means that the song has no rating.
+- Whether two ids of one recording share a rating: not found.
 
 ### PUT /v1/me/ratings/songs/{id}
 

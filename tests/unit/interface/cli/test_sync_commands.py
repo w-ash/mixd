@@ -21,7 +21,7 @@ from src.application.use_cases.schedules import (
     ListSchedulesResult,
     ScheduleListEntry,
 )
-from src.domain.entities.operations import OperationResult
+from src.domain.entities.operations import OperationResult, SyncCheckpointStatus
 from src.domain.entities.schedule import Schedule
 from src.domain.exceptions import ConnectorAuthRequiredError, SyncAlreadyRunningError
 from src.interface.cli.app import app
@@ -71,6 +71,67 @@ class TestSyncRun:
 
         assert result.exit_code == 2  # typer.BadParameter
         ran.assert_not_awaited()
+
+    @pytest.fixture
+    def waiting(self) -> Iterator[None]:
+        status = SyncCheckpointStatus(
+            target="apple:likes_export",
+            service="apple",
+            last_sync_timestamp=None,
+            has_previous_sync=False,
+            unsent_count=11570,
+        )
+        with patch(
+            "src.application.use_cases.sync_checkpoints.get_sync_checkpoint_statuses",
+            AsyncMock(return_value=[status]),
+        ):
+            yield
+
+    @pytest.mark.usefixtures("waiting")
+    @pytest.mark.parametrize(
+        ("options", "answer", "runs"),
+        [
+            ([], "n\n", False),
+            ([], "", False),
+            ([], "y\n", True),
+            (["--limit", "5"], "", True),
+            (["--yes"], "", True),
+        ],
+        ids=["no", "nobody there", "yes", "a limit", "a script"],
+    )
+    def test_an_export_that_does_more_says_so_and_asks(
+        self, ran: AsyncMock, options: list[str], answer: str, runs: bool
+    ) -> None:
+        result = runner.invoke(
+            app, ["sync", "run", "apple:likes_export", *options], input=answer
+        )
+
+        said = " ".join(plain(result.output).split())
+        assert "adds each song to your library" in said
+        assert "11,570" in said
+        assert ran.await_count == runs
+
+    @pytest.mark.usefixtures("waiting")
+    @pytest.mark.parametrize(("answer", "saves"), [("n\n", False), ("y\n", True)])
+    @pytest.mark.parametrize("action", [["--daily", "--at", "03:00"], ["--enable"]])
+    def test_a_schedule_of_it_asks_too(
+        self, action: list[str], answer: str, saves: bool
+    ) -> None:
+        with patch("src.interface.cli.sync_commands.run_schedule_command") as save:
+            result = runner.invoke(
+                app, ["sync", "schedule", "apple:likes_export", *action], input=answer
+            )
+
+        said = " ".join(plain(result.output).split())
+        assert "adds each song to your library" in said
+        assert "11,570" in said
+        assert save.called is saves
+
+    def test_a_sync_without_such_a_note_asks_nothing(self, ran: AsyncMock) -> None:
+        result = runner.invoke(app, ["sync", "run", "lastfm:likes_export"])
+
+        assert result.exit_code == 0, result.output
+        ran.assert_awaited_once()
 
     def test_a_sync_that_runs_already_exits_1_in_plain_words(
         self, ran: AsyncMock

@@ -13,9 +13,9 @@ import {
 } from "#/api/generated/imports/imports";
 import type {
   CheckpointStatusSchema,
+  ScheduleUpsertRequest,
   SyncKind,
   SyncTargetSchema,
-  SyncTargetSchemaId,
 } from "#/api/generated/model";
 import {
   useListSyncTargetsApiV1SyncTargetsGet,
@@ -23,6 +23,7 @@ import {
 } from "#/api/generated/sync/sync";
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
+import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { FileUpload } from "#/components/shared/FileUpload";
 import { OperationProgress } from "#/components/shared/OperationProgress";
@@ -51,6 +52,11 @@ import {
 } from "#/lib/sync-target";
 import { toasts } from "#/lib/toasts";
 import { cn } from "#/lib/utils";
+import {
+  asksBeforeExport,
+  ExportLikesDialog,
+  LikesWaiting,
+} from "#/pages/settings/ExportLikesDialog";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
 
 // ─── Sync targets ───────────────────────────────────────────────
@@ -67,22 +73,63 @@ import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
  * and switch the backoff off. The backend enforces the same rule by keeping it
  * out of the schedulable targets, which makes its upsert route 400.
  */
-function SyncScheduleField({ target }: { target: SyncTargetSchema }) {
+function SyncScheduleField({
+  target,
+  waiting,
+}: {
+  target: SyncTargetSchema;
+  waiting: number;
+}) {
   if (target.self_managed) {
     // The play-polling endpoints are keyed by connector-registry service.
     return <PlayPollingField service={target.service} />;
   }
-  return <UserScheduleField targetId={target.id} />;
+  return <UserScheduleField target={target} waiting={waiting} />;
 }
 
-function UserScheduleField({ targetId }: { targetId: SyncTargetSchemaId }) {
-  const controller = useSyncScheduleController(targetId);
+function UserScheduleField({
+  target,
+  waiting,
+}: {
+  target: SyncTargetSchema;
+  waiting: number;
+}) {
+  const controller = useSyncScheduleController(target.id);
+  // What the user asked for, until they confirm it.
+  const [asked, setAsked] = useState<{ save: () => void } | null>(null);
+  const guarded = asksBeforeExport(target)
+    ? {
+        ...controller,
+        onSave: (request: ScheduleUpsertRequest) =>
+          setAsked({ save: () => controller.onSave(request) }),
+        onToggle: (enabled: boolean) =>
+          enabled
+            ? setAsked({ save: () => controller.onToggle(true) })
+            : controller.onToggle(false),
+      }
+    : controller;
   return (
     <div className="mt-3 border-t border-border-muted pt-3">
       <p className="mb-2 font-display text-xs text-text-muted">
         Automatic sync
       </p>
-      <ScheduleCard {...controller} />
+      <ScheduleCard {...guarded} />
+      <ConfirmationDialog
+        open={asked !== null}
+        onOpenChange={(open) => !open && setAsked(null)}
+        title={`Schedule ${target.label}`}
+        description={target.note ?? undefined}
+        confirmLabel="Save schedule"
+        onConfirm={() => {
+          asked?.save();
+          setAsked(null);
+        }}
+      >
+        <p className="text-sm text-text">
+          <LikesWaiting count={waiting} /> The schedule sends all of them, over
+          several runs if there are many, and then each new one.
+        </p>
+      </ConfirmationDialog>
     </div>
   );
 }
@@ -172,7 +219,12 @@ function OperationCard({
         <OperationProgress progress={progress} className="mt-3" />
       )}
 
-      {target && <SyncScheduleField target={target} />}
+      {target && (
+        <SyncScheduleField
+          target={target}
+          waiting={checkpoint?.unsent_count ?? 0}
+        />
+      )}
 
       <PollStatusLine
         service={getConnectorLabel(connector)}
@@ -314,7 +366,22 @@ function SyncTargetCard({
     useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
     target.label,
   );
+  const [isAsking, setIsAsking] = useState(false);
   const copy = SYNC_KIND_COPY[target.kind];
+  const waiting = checkpoint?.unsent_count ?? 0;
+  const asks = asksBeforeExport(target);
+  const start = (limit?: number) =>
+    operation.trigger(
+      {
+        target: target.id,
+        data: {
+          ...(mode && { mode }),
+          ...(startAgain && { force: true }),
+          ...(limit && { limit }),
+        },
+      },
+      () => setStartAgain(false),
+    );
 
   return (
     <OperationCard
@@ -326,15 +393,8 @@ function SyncTargetCard({
       runId={operation.runId}
       operationType={`sync:${target.id}`}
       isPending={operation.isPending}
-      onTrigger={() =>
-        operation.trigger(
-          {
-            target: target.id,
-            data: { ...(mode && { mode }), ...(startAgain && { force: true }) },
-          },
-          () => setStartAgain(false),
-        )
-      }
+      onTrigger={() => (asks ? setIsAsking(true) : start())}
+      triggerDisabled={asks && waiting === 0}
       triggerLabel={copy.action}
       target={target}
     >
@@ -384,6 +444,15 @@ function SyncTargetCard({
       )}
       {target.note && (
         <p className="mt-2 text-xs text-text-faint">{target.note}</p>
+      )}
+      {asks && (
+        <ExportLikesDialog
+          target={target}
+          waiting={waiting}
+          open={isAsking}
+          onOpenChange={setIsAsking}
+          onSend={start}
+        />
       )}
     </OperationCard>
   );

@@ -318,6 +318,14 @@ class TestLikes:
         }
         assert with_likes == set(SERVICE_LIKES)
 
+    def test_the_user_is_told_that_a_heart_also_fills_the_apple_library(self):
+        """Nothing else warns them, and mixd can't take the songs out again."""
+        note = sync_targets()["apple:likes_export"].note
+
+        assert note is not None
+        assert "adds each song to your library" in note
+        assert "by hand" in note
+
     @pytest.mark.parametrize("name", SERVICE_LIKES)
     def test_only_a_like_that_mixd_reads_rates_a_song(self, name: str):
         """One that mixd sent there says nothing new about the user."""
@@ -372,6 +380,18 @@ class TestLikes:
         assert [result.outcome for result in results] == ["liked", "failed", "liked"]
         assert results[1].error
         assert set(remote.liked) == {"Airbag", "Lucky"}
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_like_whose_answer_got_lost_may_be_there(self, name: str):
+        """It uses up a place of the limit, so no other song is sent instead."""
+        remote = RemoteLikes(refuses=frozenset({"Creep"}), loses=frozenset({"Airbag"}))
+
+        lost, refused = await SERVICE_LIKES[name](remote).add_likes(
+            _songs(name, "Airbag", "Creep")
+        )
+
+        assert (lost.outcome, lost.may_be_there) == ("failed", True)
+        assert (refused.outcome, refused.may_be_there) == ("failed", False)
 
     @pytest.mark.parametrize("name", _declaring("likes_check"))
     async def test_a_check_answers_for_the_songs_that_the_service_has(self, name: str):

@@ -38,7 +38,7 @@ from src.application.use_cases._shared.sync_targets import (
     sync_operation_type,
     sync_targets,
 )
-from src.config import get_logger
+from src.config import get_logger, settings
 from src.domain.entities.operation_run import FAILED_STATUSES
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import ProgressEmitter
@@ -209,7 +209,10 @@ async def run_sync_target(
             target,
             initiated_by=initiated_by,
             # A page or a workflow waits for a demand run.
-            options=SyncOptions(urgent=trigger == "demand"),
+            options=SyncOptions(
+                urgent=trigger == "demand",
+                time_limit=_scheduled_time_limit() if trigger == "schedule" else None,
+            ),
             trigger_detail=trigger_detail,
             triggered_by_schedule_id=triggered_by_schedule_id,
         )
@@ -243,6 +246,11 @@ async def run_sync_by_hand(
         )
         hold.result = outcome.result
         return outcome
+
+
+def _scheduled_time_limit() -> timedelta:
+    """Two thirds of what the scheduler gives a run, so the last batch still fits."""
+    return timedelta(seconds=settings.scheduler.dispatch_timeout_seconds) * 2 / 3
 
 
 def _known_target(target: str) -> SyncTargetSpec:

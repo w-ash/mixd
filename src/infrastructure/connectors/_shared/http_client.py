@@ -155,6 +155,13 @@ _EVENT_HOOKS: dict[str, list[_EventHook]] = {
 # -------------------------------------------------------------------------
 
 
+def got_no_answer(error: Exception) -> bool:
+    """Whether a write failed without an answer, so that it can have worked."""
+    if isinstance(error, httpx2.HTTPStatusError):
+        return error.response.is_server_error
+    return isinstance(error, httpx2.RequestError)
+
+
 def parse_json_response(response: httpx2.Response) -> dict[str, JsonValue]:
     """Parse JSON response with typed return.
 

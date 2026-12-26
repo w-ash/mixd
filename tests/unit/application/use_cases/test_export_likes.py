@@ -3,8 +3,9 @@
 ``tests/integration/use_cases/test_likes_both_ways.py`` has what it stores.
 """
 
-from collections.abc import Sequence
-from datetime import UTC, datetime
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+import time
 from unittest.mock import AsyncMock
 
 from attrs import evolve
@@ -26,6 +27,7 @@ from tests.fixtures import (
 )
 
 LIKED = LikeResult("liked")
+LONG_AGO = datetime(2019, 5, 1, 12, tzinfo=UTC)
 
 
 class _Writer:
@@ -45,6 +47,8 @@ async def _export(
     *,
     likes: int,
     limit: int | None = None,
+    time_limit: timedelta | None = None,
+    clock: Callable[[], float] = time.monotonic,
     emitter: ProgressEmitter | None = None,
 ):
     """Export a library in which so many songs are liked. Gives the UoW too."""
@@ -56,7 +60,10 @@ async def _export(
     songs = {song.id: song for song in make_tracks(likes)}
     like_repo = uow.get_like_repository()
     like_repo.get_unsynced_likes.return_value = [
-        TrackLike(track_id=song, service="mixd", user_id=TEST_USER_ID) for song in songs
+        TrackLike(
+            track_id=song, service="mixd", user_id=TEST_USER_ID, liked_at=LONG_AGO
+        )
+        for song in songs
     ]
     like_repo.count_liked_tracks.return_value = likes + 30
     uow.get_checkpoint_repository().get_or_create_sync_checkpoint.return_value = (
@@ -68,8 +75,13 @@ async def _export(
     uow.get_track_repository().find_tracks_by_ids = AsyncMock(
         side_effect=lambda ids: {song: songs[song] for song in ids}
     )
-    result = await ExportLikesUseCase().execute(
-        ExportLikesCommand(user_id=TEST_USER_ID, connector="lastfm", max_exports=limit),
+    result = await ExportLikesUseCase(clock=clock).execute(
+        ExportLikesCommand(
+            user_id=TEST_USER_ID,
+            connector="lastfm",
+            max_exports=limit,
+            time_limit=time_limit,
+        ),
         uow,
         emitter,
     )
@@ -163,6 +175,77 @@ async def test_ten_failures_in_a_row_end_the_export_whatever_the_batches():
     await _export(writer, likes=120, limit=5)
 
     assert [len(batch) for batch in writer.batches] == [5, 5, 4, 4]
+
+
+async def test_songs_that_failed_with_one_request_count_once():
+    """One request that fails by chance must not end an export of thousands."""
+    unread = LikeResult("failed", "503", shares_request=True)
+    answers = iter([[unread] * 50, [LIKED] * 50, [LIKED] * 20])
+
+    result, _ = await _export(_Writer(lambda _: next(answers)), likes=120)
+
+    assert result.summary_metrics.get("exported") == 70
+
+
+async def test_ten_requests_that_fail_in_a_row_still_end_the_export():
+    unread = LikeResult("failed", "503", shares_request=True)
+    writer = _Writer(lambda songs: [unread] * len(songs))
+
+    await _export(writer, likes=1000)
+
+    assert len(writer.batches) == 10
+
+
+async def test_a_like_without_an_answer_takes_a_place_of_the_limit():
+    """It can be there, so another one in its place could be one too many."""
+    lost = LikeResult("failed", "no answer", may_be_there=True)
+    writer = _Writer(lambda songs: [lost] * 2 + [LIKED] * (len(songs) - 2))
+
+    result, _ = await _export(writer, likes=120, limit=5)
+
+    assert [len(batch) for batch in writer.batches] == [5]
+    assert result.summary_metrics.get("exported") == 3
+
+
+async def test_a_batch_that_breaks_may_have_arrived():
+    def answer(_: Sequence[Track]) -> list[LikeResult]:
+        raise RuntimeError("503")
+
+    writer = _Writer(answer)
+
+    await _export(writer, likes=120, limit=5)
+
+    assert [len(batch) for batch in writer.batches] == [5]
+
+
+async def test_a_sent_like_has_the_date_of_the_like_in_mixd():
+    """The user liked the song then, not when mixd passed it on."""
+    _, uow = await _export(_Writer(lambda songs: [LIKED] * len(songs)), likes=1)
+
+    [call] = uow.get_like_repository().save_track_likes_batch.await_args_list
+    assert [liked_at for _, _, liked_at in call.args[0]] == [LONG_AGO]
+
+
+async def test_an_export_that_runs_out_of_time_ends_in_good_order():
+    """The next run sends the rest, so nothing has failed."""
+    now = 0.0
+
+    def answer(songs: Sequence[Track]) -> list[LikeResult]:
+        nonlocal now
+        now += 40
+        return [LIKED] * len(songs)
+
+    writer = _Writer(answer)
+
+    result, uow = await _export(
+        writer, likes=500, time_limit=timedelta(seconds=60), clock=lambda: now
+    )
+
+    assert len(writer.batches) == 2
+    assert result.summary_metrics.get("exported") == 100
+    assert result.summary_metrics.get("waiting") == 400
+    assert not result.is_failure
+    uow.get_checkpoint_repository().save_sync_checkpoint.assert_awaited_once()
 
 
 async def test_songs_that_cant_be_sent_are_no_outage():

@@ -16,26 +16,28 @@ Authentication is two-layered:
   body ``{code: "40300", title: "Forbidden", detail: "Invalid
   authentication"}`` — the client raises ``ConnectorAuthRequiredError`` and
   best-effort records ``extra_data["reauth_required"]`` on the stored token
-  so the connector status surface can prompt re-authorization. A 403 on a
-  request about one song or playlist can also be about that song, so the client
-  asks for the storefront first, which any working MUT may read. A 403 on a
+  so the connector status surface can prompt re-authorization. A 403 can also be
+  about the song or playlist of the request, so the client asks for the storefront
+  first, which any working MUT may read. A 403 on a
   request without a MUT stays an instance-flavored permanent
   error. 401 is the developer token being rejected (instance
   configuration), never a per-user condition.
 """
 
 from collections.abc import Mapping, Sequence
+import contextlib
 from http import HTTPStatus
 from itertools import batched
 from typing import ClassVar, Final, override
 
 from attrs import define, field
 import httpx2
+from pydantic import ValidationError
 from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import ConnectorInstanceError
+from src.domain.exceptions import ConnectorInstanceError, ServiceUnavailableError
 from src.infrastructure.connectors._shared.connections import (
     load_required_access_token,
     service_label,
@@ -113,12 +115,8 @@ PLAYLIST_TRACKS_LIMIT: Final = 100
 RATINGS_CHUNK_SIZE: Final = 25
 
 _STOREFRONT_PATH: Final = "/v1/me/storefront"
-# Requests that name a song or a playlist, so Apple can refuse that one alone.
-_ABOUT_ONE_THING: Final = (
-    "/v1/catalog/",
-    "/v1/me/library/playlists/",
-    "/v1/me/ratings/",
-)
+# Stands for a 404 where that is an answer.
+_NOT_FOUND: Final[JsonDict] = {"data": []}
 
 
 @define(slots=True)
@@ -135,6 +133,7 @@ class AppleMusicAPIClient(BaseAPIClient):
     _SUPPRESS_ERRORS: ClassVar[tuple[type[BaseException], ...]] = (
         httpx2.HTTPStatusError,
         httpx2.RequestError,
+        ServiceUnavailableError,
     )
 
     _token_provider: DeveloperTokenProvider = field(init=False, repr=False)
@@ -201,10 +200,14 @@ class AppleMusicAPIClient(BaseAPIClient):
         user must re-authorize (MUTs cannot refresh), and the stored sign-in is
         marked as rejected. Exempt 403s: one on a request without a MUT (an
         instance problem, left to ``raise_for_status`` and the
-        classifier), one explicitly naming the developer token, and one about a
-        single song or playlist while the token still works elsewhere. Any
+        classifier), one explicitly naming the developer token, and one while the
+        token still works for the storefront. Any
         other status falls through to ``raise_for_status`` and the ordinary
         classifier path.
+
+        Raises:
+            ServiceUnavailableError: If the storefront gave no answer, so nobody
+                knows which of the two Apple refused.
         """
         if response.status_code == HTTPStatus.UNAUTHORIZED:
             raise ConnectorInstanceError(
@@ -217,9 +220,9 @@ class AppleMusicAPIClient(BaseAPIClient):
         if not indicates_user_token_rejection(first_json_api_error(response)):
             return
         token = response.request.headers[MUT_HEADER]
-        if response.request.url.path.startswith(
-            _ABOUT_ONE_THING
-        ) and await self._still_works(token):
+        if response.request.url.path != _STOREFRONT_PATH and await self._still_works(
+            token
+        ):
             return
         # The cached MUT is dead — drop it, and the storefront memoized off
         # it, so a later call reloads storage.
@@ -229,12 +232,23 @@ class AppleMusicAPIClient(BaseAPIClient):
         raise sign_in_required(APPLE_SERVICE)
 
     async def _still_works(self, token: str) -> bool:
-        """Whether Apple takes this token for a request that names no song."""
-        response = await self._client.get(_STOREFRONT_PATH, headers={MUT_HEADER: token})
-        if response.status_code == HTTPStatus.FORBIDDEN:
-            return False
-        _ = response.raise_for_status()
-        return True
+        """Whether Apple takes this token for a request that names nothing."""
+        with contextlib.suppress(httpx2.RequestError):
+            response = await self._client.get(
+                _STOREFRONT_PATH, headers={MUT_HEADER: token}
+            )
+            if response.is_success:
+                return True
+            if response.status_code == HTTPStatus.FORBIDDEN:
+                return False
+        raise ServiceUnavailableError("Apple Music refused it, and did not say why")
+
+    def forget_sign_in(self) -> None:
+        """Read the stored sign-in again for the next request.
+
+        A long write calls it now and then, so that a disconnect ends the write.
+        """
+        self._music_user_token = None
 
     async def _mark_rejected(self, token: str) -> None:
         """Best-effort: a storage failure must not mask the error being raised."""
@@ -445,7 +459,11 @@ class AppleMusicAPIClient(BaseAPIClient):
             if data is None:
                 return None
             page = AppleMusicLibraryPlaylistsResponse.model_validate(data)
-            playlists.extend(page.data)
+            for raw in page.data:
+                try:
+                    playlists.append(AppleMusicLibraryPlaylist.model_validate(raw))
+                except ValidationError as error:
+                    logger.warning("A playlist can't be read", error=str(error))
             if page.next is not None and not page.data:
                 return None
             path = page.next
@@ -474,13 +492,14 @@ class AppleMusicAPIClient(BaseAPIClient):
         self, url: httpx2.URL, is_first: bool
     ) -> JsonDict:
         """Pure implementation without retry logic."""
-        nothing: JsonDict = {"data": [], "meta": {"total": 0}}
-        return await self._get_as_user(url, absent=nothing if is_first else None)
+        return await self._get_as_user(url, absent=_NOT_FOUND if is_first else None)
 
     async def get_song_ratings(self, ids: Sequence[str]) -> dict[str, int | None]:
         """What the user said about catalog songs, by id: 1 likes, -1 dislikes.
 
         ``None`` is a song without a rating. One whose request failed is left out.
+        A 404 for several songs doesn't say which one it means, so each is asked
+        about alone.
         """
         ratings: dict[str, int | None] = {}
         for chunk in batched(ids, RATINGS_CHUNK_SIZE, strict=False):
@@ -488,6 +507,10 @@ class AppleMusicAPIClient(BaseAPIClient):
                 "get_apple_song_ratings", self._get_song_ratings_impl, chunk
             )
             if data is None:
+                continue
+            if data is _NOT_FOUND and len(chunk) > 1:
+                for song_id in chunk:
+                    ratings |= await self.get_song_ratings([song_id])
                 continue
             answer = AppleMusicRatingsResponse.model_validate(data)
             ratings |= dict.fromkeys(chunk)
@@ -497,7 +520,7 @@ class AppleMusicAPIClient(BaseAPIClient):
     async def _get_song_ratings_impl(self, ids: Sequence[str]) -> JsonDict:
         """Pure implementation without retry logic."""
         return await self._get_as_user(
-            "/v1/me/ratings/songs", {"ids": ",".join(ids)}, absent={"data": []}
+            "/v1/me/ratings/songs", {"ids": ",".join(ids)}, absent=_NOT_FOUND
         )
 
     async def like_song(self, song_id: str) -> None:
@@ -507,6 +530,7 @@ class AppleMusicAPIClient(BaseAPIClient):
 
         Raises:
             httpx2.HTTPError: If Apple refused the rating or gave no answer.
+            ServiceUnavailableError: If Apple refused it and didn't say why.
         """
         _ = await self._api_call(
             "like_apple_song", self._like_song_impl, song_id, suppress=()

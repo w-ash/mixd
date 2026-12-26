@@ -13,6 +13,7 @@ wrappers over the shared ``run_schedule_command`` orchestrator.
 from datetime import UTC, datetime, time
 from typing import Annotated, Literal
 
+from rich.prompt import Confirm
 from rich.table import Table
 import typer
 
@@ -40,6 +41,38 @@ app = typer.Typer(
     no_args_is_help=True,
     rich_markup_mode="rich",
 )
+
+
+YesOption = Annotated[
+    bool, typer.Option("--yes", "-y", help="Skip confirmation prompt")
+]
+
+
+def _explain(target: str, *, asks: bool) -> None:
+    """Print what a sync does beside its work, before it does it.
+
+    An export of likes with such an effect also says how many it sends, and asks.
+    """
+    from src.application.use_cases import sync_checkpoints
+    from src.application.use_cases._shared.sync_targets import require_sync_target
+    from src.interface.cli.async_runner import run_async
+
+    spec = require_sync_target(target)
+    if spec.note is None:
+        return
+    console.print(f"[yellow]{spec.note}[/yellow]")
+    if spec.kind != "likes_export":
+        return
+    try:
+        [status] = run_async(
+            sync_checkpoints.get_sync_checkpoint_statuses(get_cli_user_id(), target)
+        )
+    except Exception as e:
+        handle_cli_error(e, "Failed to count the likes to send")
+    console.print(f"{status.unsent_count or 0:,} likes to send")
+    if asks and not Confirm.ask("Send them all?", default=False):
+        console.print("[dim]Cancelled[/dim]")
+        raise typer.Exit(0)
 
 
 @app.command(name="run")
@@ -71,6 +104,7 @@ def run_sync(
         bool,
         typer.Option("--force", "-f", help="Start again instead of going on"),
     ] = False,
+    yes: YesOption = False,
 ) -> None:
     """Run one sync now and show its result.
 
@@ -102,6 +136,7 @@ def run_sync(
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
 
+    _explain(target, asks=limit is None and not yes)
     try:
         outcome = run_with_progress(
             lambda emitter: run_sync_by_hand(
@@ -150,6 +185,7 @@ def schedule_sync(
     list_all: Annotated[
         bool, typer.Option("--list", help="List all of your schedules")
     ] = False,
+    yes: YesOption = False,
 ) -> None:
     """Schedule a background sync to run daily or weekly.
 
@@ -165,6 +201,8 @@ def schedule_sync(
         raise typer.BadParameter("a sync target is required (or pass --list)")
 
     validated = validate_sync_target_arg(target)
+    if daily or weekly is not None or enable:
+        _explain(validated, asks=not yes)
     run_schedule_command(
         ScheduleCommandSpec(
             user_id=get_cli_user_id(),

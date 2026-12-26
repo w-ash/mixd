@@ -92,8 +92,8 @@ def get_connector_config() -> ConnectorConfig:
             ),
             "likes_export": (
                 "Apple Music also adds each song to your library when mixd likes it"
-                " there, and you can only remove it there by hand. A song that you"
-                " dislike there is left alone."
+                " there, and you can only remove it there by hand. A song that Apple"
+                " says you dislike is left alone."
             ),
         },
         "likes": LikeTraits(worth="yah", by_id=True),

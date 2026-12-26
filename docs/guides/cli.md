@@ -200,6 +200,7 @@ Sync plays and likes with your services. A target is `<service>:<kind>`, for exa
 - `--since`, `--until` — plays between these days (YYYY-MM-DD)
 - `--limit` / `-l` — stop after this many
 - `--force` / `-f` — start again instead of going on from the last run
+- `--yes` / `-y` — skip the question that an export asks when it does more than send likes, such as `apple:likes_export` without `--limit`. `sync schedule` takes it too
 
 ```bash
 mixd sync run lastfm:plays                                          # what is new since the last import

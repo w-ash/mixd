@@ -505,6 +505,38 @@ async def test_an_export_of_likes_says_how_many_it_sends(
     ]
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"operation": "upsert", "hour": 3},
+        {"operation": "toggle", "enabled": True},
+    ],
+    ids=["set", "resume"],
+)
+async def test_a_schedule_that_sends_likes_says_how_many_and_what_else_happens(
+    store: InMemoryPendingActionStore, asked: dict[str, object]
+) -> None:
+    proposal = await execute_tool(
+        "manage_schedule",
+        {"sync_target": "apple:likes_export"} | asked,
+        ToolContext(user_id="user-7"),
+    )
+
+    [_, number, note] = proposal["details"]["changes"]
+    assert number == "11,570 likes to send"
+    assert "adds each song to your library" in note
+
+
+async def test_a_pause_sends_nothing(store: InMemoryPendingActionStore) -> None:
+    proposal = await execute_tool(
+        "manage_schedule",
+        {"sync_target": "apple:likes_export", "operation": "toggle", "enabled": False},
+        ToolContext(user_id="user-7"),
+    )
+
+    assert proposal["details"]["changes"] == ["It keeps its times, and does not run"]
+
+
 async def test_all_rules_means_the_rules_of_one_service(
     store: InMemoryPendingActionStore,
 ) -> None:

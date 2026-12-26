@@ -92,6 +92,12 @@ const checkpoints: CheckpointStatusSchema[] = [
     last_sync_timestamp: null,
     unsent_count: 1250,
   },
+  {
+    target: "apple:likes_export",
+    has_previous_sync: false,
+    last_sync_timestamp: null,
+    unsent_count: 11570,
+  },
 ];
 
 const LASTFM_PLAYS = makeSyncTarget({
@@ -114,6 +120,14 @@ const LIKES_EXPORT = makeSyncTarget({
   id: "lastfm:likes_export",
   label: "Likes to Last.fm",
   kind: "likes_export",
+});
+
+const HEARTS_EXPORT = makeSyncTarget({
+  id: "apple:likes_export",
+  label: "Likes to Apple Music",
+  service: "apple",
+  kind: "likes_export",
+  note: "Apple Music also adds each song to your library.",
 });
 
 /** The page with these syncs. Returns the body of each run that it starts. */
@@ -275,6 +289,120 @@ describe("sync cards", () => {
     expect(
       await within(card).findByText("No likes to send"),
     ).toBeInTheDocument();
+  });
+
+  it("asks how many likes to send when the export does more than that", async () => {
+    const started = renderSync(HEARTS_EXPORT);
+    const card = await findCard("Likes to Apple Music");
+    const button = within(card).getByRole("button", { name: "Export" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Apple Music also adds each song to your library.",
+    );
+    expect(dialog).toHaveTextContent("11,570 likes wait");
+    const field = within(dialog).getByLabelText("How many to send now");
+    expect(field).toHaveValue(100);
+    expect(started).toEqual([]);
+
+    await userEvent.clear(field);
+    expect(
+      within(dialog).getByRole("button", { name: "Send likes" }),
+    ).toBeDisabled();
+    await userEvent.type(field, "1");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Send 1 like" }),
+    );
+
+    await waitFor(() =>
+      expect(started).toEqual([
+        { target: "apple:likes_export", body: { limit: 1 } },
+      ]),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  const heartsWaiting = (unsent_count: number) =>
+    http.get("*/api/v1/imports/checkpoints", () =>
+      HttpResponse.json([
+        {
+          target: "apple:likes_export",
+          has_previous_sync: true,
+          last_sync_timestamp: null,
+          unsent_count,
+        },
+      ]),
+    );
+
+  it("has nothing to export when no like waits", async () => {
+    renderSync(HEARTS_EXPORT);
+    server.use(heartsWaiting(0));
+
+    const card = await findCard("Likes to Apple Music");
+    await within(card).findByText("No likes to send");
+    expect(within(card).getByRole("button", { name: "Export" })).toBeDisabled();
+  });
+
+  it("offers no more likes than wait", async () => {
+    renderSync(HEARTS_EXPORT);
+    server.use(heartsWaiting(7));
+    const card = await findCard("Likes to Apple Music");
+    const button = within(card).getByRole("button", { name: "Export" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByLabelText("How many to send now");
+    expect(field).toHaveValue(7);
+    await userEvent.clear(field);
+    await userEvent.type(field, "8");
+    expect(
+      within(dialog).getByRole("button", { name: "Send likes" }),
+    ).toBeDisabled();
+  });
+
+  it("starts an export that only sends likes with one click", async () => {
+    const started = renderSync(LIKES_EXPORT);
+    const card = await findCard("Likes to Last.fm");
+
+    await userEvent.click(within(card).getByRole("button", { name: "Export" }));
+
+    await waitFor(() =>
+      expect(started).toEqual([{ target: "lastfm:likes_export", body: {} }]),
+    );
+  });
+
+  it("says what a schedule of such an export does before it saves it", async () => {
+    const saved: unknown[] = [];
+    renderSync(HEARTS_EXPORT);
+    server.use(
+      http.get("*/api/v1/sync/schedules/:target", () =>
+        HttpResponse.json({}, { status: 404 }),
+      ),
+      http.put("*/api/v1/sync/schedules/:target", async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({});
+      }),
+    );
+    const card = await findCard("Likes to Apple Music");
+    await within(card).findByText("11,570 likes to send");
+    await userEvent.click(
+      await within(card).findByRole("button", { name: "Schedule" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Apple Music also adds each song to your library.",
+    );
+    expect(dialog).toHaveTextContent("11,570 likes wait");
+    expect(saved).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save schedule" }),
+    );
+
+    await waitFor(() => expect(saved).toHaveLength(1));
   });
 
   it("starts with the first mode and imports in the one the user picks", async () => {

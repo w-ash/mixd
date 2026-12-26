@@ -28,6 +28,7 @@ from src.domain.entities.track import UNKNOWN_ARTIST
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors._shared.fan_out import bounded_fan_out
+from src.infrastructure.connectors._shared.http_client import got_no_answer
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.conversions import (
     LastFMTrackInfo,
@@ -305,7 +306,7 @@ class LastFMOperations:
                     title=song.title,
                     error=str(exc),
                 )
-                return LikeResult("failed", str(exc))
+                return LikeResult("failed", str(exc), may_be_there=got_no_answer(exc))
             return LikeResult("liked")
 
         # track.love is a write endpoint: keep bursts modest regardless of the

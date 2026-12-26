@@ -398,6 +398,8 @@ async def test_a_like_from_here_gets_a_heart_unless_the_user_dislikes_the_song(
     assert result.summary_metrics.get("exported") == 1
     assert result.summary_metrics.get("unsendable") == 2
     assert not result.is_failure
+    # Dated by the like here, also in the rating that follows from it.
+    assert ("Lucky", "apple", LONG_AGO) in await _likes(db_session)
     assert await _liked_on(db_session, "apple") == {"Lucky"}
 
 
