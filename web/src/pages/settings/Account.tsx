@@ -1,5 +1,6 @@
 import { LogOut } from "lucide-react";
 import { AppleLink } from "#/components/auth/AppleLink";
+import { ChangeAddress } from "#/components/auth/ChangeAddress";
 import { DeleteAccount } from "#/components/auth/DeleteAccount";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { SectionHeader } from "#/components/shared/SectionHeader";
@@ -106,6 +107,7 @@ export function Account() {
                   Sign out
                 </Button>
               </div>
+              <ChangeAddress user={user} />
             </div>
           </div>
 

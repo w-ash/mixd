@@ -1,9 +1,10 @@
 """Sessions that run as the table owner, for work that spans every user.
 
 The app's own role sees one user's rows at a time. The few operations that ask
-a question about the whole deployment connect here as the owner instead. In
-``src/``, only ``application/system_runner.py`` imports this module; an
-import-linter contract enforces that. Cross-user scripts import it directly.
+a question about the whole deployment connect here as the owner instead, and so
+does the change of an account's address, whose table belongs to the owner. An
+import-linter contract names the modules in ``src/`` that may import this one.
+Cross-user scripts import it directly.
 """
 
 from collections.abc import AsyncGenerator

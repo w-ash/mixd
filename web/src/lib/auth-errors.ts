@@ -1,4 +1,9 @@
-/** What to tell the user, for each error code of the sign-in service. */
+import { ApiError } from "#/api/client";
+
+/**
+ * What to tell the user, for each error code of the sign-in service, and for
+ * those that mixd adds when it changes an address.
+ */
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD:
     "That email and password don't match an account. Check both, or reset your password.",
@@ -20,6 +25,15 @@ const MESSAGES: Record<string, string> = {
     "That was too many wrong codes, so this one no longer works. Send a new one.",
   EMAIL_NOT_VERIFIED:
     "The sign-in service still counts your address as not confirmed. Sign out, sign in again, then try once more.",
+  ADDRESS_UNCHANGED: "That is this account's address already.",
+  ADDRESS_NOT_ALLOWED:
+    "This mixd isn't open to that address, so the change would lock you out. Ask the person who runs this mixd to let the address in, then try again.",
+  ADDRESS_TAKEN:
+    "That address already has a mixd account. Use another one, or ask the person who runs this mixd to delete that account.",
+  ADDRESS_CHANGED:
+    "This account's address was changed somewhere else in the meantime. Load the page again.",
+  INVALID_CURRENT_OTP:
+    "The code from your current address isn't right. Check it, or send new ones.",
 };
 
 /**
@@ -48,7 +62,11 @@ export function appleErrorMessage(code: string | null): string | null {
 }
 
 /** What the sign-in service answered to a failed call, if it did answer. */
-export function authAnswer(error: unknown) {
+export function authAnswer(
+  error: unknown,
+): { code?: string; status?: number } | undefined {
+  // mixd's API gives the service's codes on, in its own kind of error.
+  if (error instanceof ApiError) return error;
   return (error as { error?: { code?: string; status?: number } } | null)
     ?.error;
 }

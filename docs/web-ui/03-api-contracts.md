@@ -148,6 +148,27 @@ GET    /health
 
 ---
 
+## 0.1 Account
+
+Both exist only on a mixd with Neon Auth, and answer `404` elsewhere. The user comes from the token.
+
+```
+POST   /account/address/check
+       { new_address: str }
+       → 204
+```
+- **Use case**: None. Refuses an address that the account can't have, before the browser asks the auth service for a code. It doesn't tell whether the address has an account.
+
+```
+POST   /account/address
+       { new_address: str, code: str, password?: str, current_code?: str }
+       → 204
+```
+- **Use case**: None (credential surface: `services/address_change.py`). `code` is the auth service's `sign-in` code for the new address. The user also proves who they are, with `password` or with `current_code`, the `email-verification` code for the current address.
+- **Errors**: `422` with `INVALID_EMAIL`, `ADDRESS_UNCHANGED`, `ADDRESS_NOT_ALLOWED`, `INVALID_OTP`, `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`, `ADDRESS_TAKEN`, `INVALID_CURRENT_OTP`, `INVALID_PASSWORD` or `ADDRESS_CHANGED` (another change came first). `429 RATE_LIMIT_EXCEEDED` after five tries in a minute. `503 SERVICE_UNAVAILABLE` when the auth service gives no answer that mixd knows. The address is the old one after each of them.
+
+---
+
 ## 1. Tracks
 
 The Track API object is an **assembled view** composed from:
@@ -1183,6 +1204,7 @@ Fields:
 | `DeleteCanonicalPlaylistUseCase` | `DELETE /playlists/{id}` | `routes/playlists.py` | v0.3.0 |
 | *(no use case)* | `GET /connectors` | `routes/connectors.py` | v0.3.0 |
 | *(no use case)* | `GET /health` | `routes/health.py` | v0.3.0 |
+| *(no use case)* | `POST /account/address/check`, `POST /account/address` | `routes/account.py` | v0.13.1.1 |
 | `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
 | `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |

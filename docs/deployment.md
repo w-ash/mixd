@@ -90,6 +90,18 @@ Required for full functionality:
    fly secrets set ALLOWED_EMAILS=alice@example.com,bob@example.com
    ```
 
+   A user changes the address of their account themselves, under Settings →
+   Account. With a list, you change it twice. Each time the app restarts, so
+   check that no import is running.
+   1. **Before**: add the new address and keep the old one. Until then mixd
+      refuses the change, because it would lock the user out.
+   2. **After the user has changed it**: take the old address off. Give it 15
+      minutes, because a sign-in token names the old address until it ends. A
+      connected MCP client gets a new token by itself.
+
+   A user who can't read mail at the old address and has no password, or forgot
+   it, can't prove who they are. mixd has no way around that.
+
    Optional — Sign in with Apple. Set Apple up in Neon first
    ([guide](https://neon.com/docs/auth/guides/setup-oauth#apple-setup)). While
    this is unset, the web app shows no Apple button.
@@ -138,11 +150,11 @@ Row-level security filters rows only when the app's role cannot bypass it, so pr
 | Secret | Role | Used by |
 |---|---|---|
 | `DATABASE_URL` | `mixd_app`, no `BYPASSRLS`, pooled host | The app |
-| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs, and the work that must see every user's rows: the startup run reaper, the deploy busy gate, `mixd admin reset`, and the cross-user scripts |
+| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs, and the work that must see every user's rows: the startup run reaper, the deploy busy gate, `mixd admin reset`, the change of an account's address (it writes Neon's `neon_auth."user"`, and two tables of mixd), and the cross-user scripts |
 
 Without `MIGRATION_DATABASE_URL`, everything uses `DATABASE_URL`. If that is the owner, the app works but the policies filter nothing, and startup logs `Row-level security is NOT enforcing`.
 
-If `DATABASE_URL` is `mixd_app` and `MIGRATION_DATABASE_URL` is missing, nothing deploys until you set it: `alembic` refuses to run as a role that does not own the schema, and the busy gate reports `busy: true` with a `busy_probe_error`, because it cannot see the runs.
+If `DATABASE_URL` is `mixd_app` and `MIGRATION_DATABASE_URL` is missing, nothing deploys until you set it: `alembic` refuses to run as a role that does not own the schema, and the busy gate reports `busy: true` with a `busy_probe_error`, because it cannot see the runs. A change of address answers 503 and changes nothing.
 
 Migration 063 grants table access to the `mixd_readwrite` group role, for current tables and for every table that the same owner creates later. The login role gets its access by joining the group.
 

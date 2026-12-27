@@ -675,6 +675,11 @@ ignored_imports = [
     # RLS/`user_context` path a use case assumes does not apply.
     "src.interface.api.oauth.cimd -> src.infrastructure.persistence.repositories.oauth_as",
     "src.interface.api.oauth.provider -> src.infrastructure.persistence.repositories.oauth_as",
+    # Same carve-out: the address that an account signs in with. The sign-in
+    # service proves the new one, and its own table holds it.
+    "src.interface.api.routes.account -> src.infrastructure.services.sign_in_service",
+    "src.interface.api.services.address_change -> src.infrastructure.persistence.repositories.account_address",
+    "src.interface.api.services.address_change -> src.infrastructure.services.sign_in_service",
     # interface-patterns.md, operational probes — the readiness check reads the
     # raw engine on purpose. Through `execute_use_case()` it would open and
     # commit a transaction, and would report ORM/UoW/RLS health rather than
@@ -692,10 +697,11 @@ ignored_imports = [
 
 # The owner's engine bypasses every row-level security policy, so each module in
 # src/ that can reach it is named here. A new caller needs a reason to see all
-# users' rows. The first three use the runner; the runner alone opens the engine
-# (the interface contract above refuses that import to the others).
+# users' rows. The first three use the runner. Besides it, only the change of an
+# account's address opens the engine: `neon_auth` belongs to the owner, and that
+# module writes one user's rows and hands no session on.
 [[tool.importlinter.contracts]]
-name = "Only the reaper, the busy gate and the admin reset run as the table owner"
+name = "Only the reaper, the busy gate, the admin reset and the address change run as the table owner"
 type = "protected"
 protected_modules = [
     "src.application.system_runner",
@@ -706,6 +712,7 @@ allowed_importers = [
     "src.interface.api.routes.health",
     "src.interface.cli.admin_commands",
     "src.application.system_runner",
+    "src.infrastructure.persistence.repositories.account_address",
 ]
 
 # v0.11.3 Tidal churn defense: the hand-written models derived

@@ -20,6 +20,8 @@ import { tagsForPath } from "./cache-tags";
 /** Paths that legitimately touch no cache — auth callbacks, probes, streams. */
 const UNTAGGED_PATHS = new Set([
   "/.well-known/jwks.json",
+  "/api/v1/account/address",
+  "/api/v1/account/address/check",
   "/api/v1/chat",
   "/api/v1/chat/feedback",
   "/api/v1/health",

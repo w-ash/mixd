@@ -1,0 +1,10 @@
+{
+  "wrong code": [400, "INVALID_OTP"],
+  "code that nobody got": [400, "INVALID_OTP"],
+  "right code, no account": [400, "USER_NOT_FOUND"],
+  "expired code": [400, "OTP_EXPIRED"],
+  "code after too many tries": [403, "TOO_MANY_ATTEMPTS"],
+  "wrong password": [401, "INVALID_EMAIL_OR_PASSWORD"],
+  "password that is too long": [400, "PASSWORD_TOO_LONG"],
+  "right password, address not confirmed": [403, "EMAIL_NOT_VERIFIED"]
+}

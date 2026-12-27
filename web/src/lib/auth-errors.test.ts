@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "#/api/client";
 import { appleErrorMessage, authErrorMessage } from "./auth-errors";
 
 describe("appleErrorMessage", () => {
@@ -30,8 +31,18 @@ describe("authErrorMessage", () => {
     ["INVALID_OTP", "isn't the code"],
     ["OTP_EXPIRED", "has expired"],
     ["TOO_MANY_ATTEMPTS", "too many wrong codes"],
+    ["ADDRESS_UNCHANGED", "address already"],
+    [
+      "ADDRESS_NOT_ALLOWED",
+      "Ask the person who runs this mixd to let the address in",
+    ],
+    ["ADDRESS_TAKEN", "already has a mixd account"],
+    ["ADDRESS_CHANGED", "Load the page again"],
+    ["INVALID_CURRENT_OTP", "from your current address isn't right"],
   ])("says for %s what to change", (code, said) => {
     expect(authErrorMessage({ error: { code, status: 400 } })).toContain(said);
+    // mixd's API gives the same codes on.
+    expect(authErrorMessage(new ApiError(422, code, ""))).toContain(said);
   });
 
   it("logs an unknown answer once, with nothing about the user", () => {

@@ -13,3 +13,9 @@ export function useAccountProviders(userId: string, { enabled = true } = {}) {
     enabled,
   });
 }
+
+/** Whether to ask for a password. An unread list says yes: the safe side. */
+export function useHasPassword(userId: string): boolean {
+  const { data: providers } = useAccountProviders(userId);
+  return providers?.includes("credential") ?? true;
+}

@@ -38,6 +38,14 @@ export async function getAuthToken(): Promise<string | undefined> {
   }
 }
 
+/**
+ * Emails a code to an address that a user wants for their account. The service
+ * has no code for that, so it is the one for signing in. It makes no account.
+ */
+export async function sendNewAddressCode(email: string) {
+  await authService().emailOtp.sendVerificationOtp({ email, type: "sign-in" });
+}
+
 /** Emails the user a code that confirms their address. */
 export async function sendConfirmationCode(email: string) {
   await authService().emailOtp.sendVerificationOtp({
@@ -53,7 +61,7 @@ export async function sendConfirmationCode(email: string) {
  * The client answers from its own copy until the token ends, and only this
  * header takes it past that copy.
  */
-export async function refreshSession(signal: AbortSignal) {
+export async function refreshSession(signal?: AbortSignal) {
   const client = authService();
   const { data } = await client.getSession({
     query: { disableCookieCache: true },

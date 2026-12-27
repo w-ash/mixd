@@ -6,7 +6,7 @@ specific HTTP status codes without parsing error message text.
 """
 
 from collections.abc import Iterable
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
 
@@ -42,11 +42,36 @@ class PlaylistTracksUnavailableError(DomainError):
 
 
 class ServiceUnavailableError(DomainError):
-    """Raised when a music service gave no usable answer. A later retry can work.
+    """Raised when another service gave no usable answer. A later retry can work.
 
     It says nothing about the entity that was asked about, so a caller must not
     read it as "no such entity" nor count the entity as looked up.
     """
+
+
+_ADDRESS_REFUSALS: Final = {
+    "INVALID_EMAIL": "That isn't an email address.",
+    "ADDRESS_UNCHANGED": "That is this account's address already.",
+    "ADDRESS_NOT_ALLOWED": "That address isn't allowed into this mixd.",
+    "ADDRESS_TAKEN": "That address already has an account.",
+    "ADDRESS_CHANGED": "This account's address has changed in the meantime.",
+    "INVALID_OTP": "That isn't the code for the new address.",
+    "INVALID_CURRENT_OTP": "That isn't the code for the current address.",
+    "OTP_EXPIRED": "That code has expired.",
+    "TOO_MANY_ATTEMPTS": "That was too many wrong codes, so this one no longer works.",
+    "INVALID_PASSWORD": "That isn't this account's password.",
+}
+
+
+class AddressChangeRefusedError(DomainError):
+    """Raised when an account keeps its address. ``code`` says why.
+
+    A reason that the sign-in service gives too has the service's own code.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(_ADDRESS_REFUSALS[code])
+        self.code = code
 
 
 class ToolExecutionError(DomainError):

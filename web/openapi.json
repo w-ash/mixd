@@ -286,6 +286,76 @@
         }
       }
     },
+    "/api/v1/account/address/check": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Check New Address",
+        "description": "Refuse an address that the account can't have, before any code goes out.",
+        "operationId": "check_new_address_api_v1_account_address_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/address": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change Account Address",
+        "description": "Change the address, given the codes or the password that prove it.",
+        "operationId": "change_account_address_api_v1_account_address_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/.well-known/jwks.json": {
       "get": {
         "tags": [
@@ -6010,6 +6080,50 @@
         "title": "AddTracksRequest",
         "description": "Request body for POST /playlists/{id}/tracks.\n\n``track_ids`` is order-significant and may repeat (manual add allows\nduplicates). ``position`` is a 0-based insert index; omit to append."
       },
+      "AddressChangeRequest": {
+        "properties": {
+          "new_address": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "New Address"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "format": "password",
+            "title": "Code",
+            "writeOnly": true
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "title": "Password",
+            "default": "",
+            "writeOnly": true
+          },
+          "current_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_address",
+          "code"
+        ],
+        "title": "AddressChangeRequest",
+        "description": "The new address with what proves it, and what proves the user.\n\n``code`` went to the new address. The user gives the account's ``password``,\nor the ``current_code`` that went to the current address."
+      },
       "AlbumConnectorMappingSchema": {
         "properties": {
           "connector_name": {
@@ -8999,6 +9113,21 @@
         ],
         "title": "MusicKitConfigResponse",
         "description": "MusicKit JS configuration for the SPA's in-app connect flow."
+      },
+      "NewAddressRequest": {
+        "properties": {
+          "new_address": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "New Address"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_address"
+        ],
+        "title": "NewAddressRequest",
+        "description": "The address that an account is to have."
       },
       "NodeType": {
         "type": "string",

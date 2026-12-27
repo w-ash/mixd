@@ -294,6 +294,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     # Mount routers
+    from src.interface.api.routes.account import router as account_router
     from src.interface.api.routes.albums import router as albums_router
     from src.interface.api.routes.apple_auth import router as apple_auth_router
     from src.interface.api.routes.artists import router as artists_router
@@ -336,6 +337,7 @@ def create_app() -> FastAPI:
     from src.interface.api.routes.oauth_consent import router as oauth_consent_router
     from src.interface.api.routes.well_known import router as well_known_router
 
+    app.include_router(account_router, prefix="/api/v1")
     app.include_router(well_known_router)
     app.include_router(oauth_consent_router, prefix="/api/v1")
 

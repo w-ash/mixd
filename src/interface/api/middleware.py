@@ -33,6 +33,7 @@ from sqlalchemy.exc import DatabaseError
 from src.application.workflows.definition.validation import ConnectorNotAvailableError
 from src.config import get_logger
 from src.domain.exceptions import (
+    AddressChangeRefusedError,
     ConfirmationRequiredError,
     ConnectorAuthRequiredError,
     ConnectorInstanceError,
@@ -159,6 +160,18 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "details": {"target": exc.target},
                 }
             },
+        )
+
+    async def address_change_refused_handler(
+        _request: Request, exc: Exception
+    ) -> JSONResponse:
+        if not isinstance(
+            exc, AddressChangeRefusedError
+        ):  # pragma: no cover — dispatch guarantees the type
+            return await generic_error_handler(_request, exc)
+        return JSONResponse(
+            status_code=422,
+            content={"error": {"code": exc.code, "message": str(exc)}},
         )
 
     async def schedule_invariant_handler(
@@ -336,6 +349,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         SyncAlreadyRunningError,
         _simple_handler(SyncAlreadyRunningError, 409, "SYNC_RUNNING"),
     )
+    app.add_exception_handler(AddressChangeRefusedError, address_change_refused_handler)
     app.add_exception_handler(ScheduleAlreadyExistsError, schedule_exists_handler)
     app.add_exception_handler(ScheduleInvariantError, schedule_invariant_handler)
     app.add_exception_handler(
