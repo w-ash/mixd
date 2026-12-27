@@ -48,6 +48,21 @@ describe("NodeExecutionRow", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("is not interactive when a failed step has details without changes", () => {
+    render(
+      <NodeExecutionRow
+        node={makeNode({
+          status: "failed",
+          error_message: "This step would add 140 new songs to Apple Music.",
+          node_details: { error_code: "TOO_MANY_NEW_SONGS" },
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/would add 140 new songs/)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("expands playlist changes on click when details exist", () => {
     render(
       <NodeExecutionRow

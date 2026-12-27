@@ -7822,6 +7822,10 @@
             ],
             "title": "Track Count"
           },
+          "can_add": {
+            "type": "boolean",
+            "title": "Can Add"
+          },
           "snapshot_id": {
             "anyOf": [
               {
@@ -7870,6 +7874,7 @@
           "owner",
           "image_url",
           "track_count",
+          "can_add",
           "snapshot_id",
           "collaborative",
           "is_public",

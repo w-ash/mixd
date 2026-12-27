@@ -18,43 +18,34 @@ export function PlaylistChangesPanel({
     | undefined;
   if (!changes) return null;
 
-  const { tracks_missing = [], tracks_unanswered = [] } = changes;
   const service = getConnectorLabel(changes.connector ?? "The service");
 
   return (
     <div className="mt-3 space-y-3">
-      {changes.tracks_removed.length > 0 && (
-        <TrackChangeGroup
-          label="Removed from playlist"
-          tracks={changes.tracks_removed}
-          total={changes.tracks_removed_total}
-          className="text-destructive"
-        />
-      )}
-      {changes.tracks_added.length > 0 && (
-        <TrackChangeGroup
-          label="Added to playlist"
-          tracks={changes.tracks_added}
-          total={changes.tracks_added_total}
-          className="text-status-connected"
-        />
-      )}
-      {tracks_missing.length > 0 && (
-        <TrackChangeGroup
-          label={`${service} doesn't have these`}
-          tracks={tracks_missing}
-          total={changes.tracks_missing_total}
-          className="text-status-warning"
-        />
-      )}
-      {tracks_unanswered.length > 0 && (
-        <TrackChangeGroup
-          label={`No answer from ${service}, so the next run asks again`}
-          tracks={tracks_unanswered}
-          total={changes.tracks_unanswered_total}
-          className="text-status-warning"
-        />
-      )}
+      <TrackChangeGroup
+        label="Removed from playlist"
+        tracks={changes.tracks_removed}
+        total={changes.tracks_removed_total}
+        className="text-destructive"
+      />
+      <TrackChangeGroup
+        label="Added to playlist"
+        tracks={changes.tracks_added}
+        total={changes.tracks_added_total}
+        className="text-status-connected"
+      />
+      <TrackChangeGroup
+        label={`${service} doesn't have these`}
+        tracks={changes.tracks_missing}
+        total={changes.tracks_missing_total}
+        className="text-status-warning"
+      />
+      <TrackChangeGroup
+        label={`No answer from ${service}, so the next run asks again`}
+        tracks={changes.tracks_unanswered}
+        total={changes.tracks_unanswered_total}
+        className="text-status-warning"
+      />
       {changes.tracks_moved > 0 && (
         <p className="px-2 text-xs text-text-muted">
           {pluralize(changes.tracks_moved, "track")} reordered
@@ -66,15 +57,17 @@ export function PlaylistChangesPanel({
 
 function TrackChangeGroup({
   label,
-  tracks,
+  tracks = [],
   total,
   className,
 }: {
   label: string;
-  tracks: PlaylistChangeTrack[];
+  tracks?: PlaylistChangeTrack[];
   total?: number;
   className?: string;
 }) {
+  if (tracks.length === 0) return null;
+
   const actualTotal = total ?? tracks.length;
   const remaining = actualTotal - tracks.length;
 

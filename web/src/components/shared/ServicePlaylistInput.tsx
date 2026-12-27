@@ -5,7 +5,6 @@ import { useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet } from "#/a
 import type { ConnectorMetadataSchema } from "#/api/generated/model";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
-import { cn } from "#/lib/utils";
 
 import { ConnectorPlaylistPickerDialog } from "./ConnectorPlaylistPickerDialog";
 
@@ -16,6 +15,8 @@ interface ServicePlaylistInputProps
   /** The playlist's id on the service, or what the user pasted. */
   value: string;
   onChange: (value: string) => void;
+  /** Offer only the playlists that can take new songs. */
+  onlyAddable?: boolean;
 }
 
 /**
@@ -26,16 +27,23 @@ export function ServicePlaylistInput({
   service,
   value,
   onChange,
-  className,
+  onlyAddable,
   ...inputProps
 }: ServicePlaylistInputProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  // The picker's own query, so a pick is named without a request.
+  // A pick is named from the list that the picker loaded. Only a playlist that was
+  // set before needs a request, and the picker's Refresh renews both.
+  const [wasSet] = useState(value !== "");
   const { data } = useListConnectorPlaylistsApiV1ConnectorsServicePlaylistsGet(
     service.name,
     { force_refresh: false },
-    { query: { enabled: value !== "" } },
+    {
+      query: {
+        enabled: wasSet && value !== "",
+        staleTime: Number.POSITIVE_INFINITY,
+      },
+    },
   );
   const picked =
     data?.status === 200
@@ -47,18 +55,18 @@ export function ServicePlaylistInput({
       <Button
         type="button"
         variant="outline"
-        className={cn("w-full justify-start", className)}
+        size="sm"
+        className="w-full justify-start"
         onClick={() => setPickerOpen(true)}
       >
         <ListMusic className="size-3.5" />
-        <span className="truncate">
+        <span className="truncate leading-normal">
           {picked
             ? `Selected: ${picked.name}`
             : `Browse ${service.display_name} playlists`}
         </span>
       </Button>
       <Input
-        className={className}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         {...inputProps}
@@ -68,6 +76,7 @@ export function ServicePlaylistInput({
         onOpenChange={setPickerOpen}
         connector={service}
         mode="select"
+        onlyAddable={onlyAddable}
         onConfirm={([playlist]) => onChange(playlist.id)}
       />
     </div>

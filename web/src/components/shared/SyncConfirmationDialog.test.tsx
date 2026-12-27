@@ -1,7 +1,6 @@
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -18,6 +17,7 @@ const defaultProps = {
   playlistId: "019d0000-0000-7000-8000-000000000001",
   linkId: "019d0000-0000-7000-8000-000000000010",
   connectorName: "spotify",
+  canPush: true,
   playlistName: "Test Playlist",
   currentDirection: "push",
   onStarted: vi.fn(),
@@ -37,8 +37,6 @@ function renderDialog(overrides = {}) {
 }
 
 describe("SyncConfirmationDialog", () => {
-  beforeEach(() => serveConnectors(APPLE, SPOTIFY));
-
   it("shows the preview title while fetching", () => {
     renderDialog();
     expect(screen.getByText("Sync Preview")).toBeInTheDocument();
@@ -338,7 +336,11 @@ describe("SyncConfirmationDialog", () => {
       playlist_name: "Test Playlist",
       has_comparison_data: true,
     });
-    renderDialog({ connectorName: "apple", currentDirection: "pull" });
+    renderDialog({
+      connectorName: "apple",
+      canPush: false,
+      currentDirection: "pull",
+    });
 
     expect(
       await screen.findByText(/mixd can't keep a playlist there equal/),

@@ -22,6 +22,7 @@ export interface ConnectorPlaylistBrowseSchema {
   owner: string | null;
   image_url: string | null;
   track_count: number | null;
+  can_add: boolean;
   snapshot_id: string | null;
   collaborative: boolean;
   is_public: boolean;

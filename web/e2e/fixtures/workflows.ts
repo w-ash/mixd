@@ -3,6 +3,7 @@
  * schedules, and the SSE frames of a run.
  */
 import type {
+  ConfigFieldSchema,
   NodeTypeInfoSchema,
   ScheduleListItem,
   ScheduleListResponse,
@@ -393,6 +394,79 @@ const NODE_TYPES: NodeTypeInfoSchema[] = [
   output_type: category === "destination" ? "playlist_id" : "tracklist",
   config_fields: [],
 }));
+
+const field = (
+  overrides: Pick<ConfigFieldSchema, "key" | "label" | "field_type"> &
+    Partial<ConfigFieldSchema>,
+): ConfigFieldSchema => ({ required: false, options: [], ...overrides });
+
+/** Its last step adds songs to a playlist on Apple Music. */
+export const appleStep: ApiMocks = {
+  "GET /workflows/{workflow_id}": json({
+    ...workflowDetail(),
+    definition: {
+      ...workflowDetail().definition,
+      tasks: [
+        ...TASKS.slice(0, -1),
+        {
+          id: "save",
+          type: "destination.update_playlist",
+          config: { connector: "apple", append: true },
+          upstream: ["top_25"],
+        },
+      ],
+    },
+  }),
+  "GET /workflows/nodes": json([
+    ...NODE_TYPES,
+    {
+      type: "destination.update_playlist",
+      category: "destination",
+      description: "Add to a playlist, or replace it",
+      input_type: "tracklist",
+      output_type: "playlist_id",
+      config_fields: [
+        field({
+          key: "playlist_id",
+          label: "Target Playlist",
+          field_type: "string",
+          required: true,
+          description:
+            "The link or the ID of a playlist on the service, or the ID of one in Mixd",
+          placeholder: "Paste a link or an ID",
+        }),
+        field({
+          key: "connector",
+          label: "Service",
+          field_type: "select",
+          description:
+            "Which service the playlist ID belongs to (leave empty for local)",
+          options: [
+            { value: "apple", label: "Apple Music" },
+            { value: "spotify", label: "Spotify" },
+          ],
+        }),
+        field({
+          key: "append",
+          label: "Append Mode",
+          field_type: "boolean",
+          description:
+            "Add the tracks that are not there yet, and leave the rest. Some services can only do this.",
+          default: false,
+        }),
+        field({
+          key: "max_new_songs",
+          label: "Most new songs",
+          field_type: "number",
+          description:
+            "Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
+          default: 100,
+          min: 1,
+        }),
+      ],
+    },
+  ] satisfies NodeTypeInfoSchema[]),
+};
 
 const TEMPLATES: WorkflowTemplateSchema[] = [
   {

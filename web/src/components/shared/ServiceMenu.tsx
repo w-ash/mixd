@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
-import { connectorBrand } from "#/lib/connector-brand";
+import { ConnectorIcon } from "./ConnectorIcon";
 
 interface ServiceMenuProps {
   /** The services that can do it, from `useServicesWith`. */
@@ -40,18 +40,12 @@ export function ServiceMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {services.map((service) => {
-          const brand = connectorBrand[service.name];
-          return (
-            <DropdownMenuItem
-              key={service.name}
-              onSelect={() => onPick(service)}
-            >
-              {brand && <brand.logo className={brand.iconColor} />}
-              {describe(service.display_name)}
-            </DropdownMenuItem>
-          );
-        })}
+        {services.map((service) => (
+          <DropdownMenuItem key={service.name} onSelect={() => onPick(service)}>
+            <ConnectorIcon name={service.name} labelHidden />
+            {describe(service.display_name)}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

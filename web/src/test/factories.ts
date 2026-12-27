@@ -42,6 +42,7 @@ export function makeConnectorPlaylistBrowse(
     import_status: "not_imported",
     current_assignments: [],
     accessible: true,
+    can_add: true,
     ...overrides,
   };
 }

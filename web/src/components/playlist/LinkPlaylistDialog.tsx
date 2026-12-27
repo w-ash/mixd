@@ -130,6 +130,7 @@ export function LinkPlaylistDialog({ playlistId }: { playlistId: string }) {
                 service={service}
                 value={playlistInput}
                 onChange={setPlaylistInput}
+                onlyAddable={direction === "push"}
                 placeholder={`Paste ${service.display_name} URL or playlist ID`}
                 required
               />

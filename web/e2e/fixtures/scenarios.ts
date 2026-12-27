@@ -53,7 +53,7 @@ import {
   trackMocks,
   writableLibrary,
 } from "./tracks";
-import { manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
+import { appleStep, manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
 export const populatedApp: ApiMocks = {
@@ -89,6 +89,7 @@ export const mocksOf = ({ mocks }: Scenario): ApiMocks =>
 
 /** Below 1024 px the app shows its mobile shell. */
 const MOBILE_SHELL = [390, 820];
+const DESKTOP = [1280, 1440];
 
 // ─── Interactions ────────────────────────────────────────────────────────────
 
@@ -151,6 +152,14 @@ export const openImport = async (page: Page) => {
   await dialog(page).waitFor();
 };
 
+const confirmAppleImport = async (page: Page) => {
+  await openImportMenu(page);
+  await page.getByRole("menuitem", { name: "Apple Music" }).click();
+  await page.getByRole("checkbox", { name: /^Late Night Drive/ }).click();
+  await page.getByRole("button", { name: "Import 1 playlist" }).click();
+  await page.getByRole("radio").waitFor();
+};
+
 const openSaveAsWorkflow = async (page: Page) => {
   // On a phone, a filter in the URL opens the sheet over the button.
   await page.keyboard.press("Escape");
@@ -171,6 +180,22 @@ const linkApple = async (page: Page) => {
   await openDialog("Link Playlist")(page);
   await page.getByRole("combobox", { name: "Service" }).click();
   await page.getByRole("option", { name: "Apple Music" }).click();
+};
+
+const openStep = async (page: Page) => {
+  await page.locator('.react-flow__node[data-id="save"]').click();
+  await page.getByLabel("Most new songs").waitFor();
+};
+
+const browseForStep = async (page: Page) => {
+  await openStep(page);
+  await openDialog("Browse Apple Music playlists")(page);
+};
+
+const pickForStep = async (page: Page) => {
+  await browseForStep(page);
+  await page.getByRole("button", { name: /^Friday Kitchen/ }).click();
+  await page.getByRole("button", { name: /^Selected/ }).waitFor();
 };
 
 const openPlaylistChanges = async (page: Page) => {
@@ -483,7 +508,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/two-selected-beside-chat",
     path: "/library",
-    widths: [1280, 1440],
+    widths: DESKTOP,
     act: async (page) => {
       await page.getByRole("button", { name: /assistant/i }).click();
       await page.getByPlaceholder("Ask about your music…").waitFor();
@@ -761,6 +786,12 @@ export const SCENARIOS: Scenario[] = [
   },
   { name: "playlists/import-service", path: "/playlists", act: openImportMenu },
   {
+    name: "playlists/import-confirm-pull-only",
+    path: "/playlists",
+    act: confirmAppleImport,
+    region: dialog,
+  },
+  {
     name: "playlists/import-picker",
     path: "/playlists",
     act: openImport,
@@ -913,6 +944,17 @@ export const SCENARIOS: Scenario[] = [
   },
   ...readStates("workflow-detail", WORKFLOW, "GET /workflows/{workflow_id}"),
   { name: "workflow-editor/full", path: `${WORKFLOW}/edit` },
+  ...Object.entries({
+    "step-playlist": openStep,
+    "step-playlist-list": browseForStep,
+    "step-playlist-picked": pickForStep,
+  }).map(([state, act]) => ({
+    name: `workflow-editor/${state}`,
+    path: `${WORKFLOW}/edit`,
+    widths: DESKTOP,
+    mocks: appleStep,
+    act,
+  })),
   ...readStates(
     "workflow-run",
     `${WORKFLOW}/runs/${RUN_ID}`,

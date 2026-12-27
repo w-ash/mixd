@@ -13,9 +13,7 @@ import {
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { DirectionChooser } from "#/components/shared/DirectionChooser";
-import { useConnectors } from "#/hooks/useConnectors";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { canPushTo } from "#/lib/connectors";
 import { pluralize } from "#/lib/pluralize";
 import type { SyncDirection } from "#/lib/sync-direction";
 import { formatApiError, toasts } from "#/lib/toasts";
@@ -26,6 +24,8 @@ interface SyncConfirmationDialogProps {
   playlistId: string;
   linkId: string;
   connectorName: string;
+  /** False for a service that takes new songs and nothing else. */
+  canPush: boolean;
   playlistName: string;
   currentDirection: string;
   /** Called with the new operation_id once a sync is accepted (202). */
@@ -126,6 +126,7 @@ export function SyncConfirmationDialog({
   playlistId,
   linkId,
   connectorName,
+  canPush,
   playlistName,
   currentDirection,
   onStarted,
@@ -143,7 +144,6 @@ export function SyncConfirmationDialog({
 
   const effectiveDirection = directionOverride ?? currentDirection;
   const label = getConnectorLabel(connectorName);
-  const { connectors } = useConnectors();
 
   const {
     data: previewData,
@@ -279,7 +279,7 @@ export function SyncConfirmationDialog({
         value={effectiveDirection as SyncDirection}
         onChange={handleDirectionChange}
         connectorLabel={label}
-        canPush={canPushTo(connectors.find((c) => c.name === connectorName))}
+        canPush={canPush}
       />
 
       {previewLoading && (
