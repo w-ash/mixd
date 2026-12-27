@@ -1,6 +1,6 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.13.1
+**Current Version**: 0.13.1.1
 
 **Next**: **[v0.13.2 — Apple Music Playlists and Albums](v0.13.x.md#v0132-apple-music-playlists-and-albums)**. A workflow writes its playlist to Apple Music as it does to Spotify. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: joining the duplicate albums that a name can't prove (by barcode, in v0.13.2); whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
@@ -8,6 +8,7 @@
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.13.1.1** (2026-12-26) — The address of an account can be changed, with a code to the new one and the password; other devices sign in again. [changelog](../../CHANGELOG.md#01311--2026-12-26)
 - **v0.13.1** (2026-12-26) — Hearts on Apple Music come into mixd and likes go out to it, with a question before many are sent; Apple accepts mixd's own requests again, Apple Music's plays are looked for while you listen, and plays that found no song get another try. [changelog](../../CHANGELOG.md#0131--2026-12-26)
 - **v0.13.0.1** (2026-12-25) — Link Apple confirms your email address with a code first, and a problem with the sign-in service says what it is. [changelog](../../CHANGELOG.md#01301--2026-12-25)
 - **v0.13.0** (2026-12-25) — Every service you connected says in one way whether it still works, every sync starts in one way, and no like stays behind on its way from Spotify or to Last.fm; mixd has its own sign-in page, ready for Sign in with Apple. [changelog](../../CHANGELOG.md#0130--2026-12-25)

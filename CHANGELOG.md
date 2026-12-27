@@ -6,6 +6,18 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.1.1] — 2026-12-26
+
+**You can change the email address of your account.** Settings → Account → Change address. Give the new address, type the code that arrives there, and your password. Your library stays, and the old address works until the code is right. Apple can be linked only when both accounts have the same address, so this is also the way to Sign in with Apple when they differ.
+
+- **Your other devices have to sign in again** after the change, and password links that went to the old address stop working.
+- An account without a password, such as one with Apple only, gives a code from its current address instead.
+- **Passwords can't get into the log.** An unexpected error used to be logged with what the request held.
+
+**If you run mixd yourself** and have set `ALLOWED_EMAILS`: add the new address before the user changes it, and take the old one off afterwards ([how](docs/deployment.md)). mixd refuses an address that isn't on the list, because the change would lock the user out.
+
+→ [details](docs/backlog/v0.13.x.md#v0131-apple-music-likes)
+
 ## [0.13.1] — 2026-12-26
 
 **A heart on Apple Music reaches mixd, and a like in mixd can become a heart on Apple Music.** Import brings your favorites into your library. Export sends the likes that Apple Music doesn't have yet.
