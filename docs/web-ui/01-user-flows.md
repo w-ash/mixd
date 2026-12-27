@@ -1095,7 +1095,7 @@ With one operation running, the badge leads straight to that run.
    - All nodes green (or red for failures).
    - **Result summary**: "Pipeline complete. 42 tracks output to 'Weekly Obsessions - 2026-03-01' on Spotify."
    - Link to the output playlist (if destination created/updated one).
-   - **Songs that didn't get there (v0.13.2+)** are named, in two lists: the ones that the service doesn't have, and the ones whose search got no answer, which the next run asks for again. `mixd workflow run` prints them, and the assistant reads them from the run.
+   - **Songs that didn't get there (v0.13.2+)** are named, in two lists: the ones that the service doesn't have, and the ones whose search got no answer, which the next run asks for again. A step that replaces or creates a playlist writes nothing while a search has no answer, and says so. `mixd workflow run` prints them, and the assistant reads them from the run.
 
 7. **Inline completion (v0.4.2+)**:
    - **From detail page**: Last Run card updates with new run data. Summary card shows output track count + link to full run detail. Tanstack Query invalidation refreshes Recent Runs table.

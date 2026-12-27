@@ -27,7 +27,6 @@
     ],
     "V2": [
       "tests/integration/api/test_api_logging.py::TestAPILifespanLogging::test_api_lifespan_configures_structlog",
-      "tests/unit/application/services/test_connector_push.py::TestUpdateMetadata::test_no_updates_skips_connector",
       "tests/unit/application/services/test_operation_run_reaper.py::TestReapDeadRuns::test_status_and_issue_share_one_commit",
       "tests/unit/application/services/test_operation_run_recorder.py::TestAppendRunIssues::test_empty_issues_writes_nothing",
       "tests/unit/application/services/test_play_import_orchestrator.py::TestIncrementalCommit::test_commit_batch_after_phase1",
@@ -37,7 +36,6 @@
       "tests/unit/application/services/test_play_poll_policy.py::TestEnableDisable::test_disable_tolerates_a_missing_row",
       "tests/unit/application/services/test_play_poll_policy.py::TestEnableDisable::test_enable_wakes_a_parked_scheduler",
       "tests/unit/application/services/test_play_poll_policy.py::TestFinishPoll::test_scheduled_poll_leaves_next_run_at_to_the_scheduler",
-      "tests/unit/application/services/test_playlist_reconciliation_engine.py::TestRemoteResolvedOncePerPush::test_pull_never_resolves_external",
       "tests/unit/application/services/test_scheduler.py::TestProcessOne::test_claim_lost_does_nothing",
       "tests/unit/application/services/test_track_resolution.py::TestDeferral::test_no_reviews_means_no_review_write",
       "tests/unit/application/services/test_track_resolution.py::TestIsrcReuseBackfill::test_a_complete_owner_is_not_written",

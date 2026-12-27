@@ -128,7 +128,9 @@ Nothing here was tried yet: `scripts/probe_apple.py playlists` asks. `playlists.
 - Documented: [create](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) answers 201 with the playlist. [Add](https://developer.apple.com/documentation/applemusicapi/add-tracks-to-a-library-playlist) puts songs at the end and answers 204 without a body. There is [no call](https://developer.apple.com/documentation/applemusicapi/playlists-api) to remove, reorder or rename.
 - Documented: a new resource can show late in the library. How late: not found. mixd waits up to 60 seconds (`_LOOK_AGAIN_AFTER`).
 - How many songs one request takes: not found. mixd sends 25 (`_SONGS_PER_REQUEST`).
-- Inference: a playlist that was just created answers 404 for its songs. On any other playlist mixd takes a 404 as "not known", so that a pull never empties a copy (`_has_no_songs`).
+- Inference: a playlist that was just created answers 404 for its songs. On any other playlist mixd takes a 404 as "not known", so that a pull never empties a copy (`_has_no_songs`). An append takes it as empty, unless mixd has stored songs of it.
+- Whether a new playlist takes songs at once: not found. If the first add answers 404, mixd waits until the playlist can be read, and sends it again.
+- Whether Apple keeps two equal songs: not found. mixd waits until each different song shows once.
 - What Apple does with an id that has left the catalog: not found. mixd asks the catalog for each id before it writes.
 - Documented: a library playlist has a cover and a description, and no number of songs.
 - An address that opens a library playlist: not found. mixd accepts `https://music.apple.com/library/playlist/p.…`, from memory.
