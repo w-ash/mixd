@@ -500,8 +500,8 @@ def work_title(title: str) -> str:
     return strip_edition_qualifiers(without_format)
 
 
-def _stated_format(title: str) -> str | None:
-    """The release-group type that the title's ending names, or None."""
+def stated_format(title: str) -> str | None:
+    """The format that the title's ending names ("ep" or "single"), or None."""
     ending = _FORMAT_ENDING.search(strip_edition_qualifiers(title))
     return ending[1].lower() if ending else None
 
@@ -538,7 +538,7 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
         return False
     if _unstated_version(description, group.secondary_types):
         return False
-    if _stated_format(description.title) not in {None, group.album_type}:
+    if stated_format(description.title) not in {None, group.album_type}:
         return False
     if _calls_it_otherwise(description.formats, group.album_type):
         return False

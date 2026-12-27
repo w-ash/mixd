@@ -3,7 +3,7 @@
 An older import stored no artist ids, and a credit is never linked by name.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import sqlalchemy as sa
@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.use_cases._shared import artist_credits
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.domain.entities import ArtistCredit, ConnectorArtistCredit
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
+from src.infrastructure.connectors.apple.connector import AppleMusicConnector
 from src.infrastructure.connectors.spotify.client import SpotifyTracksFetch
 from src.infrastructure.connectors.spotify.connector import SpotifyConnector
 from src.infrastructure.connectors.spotify.models import (
@@ -303,6 +305,26 @@ async def test_only_an_id_that_spotify_does_not_know_looks_dead(
     negatives = real_unit_of_work.get_resolution_negative_repository()
     dead = await negatives.list_negatives(user_id=TEST_USER_ID, kind="dead_id")
     assert [one.connector_track_identifier for one in dead] == listed
+
+
+async def test_a_service_that_fails_does_not_stop_the_others(
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
+):
+    """Apple comes first by name, and the user is signed out of it."""
+    await _song(real_unit_of_work, "Airbag", AIRBAG, connector="apple")
+    await _song(real_unit_of_work, "Lucky", LUCKY)
+    signed_out = AsyncMock(side_effect=ConnectorAuthRequiredError("apple"))
+    spotify = _Spotify()
+    spotify.tracks[LUCKY] = _answer("Lucky")
+
+    with (
+        patch.object(AppleMusicConnector, "get_track_payloads", signed_out),
+        patch.object(SpotifyConnector, "get_tracks_by_ids", spotify.get_tracks_by_ids),
+    ):
+        await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
+
+    signed_out.assert_awaited_once_with((AIRBAG,))
+    assert await _linked(db_session) == [("Airbag", None), ("Lucky", "Radiohead")]
 
 
 async def test_a_song_without_an_answer_is_asked_about_by_the_next_import(

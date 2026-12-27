@@ -97,6 +97,8 @@ class TestGetConnectors:
             "likes_import",
             "likes_export",
             "likes_check",
+            "album_lookup",
+            "song_lookup",
         }
 
     async def test_apple_card_shows_the_time_of_its_last_sync(

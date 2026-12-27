@@ -112,6 +112,18 @@ def _records_repo() -> MagicMock:
     return repo
 
 
+type _Answers = BatchAnswers[str, AlbumPayload] | Exception | None
+
+
+def _album_reader(answers: _Answers) -> AsyncMock:
+    reader = AsyncMock(spec=AlbumPayloadConnector)
+    if isinstance(answers, Exception):
+        reader.get_album_payloads.side_effect = answers
+    else:
+        reader.get_album_payloads.return_value = answers or BatchAnswers()
+    return reader
+
+
 class _Batch:
     """One batch of albums, wired to fakes a test can read back."""
 
@@ -119,7 +131,8 @@ class _Batch:
         self,
         *albums: Album,
         editions: Mapping[UUID, list[AlbumEdition]] | None = None,
-        spotify: BatchAnswers[str, AlbumPayload] | Exception | None = None,
+        spotify: _Answers = None,
+        apple: _Answers = None,
         **provider: object,
     ) -> None:
         self.ids = [album.id for album in albums]
@@ -130,11 +143,8 @@ class _Batch:
         self.placement = make_mock_album_placement_repo()
         self.records = _records_repo()
         self.tracks = make_mock_connector_repo()
-        self.spotify = AsyncMock(spec=AlbumPayloadConnector)
-        if isinstance(spotify, Exception):
-            self.spotify.get_album_payloads.side_effect = spotify
-        else:
-            self.spotify.get_album_payloads.return_value = spotify or BatchAnswers()
+        self.spotify = _album_reader(spotify)
+        self.apple = _album_reader(apple)
         self.uow = make_mock_uow(
             album_repo=self.albums,
             album_placement_repo=self.placement,
@@ -143,7 +153,9 @@ class _Batch:
             connector_repo=self.tracks,
         )
         self.uow.get_service_connector_provider.return_value = (
-            make_mock_connector_provider(self.spotify)
+            make_mock_connector_provider(
+                get_connector={"spotify": self.spotify, "apple": self.apple}.get
+            )
         )
 
     async def enrich(self) -> EnrichAlbumsResult:
@@ -399,6 +411,30 @@ class TestOutage:
 
 
 class TestServices:
+    async def test_one_that_fails_costs_only_its_own_albums(self):
+        both, on_apple = _album(), _album("Up in Flames")
+        unread = {"barcode": None}
+        batch = _Batch(
+            both,
+            on_apple,
+            editions={
+                both.id: [_edition(**unread), _edition("apple", "ap-1", **unread)],
+                on_apple.id: [_edition("apple", "ap-2", **unread)],
+            },
+            spotify=ConnectorQuotaExhaustedError("spotify"),
+            apple=BatchAnswers({"ap-1": _payload("ap-1"), "ap-2": _payload("ap-2")}),
+        )
+
+        result = await batch.enrich()
+
+        batch.apple.get_album_payloads.assert_awaited_once_with(["ap-1", "ap-2"])
+        ((service, stored),) = (
+            call.args for call in batch.tracks.store_album_payloads.await_args_list
+        )
+        assert (service, len(stored)) == ("apple", 2)
+        assert batch.looked_at == [on_apple.id]
+        assert result.unanswered == {both.id}
+
     async def test_only_the_editions_never_read_are_read(self):
         album, payload = _album(), _payload()
         batch = _Batch(

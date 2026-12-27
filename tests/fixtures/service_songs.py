@@ -72,7 +72,12 @@ def _apple_song(song: Song) -> AppleMusicSong:
             "discNumber": 1,
             "trackNumber": 2,
         },
-        "relationships": {"albums": {"data": [{"id": "album-1", "type": "albums"}]}},
+        "relationships": {
+            "albums": {"data": [{"id": "album-1", "type": "albums"}]},
+            "artists": {
+                "data": [{"id": "artist-1", "attributes": {"name": song.artist}}]
+            },
+        },
     })
 
 

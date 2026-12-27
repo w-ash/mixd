@@ -41,7 +41,8 @@ class ServiceSearch:
     failure: int = 400
 
 
-def _http(answer: Answer) -> httpx2.AsyncClient:
+def http_client(answer: Answer) -> httpx2.AsyncClient:
+    """A client whose requests the test answers."""
     return httpx2.AsyncClient(
         base_url="https://service.test", transport=httpx2.MockTransport(answer)
     )
@@ -50,32 +51,32 @@ def _http(answer: Answer) -> httpx2.AsyncClient:
 def _apple(answer: Answer) -> AppleMusicMatchingProvider:
     client = AppleMusicAPIClient()
     client.cached_storefront = "us"
-    client._client = _http(answer)
+    client._client = http_client(answer)
     return AppleMusicMatchingProvider(client)
 
 
 def _lastfm(answer: Answer) -> LastFMProvider:
     connector = LastFMConnector(api_key="key", api_secret="secret")
     connector._client._account = None
-    connector._client._client = _http(answer)
+    connector._client._client = http_client(answer)
     return LastFMProvider(connector)
 
 
 def _musicbrainz(answer: Answer) -> MusicBrainzProvider:
     connector = MusicBrainzConnector()
-    connector._client._client = _http(answer)
+    connector._client._client = http_client(answer)
     return MusicBrainzProvider(connector)
 
 
 def _spotify(answer: Answer) -> SpotifyProvider:
     connector = SpotifyConnector()
-    connector._client._client = _http(answer)
+    connector._client._client = http_client(answer)
     return SpotifyProvider(connector)
 
 
 def _tidal(answer: Answer) -> TidalMatchingProvider:
     client = TidalAPIClient()
-    client._client = _http(answer)
+    client._client = http_client(answer)
     return TidalMatchingProvider(client)
 
 

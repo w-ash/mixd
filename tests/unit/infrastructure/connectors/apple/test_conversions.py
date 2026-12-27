@@ -3,10 +3,19 @@
 The album cases run on the redacted live captures.
 """
 
+import pytest
+
 from src.domain.entities import ConnectorArtistCredit
-from src.infrastructure.connectors.apple.conversions import apple_connector_track
+from src.domain.entities.album_facts import AlbumCover
+from src.domain.matching.album_enrichment import TrackPosition
+from src.infrastructure.connectors.apple.conversions import (
+    apple_album_payload,
+    apple_connector_track,
+)
 from src.infrastructure.connectors.apple.models import (
+    AppleMusicAlbum,
     AppleMusicRecentlyPlayedResponse,
+    AppleMusicSong,
     AppleMusicSongsResponse,
 )
 from tests.fixtures import make_apple_song
@@ -87,3 +96,117 @@ class TestAppleAlbum:
 
         assert dump.keys() == {"id", "type", "attributes"}
         assert dump["attributes"].keys().isdisjoint({"disc_number", "track_number"})
+
+
+def _artists(*named: tuple[str, str | None]) -> dict[str, object]:
+    return {
+        "artists": {
+            "data": [
+                {"id": identifier, "attributes": name and {"name": name}}
+                for identifier, name in named
+            ]
+        }
+    }
+
+
+def _album(**attributes: object) -> AppleMusicAlbum:
+    return AppleMusicAlbum.model_validate({
+        "id": "a1",
+        "attributes": {"name": "Swim", "isSingle": False, "isCompilation": False}
+        | attributes,
+    })
+
+
+@pytest.mark.parametrize(
+    ("credit", "artists", "expected"),
+    [
+        pytest.param("Caribou", [("1", "Caribou")], "1", id="the same name"),
+        pytest.param("CARIBOU ", [("1", "Caribou")], "1", id="another case"),
+        pytest.param("Caribou", [("2", "Daphni"), ("1", "Caribou")], "1", id="second"),
+        pytest.param("A & B", [("1", "A"), ("2", "B")], None, id="two names in one"),
+        pytest.param("A & B", [("1", "A")], None, id="only the first is linked"),
+        pytest.param("Nirvana", [("1", "Nirvana"), ("2", "Nirvana")], None, id="twins"),
+        pytest.param("Caribou", [("1", None)], None, id="an id without its name"),
+        pytest.param("The The", [("1", "The")], None, id="nearly the same"),
+        pytest.param("Caribou", [], None, id="no artist"),
+    ],
+)
+def test_an_artist_id_counts_only_for_the_same_name(
+    credit: str, artists: list[tuple[str, str | None]], expected: str | None
+):
+    song = AppleMusicSong.model_validate({
+        "id": "s1",
+        "attributes": {"name": "Sun", "artistName": credit},
+        "relationships": _artists(*artists),
+    })
+    album = AppleMusicAlbum.model_validate({
+        "id": "a1",
+        "attributes": {"name": "Swim", "artistName": credit},
+        "relationships": _artists(*artists),
+    })
+
+    stated = (ConnectorArtistCredit(credit, expected),)
+    assert apple_connector_track(song).artists == stated
+    assert apple_album_payload(album).record.artists == stated
+
+
+class TestAppleAlbumPayload:
+    @pytest.mark.parametrize(
+        ("attributes", "expected"),
+        [
+            pytest.param({}, "album", id="an album"),
+            pytest.param({"name": "Swim - EP"}, "ep", id="an EP"),
+            pytest.param({"name": "Swim - Single"}, "single", id="a single of two"),
+            pytest.param({"isSingle": True}, "single", id="one song"),
+            pytest.param(
+                {"name": "Swim - EP", "isSingle": True}, "ep", id="the title first"
+            ),
+            pytest.param({"isCompilation": True}, "compilation", id="a compilation"),
+            pytest.param({"isSingle": None}, None, id="nothing stated"),
+        ],
+    )
+    def test_the_format(self, attributes: dict[str, object], expected: str | None):
+        assert apple_album_payload(_album(**attributes)).record.format == expected
+
+    @pytest.mark.parametrize(
+        ("artwork", "expected"),
+        [
+            ({"url": "https://i/{w}x{h}bb.jpg", "width": 3000}, [300, 640]),
+            ({"url": "https://i/{w}x{h}bb.jpg", "width": 500}, [300, 500]),
+            ({"url": "https://i/{w}x{h}bb.jpg", "width": 200}, [200]),
+            ({"url": "", "width": 3000}, []),
+            (None, []),
+        ],
+        ids=["large", "medium", "small", "no address", "none"],
+    )
+    def test_no_cover_is_larger_than_apple_has_it(
+        self, artwork: dict[str, object] | None, expected: list[int]
+    ):
+        covers = apple_album_payload(_album(artwork=artwork)).record.covers
+
+        assert covers == tuple(
+            AlbumCover(f"https://i/{width}x{width}bb.jpg", width) for width in expected
+        )
+
+    def test_a_video_has_no_place_among_the_songs(self):
+        album = AppleMusicAlbum.model_validate({
+            "id": "a1",
+            "relationships": {
+                "tracks": {
+                    "data": [
+                        {
+                            "id": identifier,
+                            "type": kind,
+                            "attributes": {"discNumber": 1, "trackNumber": number},
+                        }
+                        for identifier, kind, number in (
+                            ("s1", "songs", 1),
+                            ("v1", "music-videos", 2),
+                            ("s2", "songs", None),
+                        )
+                    ]
+                }
+            },
+        })
+
+        assert apple_album_payload(album).positions == (TrackPosition("s1", 1, 1),)
