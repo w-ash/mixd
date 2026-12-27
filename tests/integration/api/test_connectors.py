@@ -182,7 +182,7 @@ class TestSpotifyPlaylistBrowse:
                 session,
                 name="Cached Playlist",
                 is_public=True,
-                raw_metadata={"total_tracks": 42},
+                track_count=42,
             )
             session.add(
                 DBUserConnectorPlaylist(

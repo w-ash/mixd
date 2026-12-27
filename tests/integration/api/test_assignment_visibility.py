@@ -55,7 +55,7 @@ def _playlist(
         connector_playlist_identifier=identifier,
         name=identifier,
         snapshot_id=snapshot_id,
-        raw_metadata={"total_tracks": len(track_ids)},
+        track_count=len(track_ids),
     )
 
 
@@ -65,9 +65,7 @@ _LINKED = _playlist("linked", "t2")
 
 def _without_tracks(playlist: ConnectorPlaylist) -> ConnectorPlaylist:
     """The playlist as a listing, or a fetch that withholds the tracks, has it."""
-    return evolve(
-        playlist, items=[], tracks_known=False, raw_metadata={"total_tracks": None}
-    )
+    return evolve(playlist, items=[], tracks_known=False, track_count=None)
 
 
 def _serve(spotify: AsyncMock, *playlists: ConnectorPlaylist) -> None:

@@ -24,7 +24,7 @@ async def _seed_cp() -> UUID:
         connector_playlist_identifier=f"sp_{uid}",
         name=f"CP {uid}",
         snapshot_id="snap",
-        raw_metadata={"total_tracks": 0},
+        track_count=0,
     )
 
     async def _do(uow):

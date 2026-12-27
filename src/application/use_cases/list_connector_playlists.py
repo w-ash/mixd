@@ -25,9 +25,7 @@ from attrs import define, field
 
 from src.application.use_cases._shared import resolve_user_playlists_connector
 from src.config import get_logger
-from src.domain.entities.playlist import ConnectorPlaylistSummary
 from src.domain.entities.playlist_assignment import AssignmentActionType
-from src.domain.entities.shared import json_int, json_str
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -65,7 +63,9 @@ class ConnectorPlaylistView:
     description: str | None
     owner: str | None
     image_url: str | None
-    track_count: int
+    # None when nobody has counted: the service gives no number and mixd has not
+    # read the tracks.
+    track_count: int | None
     snapshot_id: str | None
     collaborative: bool
     is_public: bool
@@ -89,27 +89,6 @@ class ListConnectorPlaylistsResult:
     playlists: Sequence[ConnectorPlaylistView]
     from_cache: bool
     fetched_at: datetime = field(factory=lambda: datetime.now(UTC))
-
-
-def _first_image_url(cp: ConnectorPlaylistSummary) -> str | None:
-    images = cp.raw_metadata.get("images") if cp.raw_metadata else None
-    if not isinstance(images, list) or not images:
-        return None
-    first = images[0]
-    if not isinstance(first, dict):
-        return None
-    url = json_str(first.get("url"), default="")
-    return url or None
-
-
-def _track_count(cp: ConnectorPlaylistSummary) -> int:
-    """Resolve track count from raw_metadata, falling back to the item count.
-
-    Browse-path playlists carry only ``{href, total}`` in raw_metadata and no
-    items; the full-items fetch path leaves total absent and populates items.
-    """
-    raw = cp.raw_metadata.get("total_tracks") if cp.raw_metadata else None
-    return json_int(raw, default=cp.item_count) if raw is not None else cp.item_count
 
 
 @define(slots=True)
@@ -172,8 +151,10 @@ class ListConnectorPlaylistsUseCase:
                     name=cp.name,
                     description=cp.description,
                     owner=cp.owner,
-                    image_url=_first_image_url(cp),
-                    track_count=_track_count(cp),
+                    image_url=cp.cover_url,
+                    track_count=cp.item_count or None
+                    if cp.track_count is None
+                    else cp.track_count,
                     snapshot_id=cp.snapshot_id,
                     collaborative=cp.collaborative,
                     is_public=cp.is_public,

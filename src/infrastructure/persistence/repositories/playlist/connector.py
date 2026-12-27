@@ -101,6 +101,8 @@ class ConnectorPlaylistRepository(
                 "is_public",
                 "collaborative",
                 "follower_count",
+                "cover_url",
+                "track_count",
                 "raw_metadata",
                 "last_updated",
                 *(("items", "snapshot_id") if connector_playlist.tracks_known else ()),
@@ -257,7 +259,7 @@ class ConnectorPlaylistRepository(
     ) -> list[ConnectorPlaylistSummary]:
         """List the connector's cached playlists that the user has seen.
 
-        An explicit column projection: every metadata column plus
+        An explicit column projection: the columns that a list shows plus
         ``jsonb_array_length(items)``, so the items array is counted in
         PostgreSQL and never transferred. ``items`` defaults to ``[]`` and is
         NOT NULL, so the length is always defined.
@@ -279,7 +281,8 @@ class ConnectorPlaylistRepository(
                 DBConnectorPlaylist.is_public,
                 DBConnectorPlaylist.collaborative,
                 DBConnectorPlaylist.follower_count,
-                DBConnectorPlaylist.raw_metadata,
+                DBConnectorPlaylist.cover_url,
+                DBConnectorPlaylist.track_count,
                 DBConnectorPlaylist.snapshot_id,
                 DBConnectorPlaylist.last_updated,
                 item_count.label("item_count"),

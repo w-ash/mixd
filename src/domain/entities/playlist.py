@@ -309,6 +309,9 @@ class ConnectorPlaylist:
     is_public: bool = False
     collaborative: bool = False
     follower_count: int | None = None
+    cover_url: str | None = None
+    # What the service says. None when it gives no number.
+    track_count: int | None = None
     raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
@@ -325,9 +328,9 @@ class ConnectorPlaylistSummary:
     """Cached connector playlist without its item list.
 
     Carries the same metadata as ``ConnectorPlaylist`` but replaces the
-    ``items`` list with ``item_count``. Browse and picker surfaces need the
-    track count, not the tracks, so the summary keeps the large items JSONB
-    out of the query and out of memory.
+    ``items`` list with ``item_count``, the number of stored tracks. Browse and
+    picker surfaces need the track count, not the tracks, so the summary keeps
+    the large items JSONB out of the query and out of memory.
     """
 
     id: UUID | None
@@ -340,7 +343,8 @@ class ConnectorPlaylistSummary:
     is_public: bool = False
     collaborative: bool = False
     follower_count: int | None = None
-    raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
+    cover_url: str | None = None
+    track_count: int | None = None
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
     item_count: int = 0

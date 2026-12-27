@@ -913,7 +913,7 @@ def browse_spotify(
     for v in views:
         table.add_row(
             v.name,
-            str(v.track_count),
+            "-" if v.track_count is None else str(v.track_count),
             v.owner or "—",
             v.import_status,
             v.connector_playlist_identifier,

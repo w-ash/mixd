@@ -51,7 +51,7 @@ def _cache_cp(
     identifier: str,
     *,
     snapshot: str | None = None,
-    raw_metadata: dict[str, object] | None = None,
+    track_count: int | None = None,
     item_count: int = 0,
 ) -> ConnectorPlaylistSummary:
     return ConnectorPlaylistSummary(
@@ -60,7 +60,7 @@ def _cache_cp(
         connector_playlist_identifier=identifier,
         name=name,
         snapshot_id=snapshot,
-        raw_metadata=raw_metadata or {},
+        track_count=track_count,
         item_count=item_count,
     )
 
@@ -172,58 +172,20 @@ class TestProjection:
 
         assert result.playlists[0].snapshot_id == "snap-abc"
 
-    async def test_track_count_from_raw_metadata(self) -> None:
-        """Browse-path playlists store total_tracks in raw_metadata, not items."""
-        cp = _cache_cp("A", "s1", raw_metadata={"total_tracks": 247, "images": []})
-        uow, _ = _uow_with_connector()
-        uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = [
-            cp
-        ]
-
-        result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
-
-        assert result.playlists[0].track_count == 247
-
-    async def test_track_count_falls_back_to_item_count(self) -> None:
-        """No total_tracks in raw_metadata ⇒ the summary's counted items."""
-        cp = _cache_cp("A", "s1", item_count=12)
-        uow, _ = _uow_with_connector()
-        uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = [
-            cp
-        ]
-
-        result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
-
-        assert result.playlists[0].track_count == 12
-
-    async def test_image_url_extracted_defensively(self) -> None:
-        cp = _cache_cp(
-            "A",
-            "s1",
-            raw_metadata={
-                "images": [{"url": "https://i.example/1.jpg", "height": 640}]
-            },
-        )
-        uow, _ = _uow_with_connector()
-        uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = [
-            cp
-        ]
-
-        result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
-
-        assert result.playlists[0].image_url == "https://i.example/1.jpg"
-
     @pytest.mark.parametrize(
-        "raw_metadata",
+        ("said", "stored", "shown"),
         [
-            {},
-            {"images": []},
-            {"images": "not-a-list"},
-            {"images": [{"no_url": "x"}]},
+            pytest.param(247, 0, 247, id="listed, never read"),
+            pytest.param(0, 0, 0, id="empty at the service"),
+            pytest.param(3, 2, 3, id="the service counts more than it gives"),
+            pytest.param(None, 12, 12, id="read from a service that gives no number"),
+            pytest.param(None, 0, None, id="nobody has counted"),
         ],
     )
-    async def test_missing_or_malformed_images_yield_none(self, raw_metadata) -> None:
-        cp = _cache_cp("A", "s1", raw_metadata=raw_metadata)
+    async def test_the_number_of_songs(
+        self, said: int | None, stored: int, shown: int | None
+    ) -> None:
+        cp = _cache_cp("A", "s1", track_count=said, item_count=stored)
         uow, _ = _uow_with_connector()
         uow.get_connector_playlist_repository().list_summaries_by_connector.return_value = [
             cp
@@ -231,7 +193,7 @@ class TestProjection:
 
         result = await ListConnectorPlaylistsUseCase().execute(_cmd(), uow)
 
-        assert result.playlists[0].image_url is None
+        assert result.playlists[0].track_count == shown
 
 
 class TestCurrentAssignments:

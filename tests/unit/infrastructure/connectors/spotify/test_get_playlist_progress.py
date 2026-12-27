@@ -179,7 +179,7 @@ class TestGetPlaylistOnPage:
         assert playlist.name == "Drive Home"
         assert playlist.items == []
         assert playlist.tracks_known is known
-        assert playlist.raw_metadata["total_tracks"] == total
+        assert playlist.track_count == total
 
     async def test_no_answer_is_an_outage(self) -> None:
         """The client suppresses an outage to None."""

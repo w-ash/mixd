@@ -95,7 +95,7 @@ class ConnectorPlaylistBrowseSchema(BaseModel):
     description: str | None
     owner: str | None
     image_url: str | None
-    track_count: int
+    track_count: int | None
     snapshot_id: str | None
     collaborative: bool
     is_public: bool

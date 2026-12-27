@@ -72,6 +72,8 @@ class DBConnectorPlaylist(BaseEntity):
     is_public: Mapped[bool]
     collaborative: Mapped[bool] = mapped_column(default=False)
     follower_count: Mapped[int | None]
+    cover_url: Mapped[str | None]
+    track_count: Mapped[int | None]
     items: Mapped[list[JsonDict]] = mapped_column(PgJsonb, default=list)
     raw_metadata: Mapped[JsonDict] = mapped_column(PgJsonb)
     snapshot_id: Mapped[str | None] = mapped_column(String(64), default=None)
