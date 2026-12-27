@@ -11,7 +11,7 @@ import { pluralize, pluralSuffix } from "#/lib/pluralize";
 
 /** Who says that an artist is the same as the one of the page. */
 const JOINED_BY = {
-  musicbrainz: "MusicBrainz lists both Spotify pages under one artist.",
+  musicbrainz: "MusicBrainz lists both under one artist.",
   user: "You said this is the same artist.",
 };
 

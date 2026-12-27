@@ -118,7 +118,7 @@ describe("SameNameArtists", () => {
   });
 
   it.each([
-    ["includes", "musicbrainz", /MusicBrainz lists both Spotify pages/],
+    ["includes", "musicbrainz", /MusicBrainz lists both under one artist/],
     ["includes", "user", /You said this is the same artist/],
     ["others", "musicbrainz", /MusicBrainz lists them as different artists/],
     ["others", "user", /You said this is a different artist/],

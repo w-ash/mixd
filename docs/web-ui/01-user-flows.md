@@ -1515,7 +1515,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 2. Heart toggle in the header favorites/unfavorites the artist; state reflects immediately.
 3. The Albums section shows the six newest albums credited to the artist, each linked to flow 8.4. With more than six, "View all N albums" opens flow 8.3 filtered to the artist.
 4. "Other artists named X" lists the artists that share the name, each with what tells it apart. "Same artist" shows both as one, with the songs, albums, plays and services of both. "Different artists" is remembered, and not asked again. The user can also leave it open.
-5. "Includes N other artists" lists the ones that are shown as part of this one, and who said so: the user, or MusicBrainz, when the Spotify pages lead to one MusicBrainz artist. "Separate" shows one on its own again.
+5. "Includes N other artists" lists the ones that are shown as part of this one, and who said so: the user, or MusicBrainz, when it lists the services' pages under one artist. "Separate" shows one on its own again.
 6. Each answer in steps 4 and 5 offers an Undo, which brings back what was shown before.
 
 **Backend calls**:
@@ -1581,7 +1581,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 - Cover, track order, type or year not known yet: opening the page looks them up and fills them in, without a reload. Until then, and when no service knows it, the field is left out.
 - No connector mappings: the section says so.
 - The album was joined to another one: its old address shows the album that stayed.
-- Two editions of one album: each has a page of its own until one of them has been opened or listed. That looks up what they are, and joins them.
+- Two editions of one album: each has a page of its own until both have been looked up, which opening or listing them does. A shared barcode, or MusicBrainz and the name, then joins them.
 
 ---
 

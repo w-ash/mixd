@@ -124,26 +124,16 @@ class EnrichAlbumsUseCase:
         """Fill in one batch of albums."""
         user_id = command.user_id
         async with uow:
-            repository = uow.get_album_repository()
-            albums = await repository.get_owned(command.album_ids, user_id=user_id)
-            editions = await repository.find_editions(
-                command.album_ids, user_id=user_id
-            )
+            albums, editions = await _load(uow, command)
             unread: set[UUID] = set()
             if to_read := _unread_editions(albums, editions):
                 unread = await _read_editions(uow, to_read)
-                albums = await repository.get_owned(command.album_ids, user_id=user_id)
-                editions = await repository.find_editions(
-                    command.album_ids, user_id=user_id
-                )
+                albums, editions = await _load(uow, command)
             albums = await _with_stated_credits(uow, albums, editions, user_id=user_id)
             await commit_batch(uow)
 
             if await _join_by_barcode(uow, editions, unread=unread, user_id=user_id):
-                albums = await repository.get_owned(command.album_ids, user_id=user_id)
-                editions = await repository.find_editions(
-                    command.album_ids, user_id=user_id
-                )
+                albums, editions = await _load(uow, command)
             await _map_by_barcode(uow, editions, user_id=user_id)
 
             provider = uow.get_album_enrichment_provider()
@@ -180,6 +170,17 @@ class EnrichAlbumsUseCase:
             identified=len(by_barcode.found) + len(by_name.found),
             unanswered=frozenset(unanswered),
         )
+
+
+async def _load(
+    uow: UnitOfWorkProtocol, command: EnrichAlbumsCommand
+) -> tuple[list[Album], dict[UUID, list[AlbumEdition]]]:
+    """The albums of the batch that are still there, and their editions."""
+    repository = uow.get_album_repository()
+    return (
+        await repository.get_owned(command.album_ids, user_id=command.user_id),
+        await repository.find_editions(command.album_ids, user_id=command.user_id),
+    )
 
 
 # ---------------------------------------------------------------------------

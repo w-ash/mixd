@@ -18,4 +18,6 @@ export const Capability = {
   history_import_api: 'history_import_api',
   track_enrichment: 'track_enrichment',
   likes_check: 'likes_check',
+  album_lookup: 'album_lookup',
+  song_lookup: 'song_lookup',
 } as const;

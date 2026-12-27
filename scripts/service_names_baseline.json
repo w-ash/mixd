@@ -15,10 +15,6 @@
     "count": 1,
     "until": "Playlists: read, add to, edit (v0.13.2)"
   },
-  "src/application/use_cases/_shared/artist_credits.py": {
-    "count": 7,
-    "until": "Albums and artists from every service (v0.13.2)"
-  },
   "src/application/use_cases/_shared/connector_resolver.py": {
     "count": 12,
     "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
@@ -32,12 +28,12 @@
     "until": "Playlists: read, add to, edit (v0.13.2)"
   },
   "src/application/use_cases/enrich_albums.py": {
-    "count": 15,
+    "count": 5,
     "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects.",
     "until": "Albums and artists from every service (v0.13.2)"
   },
   "src/application/use_cases/enrich_artists.py": {
-    "count": 15,
+    "count": 5,
     "stays": "MusicBrainz is the catalogue that mixd's own artists and albums are identified by, not a service that a user connects.",
     "until": "Albums and artists from every service (v0.13.2)"
   },
@@ -69,10 +65,6 @@
   "src/domain/entities/track_mapping.py": {
     "count": 27,
     "stays": "match_method records how a stored link was made. That is history."
-  },
-  "src/domain/matching/artist_enrichment.py": {
-    "count": 1,
-    "until": "Albums and artists from every service (v0.13.2)"
   },
   "src/domain/matching/artist_groups.py": {
     "count": 3,

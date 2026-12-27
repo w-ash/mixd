@@ -6979,7 +6979,9 @@
           "history_import_file",
           "history_import_api",
           "track_enrichment",
-          "likes_check"
+          "likes_check",
+          "album_lookup",
+          "song_lookup"
         ]
       },
       "ChatFeedbackRequest": {
