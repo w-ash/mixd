@@ -70,6 +70,8 @@ Every spacing value comes from this scale.
   - `library/TrackSelectionBar`: bulk tags, preference and add to playlist for a `TrackTable` selection.
   - `shared/ConnectorMappingsSection`: the services that know an artist or an album.
   - `DetailFields` (`shared/detail.tsx`): the row of `DetailField` facts under a detail page's header.
+  - `shared/ServiceMenu` with `useServicesWith(capability)`: asks which service, and only if there are several.
+  - `shared/ServicePlaylistInput`: a service's playlist, picked from its list or pasted.
   - `shared/ViewAllLink`: from a section's few items to the page that has them all.
 - **Four states for every data view** render through `shared/QueryStates` (skeleton → `QueryErrorState` → empty → success) with `shared/skeletons.tsx` primitives — never hand-roll an `isLoading/isError` ladder (killed in v0.8.15). Pass `isLoadingError`, not `isError`: a failed background refresh keeps the loaded data. Pass the loading flag verbatim (`isLoading` vs `isPending` differ on disabled queries) and a caller-derived `isEmpty`. Single-resource detail pages use `shared/DetailFallback`.
 - **Search pickers compose `shared/CommandSearchList`** (owns search state, query, min-2-chars threshold, 3-state ladder; `TrackResultRow` with leading/trailing slots) — don't fork the cmdk scaffold.

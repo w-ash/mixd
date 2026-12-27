@@ -6,6 +6,27 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.2] — 2026-12-27
+
+**A workflow can write its playlist to Apple Music, and you can bring your Apple Music playlists into mixd.** Pick Apple Music in the workflow's last step, or under Playlists → Import from. An album that only Apple Music has now shows its cover, type and year.
+
+- **mixd only adds to Apple Music playlists.** Apple lets an app create a playlist and add songs, and never remove, reorder or rename anything. So "Create playlist" makes a new playlist each time, and "Update playlist" with Append adds the songs that aren't there yet. A link to an Apple Music playlist only pulls.
+- **At most 100 new songs for each step**, because only you can take them out again. Above that the step adds none and says so. "Most new songs" in the step raises it.
+- **A workflow says what didn't arrive.** The run names the songs that the service doesn't have, on Spotify too. If a write breaks off, it says how many songs are there and whether running it again makes a second playlist.
+- **Spotify playlists end in the right order.** Reordering often left the right songs in the wrong places.
+- **A replace no longer empties a playlist** when Spotify doesn't answer the search for the new songs. The playlist stays as it was.
+- **A Spotify playlist with a local file** can be read and changed. The file keeps its place.
+- **mixd asks which service** only where you have connected several that can do it.
+- **An album that two services have is one album**, if barcode, title and artist are the same and nothing speaks against it. This happens when you open or list it. When in doubt, mixd leaves two.
+- **An album no longer turns into a best-of** because one of its songs is stored from there.
+- **Artists from Apple Music have pages.** An artist on two services can be there twice until MusicBrainz, or you under "Same name", joins them.
+
+**If you use the terminal:** `mixd playlist browse`, `import` and `refresh` replace the commands with "spotify" in their name, and take `--connector`. `--direction pull|push` replaces `--source`.
+
+**If you run mixd yourself:** migrations 077 and 078 run with the update. `scripts/probe_apple.py` has two more commands, `playlists` and `albums`.
+
+→ [details](docs/backlog/v0.13.x.md#v0132-apple-music-playlists-and-albums)
+
 ## [0.13.1.1] — 2026-12-26
 
 **You can change the email address of your account.** Settings → Account → Change address. Give the new address, type the code that arrives there, and your password. Your library stays, and the old address works until the code is right. Apple can be linked only when both accounts have the same address, so this is also the way to Sign in with Apple when they differ.

@@ -1033,7 +1033,7 @@ With one operation running, the badge leads straight to that run.
 
 4. **New Workflow** button in top-right opens an empty editor.
 
-5. **From template** button (v0.8.x) opens the template gallery dialog: a list of built-in, file-backed pipelines. Selecting one instantiates a new editable user workflow server-side and opens it in the editor.
+5. **From template** button (v0.8.x) opens the template gallery dialog: a list of built-in, file-backed pipelines. Selecting one instantiates a new editable user workflow server-side and opens it in the editor. With several services that can take a playlist, it first asks which one gets it; with one, it takes that; with none, the playlist stays in mixd.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
