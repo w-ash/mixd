@@ -12,6 +12,7 @@ import pytest
 from src.config import create_matching_config
 from src.domain.entities import ArtistCredit, ConnectorArtistCredit, Track
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.matching.album_resolution import AlbumSource
 from src.domain.repositories.minting import MintSummary
 from src.infrastructure.persistence.album_minting import album_minter
@@ -31,7 +32,7 @@ SOURCE = AlbumSource(
         album_identifier="al-1",
         title="Swim",
         artists=(ConnectorArtistCredit(credited_name="Caribou"),),
-        raw_metadata={},
+        facts=AlbumFacts(),
         disc_number=None,
         track_number=None,
     ),

@@ -24,6 +24,7 @@ from src.application.use_cases.get_album_detail import (
 )
 from src.domain.entities import ConnectorArtistCredit
 from src.domain.entities.album import ConnectorAlbum
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.matching.album_enrichment import (
     AlbumPayload,
     AlbumQuery,
@@ -145,10 +146,8 @@ class Shelf:
                     title,
                     artists=(ConnectorArtistCredit(credit),),
                     barcode=BARCODE,
-                    raw_metadata={
-                        "album_type": "album",
-                        "images": [{"url": "https://img/1", "width": 640}],
-                    },
+                    format="album",
+                    covers=(AlbumCover("https://img/1", 640),),
                 ),
                 positions=tuple(
                     TrackPosition(track, 1, n) for n, track in enumerate(tracks, 1)
@@ -238,7 +237,7 @@ async def test_an_older_librarys_editions_become_the_oldest_album(
         tidal,
         "Swim",
         connector_name="tidal",
-        album_metadata={"album_type": "album"},
+        album_facts=AlbumFacts(format="album"),
     )
     kept, *gone = [album.id for album in await shelf.albums()]
     assert len(gone) == 2
@@ -286,7 +285,7 @@ async def test_a_single_keeps_its_page_and_its_own_group(
 ):
     for title, album_type in (("Sun", "album"), ("Kaili", "single")):
         _ = await shelf.imports(
-            title, f"al-{uuid7()}", "Swim", album_metadata={"album_type": album_type}
+            title, f"al-{uuid7()}", "Swim", album_facts=AlbumFacts(format=album_type)
         )
     single = evolve(shelf.group, mbid=str(uuid7()), album_type="single")
     shelf.musicbrainz.others = [single] if has_single else []

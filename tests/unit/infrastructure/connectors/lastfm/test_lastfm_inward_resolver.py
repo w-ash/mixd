@@ -17,6 +17,7 @@ import pytest
 
 from src.config import settings
 from src.domain.entities import ConnectorAlbumPlacement, ConnectorTrack, Track
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.matching.protocols import (
     FoundRecord,
     NewMapping,
@@ -209,7 +210,7 @@ class TestCrossDiscovery:
                 album_identifier="alb1",
                 title="Pablo Honey",
                 artists=(),
-                raw_metadata={},
+                facts=AlbumFacts(),
                 disc_number=1,
                 track_number=2,
             ),

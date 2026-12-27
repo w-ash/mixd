@@ -36,12 +36,17 @@ ALBUM_MAPPING_SHAPE = MappingShape(
     claim="hold",
 )
 
-# The unique key behind ``uq_connector_albums_identity``. A track payload states
-# neither augmentable column; enrichment fills them. A cached playlist dump can
-# lack the cover art a fresh payload states, so payloads merge.
+# The unique key behind ``uq_connector_albums_identity``. A payload that states
+# less than an earlier one, as a song's does, erases nothing.
 CONNECTOR_ALBUM_SHAPE = ConnectorRecordShape(
     identifier_col="connector_album_identifier",
-    augment_cols=("barcode", "family_identifier"),
+    augment_cols=(
+        "barcode",
+        "family_identifier",
+        "format",
+        "release_date",
+        "covers",
+    ),
     merge_cols=("raw_metadata",),
 )
 

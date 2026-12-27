@@ -11,6 +11,7 @@ from uuid import UUID, uuid7
 from sqlalchemy import select, update
 
 from src.domain.entities import ConnectorAlbumPlacement, ConnectorArtistCredit
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
@@ -110,7 +111,6 @@ class TestPayloadsStoreTheirAlbum:
         assert await _placement(db_session, "spotify", second) == (album, 2, 3)
         record = await _album(db_session, album)
         assert record.title == "OK Computer (Collector's Edition)"
-        assert record.raw_metadata["id"] == album
         assert await _album_credits(db_session, record.id) == [
             (0, "On A Friday", f"{album}-a")
         ]
@@ -129,7 +129,13 @@ class TestPayloadsStoreTheirAlbum:
         repo = real_connector_repository
         album = _key("alb")
         old = {"id": album, "name": "KID A"}
-        latest = {"id": album, "name": "Kid A", "images": [{"url": "u", "width": 640}]}
+        latest = {
+            "id": album,
+            "name": "Kid A",
+            "album_type": "album",
+            "release_date": "2000-10",
+            "images": [{"url": "u", "width": 640}],
+        }
         _ = await repo.upsert_connector_tracks("spotify", [_payload(_key(), old, 1, 1)])
         await db_session.execute(
             update(DBConnectorAlbum)
@@ -141,14 +147,19 @@ class TestPayloadsStoreTheirAlbum:
             "spotify", [_payload(_key(), latest, 1, 2)]
         )
 
-        # A playlist dump cached before covers were kept comes in last.
+        # A payload that states less comes in last.
         stale = {"id": album, "name": "Kid A"}
         _ = await repo.upsert_connector_tracks(
             "spotify", [_payload(_key(), stale, 1, 3)]
         )
 
         record = await _album(db_session, album)
-        assert (record.title, record.raw_metadata) == ("Kid A", latest)
+        assert record.title == "Kid A"
+        assert (record.format, record.release_date, record.covers) == (
+            "album",
+            "2000-10",
+            [{"url": "u", "width": 640}],
+        )
         # Enrichment's own column survives the import.
         assert record.barcode == "724352977529"
 
@@ -249,7 +260,7 @@ class TestAnAbsentAlbumClearsNothing:
             album_identifier=_key("alb"),
             title=None,
             artists=(),
-            raw_metadata={},
+            facts=AlbumFacts(),
             disc_number=None,
             track_number=None,
         )
@@ -285,7 +296,7 @@ class TestMappingSpecsStoreTheirAlbum:
                     album_identifier=album,
                     title="Blue Lines",
                     artists=(ConnectorArtistCredit(credited_name="Massive Attack"),),
-                    raw_metadata={},
+                    facts=AlbumFacts(),
                     disc_number=None,
                     track_number=1,
                 ),
@@ -294,7 +305,7 @@ class TestMappingSpecsStoreTheirAlbum:
 
         assert await _placement(db_session, "tidal", key) == (album, None, 1)
         record = await _album(db_session, album)
-        assert (record.title, record.raw_metadata) == ("Blue Lines", {})
+        assert (record.title, record.covers) == ("Blue Lines", None)
         assert await _album_credits(db_session, record.id) == [
             (0, "Massive Attack", None)
         ]

@@ -10,7 +10,6 @@ tracks on one service and 16 on another. It travels on
 :class:`ConnectorAlbumPlacement` and on the connector track.
 """
 
-from collections.abc import Mapping
 from datetime import datetime
 import re
 from typing import Final, Literal, TypeIs, cast, get_args
@@ -19,7 +18,8 @@ from uuid import UUID, uuid7
 import attrs
 from attrs import define, field, validators
 
-from .shared import JsonDict, JsonValue, json_str
+from .album_facts import AlbumCover, AlbumFacts
+from .shared import JsonDict
 from .track import (
     ArtistCredit,
     ConnectorArtistCredit,
@@ -105,7 +105,9 @@ class ConnectorAlbum:
     ``user_id``. ``title`` is the service's edition title, unstripped.
     ``family_identifier`` names the work the service files the edition under
     (a MusicBrainz release group, a Discogs master). The record of the work
-    itself names its own identifier.
+    itself names its own identifier. ``format``, ``release_date`` and ``covers``
+    are those of :class:`AlbumFacts`. ``raw_metadata`` is the service's answer, for
+    the record: nothing reads it.
     """
 
     connector_name: str
@@ -117,19 +119,24 @@ class ConnectorAlbum:
     )
     family_identifier: str | None = None
     barcode: str | None = None
+    format: str | None = None
+    release_date: str | None = None
+    covers: tuple[AlbumCover, ...] = field(default=(), converter=tuple)
     raw_metadata: JsonDict = field(factory=dict)
     last_updated: datetime | None = None
     id: UUID = field(factory=uuid7)
 
     @property
-    def format(self) -> str | None:
-        """What the service calls it, in lower case: "album", "single", "ep"."""
-        return json_str(self.raw_metadata.get("album_type")).lower() or None
+    def facts(self) -> AlbumFacts:
+        """What a song's payload can state about it too."""
+        return AlbumFacts(
+            format=self.format, release_date=self.release_date, covers=self.covers
+        )
 
     @property
     def release_year(self) -> int | None:
         """The year of the date that the service states ("1997", "1997-05-21")."""
-        stated = _YEAR.match(json_str(self.raw_metadata.get("release_date")))
+        stated = _YEAR.match(self.release_date or "")
         return int(stated[0]) if stated else None
 
     @property
@@ -156,15 +163,15 @@ class ConnectorAlbumPlacement:
 
     ``album_identifier`` is the service's own album id, never a canonical
     ``albums.id``. ``artists`` are the album's own credits, not the track's;
-    empty when the payload states none. ``raw_metadata`` is the payload's own
-    album object, and empty when it has none. No field has a default, so each
-    connector states what its payload does not carry.
+    empty when the payload states none. ``facts`` is what else the payload states
+    about the album. No field has a default, so each connector states what its
+    payload does not carry.
     """
 
     album_identifier: str | None
     title: str | None
     artists: tuple[ConnectorArtistCredit, ...]
-    raw_metadata: Mapping[str, JsonValue]
+    facts: AlbumFacts
     disc_number: int | None
     track_number: int | None
 
@@ -175,7 +182,7 @@ def album_placement(track: ConnectorTrack) -> ConnectorAlbumPlacement:
         album_identifier=track.album_identifier,
         title=track.album,
         artists=track.album_artists,
-        raw_metadata=track.album_metadata,
+        facts=track.album_facts,
         disc_number=track.disc_number,
         track_number=track.track_number,
     )

@@ -92,10 +92,10 @@ from src.infrastructure.persistence.repositories.album.connector import (
     ALBUM_MAPPING_SHAPE,
 )
 from src.infrastructure.persistence.repositories.album.mapper import (
-    STATES_COVER,
     AlbumMapper,
     ConnectorAlbumMapper,
     cover_url,
+    read_covers,
 )
 from src.infrastructure.persistence.repositories.base_repo import rows_affected
 from src.infrastructure.persistence.repositories.repo_decorator import db_operation
@@ -403,7 +403,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         if not album_ids:
             return {}
         rows = await self.session.execute(
-            select(DBAlbumMapping.album_id, DBConnectorAlbum.raw_metadata)
+            select(DBAlbumMapping.album_id, DBConnectorAlbum.covers)
             .join(
                 DBConnectorAlbum,
                 DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
@@ -411,13 +411,13 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             .where(
                 DBAlbumMapping.album_id.in_(album_ids),
                 DBAlbumMapping.user_id == user_id,
-                STATES_COVER,
+                DBConnectorAlbum.covers.is_not(None),
             )
             .order_by(DBAlbumMapping.is_primary.desc(), DBAlbumMapping.id)
         )
         covers: dict[UUID, str] = {}
-        for album_id, raw_metadata in rows:
-            if (url := cover_url(raw_metadata, min_width=min_width)) is not None:
+        for album_id, stated in rows:
+            if (url := cover_url(read_covers(stated), min_width=min_width)) is not None:
                 _ = covers.setdefault(album_id, url)
         return covers
 

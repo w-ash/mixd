@@ -10,6 +10,8 @@ from typing import Final
 
 from attrs import define
 
+from src.domain.entities.album_facts import AlbumFacts
+
 
 @define(frozen=True)
 class Edition:
@@ -31,9 +33,8 @@ class Edition:
         named = tuple(f"{self.service}-{name.casefold()}" for name in self.artists)
         return (self.artist_id, *named[1:]) if self.artist_id else named
 
-    def metadata(self) -> dict[str, str]:
-        stated = {"album_type": self.format, "release_date": self.released}
-        return {key: value for key, value in stated.items() if value}
+    def facts(self) -> AlbumFacts:
+        return AlbumFacts(format=self.format, release_date=self.released)
 
 
 @define(frozen=True)

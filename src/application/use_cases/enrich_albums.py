@@ -501,10 +501,8 @@ def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
         title=group.title,
         artists=(),
         family_identifier=group.mbid,
-        raw_metadata={
-            "album_type": group.album_type,
-            "secondary_types": sorted(group.secondary_types),
-        },
+        format=group.album_type,
+        raw_metadata={"secondary_types": sorted(group.secondary_types)},
     )
 
 

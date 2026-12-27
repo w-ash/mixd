@@ -16,6 +16,7 @@ import pytest
 from src.config import create_matching_config
 from src.domain.entities import ConnectorArtistCredit, Track
 from src.domain.entities.album import Album, ConnectorAlbum, ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.track import ArtistCredit
 from src.domain.matching.album_enrichment import ReleaseGroup
 from src.domain.matching.album_resolution import (
@@ -404,7 +405,7 @@ def _source(
             album_identifier=identifier,
             title=title,
             artists=album_artists,
-            raw_metadata={"id": "raw-id", "name": "Raw"},
+            facts=AlbumFacts(),
             disc_number=1,
             track_number=1,
         ),
@@ -707,7 +708,8 @@ def _record(
         title=edition.title,
         artists=_credits_of(edition) if stored and edition.states_credit else (),
         family_identifier=family,
-        raw_metadata=edition.metadata(),
+        format=edition.format,
+        release_date=edition.released,
     )
 
 
@@ -723,7 +725,7 @@ def _imported(
                 album_identifier=record.connector_album_identifier,
                 title=record.title,
                 artists=_credits_of(edition) if edition.states_credit else (),
-                raw_metadata={},
+                facts=AlbumFacts(),
                 disc_number=None,
                 track_number=None,
             ),
@@ -858,7 +860,7 @@ class TestJoiningByName:
             album_identifier=record.connector_album_identifier,
             title=record.title,
             artists=tuple(map(_credit, album_credit)),
-            raw_metadata={},
+            facts=AlbumFacts(),
             disc_number=None,
             track_number=None,
         )

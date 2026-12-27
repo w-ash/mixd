@@ -6,6 +6,7 @@ of an unlinked credit, which albums are due, track placement, and the tenant
 scoping that *is* the isolation.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -24,6 +25,7 @@ from src.domain.entities import (
     ConnectorArtistCredit,
     Track,
 )
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.matching.batch_answers import is_due
 from src.domain.repositories.album import AlbumIdentity
@@ -33,7 +35,7 @@ from src.infrastructure.persistence.database.models import DBAlbum, DBTrack
 from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
-_COVER = {"images": [{"url": "https://img/640", "width": 640, "height": 640}]}
+_COVER = AlbumCover("https://img/640", 640)
 
 
 @define
@@ -112,7 +114,7 @@ class Library:
         album: Album,
         *,
         connector: str = "spotify",
-        raw_metadata=None,
+        covers: Sequence[AlbumCover] = (),
         credits: tuple[ConnectorArtistCredit, ...] = (),
     ) -> str:
         """Map a new service edition to ``album``, and give its service id."""
@@ -126,7 +128,7 @@ class Library:
                     connector_album_identifier=identifier,
                     title=album.title,
                     artists=credits,
-                    raw_metadata=raw_metadata or {},
+                    covers=covers,
                 )
             ],
         )
@@ -165,7 +167,7 @@ class Library:
                     album_identifier=edition,
                     title="Edition",
                     artists=credits,
-                    raw_metadata={},
+                    facts=AlbumFacts(),
                     disc_number=disc,
                     track_number=number,
                 ),
@@ -345,7 +347,7 @@ class TestListingPaging:
         for title in ("A", "B", "C", "D"):
             album = await library.album(title)
             await library.tracks(album, f"{title} 1")
-            await library.edition(album, raw_metadata=_COVER)
+            await library.edition(album, covers=[_COVER])
 
         costs: list[int] = []
         for limit in (1, 4):
@@ -398,7 +400,7 @@ class TestSideMaps:
     async def test_each_album_names_its_services_and_its_cover(self, library):
         both, bare = await library.owned("Both"), await library.owned("Bare")
         await library.edition(both, connector="tidal")
-        await library.edition(both, raw_metadata=_COVER)
+        await library.edition(both, covers=[_COVER])
         await library.edition(bare)
 
         page = await library.albums.list_albums(user_id=library.user_id)
@@ -413,10 +415,8 @@ class TestSideMaps:
         self, library
     ):
         album = await library.owned("Kid A")
-        images = [
-            {"url": f"https://img/{width}", "width": width} for width in (640, 300, 64)
-        ]
-        await library.edition(album, raw_metadata={"images": images})
+        covers = [AlbumCover(f"https://img/{width}", width) for width in (640, 300, 64)]
+        await library.edition(album, covers=covers)
 
         page = await library.albums.list_albums(user_id=library.user_id)
         covers = await library.albums.get_cover_urls(
@@ -428,8 +428,8 @@ class TestSideMaps:
 
     async def test_the_primary_editions_cover_wins(self, library):
         album = await library.album("Kid A")
-        await library.edition(album, raw_metadata={"images": [{"url": "primary"}]})
-        await library.edition(album, raw_metadata=_COVER)
+        await library.edition(album, covers=[AlbumCover("primary")])
+        await library.edition(album, covers=[_COVER])
 
         covers = await library.albums.get_cover_urls(
             [album.id], user_id=library.user_id
@@ -848,7 +848,7 @@ class TestTenantIsolation:
     async def test_no_read_reaches_another_tenants_album(self, library, stranger):
         album = await library.album("Shared Name", release_group_mbid=None)
         await library.tracks(album, "Song")
-        await library.edition(album, raw_metadata=_COVER)
+        await library.edition(album, covers=[_COVER])
         mine = await stranger.owned("Shared Name", "Other")
         repo, user_id = stranger.albums, stranger.user_id
 

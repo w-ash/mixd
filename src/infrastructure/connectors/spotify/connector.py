@@ -21,6 +21,7 @@ from src.domain.entities import (
     Playlist,
     Track,
 )
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikesPage
 from src.domain.entities.shared import JsonValue
@@ -366,7 +367,7 @@ def _under_requested_id(track: SpotifyTrack, requested_id: str) -> ConnectorTrac
         disc_number=None,
         track_number=None,
         album_artists=(),
-        album_metadata={},
+        album_facts=AlbumFacts(),
     )
 
 

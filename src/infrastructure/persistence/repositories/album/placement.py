@@ -45,6 +45,7 @@ from src.domain.repositories.album_placement import UnplacedTrack
 from src.infrastructure.persistence.database.backfills import (
     backfill_connector_albums_sql,
     backfill_connector_track_albums_sql,
+    fill_album_facts_sql,
 )
 from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import (
@@ -140,9 +141,11 @@ class AlbumPlacementRepository:
             return 0
         ids = {"connector_track_ids": list(unlinked)}
         _ = await self.session.execute(text(backfill_connector_albums_sql()), ids)
-        return rows_affected(
+        linked = rows_affected(
             await self.session.execute(text(backfill_connector_track_albums_sql()), ids)
         )
+        _ = await self.session.execute(text(fill_album_facts_sql()), ids)
+        return linked
 
     @db_operation("list_unplaced_tracks")
     async def list_unplaced_tracks(
@@ -227,7 +230,7 @@ class AlbumPlacementRepository:
                     converted,
                     album=album.title,
                     album_artists=credits.get(album.id, ()),
-                    album_metadata=album.raw_metadata,
+                    album_facts=(await ConnectorAlbumMapper.to_domain(album)).facts,
                 )
             pairs.append((await TrackMapper.to_domain(track), converted))
         return pairs

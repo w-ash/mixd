@@ -232,9 +232,9 @@ class TestByBarcode:
         best_of = _edition(
             identifier="best-of",
             is_mapped=False,
-            raw_metadata={"album_type": "compilation"},
+            format="compilation",
         )
-        own = _edition(barcode="1", raw_metadata={"album_type": "album"})
+        own = _edition(barcode="1", format="album")
         batch = _Batch(
             album,
             editions={album.id: [best_of, own]},
@@ -267,7 +267,7 @@ class TestByName:
         album = _album()
         batch = _Batch(
             album,
-            editions={album.id: [_edition(raw_metadata={"album_type": "single"})]},
+            editions={album.id: [_edition(format="single")]},
             search_release_groups=_by_name(
                 _group("rg-album"), _group("rg-single", album_type="single")
             ),
@@ -534,7 +534,7 @@ class TestJoin:
             "al-1",
             "Swim",
             artists=(ConnectorArtistCredit("Caribou"),),
-            raw_metadata={"album_type": "album"},
+            format="album",
         )
         batch.placement.find_by_release_groups.return_value = [
             ShelvedAlbum(

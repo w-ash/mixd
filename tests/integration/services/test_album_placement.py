@@ -31,6 +31,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.likes import LikedSong, LikesPage
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.play import PlayImportRequest
@@ -87,7 +88,7 @@ async def _record(
                 album_identifier=f"id of {album}",
                 title=album,
                 artists=_RADIOHEAD,
-                raw_metadata={"album_type": "album"},
+                facts=AlbumFacts(format="album"),
                 disc_number=None,
                 track_number=None,
             )

@@ -108,6 +108,12 @@ class DBConnectorAlbum(BaseEntity):
     # group, a Discogs master.
     family_identifier: Mapped[str | None] = mapped_column(String())
     barcode: Mapped[str | None] = mapped_column(String())
+    format: Mapped[str | None] = mapped_column(String())
+    # As the service states it: "1997", "1997-05" or "1997-05-21".
+    release_date: Mapped[str | None] = mapped_column(String())
+    # ``[{"url", "width"}]``. NULL when none is stated, never a JSON null, which
+    # would count as a statement and erase the covers.
+    covers: Mapped[list[JsonDict] | None] = mapped_column(PgJsonb(none_as_null=True))
     raw_metadata: Mapped[JsonDict] = mapped_column(PgJsonb, nullable=False)
     last_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.application.services.track_resolution import TrackResolutionService
 from src.domain.entities import Album, Artist, ArtistCredit
+from src.domain.entities.album_facts import AlbumFacts
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
@@ -143,7 +144,7 @@ async def _import(session: AsyncSession, title: str, album_id: str, album: str) 
                 connector_artist_identifier="ar-caribou",
                 album=album,
                 album_identifier=album_id,
-                album_metadata={"album_type": "album"},
+                album_facts=AlbumFacts(format="album"),
             )
         ],
         get_unit_of_work(session),
