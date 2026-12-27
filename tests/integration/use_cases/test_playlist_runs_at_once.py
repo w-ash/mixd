@@ -24,16 +24,20 @@ from src.application.use_cases.sync_playlist_link import (
 )
 from src.application.workflows.context import create_workflow_context
 from src.application.workflows.nodes.source import playlist_source
+from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
-from src.domain.exceptions import PlaylistBusyError
+from src.domain.exceptions import ConnectorSyncError, PlaylistBusyError
 from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistEditType,
     PlaylistOpsOutcome,
+    Sent,
+    SentReport,
     SongsAdded,
+    nobody_asked,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors import discovery
@@ -67,16 +71,28 @@ class _HalfWay(FakePlaylistService):
         await (self.go_on.wait() if self.go_on else asyncio.sleep(0.5))
 
     async def edit_playlist(
-        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+        self,
+        playlist_id: str,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
     ) -> PlaylistOpsOutcome:
         gone = [edit for edit in edits if edit.type is PlaylistEditType.REMOVE]
-        _ = await super().edit_playlist(playlist_id, gone)
+        _ = await super().edit_playlist(playlist_id, gone, report)
         await self._pause()
-        return await super().edit_playlist(playlist_id, edits[len(gone) :])
+        return await super().edit_playlist(
+            playlist_id,
+            edits[len(gone) :],
+            lambda sent: report(Sent(len(gone) + sent.done)),
+        )
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
         await self._pause()
-        return await super().add_songs(playlist_id, song_ids)
+        return await super().add_songs(playlist_id, song_ids, report)
 
 
 @pytest.fixture
@@ -297,3 +313,23 @@ class TestTheLock:
 
             assert await session.scalar(text(limit)) == "200ms"
             _ = await session.execute(text("RESET idle_in_transaction_session_timeout"))
+
+
+async def test_a_push_that_the_database_gave_up_on_says_what_was_written(
+    new_fm: _HalfWay, monkeypatch: pytest.MonkeyPatch
+):
+    """Its transaction ends while it waits for the service, and the lock with it."""
+    songs = await _songs("ABC")
+    _ = await _create(songs)
+    new_fm.remote.songs["new1"] = [*"CA"]
+    monkeypatch.setattr(PlaylistConstants, "LONGEST_WRITE", "100ms")
+
+    with pytest.raises(ConnectorSyncError) as ended:
+        await _sync(SyncDirection.PUSH)
+
+    assert new_fm.remote.songs["new1"] == [*"ABC"]
+    told = "2 of 2 edits were made in 'Mix', then mixd ran into an error of its own."
+    assert ended.value.reason == told
+    link = await _the_link()
+    assert link.last_sync_error is not None
+    assert told in link.last_sync_error

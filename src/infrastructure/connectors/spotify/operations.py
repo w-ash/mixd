@@ -18,12 +18,14 @@ from collections.abc import Awaitable, Callable
 from typing import Final
 
 from attrs import define, field
+import httpx2
 
 from src.config import get_logger
 from src.domain.entities import ConnectorPlaylist, ConnectorPlaylistItem
 from src.domain.entities.likes import LikedSong, LikesPage
-from src.domain.exceptions import ServiceUnavailableError
+from src.domain.exceptions import ConnectorSyncError, ServiceUnavailableError
 from src.infrastructure.connectors._shared.playlist_reads import report_page
+from src.infrastructure.connectors._shared.playlist_writes import why_it_failed
 from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
@@ -300,9 +302,14 @@ class SpotifyOperations:
         description = metadata_updates.get("description")
 
         if name is not None or description is not None:
-            await self.client.playlist_change_details(
-                playlist_id=playlist_id, name=name, description=description
-            )
+            try:
+                await self.client.playlist_change_details(
+                    playlist_id=playlist_id, name=name, description=description
+                )
+            except httpx2.HTTPError as error:
+                raise ConnectorSyncError(
+                    "spotify", f"the new name failed: {why_it_failed(error)}"
+                ) from error
             logger.info(
                 f"Successfully updated playlist {playlist_id} metadata",
                 updates=metadata_updates,

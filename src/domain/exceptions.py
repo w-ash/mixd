@@ -208,6 +208,16 @@ class SyncAlreadyRunningError(DomainError):
         )
 
 
+class SongsNotShownYetError(DomainError):
+    """A service shows fewer songs than mixd put into the playlist a moment ago."""
+
+    def __init__(self, label: str, playlist: str, *, shown: int, sent: int) -> None:
+        super().__init__(
+            f"{label} doesn't show all songs of '{playlist}' yet: {shown} of {sent}. "
+            "mixd keeps its own copy as it is. Try again in a few minutes."
+        )
+
+
 class PlaylistBusyError(DomainError):
     """Another run holds a service's playlist, and didn't give it back in time."""
 

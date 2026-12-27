@@ -60,11 +60,13 @@ async def _songs(*song_ids: str) -> list[Track]:
     return await execute_use_case(find, user_id=TEST_USER_ID)
 
 
-async def _append(songs: list[Track]) -> UpdateConnectorPlaylistResult:
+async def _append(
+    songs: list[Track], playlist: str = "p1"
+) -> UpdateConnectorPlaylistResult:
     command = UpdateConnectorPlaylistCommand(
         user_id=TEST_USER_ID,
         connector="newfm",
-        connector_playlist_identifier=ConnectorPlaylistIdentifier("p1"),
+        connector_playlist_identifier=ConnectorPlaylistIdentifier(playlist),
         new_tracklist=TrackList(tracks=songs),
         append_mode=True,
     )
@@ -87,6 +89,16 @@ async def test_two_appends_at_once_add_each_song_once(new_fm: FakePlaylistServic
 
     assert new_fm.remote.songs["p1"] == ["old", "A", "B"]
     assert sorted([len(first.changes.added), len(second.changes.added)]) == [0, 2]
+
+
+@pytest.mark.usefixtures("empty_database")
+async def test_a_playlist_can_be_named_by_its_link(new_fm: FakePlaylistService):
+    await commit_mapped_track(TEST_USER_ID, "newfm", "A", duration_ms=200_000)
+
+    result = await _append(await _songs("A"), "https://new.fm/playlist/p1")
+
+    assert result.connector_playlist_identifier == "p1"
+    assert new_fm.remote.songs["p1"] == ["old", "A"]
 
 
 @pytest.mark.usefixtures("empty_database")

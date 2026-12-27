@@ -241,6 +241,16 @@ class TestAppend:
         assert remote.songs["p1"] == ["A", "old B", "other C", "D", "E1"]
         assert _titles(result.changes.added) == ["Song D", "Song E1"]
 
+    async def test_a_song_is_there_by_the_isrc_that_mixd_knows(self):
+        """The service says none for a song that has left it."""
+        remote = RemotePlaylists({"p1": ["old"]})
+        there = _song("old", isrc="GBAYE9300009")
+        same = _song("new", isrc="GBAYE9300009")
+
+        await _push(remote, [same], {"old": there}, append_mode=True)
+
+        assert remote.songs["p1"] == ["old"]
+
     async def test_a_song_without_an_id_is_named_and_the_rest_is_added(self):
         remote = RemotePlaylists({"p1": []})
         songs = _songs("A")
@@ -287,7 +297,10 @@ class TestAppend:
 
         with pytest.raises(
             ConnectorSyncError,
-            match=r"2 of 6 songs were added, then it gave no answer\. Up to 2 more",
+            match=(
+                r"2 of 6 songs were added to 'p1', then it gave no answer\."
+                r" Up to 2 more may be there\. Look at the playlist before"
+            ),
         ):
             await _push(service, [*songs.values()], songs, append_mode=True)
 
@@ -398,6 +411,40 @@ async def test_a_refused_sign_in_says_so():
 
     with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
         await _push(service, [_song("B")], {})
+
+
+async def test_a_rename_that_fails_says_that_the_songs_are_there():
+    remote = RemotePlaylists({"p1": ["A"]}, refused=frozenset({2}))
+    songs = _songs("AB")
+
+    with pytest.raises(
+        ConnectorSyncError, match=r"1 of 1 edits were made in 'p1', then"
+    ):
+        await _push(remote, [*songs.values()], songs, name="Fresh")
+
+    assert remote.songs["p1"] == [*"AB"]
+
+
+async def test_a_sign_in_that_ends_says_what_is_there_and_to_reconnect():
+    remote = RemotePlaylists({"p1": []})
+    service = _EndsAfterOneWrite(remote)
+    service.batch_size = 2
+    songs = _songs("ABCDE")
+
+    with pytest.raises(
+        ConnectorAuthRequiredError,
+        match=r"^2 of 5 songs were added to 'p1'\. .*Reconnect it in Settings",
+    ):
+        await _push(service, [*songs.values()], songs, append_mode=True)
+
+
+class _EndsAfterOneWrite(FakePlaylistService):
+    """The user's sign-in ends after the first request."""
+
+    def _write(self, kind: str) -> str | None:
+        if self.remote.writes:
+            self.error = ConnectorAuthRequiredError("newfm", label="New FM")
+        return super()._write(kind)
 
 
 async def test_a_name_goes_out_after_the_songs():

@@ -11,8 +11,12 @@ from typing import Final
 import httpx2
 
 from src.config import get_logger
-from src.domain.exceptions import ConnectorSyncError, PlaylistMayExistError
-from src.domain.playlist.edits import SongsAdded
+from src.domain.exceptions import (
+    ConnectorActionRequiredError,
+    ConnectorSyncError,
+    PlaylistMayExistError,
+)
+from src.domain.playlist.edits import Sent, SentReport, SongsAdded
 from src.infrastructure.connectors._shared.connections import service_label
 
 logger = get_logger(__name__).bind(service="playlist_writes")
@@ -59,20 +63,24 @@ async def add_in_batches(
     song_ids: Sequence[str],
     batch_size: int,
     add: Callable[[list[str]], Awaitable[object]],
+    report: SentReport,
 ) -> SongsAdded:
     """Add songs at the end, in order. The first batch that fails is the last one."""
     added = 0
     for batch in batched(song_ids, batch_size, strict=False):
+        report(Sent(added, len(batch)))
         try:
             _ = await add(list(batch))
+        except ConnectorActionRequiredError:
+            report(Sent(added))
+            raise
         except (httpx2.HTTPError, *UNREADABLE_ANSWER) as error:
             logger.warning(
                 "A batch of songs failed", added=added, batch=len(batch), exc_info=True
             )
-            return SongsAdded(
-                added,
-                may_be_there=len(batch) if may_have_arrived(error) else 0,
-                error=why_it_failed(error),
-            )
+            in_doubt = len(batch) if may_have_arrived(error) else 0
+            report(Sent(added, in_doubt))
+            return SongsAdded(added, in_doubt, why_it_failed(error))
         added += len(batch)
+        report(Sent(added))
     return SongsAdded(added)

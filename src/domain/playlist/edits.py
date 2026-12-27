@@ -6,7 +6,7 @@ by its edits. A push sends the ones of ``plan_whole_song_edits``, one after the 
 
 from bisect import bisect_left
 from collections import defaultdict, deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from enum import Enum
 from uuid import UUID
 
@@ -43,6 +43,27 @@ class PlaylistEdit:
     @property
     def song_id(self) -> str:
         return self.slot.song_id
+
+
+@define(frozen=True, slots=True)
+class Sent:
+    """How far a write is, in songs or in edits.
+
+    The first ``done`` are at the service. The next ``in_doubt`` went out in a request
+    that has no answer yet, or never got one.
+    """
+
+    done: int
+    in_doubt: int = 0
+
+
+# An adapter tells it before and after each request, so that a write that is cut off
+# can still say what it did.
+type SentReport = Callable[[Sent], None]
+
+
+def nobody_asked(_: Sent) -> None:
+    """The report of a write that nobody watches."""
 
 
 @define(frozen=True, slots=True)

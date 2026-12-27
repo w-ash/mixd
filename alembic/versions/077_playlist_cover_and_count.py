@@ -4,6 +4,9 @@ The first two were read out of Spotify's payload. Each service's adapter fills t
 now, and both can be empty. The payload keeps its keys, so a downgrade loses nothing.
 ``can_add`` is true until a service says that the user can't add songs.
 
+What a user's listing records of a playlist gets the size after mixd's last write and
+its time. Both are empty until mixd writes to one.
+
 The release before this one doesn't know the columns. A row that it writes while this
 runs gets the first two at the user's next listing, and the default of the third.
 
@@ -32,6 +35,11 @@ def upgrade() -> None:
         "connector_playlists",
         sa.Column("can_add", sa.Boolean(), server_default=sa.true(), nullable=False),
     )
+    op.add_column("user_connector_playlists", sa.Column("written_count", sa.Integer()))
+    op.add_column(
+        "user_connector_playlists",
+        sa.Column("written_at", sa.DateTime(timezone=True)),
+    )
     # A playlist without a total and without stored songs was never counted.
     op.execute(
         sa.text(
@@ -45,6 +53,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("user_connector_playlists", "written_at")
+    op.drop_column("user_connector_playlists", "written_count")
     op.drop_column("connector_playlists", "can_add")
     op.drop_column("connector_playlists", "track_count")
     op.drop_column("connector_playlists", "cover_url")

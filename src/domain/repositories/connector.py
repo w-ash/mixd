@@ -4,6 +4,7 @@ Split from the former monolithic ``interfaces.py``.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence
+from datetime import datetime
 from typing import Protocol, Self, TypedDict, overload
 from uuid import UUID
 
@@ -632,6 +633,32 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         Returns:
             Updated ConnectorPlaylist model
         """
+        ...
+
+    def record_write(
+        self,
+        connector_playlist: ConnectorPlaylist,
+        entries: int | None,
+        *,
+        user_id: str,
+    ) -> Awaitable[None]:
+        """Store how many entries a playlist has after a write of mixd's.
+
+        Its songs are not stored: the next read asks the service. ``None``: a write
+        broke off, and nobody counted.
+        """
+        ...
+
+    def entries_written(
+        self, connector: str, identifier: str, *, since: datetime, user_id: str
+    ) -> Awaitable[int | None]:
+        """How many entries a playlist had after mixd's last write, if one is so new."""
+        ...
+
+    def has_stored_songs(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[bool]:
+        """Whether mixd has read songs of a playlist, or put some there."""
         ...
 
     def lock_for_write(

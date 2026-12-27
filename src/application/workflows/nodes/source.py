@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import cast
 
 from src.application.services.connector_playlist_sync_service import (
+    refuse_what_shows_late,
     sync_connector_playlist,
 )
 from src.application.services.playlist_upsert import upsert_canonical_playlist
@@ -26,14 +27,16 @@ from src.application.use_cases.get_played_tracks import GetPlayedTracksCommand
 from src.application.use_cases.get_preferred_tracks import GetPreferredTracksCommand
 from src.application.use_cases.read_canonical_playlist import (
     ReadCanonicalPlaylistCommand,
+    ReadCanonicalPlaylistUseCase,
 )
-from src.application.workflows.protocols import NodeResult
+from src.application.workflows.protocols import NodeResult, WorkflowContext
 from src.config import get_logger
 from src.config.constants import BusinessLimits
-from src.domain.entities.playlist import ConnectorPlaylist
+from src.domain.entities.playlist import ConnectorPlaylist, Playlist
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonValue
 from src.domain.entities.track import Track, TrackList
+from src.domain.exceptions import NotFoundError, SongsNotShownYetError
 from src.domain.repositories.play import PlaySortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -93,6 +96,27 @@ def _build_source_tracklist(
             "operation": "playlist_source",
         },
     )
+
+
+async def _mixds_copy(
+    connector: str,
+    identifier: ConnectorPlaylistIdentifier,
+    uow: UnitOfWorkProtocol,
+    workflow_context: WorkflowContext,
+) -> Playlist | None:
+    """The playlist in mixd that goes with one at a service, if there is one."""
+    try:
+        found = await ReadCanonicalPlaylistUseCase().execute(
+            ReadCanonicalPlaylistCommand(
+                user_id=workflow_context.user_id,
+                playlist_id=identifier,
+                connector=connector,
+            ),
+            uow,
+        )
+    except NotFoundError:
+        return None
+    return found.playlist
 
 
 async def playlist_source(
@@ -183,6 +207,16 @@ async def playlist_source(
             uow,
             user_id=workflow_context.user_id,
         )
+        try:
+            await refuse_what_shows_late(
+                connector_playlist, uow, user_id=workflow_context.user_id
+            )
+        except SongsNotShownYetError as late:
+            copy = await _mixds_copy(connector_, identifier, uow, workflow_context)
+            if copy is not None:
+                logger.warning(str(late), connector=connector_)
+                await ctx.emit_phase_progress("fetch", "source", str(late))
+                return copy, "kept", identifier
         if not connector_playlist.items:
             return None
 
@@ -199,7 +233,7 @@ async def playlist_source(
             if isinstance(result, CreateCanonicalPlaylistResult)
             else "updated"
         )
-        return result, action, identifier
+        return result.playlist, action, identifier
 
     try:
         outcome = await workflow_context.execute_service(_sync_and_upsert)
@@ -218,8 +252,7 @@ async def playlist_source(
         logger.warning(f"Playlist empty or not found: {connector_playlist_identifier}")
         return {"tracklist": TrackList()}
 
-    result, action, identifier = outcome
-    playlist = result.playlist
+    playlist, action, identifier = outcome
     tracklist_with_source = _build_source_tracklist(
         playlist.tracks,
         playlist.name,

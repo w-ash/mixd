@@ -8,16 +8,20 @@ from attrs import define
 import httpx2
 
 from src.config import get_logger, settings
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistEditType,
     PlaylistOpsOutcome,
+    Sent,
+    SentReport,
     SongsAdded,
 )
 from src.infrastructure.connectors._shared.playlist_writes import (
     UNREADABLE_ANSWER,
     add_in_batches,
     create_once,
+    may_have_arrived,
     why_it_failed,
 )
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
@@ -76,7 +80,9 @@ class SpotifyPlaylistWrites:
 
         return await create_once("spotify", _create())
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self, playlist_id: str, song_ids: Sequence[str], report: SentReport
+    ) -> SongsAdded:
         """Add songs at the end, in the order given."""
 
         async def _add(batch: list[str]) -> str:
@@ -84,17 +90,21 @@ class SpotifyPlaylistWrites:
                 playlist_id, [_uri(song_id) for song_id in batch]
             )
 
-        return await add_in_batches(song_ids, self._most, _add)
+        return await add_in_batches(song_ids, self._most, _add, report)
 
     async def edit_playlist(
-        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+        self, playlist_id: str, edits: Sequence[PlaylistEdit], report: SentReport
     ) -> PlaylistOpsOutcome:
         """Make the edits in order. The first request that fails is the last one."""
         applied = 0
         snapshot_id: str | None = None
         for request in _as_requests(edits, self._most):
+            report(Sent(applied, len(request)))
             try:
                 snapshot_id = await self._send(playlist_id, request, snapshot_id)
+            except ConnectorActionRequiredError:
+                report(Sent(applied))
+                raise
             except (httpx2.HTTPError, *UNREADABLE_ANSWER) as error:
                 logger.warning(
                     "A playlist edit failed",
@@ -103,8 +113,10 @@ class SpotifyPlaylistWrites:
                     requested=len(edits),
                     exc_info=True,
                 )
+                report(Sent(applied, len(request) if may_have_arrived(error) else 0))
                 return PlaylistOpsOutcome(applied, snapshot_id, why_it_failed(error))
             applied += len(request)
+            report(Sent(applied))
         return PlaylistOpsOutcome(applied, snapshot_id)
 
     async def _send(

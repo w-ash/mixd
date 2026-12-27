@@ -29,7 +29,9 @@ from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistOpsOutcome,
+    SentReport,
     SongsAdded,
+    nobody_asked,
 )
 
 
@@ -277,10 +279,15 @@ class PlaylistWriter(Protocol):
         """
         ...
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
         """Add songs at the end, in the order given, by the service's own ids.
 
-        No request goes out twice, and none after one that failed. A service that
+        ``report`` hears before and after each request how many songs are there. No request goes out twice, and none after one that failed. A service that
         shows new songs late says in ``error`` when it doesn't show them in time. A
         sign-in that is refused raises.
         """
@@ -292,9 +299,14 @@ class PlaylistEditor(Protocol):
     """Connector that can change what is in a playlist, and what it is called."""
 
     async def edit_playlist(
-        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+        self,
+        playlist_id: str,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
     ) -> PlaylistOpsOutcome:
         """Make the edits in the order given, until one fails.
+
+        ``report`` hears before and after each request how many edits are made.
 
         The copies of a song are removed together: where one goes, the edits have a
         removal for each. An adapter can remove the song by its id.

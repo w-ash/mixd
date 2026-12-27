@@ -6,6 +6,7 @@ such as HTTP status codes, API format specifications, and business rule limits.
 For user-configurable values, see settings.py instead.
 """
 
+from datetime import timedelta
 from typing import Final, Literal
 
 # Workflow progress tracking types
@@ -249,6 +250,10 @@ class PlaylistConstants:
     # How long a run can hold that lock while it asks nothing of the database: longer
     # than any push takes, and short enough that one that hangs lets the others in.
     LONGEST_WRITE: Final = "30min"
+
+    # So long after a write of mixd's, fewer songs at the service mean that it doesn't
+    # show them all yet. Later they mean that the user took some out.
+    SONGS_SHOW_WITHIN: Final = timedelta(minutes=15)
 
     # The most new songs that one workflow step sends to a service that can't remove
     # them, unless the step says more. Only the user can take them out, by hand.

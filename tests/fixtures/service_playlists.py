@@ -21,7 +21,11 @@ from src.domain.entities import ConnectorPlaylist, ConnectorTrack
 from src.domain.entities.connector import Capability
 from src.domain.entities.playlist import ConnectorPlaylistItem
 from src.domain.entities.track import Track
-from src.domain.exceptions import PlaylistMayExistError
+from src.domain.exceptions import (
+    ConnectorActionRequiredError,
+    ConnectorSyncError,
+    PlaylistMayExistError,
+)
 from src.domain.matching.types import (
     MatchFailure,
     MatchFailureReason,
@@ -32,7 +36,10 @@ from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistEditType,
     PlaylistOpsOutcome,
+    Sent,
+    SentReport,
     SongsAdded,
+    nobody_asked,
 )
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.apple.connector import AppleMusicConnector
@@ -62,6 +69,8 @@ class RemotePlaylists:
     refused: frozenset[int] = frozenset()
     # The writes that it turns away because there were too many.
     throttled: frozenset[int] = frozenset()
+    # The writes that work, with an answer that says that the service broke.
+    broken: frozenset[int] = frozenset()
     # The writes that work, with an answer that says nothing.
     garbled: frozenset[int] = frozenset()
     # The playlists that take no songs, on a service that says so.
@@ -74,10 +83,16 @@ class RemotePlaylists:
     isrcs: dict[str, str] = field(factory=dict)
     # How many reads after a write still show the playlist as it was.
     late: int = 0
+    # It keeps one of two equal songs.
+    keeps_one: bool = False
+    # The songs that an entry shows without a name.
+    nameless: frozenset[str] = frozenset()
+    # Answers a request in place of the service, or lets it through with None.
+    intercept: Callable[[httpx2.Request], httpx2.Response | None] = lambda _: None
 
-    def create(self, name: str) -> str:
+    def create(self, name: str, prefix: str = "") -> str:
         """Create an empty playlist and give its id."""
-        playlist_id = f"new{len(self.songs) + 1}"
+        playlist_id = f"{prefix}new{len(self.songs) + 1}"
         self.songs[playlist_id] = []
         self.names[playlist_id] = name
         return playlist_id
@@ -102,6 +117,8 @@ class RemotePlaylists:
         done = write(request, request.url.path.split("/"))
         if number in self.unanswered:
             raise httpx2.ReadTimeout("slow", request=request)
+        if number in self.broken:
+            return httpx2.Response(502, json={})
         return httpx2.Response(201, json={}) if number in self.garbled else done
 
 
@@ -239,13 +256,16 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
             return {"type": "library-songs"}
         own = song_id.startswith("i.")
         library_id = song_id if own else f"i.{song_id}"
+        shown = attributes(song_id)
+        if song_id in remote.nameless:
+            del shown["name"]
         play = {"id": library_id, "isLibrary": True}
         if not own:
             play["catalogId"] = song_id
         return {
             "id": library_id,
             "type": "library-songs",
-            "attributes": attributes(song_id) | {"playParams": play},
+            "attributes": shown | {"playParams": play},
         }
 
     def in_catalog(song_id: str) -> dict[str, object]:
@@ -296,7 +316,7 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
         body = json.loads(request.content)
         if request.url.path == library:
             remote.writes.append("create")
-            made = playlist(remote.create(body["attributes"]["name"]))
+            made = playlist(remote.create(body["attributes"]["name"], "p."))
             return httpx2.Response(201, json={"data": [made]})
         playlist_id = path[-2]
         remote.writes.append("add")
@@ -307,9 +327,13 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
         songs = remote.songs[playlist_id]
         before[playlist_id] = ([*songs], remote.late)
         songs.extend(remote.shown_as.get(song_id, song_id) for song_id in ids)
+        if remote.keeps_one:
+            songs[:] = dict.fromkeys(songs)
         return httpx2.Response(204)
 
     def answer(request: httpx2.Request) -> httpx2.Response:
+        if instead := remote.intercept(request):
+            return instead
         path = request.url.path
         if request.method == "POST":
             return remote.answer_a_write(request, write)
@@ -435,22 +459,39 @@ class FakePlaylistService:
             raise PlaylistMayExistError("New FM")
         return self.remote.create(name)
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
         for added in range(0, len(song_ids), self.batch_size):
             batch = song_ids[added : added + self.batch_size]
-            error = self._write("add")
+            report(Sent(added, len(batch)))
+            try:
+                error = self._write("add")
+            except ConnectorActionRequiredError:
+                report(Sent(added))
+                raise
             in_doubt = len(self.remote.writes) in self.remote.unanswered
             if error is None or in_doubt:
                 self.remote.songs[playlist_id].extend(batch)
             if error is not None:
-                return SongsAdded(added, len(batch) if in_doubt else 0, error)
+                left = len(batch) if in_doubt else 0
+                report(Sent(added, left))
+                return SongsAdded(added, left, error)
+            report(Sent(added + len(batch)))
         return SongsAdded(len(song_ids))
 
     async def edit_playlist(
-        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+        self,
+        playlist_id: str,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
     ) -> PlaylistOpsOutcome:
         songs = self.remote.songs[playlist_id]
         for applied, edit in enumerate(edits):
+            report(Sent(applied))
             if error := self._write(edit.type.value):
                 return PlaylistOpsOutcome(applied, error=error)
             if edit.type is not PlaylistEditType.ADD:
@@ -458,12 +499,14 @@ class FakePlaylistService:
                 assert songs.pop(at) == edit.song_id
             if edit.type is not PlaylistEditType.REMOVE:
                 songs.insert(edit.position, edit.song_id)
+        report(Sent(len(edits)))
         return PlaylistOpsOutcome(len(edits), snapshot_id="after")
 
     async def update_playlist_metadata(
         self, playlist_id: str, metadata_updates: dict[str, str]
     ) -> None:
-        _ = self._write("rename")
+        if error := self._write("rename"):
+            raise ConnectorSyncError(self.name, error)
         self.remote.names[playlist_id] = metadata_updates["name"]
 
 

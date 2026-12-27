@@ -26,7 +26,9 @@ from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistOpsOutcome,
+    SentReport,
     SongsAdded,
+    nobody_asked,
 )
 from src.infrastructure.connectors.protocols import (
     ConnectorConfig,
@@ -204,15 +206,23 @@ class SpotifyConnector:
         """Yes for each, without asking: mixd sends Spotify every id that it has."""
         return dict.fromkeys(song_ids, True)
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
         """Add songs at the end of a playlist, in the order given."""
-        return await self._playlist_writes.add_songs(playlist_id, song_ids)
+        return await self._playlist_writes.add_songs(playlist_id, song_ids, report)
 
     async def edit_playlist(
-        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+        self,
+        playlist_id: str,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
     ) -> PlaylistOpsOutcome:
         """Make edits in order, until one fails."""
-        return await self._playlist_writes.edit_playlist(playlist_id, edits)
+        return await self._playlist_writes.edit_playlist(playlist_id, edits, report)
 
     # User Library Operations - Delegate to client/operations
 

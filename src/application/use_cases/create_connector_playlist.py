@@ -7,7 +7,7 @@ knows.
 
 from datetime import UTC, datetime
 
-from attrs import define, evolve, field
+from attrs import define, field
 
 from src.application.services.connector_push import (
     add_in_order,
@@ -17,6 +17,7 @@ from src.application.services.connector_push import (
     songs_to_push,
     without_gone_songs,
 )
+from src.application.services.playlist_write import PlaylistWrite, tell_what_is_there
 from src.application.use_cases._shared.command_validators import (
     non_empty_string,
     validate_tracklist_has_tracks,
@@ -30,7 +31,6 @@ from src.config import get_logger
 from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist, Playlist
 from src.domain.entities.track import TrackList
-from src.domain.exceptions import ConnectorSyncError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -88,34 +88,29 @@ class CreateConnectorPlaylistUseCase:
             refuse_incomplete(target, service, so="no playlist was created")
             refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
-            identifier = await writer.create_playlist(
-                command.playlist_name, command.playlist_description
-            )
-            twin = ConnectorPlaylist(
-                connector_name=service,
-                connector_playlist_identifier=identifier,
-                name=command.playlist_name,
-                description=command.playlist_description,
-                tracks_known=False,
-            )
-            playlist = await self._store(command, twin, uow)
-            cache = uow.get_connector_playlist_repository()
-            # The link is there, so a sync of it could add the songs as well.
-            await cache.lock_for_write(service, identifier, user_id=command.user_id)
-            try:
-                await add_in_order(
-                    service, identifier, target.slots, uow, there_before=0
+            async with tell_what_is_there(
+                PlaylistWrite(
+                    service, command.playlist_name, "create", total=len(target.slots)
+                ),
+                uow,
+                user_id=command.user_id,
+            ) as write:
+                identifier = await writer.create_playlist(
+                    command.playlist_name, command.playlist_description
                 )
-            except ConnectorSyncError as error:
-                raise ConnectorSyncError(
-                    service,
-                    f"{error.reason} The playlist '{command.playlist_name}' is there."
-                    " Running this again makes a second one",
-                ) from error
-            _ = await cache.upsert_model(
-                evolve(twin, track_count=len(target.slots)), user_id=command.user_id
-            )
-            await uow.commit()
+                write.playlist = ConnectorPlaylist(
+                    connector_name=service,
+                    connector_playlist_identifier=identifier,
+                    name=command.playlist_name,
+                    description=command.playlist_description,
+                    tracks_known=False,
+                )
+                playlist = await self._store(command, write.playlist, uow)
+                # The link is there, so a sync of it could add the songs as well.
+                await uow.get_connector_playlist_repository().lock_for_write(
+                    service, identifier, user_id=command.user_id
+                )
+                await add_in_order(write, identifier, target.slots, uow)
 
         logger.info(
             "Connector playlist created",

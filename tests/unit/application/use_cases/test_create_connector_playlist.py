@@ -46,6 +46,7 @@ class _Library:
         self.cached: list[ConnectorPlaylist] = []
         self.link: PlaylistLink | None = None
         self.writes_at_commit: list[list[str]] = []
+        self.entries_written: int | None = None
         self.uow = self._wire(service, capabilities)
 
     def _wire(
@@ -79,6 +80,12 @@ class _Library:
             self.cached.append(playlist)
             return playlist
 
+        async def record(_: ConnectorPlaylist, entries: int, *, user_id: str) -> None:
+            self.entries_written = entries
+
+        uow.get_connector_playlist_repository().record_write = AsyncMock(
+            side_effect=record
+        )
         uow.get_playlist_repository().save_playlist = AsyncMock(side_effect=save)
         links = uow.get_playlist_link_repository()
         links.get_links_for_playlist = AsyncMock(side_effect=lambda _: [self.link])
@@ -139,7 +146,7 @@ async def test_the_songs_go_out_in_order_and_the_missing_ones_are_named():
         "Creep",
         "Airbag",
     ]
-    assert library.cached[-1].track_count == 3
+    assert library.entries_written == 3
 
 
 async def test_mixd_knows_the_playlist_before_the_songs_go_out():
@@ -153,7 +160,8 @@ async def test_mixd_knows_the_playlist_before_the_songs_go_out():
     assert "The playlist 'Mix' is there. Running this again makes a second one" in str(
         error
     )
-    assert library.writes_at_commit == [["create"]]
+    assert library.writes_at_commit[0] == ["create"]
+    assert library.entries_written == 0
     assert library.link is not None
     assert library.link.connector_playlist_identifier == "new1"
 

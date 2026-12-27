@@ -25,6 +25,7 @@ from uuid import UUID
 from attrs import define
 
 from src.application.services.connector_playlist_sync_service import (
+    refuse_what_shows_late,
     sync_connector_playlist,
 )
 from src.application.services.connector_push import (
@@ -36,6 +37,7 @@ from src.application.services.connector_push import (
     songs_to_push,
 )
 from src.application.services.playlist_upsert import upsert_canonical_playlist
+from src.application.services.playlist_write import PlaylistWrite, tell_what_is_there
 from src.application.use_cases._shared.metric_config import MetricConfigProvider
 from src.config import get_logger
 from src.domain.entities.playlist import ConnectorPlaylist, Playlist
@@ -173,7 +175,17 @@ class PlaylistReconciliationEngine:
             )
             plan = self._push_plan(target, remote)
             self._gate(plan, confirmed=confirmed)
-            result, base_snapshot = await self._apply_push(target, remote, uow)
+            async with tell_what_is_there(
+                PlaylistWrite(
+                    link.connector_name, remote.found.name, "replace", remote.found
+                ),
+                uow,
+                user_id=user_id,
+            ) as write:
+                result, base_snapshot = await self._apply_push(
+                    write, target, remote, uow
+                )
+                await self._record_base(link, base_repo, base_snapshot, user_id=user_id)
         else:
             await uow.get_connector_playlist_repository().lock_for_read(
                 link.connector_name,
@@ -181,6 +193,7 @@ class PlaylistReconciliationEngine:
                 user_id=user_id,
             )
             remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
+            await refuse_what_shows_late(remote_cp, uow, user_id=user_id)
             plan = self._pull_plan(canonical, remote_cp)
             self._gate(plan, confirmed=confirmed)
             if plan.is_noop:
@@ -190,8 +203,7 @@ class PlaylistReconciliationEngine:
             result, base_snapshot = await self._apply_pull(
                 link, remote_cp, plan, uow, user_id=user_id
             )
-
-        await self._record_base(link, base_repo, base_snapshot, user_id=user_id)
+            await self._record_base(link, base_repo, base_snapshot, user_id=user_id)
         return result
 
     # -- internals ---------------------------------------------------------
@@ -305,13 +317,16 @@ class PlaylistReconciliationEngine:
 
     @staticmethod
     async def _apply_push(
-        target: SongsToPush, remote: RemotePlaylist, uow: UnitOfWorkProtocol
+        write: PlaylistWrite,
+        target: SongsToPush,
+        remote: RemotePlaylist,
+        uow: UnitOfWorkProtocol,
     ) -> tuple[ReconcileResult, str | None]:
         """Make the service's playlist equal, by the one push that workflows use too.
 
         New base snapshot = the one after the write.
         """
-        push = await replace_songs(remote, target, uow)
+        push = await replace_songs(write, remote, target, uow)
         changes = push.changes
         result = ReconcileResult(
             direction=SyncDirection.PUSH,

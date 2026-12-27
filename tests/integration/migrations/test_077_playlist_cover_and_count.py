@@ -50,6 +50,30 @@ def _cache(engine: sa.Engine, name: str, raw_metadata: object, songs: int = 0) -
         )
 
 
+def _show(engine: sa.Engine, user_id: str) -> None:
+    """Record every cached playlist as seen, as the release before 077 does."""
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO user_connector_playlists (id, user_id,"
+                " connector_playlist_id, listed, created_at, updated_at)"
+                " SELECT gen_random_uuid(), :user_id, id, true, now(), now()"
+                " FROM connector_playlists"
+            ),
+            {"user_id": user_id},
+        )
+
+
+def _never_written(engine: sa.Engine) -> int:
+    with engine.connect() as conn:
+        return conn.scalar(
+            sa.text(
+                "SELECT count(*) FROM user_connector_playlists"
+                " WHERE written_count IS NULL AND written_at IS NULL"
+            )
+        )
+
+
 def _columns(engine: sa.Engine) -> dict[str, tuple[str | None, int | None]]:
     with engine.connect() as conn:
         closed = "SELECT count(*) FROM connector_playlists WHERE NOT can_add"
@@ -71,6 +95,7 @@ def test_every_stored_shape_goes_up_down_and_up(engine: sa.Engine) -> None:
     _cache(engine, "songs, no total", {"images": [{"url": ""}]}, songs=2)
     _cache(engine, "empty", {"images": [{}], "total_tracks": 0})
     _cache(engine, "never counted", {})
+    _show(engine, "u1")
     filled = {
         "listed": ("https://i.example/big.jpg", 247),
         "no cover": (None, 3),
@@ -82,6 +107,8 @@ def test_every_stored_shape_goes_up_down_and_up(engine: sa.Engine) -> None:
 
     command.upgrade(cfg, _HEAD)
     assert _columns(engine) == filled
+    _show(engine, "u2")
+    assert _never_written(engine) == 12
 
     _cache(engine, "written by the old release", {"total_tracks": 5})
     assert _columns(engine)["written by the old release"] == (None, None)
@@ -89,3 +116,4 @@ def test_every_stored_shape_goes_up_down_and_up(engine: sa.Engine) -> None:
     command.downgrade(cfg, _PRE)
     command.upgrade(cfg, _HEAD)
     assert _columns(engine) == filled | {"written by the old release": (None, 5)}
+    assert _never_written(engine) == 12

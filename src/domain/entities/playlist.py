@@ -323,6 +323,8 @@ class ConnectorPlaylist:
     # False when the service returned no tracks but did not say that there are
     # none. Then ``items`` is empty and must not be read as an empty playlist.
     tracks_known: bool = True
+    # True when the service shows no song, and can mean by it that there is none.
+    maybe_empty: bool = False
     owner: str | None = None
     owner_id: str | None = None
     is_public: bool = False
@@ -342,6 +344,13 @@ class ConnectorPlaylist:
     def track_ids(self) -> list[str]:
         """All track IDs in this playlist."""
         return [item.connector_track_identifier for item in self.items]
+
+    @property
+    def entry_count(self) -> int:
+        """How many entries it has, with those that its adapter couldn't read."""
+        if self.track_count is not None:
+            return self.track_count
+        return max((item.position + 1 for item in self.items), default=0)
 
 
 @define(frozen=True, slots=True)

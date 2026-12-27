@@ -43,7 +43,11 @@ from src.domain.entities.connector import (
     Capability,
     ConnectionState,
 )
-from src.domain.exceptions import ConnectorAuthRequiredError, PlaylistMayExistError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorSyncError,
+    PlaylistMayExistError,
+)
 from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_edits
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections, http_client
@@ -505,7 +509,7 @@ class TestPlaylists:
         assert await _song_ids(connector, playlist_id) == songs
 
     @pytest.mark.parametrize("name", _declaring("playlist_export"))
-    @pytest.mark.parametrize("fate", ["unanswered", "garbled"])
+    @pytest.mark.parametrize("fate", ["unanswered", "broken", "garbled"])
     async def test_a_create_without_an_answer_is_sent_once(self, name: str, fate: str):
         remote = RemotePlaylists(**{fate: frozenset({1})})
 
@@ -515,15 +519,22 @@ class TestPlaylists:
         assert len(remote.songs) == 1
 
     @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    @pytest.mark.parametrize(
+        ("fate", "reason"),
+        [
+            ("unanswered", "it gave no answer"),
+            ("broken", "it answered with an error (502)"),
+        ],
+    )
     async def test_an_add_without_an_answer_is_sent_once_and_is_the_last(
-        self, name: str
+        self, name: str, fate: str, reason: str
     ):
-        remote = RemotePlaylists({"p1": []}, unanswered=frozenset({2}))
+        remote = RemotePlaylists({"p1": []}, **{fate: frozenset({2})})
         songs = [str(n) for n in range(350)]
 
         result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", songs)
 
-        assert result.error == "it gave no answer"
+        assert result.error == reason
         assert result.added > 0
         assert result.may_be_there > 0
         # The songs that it says are there, and those that may be.
@@ -599,7 +610,7 @@ class TestPlaylists:
         assert remote.writes == ["remove", "remove"]
 
     @pytest.mark.parametrize("name", _declaring("playlist_sync"))
-    @pytest.mark.parametrize("fate", ["unanswered", "garbled", "refused"])
+    @pytest.mark.parametrize("fate", ["unanswered", "broken", "garbled", "refused"])
     async def test_no_edit_follows_one_that_failed(self, name: str, fate: str):
         """The positions of the rest count on it. Sent again, it moves another song."""
         remote = RemotePlaylists({"p1": [*"ABCDE"]}, **{fate: frozenset({2})})
@@ -612,6 +623,17 @@ class TestPlaylists:
         assert outcome.applied == 1
         assert outcome.error is not None
         assert len(remote.writes) == 2
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    async def test_a_rename_that_fails_says_so_in_words(self, name: str):
+        remote = RemotePlaylists({"p1": []}, refused=frozenset({1}))
+
+        with pytest.raises(
+            ConnectorSyncError, match=r"it answered with an error \(400"
+        ):
+            await SERVICE_PLAYLISTS[name](remote).update_playlist_metadata(
+                "p1", {"name": "Fresh"}
+            )
 
 
 def _slot(song: str) -> PlaylistSlot:

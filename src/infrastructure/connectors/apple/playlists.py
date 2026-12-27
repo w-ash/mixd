@@ -6,16 +6,19 @@ Apple has no call that removes, moves or renames, so nothing here can be taken b
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from http import HTTPStatus
 import re
 from typing import Final
 
 from attrs import define, evolve, field
+import httpx2
 
+from src.config import get_logger
 from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.playlist import ConnectorPlaylistItem
 from src.domain.entities.shared import JsonDict, JsonValue
-from src.domain.exceptions import ServiceUnavailableError
-from src.domain.playlist.edits import SongsAdded
+from src.domain.exceptions import PlaylistAccessRefusedError, ServiceUnavailableError
+from src.domain.playlist.edits import SentReport, SongsAdded
 from src.infrastructure.connectors._shared.playlist_reads import report_page
 from src.infrastructure.connectors._shared.playlist_writes import (
     add_in_batches,
@@ -38,6 +41,8 @@ from src.infrastructure.connectors.apple.models import (
     AppleMusicPlaylistTracksResponse,
 )
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
+
+logger = get_logger(__name__).bind(service="apple_playlists")
 
 # Apple documents no limit for one request.
 _SONGS_PER_REQUEST: Final = 25
@@ -102,7 +107,7 @@ class ApplePlaylists:
     """The user's library playlists, through the API client."""
 
     client: AppleMusicAPIClient
-    # The playlists that were created through this object.
+    # The playlists that were created through this object, and hold no song yet.
     _new: set[str] = field(init=False, factory=set)
 
     async def list_all(self) -> list[ConnectorPlaylist]:
@@ -134,7 +139,7 @@ class ApplePlaylists:
         page = await self._page(playlist)
         total = page.meta.total
         if not page.data and not self._has_no_songs(playlist_id, total):
-            return playlist
+            return evolve(playlist, maybe_empty=True)
 
         items: list[ConnectorPlaylistItem] = []
         read = 0
@@ -165,7 +170,7 @@ class ApplePlaylists:
     def _has_no_songs(self, playlist_id: str, total: int | None) -> bool:
         """What an answer without an entry says of a playlist.
 
-        A playlist that was just created answers 404. On any other one a 404 leaves
+        A playlist that was just created can answer 404. On any other one a 404 leaves
         open whether there are songs.
         """
         return total == 0 or playlist_id in self._new
@@ -192,10 +197,14 @@ class ApplePlaylists:
             song_id: song_id in known for song_id in ids if song_id not in unanswered
         }
 
-    async def add(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add(
+        self, playlist_id: str, song_ids: Sequence[str], report: SentReport
+    ) -> SongsAdded:
         """Add songs at the end, in order, and wait until the playlist shows them.
 
-        A run that read the playlist before it shows them would add them again.
+        A run that read the playlist before it shows them would add them again. A new
+        playlist can answer 404 at first: then nothing was written, and the songs go
+        out again until it is there.
         """
         before = await self._entries_shown(playlist_id)
         if before is None:
@@ -205,19 +214,53 @@ class ApplePlaylists:
             # A disconnect ends the write.
             self.client.forget_sign_in()
             await self.client.add_to_library_playlist(playlist_id, batch)
+            self._new.discard(playlist_id)
 
-        outcome = await add_in_batches(song_ids, _SONGS_PER_REQUEST, _add)
-        sent = outcome.added + outcome.may_be_there
-        shown = await self._wait_for(playlist_id, before + sent)
-        if shown >= before + sent or outcome.may_be_there:
-            return outcome
-        lacking = min(sent, before + sent - shown)
-        failed = f"{outcome.error}, and " if outcome.error else ""
-        return evolve(
-            outcome,
-            error=f"{failed}it doesn't show {lacking} of them yet. Look at"
-            " the playlist before you run this again, or they can be added twice",
+        async def _add_once_it_is_there(batch: list[str]) -> None:
+            try:
+                return await _add(batch)
+            except httpx2.HTTPStatusError as error:
+                if not self._is_not_there_yet(playlist_id, error):
+                    raise
+                refusal = error
+            for seconds in _LOOK_AGAIN_AFTER:
+                await asyncio.sleep(seconds)
+                if not await self._can_be_read(playlist_id):
+                    continue
+                try:
+                    return await _add(batch)
+                except httpx2.HTTPStatusError as error:
+                    if not self._is_not_there_yet(playlist_id, error):
+                        raise
+            raise refusal
+
+        outcome = await add_in_batches(
+            song_ids, _SONGS_PER_REQUEST, _add_once_it_is_there, report
         )
+        sent = song_ids[: outcome.added + outcome.may_be_there]
+        # Apple may keep one of two equal songs, so each has to show once.
+        enough = before + len(set(sent))
+        shown = await self._wait_for(playlist_id, enough)
+        if shown >= enough or outcome.may_be_there:
+            return outcome
+        failed = f"{outcome.error}, and " if outcome.error else ""
+        lacking = min(len(set(sent)), enough - shown)
+        return evolve(outcome, error=f"{failed}it doesn't show {lacking} of them yet")
+
+    def _is_not_there_yet(
+        self, playlist_id: str, error: httpx2.HTTPStatusError
+    ) -> bool:
+        """True when Apple doesn't know a playlist yet that it has just created."""
+        return (
+            playlist_id in self._new
+            and error.response.status_code == HTTPStatus.NOT_FOUND
+        )
+
+    async def _can_be_read(self, playlist_id: str) -> bool:
+        try:
+            return await self.client.get_library_playlist(playlist_id) is not None
+        except PlaylistAccessRefusedError, ValueError:
+            return False
 
     async def _wait_for(self, playlist_id: str, entries: int) -> int:
         """How many entries Apple shows, once it is so many or after the last look."""
@@ -231,7 +274,13 @@ class ApplePlaylists:
 
     async def _entries_shown(self, playlist_id: str) -> int | None:
         """How many entries Apple shows in a playlist, or None if it doesn't say."""
-        page = await self.client.get_playlist_tracks(playlist_id)
+        try:
+            page = await self.client.get_playlist_tracks(playlist_id)
+        except ValueError:
+            logger.warning(
+                "Apple's answer about a playlist can't be read", exc_info=True
+            )
+            return None
         if page is None:
             return None
         if page.meta.total is not None:

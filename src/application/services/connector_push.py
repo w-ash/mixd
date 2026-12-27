@@ -14,6 +14,7 @@ from src.application.services.connector_playlist_processing_service import conve
 from src.application.services.connector_playlist_sync_service import (
     fetch_connector_playlist,
 )
+from src.application.services.playlist_write import PlaylistWrite, tell_what_is_there
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_editor,
     resolve_playlist_reader,
@@ -38,6 +39,7 @@ from src.domain.exceptions import (
 )
 from src.domain.playlist.edits import (
     PlaylistSlot,
+    Sent,
     plan_playlist_edits,
     plan_whole_song_edits,
 )
@@ -211,17 +213,33 @@ async def hold_and_read(
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
+    to_append: bool = False,
 ) -> RemotePlaylist:
     """Read a playlist that no other run can write to before the next commit.
 
     It stores nothing: other users would wait for the cached row until the push ends.
+
+    Raises:
+        ConnectorSyncError: If songs are ``to_append``, and the service shows none of
+            those that mixd knows to be there.
+        PlaylistTracksUnavailableError: If the service withholds the songs.
     """
     await uow.get_connector_playlist_repository().lock_for_write(
         service, identifier, user_id=user_id
     )
     playlist = await fetch_connector_playlist(service, identifier, uow, user_id=user_id)
     if not playlist.tracks_known:
-        raise PlaylistTracksUnavailableError(service, playlist.name)
+        if not (to_append and playlist.maybe_empty):
+            raise PlaylistTracksUnavailableError(service, playlist.name)
+        if await uow.get_connector_playlist_repository().has_stored_songs(
+            service, identifier, user_id=user_id
+        ):
+            raise ConnectorSyncError(
+                service,
+                f"mixd can't see the songs of '{playlist.name}' there, so nothing was"
+                " added. Try again later",
+            )
+        playlist = evolve(playlist, tracks_known=True)
     return await read_remote_playlist(playlist, uow, user_id=user_id)
 
 
@@ -247,7 +265,10 @@ async def hold_for_replace(
 
 
 async def replace_songs(
-    remote: RemotePlaylist, target: SongsToPush, uow: UnitOfWorkProtocol
+    write: PlaylistWrite,
+    remote: RemotePlaylist,
+    target: SongsToPush,
+    uow: UnitOfWorkProtocol,
 ) -> PushResult:
     """Make the songs of a playlist those of ``target``, in its order.
 
@@ -256,7 +277,6 @@ async def replace_songs(
     Raises:
         ConnectorSyncError: If an edit failed. The ones after it were not sent.
     """
-    service = remote.found.connector_name
     edits = plan_whole_song_edits(remote.slots, target.slots)
     changes = evolve(
         PlaylistChanges.from_edits(
@@ -267,51 +287,49 @@ async def replace_songs(
     )
     if not edits:
         return PushResult(changes, remote.found.snapshot_id)
-    outcome = await resolve_playlist_editor(service, uow).edit_playlist(
-        remote.found.connector_playlist_identifier, edits
+    write.total = len(edits)
+    write.after_edits = (
+        remote.found.entry_count + len(changes.added) - len(changes.removed)
+    )
+    outcome = await resolve_playlist_editor(write.service, uow).edit_playlist(
+        remote.found.connector_playlist_identifier, edits, write.reports()
     )
     if outcome.error is not None:
-        raise ConnectorSyncError(
-            service,
-            f"{outcome.applied} of {len(edits)} edits were made, then {outcome.error}",
-        )
+        raise ConnectorSyncError(write.service, outcome.error)
     return PushResult(changes, outcome.snapshot_id)
 
 
 async def add_in_order(
-    service: str,
+    write: PlaylistWrite,
     identifier: str,
     slots: Sequence[PlaylistSlot],
     uow: UnitOfWorkProtocol,
-    *,
-    there_before: int,
 ) -> None:
-    """Add songs at the end of a playlist that held ``there_before`` entries.
+    """Add songs at the end of a playlist.
 
     A batch that got no answer isn't sent again. The playlist says whether it arrived.
 
     Raises:
         ConnectorSyncError: If not all songs are there, or nobody can tell.
     """
-    writer = resolve_playlist_writer(service, uow)
+    writer = resolve_playlist_writer(write.service, uow)
     song_ids = [slot.song_id for slot in slots]
+    write.total = len(song_ids)
     added = 0
     while added < len(song_ids):
-        outcome = await writer.add_songs(identifier, song_ids[added:])
+        outcome = await writer.add_songs(
+            identifier, song_ids[added:], write.reports(added)
+        )
         added += outcome.added
         if outcome.error is None:
             return
         in_doubt = outcome.may_be_there
-        if in_doubt and await _holds(
-            service, identifier, there_before + added + in_doubt, uow
+        if not in_doubt or not await _holds(
+            write.service, identifier, write.before + added + in_doubt, uow
         ):
-            added += in_doubt
-            continue
-        doubt = f" Up to {in_doubt} more may be there." if in_doubt else ""
-        raise ConnectorSyncError(
-            service,
-            f"{added} of {len(song_ids)} songs were added, then {outcome.error}.{doubt}",
-        )
+            raise ConnectorSyncError(write.service, outcome.error)
+        added += in_doubt
+        write.sent = Sent(added)
 
 
 async def _holds(
@@ -323,14 +341,7 @@ async def _holds(
     except Exception:
         logger.warning("Can't tell whether the songs arrived", exc_info=True)
         return False
-    return playlist.tracks_known and _entries(playlist) == entries
-
-
-def _entries(playlist: ConnectorPlaylist) -> int:
-    """How many entries a playlist has, with those that its adapter couldn't read."""
-    if playlist.track_count is not None:
-        return playlist.track_count
-    return max((item.position + 1 for item in playlist.items), default=0)
+    return playlist.tracks_known and playlist.entry_count == entries
 
 
 def _new_songs(
@@ -372,7 +383,7 @@ async def push_tracklist_to_connector(
     description: str | None = None,
     max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS,
 ) -> PushResult:
-    """Replace the songs of a playlist, or add the ones that it doesn't have.
+    """Replace the songs of a playlist, or add the ones that it doesn't have. Commits.
 
     ``max_new_songs`` counts only for a service that can't remove songs.
 
@@ -381,6 +392,7 @@ async def push_tracklist_to_connector(
             more. Nothing was asked of the service then.
         TooManyNewSongsError: If these are more songs than ``max_new_songs`` to a
             service that can't remove them. Nothing was written.
+        ConnectorActionRequiredError: If the user has to act first.
         ConnectorSyncError: If not everything was written, or if a replacement would
             leave out songs that got no answer. Nothing was written then.
     """
@@ -394,7 +406,9 @@ async def push_tracklist_to_connector(
 
     if append_mode:
         found = await look_up_songs(tracklist.tracks, service, uow, user_id=user_id)
-        remote = await hold_and_read(service, identifier, uow, user_id=user_id)
+        remote = await hold_and_read(
+            service, identifier, uow, user_id=user_id, to_append=True
+        )
         target = songs_to_push(
             found.songs, remote, service, unanswered=found.unanswered
         )
@@ -406,23 +420,34 @@ async def push_tracklist_to_connector(
             evolve(target, slots=_new_songs(remote, target, uow)), service, uow
         )
         refuse_too_many(len(target.slots), max_new_songs, service, uow)
-        await add_in_order(
-            service, identifier, target.slots, uow, there_before=_entries(remote.found)
-        )
-        result = PushResult(
-            PlaylistChanges(
-                added=[target.songs[slot.song] for slot in target.slots],
-                missing=target.missing,
-                unanswered=target.unanswered,
-            )
-        )
     else:
         remote, target = await hold_for_replace(
             tracklist.tracks, service, identifier, uow, user_id=user_id
         )
-        result = await replace_songs(remote, target, uow)
-    if updates:
-        await resolve_playlist_editor(service, uow).update_playlist_metadata(
-            identifier, updates
-        )
+    async with tell_what_is_there(
+        PlaylistWrite(
+            service,
+            remote.found.name,
+            "append" if append_mode else "replace",
+            remote.found,
+            before=remote.found.entry_count,
+        ),
+        uow,
+        user_id=user_id,
+    ) as write:
+        if append_mode:
+            await add_in_order(write, identifier, target.slots, uow)
+            result = PushResult(
+                PlaylistChanges(
+                    added=[target.songs[slot.song] for slot in target.slots],
+                    missing=target.missing,
+                    unanswered=target.unanswered,
+                )
+            )
+        else:
+            result = await replace_songs(write, remote, target, uow)
+        if updates:
+            await resolve_playlist_editor(service, uow).update_playlist_metadata(
+                identifier, updates
+            )
     return result

@@ -25,6 +25,7 @@ caller's work. So fetch before you write.
 
 import asyncio
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from operator import itemgetter
 
 from attrs import define
@@ -35,12 +36,14 @@ from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_reader,
 )
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.config.settings import settings
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import (
     PlaylistAccessRefusedError,
     PlaylistTracksUnavailableError,
+    SongsNotShownYetError,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -185,6 +188,29 @@ async def sync_connector_playlist(
     )
 
     return stored_playlist
+
+
+async def refuse_what_shows_late(
+    found: ConnectorPlaylist, uow: UnitOfWorkProtocol, *, user_id: str
+) -> None:
+    """Stop a read from shortening mixd's copy just after mixd wrote the playlist.
+
+    Raises:
+        SongsNotShownYetError: If the service shows fewer entries than were there
+            after a write that is not long ago.
+    """
+    service, identifier = found.connector_name, found.connector_playlist_identifier
+    sent = await uow.get_connector_playlist_repository().entries_written(
+        service,
+        identifier,
+        since=datetime.now(UTC) - PlaylistConstants.SONGS_SHOW_WITHIN,
+        user_id=user_id,
+    )
+    if sent is not None and found.entry_count < sent:
+        label = uow.get_service_connector_provider().describe(service).display_name
+        raise SongsNotShownYetError(
+            label, found.name, shown=found.entry_count, sent=sent
+        )
 
 
 async def get_current_connector_playlists(

@@ -22,7 +22,7 @@ from src.domain.entities import ConnectorPlaylist, ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikeResult, LikesPage
 from src.domain.entities.shared import JsonValue
-from src.domain.playlist.edits import SongsAdded
+from src.domain.playlist.edits import SentReport, SongsAdded, nobody_asked
 from src.infrastructure.connectors.apple import hearts
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.conversions import apple_song_from_payload
@@ -97,9 +97,14 @@ class AppleMusicConnector:
         """Whether the catalog of the user's country still has each song."""
         return await self._playlists.has_songs(song_ids)
 
-    async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
         """Add songs at the end, and wait until the playlist shows them."""
-        return await self._playlists.add(playlist_id, song_ids)
+        return await self._playlists.add(playlist_id, song_ids, report)
 
     async def aclose(self) -> None:
         """Close the underlying API client's HTTP connection pool."""

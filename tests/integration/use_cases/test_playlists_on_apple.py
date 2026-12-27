@@ -4,6 +4,7 @@ Nothing can be taken out of a playlist there, so each case is about a wrong writ
 would stay.
 """
 
+import httpx2
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,17 +15,30 @@ from src.application.use_cases.import_connector_playlist_as_canonical import (
     run_import_connector_playlists_as_canonical,
 )
 from src.application.workflows.context import create_workflow_context
+from src.application.workflows.engine import executor
 from src.application.workflows.nodes.destination import (
     create_playlist,
     update_playlist,
 )
+from src.application.workflows.nodes.source import playlist_source
 from src.domain.entities.playlist import Playlist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
-from src.domain.exceptions import TooManyNewSongsError
+from src.domain.entities.workflow import WorkflowDef, WorkflowTaskDef
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorSyncError,
+    TooManyNewSongsError,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors.apple import playlists as apple_playlists
 from src.infrastructure.connectors.discovery import discover_connectors
+from src.infrastructure.persistence.database.db_connection import get_session
+from src.infrastructure.persistence.database.user_context import user_context
+from src.infrastructure.persistence.repositories.playlist.core import (
+    PlaylistRepository,
+)
 from tests.fixtures.factories import make_connector_track
 from tests.fixtures.service_playlists import SERVICE_PLAYLISTS, RemotePlaylists
 from tests.fixtures.tenants import TEST_USER_ID
@@ -68,6 +82,19 @@ async def _library(remote: RemotePlaylists, *song_ids: str) -> list[Track]:
             return songs
 
     return await execute_use_case(ingest, user_id=TEST_USER_ID)
+
+
+@pytest.fixture
+def no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the code that waits for Apple go on at once."""
+
+    async def sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(apple_playlists.asyncio, "sleep", sleep)
+
+
+_SIXTY = [str(n) for n in range(100, 160)]
 
 
 async def _step(node, songs: list[Track], **config: object):
@@ -162,3 +189,283 @@ async def test_an_entry_that_is_no_catalog_song_keeps_its_place(
         )
     )
     assert stored.all() == ["101", "102"]
+
+
+class TestAWriteThatBreaksOff:
+    """The user reads what is in Apple Music now. Only they can take it out."""
+
+    async def test_a_sign_in_that_ends_after_the_first_songs(
+        self, apple: RemotePlaylists
+    ):
+        songs = await _library(apple, *_SIXTY)
+
+        def signed_out(request: httpx2.Request) -> httpx2.Response | None:
+            if "add" in apple.writes and "/me/" in request.url.path:
+                return httpx2.Response(403, json={"errors": [{"code": "40300"}]})
+            return None
+
+        apple.intercept = signed_out
+
+        with pytest.raises(ConnectorAuthRequiredError) as ended:
+            await _step(create_playlist, songs, name="Mix")
+
+        told = str(ended.value)
+        assert "25 of 60 songs were added to 'Mix'." in told
+        assert "Running this again makes a second one." in told
+        assert "Reconnect it in Settings" in told
+
+    @pytest.mark.usefixtures("no_pauses")
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            pytest.param(httpx2.Response(200, text="<html>"), id="html"),
+            pytest.param(httpx2.Response(200, json={"x": 1}), id="no data"),
+        ],
+    )
+    async def test_an_unreadable_look_after_the_songs(
+        self, apple: RemotePlaylists, answer: httpx2.Response
+    ):
+        songs = await _library(apple, *_SIXTY)
+
+        def garbled(request: httpx2.Request) -> httpx2.Response | None:
+            looks = request.method == "GET" and request.url.path.endswith("/tracks")
+            return answer if looks and "add" in apple.writes else None
+
+        apple.intercept = garbled
+
+        with pytest.raises(
+            ConnectorSyncError,
+            match=r"60 of 60 songs were added to 'Mix', then .* second one",
+        ):
+            await _step(create_playlist, songs, name="Mix")
+
+    async def test_the_time_limit_of_the_step(
+        self, apple: RemotePlaylists, monkeypatch: pytest.MonkeyPatch
+    ):
+        songs = await _library(apple, *_SIXTY)
+        apple.late = 99
+        monkeypatch.setitem(executor._CATEGORY_TIMEOUTS, "destination", 2)
+        run_node = executor.execute_node
+
+        async def node(node_type: str, context: dict, config: dict):
+            if node_type == "source.liked_tracks":
+                return {"tracklist": TrackList(tracks=songs)}
+            return await run_node(node_type, context, config)
+
+        monkeypatch.setattr(executor, "execute_node", node)
+        steps = [
+            WorkflowTaskDef(id="s", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(
+                id="d",
+                type="destination.create_playlist",
+                config={"name": "Mix", "connector": "apple"},
+                upstream=["s"],
+            ),
+        ]
+        flow = executor.build_flow(
+            WorkflowDef(id="w", name="w", tasks=steps), user_id=TEST_USER_ID
+        )
+
+        with pytest.raises(TimeoutError) as ended:
+            await flow()
+
+        told = str(ended.value)
+        assert "exceeded 2s timeout. 60 of 60 songs were added to 'Mix'." in told
+        assert "Running this again makes a second one." in told
+
+    async def test_mixd_cant_store_the_playlist_that_it_created(
+        self, apple: RemotePlaylists, monkeypatch: pytest.MonkeyPatch
+    ):
+        songs = await _library(apple, "101")
+
+        async def fail(*_: object, **__: object) -> None:
+            raise RuntimeError("SELECT secret FROM somewhere")
+
+        monkeypatch.setattr(PlaylistRepository, "save_playlist", fail)
+
+        with pytest.raises(ConnectorSyncError) as ended:
+            await _step(create_playlist, songs, name="Mix")
+
+        told = str(ended.value)
+        assert "0 of 1 songs were added to 'Mix', then mixd ran into an error" in told
+        assert "SELECT" not in told
+        assert "The playlist 'Mix' is there." in told
+
+    @pytest.mark.usefixtures("no_pauses")
+    async def test_a_lost_answer_says_to_look_first(self, apple: RemotePlaylists):
+        """Apple may still show the old list to the next run."""
+        songs = await _library(apple, *_SIXTY[1:31])
+        apple.unanswered = frozenset({1})
+        apple.late = 99
+
+        with pytest.raises(
+            ConnectorSyncError,
+            match=r"Up to 25 more may be there\. Look at the playlist before you run",
+        ):
+            await _step(update_playlist, songs, playlist_id="p.1", append=True)
+
+
+@pytest.mark.usefixtures("no_pauses")
+class TestAppleNeedsAMoment:
+    @pytest.mark.parametrize("readable", [True, False])
+    async def test_a_new_playlist_that_takes_no_songs_yet(
+        self, apple: RemotePlaylists, readable: bool
+    ):
+        """A 404 means that nothing was written, so the songs can go out again."""
+        songs = await _library(apple, "101", "102")
+        refusals = iter(range(3))
+
+        def not_there_yet(request: httpx2.Request) -> httpx2.Response | None:
+            path = request.url.path
+            adds = request.method == "POST" and path.endswith("/tracks")
+            looks = not readable and path.endswith("/p.new2")
+            if (adds or looks) and next(refusals, None) is not None:
+                return httpx2.Response(404, json={"errors": [{"status": "404"}]})
+            return None
+
+        apple.intercept = not_there_yet
+
+        await _step(create_playlist, songs, name="Mix")
+
+        assert apple.songs["p.new2"] == ["101", "102"]
+        assert apple.writes == ["create", "add"]
+
+    async def test_a_known_playlist_that_is_gone_gets_one_request(
+        self, apple: RemotePlaylists
+    ):
+        songs = await _library(apple, "101")
+        adds: list[str] = []
+
+        def gone(request: httpx2.Request) -> httpx2.Response | None:
+            if request.method != "POST":
+                return None
+            adds.append(request.url.path)
+            return httpx2.Response(404, json={"errors": [{"status": "404"}]})
+
+        apple.intercept = gone
+
+        with pytest.raises(ConnectorSyncError, match=r"error \(404\)"):
+            await _step(update_playlist, songs, playlist_id="p.1", append=True)
+        assert len(adds) == 1
+
+    async def test_two_equal_songs_of_which_apple_keeps_one(
+        self, apple: RemotePlaylists
+    ):
+        """The copy never shows, however long mixd waits."""
+        apple.keeps_one = True
+        [first, second] = await _library(apple, "101", "102")
+
+        await _step(create_playlist, [first, second, first], name="Mix")
+
+        assert apple.songs["p.new2"] == ["101", "102"]
+
+
+class TestAPlaylistWithoutSongs:
+    """Apple answers 404 for its songs, as it does when it doesn't show them."""
+
+    async def test_it_takes_new_ones(self, apple: RemotePlaylists):
+        apple.songs["p.1"] = []
+        songs = await _library(apple, "101")
+
+        await _step(update_playlist, songs, playlist_id="p.1", append=True)
+
+        assert apple.songs["p.1"] == ["101"]
+
+    async def test_one_whose_first_songs_were_refused_takes_them_later(
+        self, apple: RemotePlaylists
+    ):
+        songs = await _library(apple, "101")
+        apple.refused = frozenset({2})
+        with pytest.raises(ConnectorSyncError):
+            await _step(create_playlist, songs, name="Mix")
+
+        await _step(update_playlist, songs, playlist_id="p.new2", append=True)
+
+        assert apple.songs["p.new2"] == ["101"]
+
+    async def test_it_gets_none_while_mixd_knows_that_songs_are_there(
+        self, apple: RemotePlaylists
+    ):
+        songs = await _library(apple, "101")
+        await _step(update_playlist, songs, playlist_id="p.1", append=True)
+        apple.songs["p.1"] = []
+        apple.writes.clear()
+
+        with pytest.raises(ConnectorSyncError, match=r"can't see the songs of 'p\.1'"):
+            await _step(update_playlist, songs, playlist_id="p.1", append=True)
+
+        assert apple.writes == []
+
+
+class TestSongsThatShowLate:
+    async def _in_mixd(self) -> int:
+        async def count(uow: UnitOfWorkProtocol) -> int:
+            async with uow:
+                [playlist] = await uow.get_playlist_repository().list_all_playlists(
+                    user_id=TEST_USER_ID
+                )
+                return playlist.track_count
+
+        return await execute_use_case(count, user_id=TEST_USER_ID)
+
+    async def _import(self) -> list[str]:
+        batch = await run_import_connector_playlists_as_canonical(
+            TEST_USER_ID, "apple", [ConnectorPlaylistIdentifier("p.new2")]
+        )
+        return [failure.message for failure in batch.failed]
+
+    async def test_an_import_keeps_mixds_copy_and_says_so(self, apple: RemotePlaylists):
+        songs = await _library(apple, *_SIXTY)
+        await _step(create_playlist, songs, name="Mix")
+        apple.songs["p.new2"] = apple.songs["p.new2"][:25]
+
+        [told] = await self._import()
+
+        assert told.startswith(
+            "Apple Music doesn't show all songs of 'Mix' yet: 25 of 60."
+        )
+        assert await self._in_mixd() == 60
+
+    async def test_a_source_step_goes_on_with_mixds_copy(self, apple: RemotePlaylists):
+        songs = await _library(apple, *_SIXTY)
+        await _step(create_playlist, songs, name="Mix")
+        apple.songs["p.new2"] = apple.songs["p.new2"][:25]
+
+        result = await playlist_source(
+            {"workflow_context": create_workflow_context(user_id=TEST_USER_ID)},
+            {"connector": "apple", "playlist_id": "p.new2"},
+        )
+
+        assert len(result["tracklist"].tracks) == 60
+        assert await self._in_mixd() == 60
+
+    async def test_songs_that_the_user_took_out_go_at_a_later_import(
+        self, apple: RemotePlaylists
+    ):
+        songs = await _library(apple, *_SIXTY)
+        await _step(create_playlist, songs, name="Mix")
+        apple.songs["p.new2"] = apple.songs["p.new2"][:25]
+        with user_context(TEST_USER_ID):
+            async with get_session() as session:
+                await session.execute(
+                    text(
+                        "UPDATE user_connector_playlists"
+                        " SET written_at = written_at - interval '16 minutes'"
+                    )
+                )
+                await session.commit()
+
+        assert await self._import() == []
+        assert await self._in_mixd() == 25
+
+
+async def test_an_entry_without_a_name_is_still_the_song_that_it_names(
+    apple: RemotePlaylists,
+):
+    apple.songs["p.1"] = ["101"]
+    apple.nameless = frozenset({"101"})
+    songs = await _library(apple, "101")
+
+    await _step(update_playlist, songs, playlist_id="p.1", append=True)
+
+    assert apple.songs["p.1"] == ["101"]

@@ -365,3 +365,20 @@ class TestSongsInDoubt:
             )
 
         assert remote.writes == []
+
+    async def test_a_song_that_mixd_has_no_id_for_is_looked_up_and_pushed(self):
+        there = _tracks(1)
+        new = make_track(title="New", isrc="GBAYE9300009", duration_ms=200_000)
+        remote = RemotePlaylists({"ext1": ["s0"]})
+        uow = _uow_with(_canonical([*there, new]), _known(there))
+        uow.get_service_connector_provider().get_connector.return_value = (
+            FakePlaylistService(remote, "spotify")
+        )
+        SongSearch(has={"New": "s9"}).answer_for(uow)
+
+        result = await _engine().apply(
+            _link(SyncDirection.PUSH), SyncDirection.PUSH, uow, user_id="u"
+        )
+
+        assert remote.songs["ext1"] == ["s0", "s9"]
+        assert (result.tracks_added, result.tracks_dropped) == (1, 0)

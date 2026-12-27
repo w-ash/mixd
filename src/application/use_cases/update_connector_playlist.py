@@ -78,7 +78,6 @@ class UpdateConnectorPlaylistUseCase:
                 description=command.playlist_description,
                 max_new_songs=command.max_new_songs,
             )
-            await uow.commit()
 
         logger.info(
             "Connector playlist update completed",

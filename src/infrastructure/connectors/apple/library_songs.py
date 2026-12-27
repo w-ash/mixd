@@ -10,7 +10,7 @@ from attrs import define
 from pydantic import ValidationError
 
 from src.config import get_logger
-from src.domain.entities.shared import JsonDict
+from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ServiceUnavailableError
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.models import AppleMusicSong
@@ -38,7 +38,8 @@ async def read_entries(
     Raises:
         ServiceUnavailableError: If the catalog gave no answer about a song.
     """
-    named: dict[int, tuple[str, AppleMusicSong]] = {}
+    # The id that an entry names, and what the entry says of the song.
+    named: dict[int, tuple[str, AppleMusicSong | None]] = {}
     unreadable: set[int] = set()
     for place, raw in enumerate(page):
         if raw.get("type") != "library-songs":
@@ -48,6 +49,8 @@ async def read_entries(
         except ValidationError as error:
             logger.warning("A library song can't be read", error=str(error))
             unreadable.add(place)
+            if catalog_id := _named_id(raw):
+                named[place] = (catalog_id, None)
             continue
         play_params = song.attributes.play_params
         if play_params is not None and play_params.catalog_id is not None:
@@ -61,9 +64,21 @@ async def read_entries(
         for place, (catalog_id, song) in named.items()
     }
     return [
-        LibraryEntry(raw, songs.get(place), readable=place not in unreadable)
+        LibraryEntry(
+            raw,
+            songs.get(place),
+            readable=place not in unreadable or songs.get(place) is not None,
+        )
         for place, raw in enumerate(page)
     ]
+
+
+def _named_id(raw: JsonDict) -> str | None:
+    """The catalog id in an entry that can't be read otherwise."""
+    found: JsonValue = raw
+    for key in ("attributes", "playParams", "catalogId"):
+        found = found.get(key) if isinstance(found, dict) else None
+    return found if isinstance(found, str) else None
 
 
 async def _catalog_songs(

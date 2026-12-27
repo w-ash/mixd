@@ -2,16 +2,19 @@
 
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from uuid import UUID
 
 from attrs import evolve
 from sqlalchemy import (
     ColumnElement,
     Select,
+    and_,
     case,
     delete,
     exists,
     func,
+    or_,
     select,
     text,
     tuple_,
@@ -130,21 +133,21 @@ class ConnectorPlaylistRepository(
             ]
         }
 
-        # A push keeps the row until its end.
+        # Another run can be storing the same playlist.
         with _busy_if_locked():
             stored = await self.upsert(
                 lookup_attrs=lookup_attrs,
                 create_attrs=create_attrs,
             )
-        await self._record_seen(
-            [stored.id],
-            user_id=user_id,
-            set_={
-                "tracks_snapshot_id": connector_playlist.snapshot_id
-                if connector_playlist.tracks_known
-                else None
-            },
-        )
+            await self._record_seen(
+                [stored.id],
+                user_id=user_id,
+                set_={
+                    "tracks_snapshot_id": connector_playlist.snapshot_id
+                    if connector_playlist.tracks_known
+                    else None
+                },
+            )
         return evolve(connector_playlist, id=stored.id)
 
     async def _record_seen(
@@ -276,6 +279,68 @@ class ConnectorPlaylistRepository(
             )
         )
         return bool(await self.session.scalar(stmt))
+
+    @db_operation("record_write")
+    async def record_write(
+        self,
+        connector_playlist: ConnectorPlaylist,
+        entries: int | None,
+        *,
+        user_id: str,
+    ) -> None:
+        """Store how many entries a playlist has after a write of mixd's."""
+        stored = await self.upsert_model(
+            evolve(
+                connector_playlist, items=[], tracks_known=False, track_count=entries
+            ),
+            user_id=user_id,
+        )
+        await self._record_seen(
+            [stored.id],
+            user_id=user_id,
+            set_={"written_count": entries, "written_at": datetime.now(UTC)},
+        )
+
+    @db_operation("entries_written")
+    async def entries_written(
+        self, connector: str, identifier: str, *, since: datetime, user_id: str
+    ) -> int | None:
+        """How many entries a playlist had after mixd's last write, if one is so new."""
+        return await self.session.scalar(
+            select(DBUserConnectorPlaylist.written_count).where(
+                self._is(connector, identifier, user_id),
+                DBUserConnectorPlaylist.written_at >= since,
+            )
+        )
+
+    @db_operation("has_stored_songs")
+    async def has_stored_songs(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> bool:
+        """Whether mixd has read songs of a playlist, or put some there."""
+        return bool(
+            await self.session.scalar(
+                select(
+                    exists().where(
+                        self._is(connector, identifier, user_id),
+                        or_(
+                            DBUserConnectorPlaylist.written_count > 0,
+                            func.jsonb_array_length(DBConnectorPlaylist.items) > 0,
+                        ),
+                    )
+                )
+            )
+        )
+
+    @staticmethod
+    def _is(connector: str, identifier: str, user_id: str) -> ColumnElement[bool]:
+        """Match one playlist, joined with what is recorded of it for the user."""
+        return and_(
+            DBUserConnectorPlaylist.user_id == user_id,
+            DBUserConnectorPlaylist.connector_playlist_id == DBConnectorPlaylist.id,
+            DBConnectorPlaylist.connector_name == connector,
+            DBConnectorPlaylist.connector_playlist_identifier == identifier,
+        )
 
     @db_operation("lock_for_write")
     async def lock_for_write(
