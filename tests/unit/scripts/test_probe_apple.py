@@ -3,6 +3,7 @@
 The expected conclusions about plays come from the table of the story "Which Apple
 plays never arrive" in ``docs/backlog/v0.13.x.md``. The answers about hearts have
 the shapes of Apple's public reference; nobody has compared them with a real one.
+So do the answers about albums.
 """
 
 from collections.abc import Callable
@@ -15,7 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from scripts import probe_apple
-from scripts.probe_apple import app, probe
+from scripts.probe_apple import app, probe, relate
 from src.infrastructure.connectors._shared.http_client import make_apple_client
 from tests.fixtures.connector_transport import FakeTokenStorage
 
@@ -1355,3 +1356,272 @@ class TestPlaylistPrivacy:
             "https://music.apple.com/library/playlist/p.probe"
         )
         assert state_file.stat().st_mode & 0o777 == 0o600
+
+
+def album(
+    number: int, name: str, artist: str, *, songs: int = 10, **attributes: object
+) -> Song:
+    """An album as Apple's reference shows it. ``by`` names its linked artists."""
+    linked = attributes.pop("by", [artist])
+    return {
+        "id": str(number),
+        "type": "albums",
+        "attributes": {
+            "name": name,
+            "artistName": artist,
+            "trackCount": songs,
+            "isSingle": False,
+            "isCompilation": False,
+            "upc": f"00{number:012}",
+            **attributes,
+        },
+        "relationships": {
+            "artists": {
+                "data": [
+                    {"id": str(place), "type": "artists", "attributes": {"name": by}}
+                    for place, by in enumerate(linked)
+                ]
+            },
+            "tracks": {
+                "data": [{"id": f"{number}{n}", "type": "songs"} for n in range(songs)]
+            },
+        },
+    }
+
+
+class AlbumApple:
+    """Apple's public catalogue in memory. A request for albums takes two seconds."""
+
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self.requests: list[httpx2.Request] = []
+        self.albums = [
+            album(
+                502,
+                "Lux Prima",
+                "Karen O & Danger Mouse",
+                by=["Karen O", "Danger Mouse"],
+            ),
+            album(503, "Jar of Flies - EP", "Alice in Chains", songs=7),
+            album(504, "Crimson II", "Edge of Sanity", songs=1),
+            album(505, "Crimson", "Edge of Sanity", songs=1, isSingle=True),
+            album(506, "Drive By (Live)", "The Necks", songs=3),
+            album(507, "Now and Then - Single", "The Beatles", songs=1),
+            album(508, "Now and Then - Single", "The Beatles", songs=2),
+        ]
+        self.others = [album(n, f"Other {n}", "Nobody") for n in range(600, 730)]
+        self.cache: str | None = "TCP_MISS from a made-up host"
+        self.wants_sign_in = False
+        self.replies: dict[str, httpx2.Response] = {}
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if self.wants_sign_in and "Music-User-Token" not in request.headers:
+            return refusal(403, "40300")
+        params = request.url.params
+        headers = {"x-cache": self.cache} if self.cache else {}
+        everything = [*self.albums, *self.others]
+        match request.method, request.url.path:
+            case "GET", "/v1/catalog/us/search":
+                hits = [
+                    hit
+                    for hit in self.albums
+                    if hit["attributes"]["name"].split()[0] in params["term"]
+                ]
+                if "Rumours" in params["term"]:
+                    hits = self.others
+                results = {"albums": {"data": hits}} if hits else {}
+                return httpx2.Response(200, json={"results": results})
+            case "GET", "/v1/catalog/us/albums":
+                self.clock.sleep(2)
+                if params["ids"] in self.replies:
+                    return self.replies[params["ids"]]
+                assert params["include"] == "artists"
+                ids = params["ids"].split(",")
+                found = [one for one in everything if one["id"] in ids]
+                return httpx2.Response(200, json={"data": found}, headers=headers)
+            case _:
+                raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    @property
+    def batches(self) -> list[list[str]]:
+        """The ids of each request for albums."""
+        return [
+            request.url.params["ids"].split(",")
+            for request in self.requests
+            if request.url.path.endswith("/albums")
+        ]
+
+
+@pytest.fixture
+def catalogue(monkeypatch, clock) -> AlbumApple:
+    fake = AlbumApple(clock)
+    put_behind_client(monkeypatch, fake)
+    return fake
+
+
+@pytest.fixture
+def albums(catalogue, token_storage):
+    def run(*options: str) -> tuple[int, str]:
+        result = CliRunner().invoke(app, ["albums", *options])
+        return result.exit_code, result.output
+
+    return run
+
+
+class TestAlbumFacts:
+    def test_the_named_record_is_described_and_not_its_neighbour(self, albums):
+        code, out = albums()
+
+        assert code == 0
+        assert (
+            'one long song, 1 expected: "Crimson", credit "Edge of Sanity"\n'
+            "    isSingle: yes\n"
+            "    isCompilation: no\n"
+            "    ending of the title: none\n"
+            "    songs: 1, others: 0, trackCount: 1\n"
+            "    barcode: 14 characters, 00000000000505\n"
+            "    artists: 1: Edge of Sanity (same)\n"
+        ) in out
+        assert "Crimson II" not in out
+
+    def test_of_two_with_one_title_the_one_with_the_right_songs_is_taken(self, albums):
+        _, out = albums()
+
+        assert "    songs: 2, others: 0, trackCount: 2\n" in out
+        assert out.count("trackCount: 1\n") == 1
+
+    def test_an_ep_shows_its_ending_and_a_joint_credit_its_parts(self, albums):
+        _, out = albums()
+
+        assert '\nEP: "Jar of Flies - EP"' in out
+        assert "    ending of the title: EP\n" in out
+        assert '\nA & B: "Lux Prima", credit "Karen O & Danger Mouse"\n' in out
+        assert (
+            "    artists: 2: Karen O (part of it); Danger Mouse (part of it)\n" in out
+        )
+
+    def test_a_record_that_apple_does_not_have_is_named(self, albums):
+        _, out = albums()
+
+        assert (
+            "  Radiohead OK Computer: not among the 0 albums that Apple found\n" in out
+        )
+
+    def test_what_apple_leaves_out_is_not_read_as_a_no(self, catalogue, albums):
+        bare = album(503, "Jar of Flies", "Alice in Chains", songs=0, by=[])
+        bare["attributes"] = {
+            "name": "Jar of Flies",
+            "artistName": "Alice in Chains",
+        }
+        catalogue.albums = [bare]
+
+        _, out = albums()
+
+        assert (
+            "    isSingle: not given\n"
+            "    isCompilation: not given\n"
+            "    ending of the title: none\n"
+            "    songs: 0, others: 0, trackCount: not given\n"
+            "    barcode: not given\n"
+            "    artists: none\n"
+        ) in out
+
+    @pytest.mark.parametrize(
+        ("artist", "credit", "relation"),
+        [
+            ("Danger  mouse", "Danger Mouse", "same"),
+            ("Karen O", "Karen O & Danger Mouse", "part of it"),
+            ("Air", "Airbourne", "none"),
+            ("Port", "Fairport", "none"),
+            ("Beyonce", "Beyonc\u00e9", "none"),
+            ("", "Danger Mouse", "no name given"),
+        ],
+    )
+    def test_a_name_relates_to_the_credit_as_whole_words(
+        self, artist, credit, relation
+    ):
+        assert relate(artist, credit) == relation
+
+
+class TestAlbumIds:
+    def test_an_id_that_apple_does_not_have_does_not_stop_the_rest(
+        self, catalogue, albums
+    ):
+        catalogue.replies["888"] = refusal(404, "40400")
+
+        code, out = albums("--album", "777", "--album", "888", "--album", "506")
+
+        assert code == 0
+        assert "  777: Apple doesn't have it\n" in out
+        assert "  888: Apple refused, HTTP 404, code 40400\n" in out
+        assert "  888: Apple doesn't have it" not in out
+        assert '\ngiven: "Drive By (Live)", credit "The Necks"\n' in out
+
+    def test_an_unknown_id_is_asked_for_beside_a_known_one(self, catalogue, albums):
+        _, out = albums()
+
+        assert ["503", "1"] in catalogue.batches
+        assert "  the known one is there: yes\n" in out
+
+
+class TestAlbumCosts:
+    def test_time_and_size_are_told_for_25_and_100_other_albums(
+        self, catalogue, albums
+    ):
+        catalogue.others[-1]["relationships"]["tracks"]["next"] = "/v1/more"
+
+        _, out = albums()
+
+        *_, few, many = catalogue.batches
+        assert (len(few), len(many)) == (25, 100)
+        assert not set(few) & set(many)
+        assert "  100 albums: 100 albums with 1000 songs and videos, 2.0 s, " in out
+        assert "albums with more songs on a next page: 1, from Apple's cache: no" in out
+
+    def test_too_few_albums_are_not_passed_off_as_100(self, catalogue, albums):
+        catalogue.others = catalogue.others[:40]
+
+        _, out = albums()
+
+        assert "  25 albums: 25 albums with " in out
+        assert "  100 albums: the searches gave only 47\n" in out
+
+
+class TestAlbumSignIn:
+    def test_it_only_reads_and_uses_no_stored_sign_in(
+        self, catalogue, albums, token_storage
+    ):
+        _, out = albums()
+
+        assert token_storage.loads == []
+        assert {request.method for request in catalogue.requests} == {"GET"}
+        assert not any("Music-User-Token" in r.headers for r in catalogue.requests)
+        assert out.endswith("\nThe catalogue answers without a sign-in.\n")
+
+    @pytest.mark.parametrize("cache", ["TCP_MEM_HIT from a made-up host", None])
+    def test_answers_that_can_come_from_the_cache_prove_nothing(
+        self, catalogue, albums, cache
+    ):
+        catalogue.cache = cache
+
+        _, out = albums()
+
+        assert out.endswith("so this proves nothing.\n")
+
+    def test_a_catalogue_that_wants_a_sign_in_is_read_with_user(
+        self, catalogue, albums, token_storage
+    ):
+        catalogue.wants_sign_in = True
+
+        refused, without = albums()
+        code, out = albums("--user", "made-up-user")
+
+        assert refused == 1
+        assert without.endswith("without a sign-in. Try it with --user.\n")
+        assert code == 0
+        assert '\nEP: "Jar of Flies - EP"' in out
+        assert token_storage.loads == [("apple", "made-up-user")]
+        assert USER_TOKEN not in out
+        assert "made-up-user" not in out
+        assert "without a sign-in" not in out

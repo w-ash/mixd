@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask Apple Music what its API tells about plays, hearts and playlists.
+"""Ask Apple Music what its API tells about plays, hearts, playlists and albums.
 
 ``plays`` shows which kinds of play Apple lists as recently played. Play three
 songs to the end by hand first, in this order: one from search, one from the
@@ -22,14 +22,23 @@ each one once. All of them go into one playlist, "mixd test, please delete". The
 ids go to the file that ``--state`` names. With ``--look`` it only reads, which is
 for an hour later and for after the user deleted the playlist.
 
-All read the stored token and write nothing to mixd's database. They never print
-a title, a name, a link, an id or a token.
+These three read the stored token. They never print a title, a name, a link, an id
+or a token.
+
+``albums`` shows how Apple describes an EP, a best-of, a single and so on, how it
+credits two artists, and how long 25 and 100 albums take. It only reads, and only
+the public catalogue, so it needs no sign-in. It prints the titles, artists and
+barcodes of well-known records. With ``--user`` it sends that user's sign-in along,
+in case the catalogue refuses without one.
+
+No command writes to mixd's database.
 
 Usage:
     uv run python scripts/probe_apple.py plays [--user <id>]
     uv run python scripts/probe_apple.py hearts [--read-only | --favorite] [--user <id>]
     uv run python scripts/probe_apple.py playlists --state <file> [--yes] [--user <id>]
     uv run python scripts/probe_apple.py playlists --look [--state <file>] [--user <id>]
+    uv run python scripts/probe_apple.py albums [--album <id> ...] [--country us] [--user <id>]
 """
 
 import asyncio
@@ -54,6 +63,7 @@ from src.config import setup_script_logger
 from src.config.constants import BusinessLimits
 from src.config.settings import settings
 from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.matching.album_resolution import titles_agree
 from src.domain.matching.text_normalization import comparison_key
 from src.infrastructure.connectors._shared.connections import (
     load_required_access_token,
@@ -74,10 +84,10 @@ from src.infrastructure.connectors.apple.client import (
     PLAYLIST_TRACKS_LIMIT,
     RECENTLY_PLAYED_LIMIT,
 )
+from src.infrastructure.connectors.apple.error_classifier import MUT_HEADER
 from src.infrastructure.connectors.apple.models import (
     AppleMusicBaseModel,
     AppleMusicRecentlyPlayedResponse,
-    AppleMusicRelationship,
     AppleMusicSong,
 )
 
@@ -125,9 +135,12 @@ async def _open(user: str) -> tuple[httpx2.AsyncClient, str] | None:
     except ConnectorAuthRequiredError as missing:
         print(missing)
         return None
-    return make_apple_client(AppleMusicDeveloperAuth(DeveloperTokenProvider())), (
-        user_token
-    )
+    return _make_client(), user_token
+
+
+def _make_client() -> httpx2.AsyncClient:
+    """A client for Apple with mixd's own token, and no user's."""
+    return make_apple_client(AppleMusicDeveloperAuth(DeveloperTokenProvider()))
 
 
 # -------------------------------------------------------------------------
@@ -199,7 +212,7 @@ async def read_feed(
                 "limit": RECENTLY_PLAYED_LIMIT,
                 "offset": len(songs),
             },
-            headers={"Music-User-Token": user_token},
+            headers={MUT_HEADER: user_token},
         )
         _ = response.raise_for_status()
         page = AppleMusicRecentlyPlayedResponse.model_validate(
@@ -327,20 +340,32 @@ SONG_LINK: Final = re.compile(
 )
 
 
+def in_words(flag: JsonValue) -> str:
+    """A yes-or-no value in words."""
+    if not isinstance(flag, bool):
+        return NOT_GIVEN
+    return YES if flag else NO
+
+
 class Resource(AppleMusicBaseModel):
     """Any resource of Apple Music, with every attribute that Apple sends."""
 
     id: str
     type: str = ""
     attributes: dict[str, JsonValue] = Field(default_factory=dict)
-    relationships: dict[str, AppleMusicRelationship] = Field(default_factory=dict)
+    relationships: dict[str, Listing] = Field(default_factory=dict)
 
     def flag(self, name: str) -> str:
         """A yes-or-no attribute in words."""
-        value = self.attributes.get(name)
-        if not isinstance(value, bool):
-            return NOT_GIVEN
-        return YES if value else NO
+        return in_words(self.attributes.get(name))
+
+    def text(self, name: str) -> str:
+        """An attribute as text. Empty when Apple doesn't give it."""
+        return str(self.attributes.get(name) or "")
+
+    def linked(self, name: str) -> Listing:
+        """The resources of a relationship. Empty when Apple sends none."""
+        return self.relationships.get(name) or Listing()
 
     @property
     def play_params(self) -> dict[str, JsonValue]:
@@ -400,7 +425,7 @@ class Listing(AppleMusicBaseModel):
 
 @define(frozen=True, slots=True)
 class Apple:
-    """Apple Music with one user's sign-in.
+    """Apple Music, with one user's sign-in or with none.
 
     Each request runs to its end before the next step, so an interrupt at a
     prompt still leaves room for the request that removes the rating.
@@ -408,7 +433,6 @@ class Apple:
 
     runner: asyncio.Runner
     client: httpx2.AsyncClient
-    user_token: str
 
     def send(
         self,
@@ -425,7 +449,6 @@ class Apple:
                 path,
                 params=params,
                 json=json,
-                headers={"Music-User-Token": self.user_token},
             )
         )
         return response.raise_for_status()
@@ -467,17 +490,22 @@ class Apple:
 
 
 @contextmanager
-def signed_in(user: str) -> Generator[Apple]:
-    """Apple Music with the user's stored sign-in. Ends the command without one."""
+def apple_music(user: str | None) -> Generator[Apple]:
+    """Apple Music with the user's stored sign-in, or with none for no user.
+
+    Ends the command when the user has no sign-in.
+    """
     with asyncio.Runner() as runner:
-        opened = runner.run(_open(user))
+        opened = runner.run(_open(user)) if user else (_make_client(), None)
         if opened is None:
             raise typer.Exit(1)
         client, user_token = opened
+        if user_token:
+            client.headers[MUT_HEADER] = user_token
         # The shared hooks log the URL of a refused request, which holds a song's id.
         client.event_hooks = {}
         try:
-            yield Apple(runner, client, user_token)
+            yield Apple(runner, client)
         finally:
             runner.run(client.aclose())
 
@@ -857,7 +885,7 @@ def hearts(
         raise typer.BadParameter("Give at least one song, and no song twice.")
 
     print("\nCopy from here on. It holds no title, name, link, id or token.")
-    with signed_in(user) as apple:
+    with apple_music(user) as apple:
         done = probe_hearts(apple, playlist, song_ids, favorite=favorite)
     if not done:
         raise typer.Exit(1)
@@ -1476,7 +1504,7 @@ def playlists(
 ) -> None:
     """Show what Apple Music does with a playlist that mixd makes."""
     if look:
-        with signed_in(user) as apple:
+        with apple_music(user) as apple:
             done = look_again(apple, state)
     else:
         if state is None:
@@ -1488,10 +1516,281 @@ def playlists(
             )
         if not state.absolute().parent.is_dir():
             raise typer.BadParameter("The folder of the state file isn't there.")
-        with signed_in(user) as apple:
+        with apple_music(user) as apple:
             done = probe_playlists(
                 apple, favorites, state, _agrees_to_all if yes else _agrees
             )
+    if not done:
+        raise typer.Exit(1)
+
+
+# -------------------------------------------------------------------------
+# ALBUMS
+# -------------------------------------------------------------------------
+
+SEARCH_LIMIT: Final = 25
+# How many albums mixd reads at once, and the most that Apple takes.
+CHUNK: Final = 25
+LARGEST_CHUNK: Final = 100
+# Apple has no album with this id.
+UNKNOWN_ID: Final = "1"
+NOTHING: Final = "none"
+TITLE_ENDING: Final = re.compile(r"\s-\s([^-]+)$")
+
+
+class AlbumSearch(AppleMusicBaseModel):
+    """The answer to a search. Without a hit it has no albums."""
+
+    results: dict[str, Listing] = Field(default_factory=dict)
+
+
+@define(frozen=True, slots=True)
+class Sample:
+    """A well-known record that stands for a kind of album."""
+
+    kind: str
+    artist: str
+    title: str
+    # How many songs the record has to have to stand for its kind.
+    songs: int | None = None
+
+    def pick(self, albums: Sequence[Resource]) -> Resource | None:
+        """The album of a search that is this record, or comes closest to it."""
+        artist, title = comparison_key(self.artist), comparison_key(self.title)
+        return min(
+            (
+                album
+                for album in albums
+                if artist in comparison_key(album.text("artistName"))
+                and title in comparison_key(album.text("name"))
+            ),
+            key=lambda album: (
+                self.songs is not None
+                and album.attributes.get("trackCount") != self.songs,
+                not titles_agree(album.text("name"), self.title),
+            ),
+            default=None,
+        )
+
+
+SAMPLES: Final = (
+    Sample("EP", "boygenius", "boygenius"),
+    Sample("EP", "Alice in Chains", "Jar of Flies"),
+    Sample("best-of", "ABBA", "Gold"),
+    Sample("best-of", "Queen", "Greatest Hits"),
+    Sample(
+        "sampler", "Various Artists", "Guardians of the Galaxy: Awesome Mix, Vol. 1"
+    ),
+    Sample("sampler", "Various Artists", "Pulp Fiction"),
+    Sample("one long song", "The Necks", "Drive By", songs=1),
+    Sample("one long song", "Edge of Sanity", "Crimson", songs=1),
+    Sample("single, two songs", "The Beatles", "Now and Then", songs=2),
+    Sample("single, two songs", "Radiohead", "Supercollider / The Butcher", songs=2),
+    Sample("single, one song", "Adele", "Easy On Me", songs=1),
+    Sample("LP", "Fleetwood Mac", "Rumours"),
+    Sample("LP", "Radiohead", "OK Computer"),
+    Sample("A & B", "Danger Mouse", "Lux Prima"),
+    Sample("A & B", "Robert Plant", "Raising Sand"),
+    Sample("& in one act's name", "Simon & Garfunkel", "Bridge Over Troubled Water"),
+    Sample("feat.", "Mark Ronson", "Uptown Funk"),
+    Sample("feat.", "Gotye", "Somebody That I Used to Know"),
+)
+
+
+@define(frozen=True, slots=True)
+class AlbumsAnswer:
+    """The albums of one request, and what the request cost."""
+
+    albums: Sequence[Resource]
+    seconds: float
+    size: int
+    cached: bool | None
+
+    @override
+    def __str__(self) -> str:
+        songs = sum(len(album.linked("tracks").data) for album in self.albums)
+        unfinished = sum(bool(album.linked("tracks").next) for album in self.albums)
+        return (
+            f"{len(self.albums)} albums with {songs} songs and videos, "
+            f"{self.seconds:.1f} s, {self.size / 1024:.0f} KB unpacked, "
+            f"albums with more songs on a next page: {unfinished}, "
+            f"from Apple's cache: {in_words(self.cached)}"
+        )
+
+
+def read_albums(apple: Apple, country: str, ids: Sequence[str]) -> AlbumsAnswer:
+    """Albums by id, as mixd asks for them."""
+    start = monotonic()
+    response = apple.send(
+        "GET",
+        f"/v1/catalog/{country}/albums",
+        params={"ids": ",".join(ids), "include": "artists"},
+    )
+    seconds = monotonic() - start
+    cache = response.headers.get("x-cache")
+    return AlbumsAnswer(
+        albums=Listing.model_validate_json(response.content).data,
+        seconds=seconds,
+        size=len(response.content),
+        cached=None if cache is None else "HIT" in cache.upper(),
+    )
+
+
+def search_albums(apple: Apple, country: str, term: str) -> list[Resource]:
+    """The first albums that Apple's catalogue finds."""
+    response = apple.send(
+        "GET",
+        f"/v1/catalog/{country}/search",
+        params={"term": term, "types": "albums", "limit": SEARCH_LIMIT},
+    )
+    results = AlbumSearch.model_validate_json(response.content).results
+    return results.get("albums", Listing()).data
+
+
+def relate(artist: str, credit: str) -> str:
+    """How an artist's name relates to the credit, by the rule for artist ids."""
+    name, whole = (" ".join(text.split()).casefold() for text in (artist, credit))
+    if not name:
+        return "no name given"
+    if name == whole:
+        return "same"
+    found = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", whole)
+    return "part of it" if found else NOTHING
+
+
+def describe_album(album: Resource) -> dict[str, str]:
+    """What tells the kind of an album, and whose it is."""
+    credit, barcode = album.text("artistName"), album.text("upc")
+    ending = TITLE_ENDING.search(album.text("name"))
+    tracks = album.linked("tracks").data
+    songs = sum(track.type == SONGS for track in tracks)
+    artists = [artist.text("name") for artist in album.linked("artists").data]
+    related = "; ".join(f"{name or '?'} ({relate(name, credit)})" for name in artists)
+    return {
+        "isSingle": album.flag("isSingle"),
+        "isCompilation": album.flag("isCompilation"),
+        "ending of the title": ending[1] if ending else NOTHING,
+        "songs": f"{songs}, others: {len(tracks) - songs}, "
+        f"trackCount: {album.text('trackCount') or NOT_GIVEN}",
+        "barcode": f"{len(barcode)} characters, {barcode}" if barcode else NOT_GIVEN,
+        "artists": f"{len(artists)}: {related}" if artists else NOTHING,
+    }
+
+
+def print_album(kind: str, album: Resource) -> None:
+    """One album under the kind that it stands for."""
+    print(f'\n{kind}: "{album.text("name")}", credit "{album.text("artistName")}"')
+    print_facts(describe_album(album))
+
+
+def find_samples(apple: Apple, country: str) -> tuple[dict[Sample, str], list[str]]:
+    """The id of each record that Apple has, and of all albums that it found."""
+    samples: dict[Sample, str] = {}
+    ids: dict[str, None] = {}
+    for sample in SAMPLES:
+        term = f"{sample.artist} {sample.title}"
+        albums = ask(term, partial(search_albums, apple, country, term))
+        if albums is None:
+            continue
+        ids |= dict.fromkeys(album.id for album in albums)
+        if album := sample.pick(albums):
+            samples[sample] = album.id
+        else:
+            print(f"  {term}: not among the {len(albums)} albums that Apple found")
+    return samples, list(ids)
+
+
+def conclude_sign_in(cached: Sequence[bool | None]) -> str:
+    """Whether the catalogue answers without a user's sign-in.
+
+    ``cached`` says of each answer whether it came from Apple's cache. Only one that
+    didn't is a proof: the cache answers a request that Apple itself refuses.
+    """
+    if not cached:
+        return "The catalogue gave no album without a sign-in. Try it with --user."
+    if False in cached:
+        return "The catalogue answers without a sign-in."
+    return (
+        "The catalogue answered without a sign-in, but maybe only from Apple's cache, "
+        "so this proves nothing."
+    )
+
+
+def probe_albums(
+    apple: Apple, country: str, given: Sequence[str], *, signed_in: bool
+) -> bool:
+    """Read the samples, then measure. True when Apple described the samples."""
+    print(f"Searching the catalogue of {country}")
+    samples, ids = find_samples(apple, country)
+    cached: list[bool | None] = []
+
+    def read(what: str, wanted: Sequence[str]) -> dict[str, Resource] | None:
+        answer = ask(what, lambda: read_albums(apple, country, wanted))
+        if answer is None:
+            return None
+        print(f"  {what}: {answer}")
+        cached.append(answer.cached)
+        return {album.id: album for album in answer.albums}
+
+    described: dict[str, Resource] = {}
+    if samples:
+        described = read("the samples", list(samples.values())) or {}
+    for sample, album_id in samples.items():
+        if album := described.get(album_id):
+            wanted = f", {sample.songs} expected" if sample.songs else ""
+            print_album(f"{sample.kind}{wanted}", album)
+        elif described:
+            print(f"\n{sample.kind}: the search finds {album_id}, a read by id doesn't")
+
+    print("\nBy id")
+    for album_id in given:
+        found = read(album_id, [album_id])
+        if found is None:
+            continue
+        if album := found.get(album_id):
+            print_album("given", album)
+        else:
+            print(f"  {album_id}: Apple doesn't have it")
+    if samples:
+        known = next(iter(samples.values()))
+        both = read("a known and an unknown id", [known, UNKNOWN_ID])
+        if both is not None:
+            print(f"  the known one is there: {in_words(known in both)}")
+
+    print("\nTime and size")
+    # From both ends, so that the second request asks for other albums than the first.
+    for count, batch in (
+        (CHUNK, ids[:CHUNK]),
+        (LARGEST_CHUNK, ids[-LARGEST_CHUNK:]),
+    ):
+        if len(batch) == count:
+            _ = read(f"{count} albums", batch)
+        else:
+            print(f"  {count} albums: the searches gave only {len(batch)}")
+
+    if not signed_in:
+        print(f"\n{conclude_sign_in(cached)}")
+    return bool(described)
+
+
+@app.command()
+def albums(
+    *,
+    album: Annotated[
+        list[str] | None,
+        typer.Option(help="The Apple id of one more public album. Can be repeated."),
+    ] = None,
+    country: Annotated[
+        str, typer.Option(help="The country whose catalogue to read.")
+    ] = "us",
+    user: Annotated[
+        str | None,
+        typer.Option(help="Send the sign-in of this mixd user_id along."),
+    ] = None,
+) -> None:
+    """Show how Apple Music describes albums, and what reading them costs."""
+    with apple_music(user) as apple:
+        done = probe_albums(apple, country, album or [], signed_in=user is not None)
     if not done:
         raise typer.Exit(1)
 
