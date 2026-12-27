@@ -423,6 +423,9 @@ def get_connector_config() -> ConnectorConfig:
         "play_polling": PlayPolling(window=RECENTLY_PLAYED_PAGE_LIMIT, dated=True),
         "track_url": lambda track_id: f"https://open.spotify.com/track/{track_id}",
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
+        "artist_address": lambda artist_id: (
+            f"https://open.spotify.com/artist/{artist_id}"
+        ),
         "album_url": lambda album: (
             f"https://open.spotify.com/album/{album.connector_album_identifier}"
         ),

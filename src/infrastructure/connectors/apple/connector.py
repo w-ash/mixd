@@ -154,6 +154,10 @@ def get_connector_config() -> ConnectorConfig:
         "play_polling": PlayPolling(window=FINGERPRINT_LENGTH, dated=False),
         "needs_isrc": True,
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
+        # Under the country of the editor who added it.
+        "artist_address": lambda artist_id: (
+            f"https://music.apple.com/*/artist/{artist_id}"
+        ),
         "album_url": lambda album: (
             f"https://music.apple.com/album/{album.connector_album_identifier}"
         ),

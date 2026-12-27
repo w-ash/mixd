@@ -501,7 +501,7 @@ def make_mock_album_enrichment_provider(**overrides) -> NonCallableMagicMock:
 def make_mock_artist_enrichment_provider(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ArtistEnrichmentProviderProtocol` that knows nothing."""
     provider = protocol_mock(ArtistEnrichmentProviderProtocol)
-    for method in ("find_by_spotify_id", "get_artists", "search_artists"):
+    for method in ("find_by_page", "get_artists", "search_artists"):
         getattr(provider, method).return_value = overrides.pop(method, BatchAnswers())
     for k, v in overrides.items():
         setattr(provider, k, v)

@@ -6,8 +6,8 @@ compares. That is fetched when somebody opens a page that shows the artist
 (``detail_fetch``), or for the whole library from the CLI. One artist is a batch
 of one.
 
-**Evidence.** Editors link an artist to its Spotify page, and the import stored
-that id: when all the artist's Spotify pages lead to one MusicBrainz artist, it
+**Evidence.** Editors link an artist to its pages at the services, and the import
+stored those ids: when all of the artist's pages lead to one MusicBrainz artist, it
 is that one. An artist without such a link is searched by name. Then exactly one
 hit may have the name, as its own or as an alias: Justice, Jungle and Tourist
 are several artists each, and a tie identifies nothing.
@@ -41,11 +41,12 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, create_matching_config, get_logger
 from src.domain.entities.artist import Artist, ArtistAlias, ConnectorArtist
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR, SPOTIFY_CONNECTOR
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.matching.artist_enrichment import (
     ArtistEnrichmentProviderProtocol,
     ArtistLookup,
+    ArtistPage,
 )
 from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.matching.config import MatchingConfig
@@ -81,7 +82,7 @@ class EnrichArtistsResult:
 # What MusicBrainz says each artist is, and why they match.
 type _Identities = BatchAnswers[UUID, tuple[ArtistLookup, ArtistEvidence]]
 
-# The one MusicBrainz id that all the Spotify pages of each artist lead to. None
+# The one MusicBrainz id that all the pages of each artist lead to. None
 # when they lead to no artist, or to several.
 type _Pages = Mapping[UUID, str | None]
 
@@ -120,7 +121,7 @@ class EnrichArtistsUseCase:
             provider = uow.get_artist_enrichment_provider()
             config = create_matching_config()
             read = await _identify_by_id(
-                artists, _spotify_ids(mappings), provider, config
+                artists, _service_pages(mappings), provider, config
             )
             by_id = read.identities
             await _write(
@@ -162,24 +163,23 @@ class EnrichArtistsUseCase:
         )
 
 
-def _spotify_ids(
+def _service_pages(
     mappings: Mapping[UUID, Sequence[MappedRecord[ConnectorArtist]]],
-) -> dict[UUID, frozenset[str]]:
-    """The Spotify pages of each artist that has one."""
-    pages = {
+) -> dict[UUID, frozenset[ArtistPage]]:
+    """The pages that each artist has at the services."""
+    return {
         artist_id: frozenset(
-            mapping.record.connector_artist_identifier
-            for mapping in mapped
-            if mapping.record.connector_name == SPOTIFY_CONNECTOR
+            (record.connector_name, record.connector_artist_identifier)
+            for record in (mapping.record for mapping in mapped)
+            if record.connector_name != MUSICBRAINZ_CONNECTOR
         )
         for artist_id, mapped in mappings.items()
     }
-    return {artist_id: ids for artist_id, ids in pages.items() if ids}
 
 
 async def _identify_by_id(
     artists: Sequence[Artist],
-    spotify_ids: Mapping[UUID, frozenset[str]],
+    service_pages: Mapping[UUID, frozenset[ArtistPage]],
     provider: ArtistEnrichmentProviderProtocol,
     config: MatchingConfig,
 ) -> _ReadById:
@@ -189,7 +189,7 @@ async def _identify_by_id(
     One that only the search lacks waits alone.
     """
     own = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
-    led_to, unanswered = await _follow_pages(spotify_ids, provider)
+    led_to, unanswered = await _follow_pages(service_pages, provider)
     wanted = [*own.values(), *(mbid for mbid in led_to.values() if mbid is not None)]
     known = BatchAnswers[str, ArtistLookup]()
     if wanted:
@@ -229,20 +229,24 @@ async def _identify_by_id(
 
 
 async def _follow_pages(
-    spotify_ids: Mapping[UUID, frozenset[str]],
+    service_pages: Mapping[UUID, frozenset[ArtistPage]],
     provider: ArtistEnrichmentProviderProtocol,
 ) -> tuple[dict[UUID, str | None], set[UUID]]:
-    """The one MusicBrainz id that each artist's pages lead to, and who got no answer."""
+    """The one MusicBrainz id that each artist's pages lead to, and who got no answer.
+
+    An artist that has no page which MusicBrainz can list is in neither.
+    """
     led_to: dict[UUID, str | None] = {}
     unanswered: set[UUID] = set()
-    if not spotify_ids:
+    every_page = sorted(frozenset[ArtistPage]().union(*service_pages.values()))
+    if not every_page:
         return led_to, unanswered
-    links = await provider.find_by_spotify_id(
-        sorted(frozenset[str]().union(*spotify_ids.values()))
-    )
-    for artist_id, its_pages in spotify_ids.items():
+    links = await provider.find_by_page(every_page)
+    for artist_id, its_pages in service_pages.items():
         if its_pages & links.unanswered:
             unanswered.add(artist_id)
+            continue
+        if its_pages <= links.unusable:
             continue
         linked = {mbid for page in its_pages for mbid in links.found.get(page, ())}
         led_to[artist_id] = linked.pop() if len(linked) == 1 else None

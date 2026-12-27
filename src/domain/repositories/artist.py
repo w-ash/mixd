@@ -110,7 +110,7 @@ class ArtistIdentity:
 class ArtistProfile:
     """An artist with what tells it from another one that has its name.
 
-    ``disambiguation`` is how MusicBrainz describes the artist that its Spotify
+    ``disambiguation`` is how MusicBrainz describes the artist that its
     pages lead to. ``example_title`` is its library song with the most plays. A song
     that credits two artists with one name tells neither apart, so it comes last.
     """
@@ -225,7 +225,7 @@ class ArtistRepositoryProtocol(Protocol):
     def set_page_mbids(
         self, pages: Mapping[UUID, str | None], *, user_id: str
     ) -> Awaitable[None]:
-        """Write the MusicBrainz artist that each artist's Spotify pages lead to.
+        """Write the MusicBrainz artist that each artist's pages lead to.
 
         None when they lead to no artist, or to several.
         """

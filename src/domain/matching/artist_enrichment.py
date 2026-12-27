@@ -18,6 +18,9 @@ from attrs import define, field
 from src.domain.entities.artist import ArtistKind
 from src.domain.matching.batch_answers import BatchAnswers
 
+type ArtistPage = tuple[str, str]
+"""A service, and its own id of an artist."""
+
 
 @define(frozen=True, slots=True)
 class ArtistAliasRecord:
@@ -39,7 +42,7 @@ class ArtistAliasRecord:
 class ArtistLookup:
     """One source's full statement about an artist.
 
-    ``mbid`` is an anchor, not a key: an act with two Spotify pages is two
+    ``mbid`` is an anchor, not a key: an act with two pages is two
     canonical artists here, and both are on its one MBID.
     """
 
@@ -57,12 +60,13 @@ class ArtistLookup:
 class ArtistEnrichmentProviderProtocol(Protocol):
     """Port for a source of artist identity and aliases. Every question is a batch."""
 
-    async def find_by_spotify_id(
-        self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, Sequence[str]]:
-        """The MusicBrainz ids of the artists that each Spotify page belongs to.
+    async def find_by_page(
+        self, pages: Sequence[ArtistPage]
+    ) -> BatchAnswers[ArtistPage, Sequence[str]]:
+        """The MusicBrainz ids of the artists that each page belongs to.
 
-        A link that has ended is left out: the page can show another act now.
+        A link that has ended is left out: the page can show another act now. A page
+        of a service whose artists MusicBrainz does not list is ``unusable``.
         """
         ...
 
