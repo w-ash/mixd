@@ -494,7 +494,6 @@ async def test_a_service_that_is_signed_out_costs_the_others_nothing(
         )
     al = f"al-{uuid7()}"
     spotify = shelf.states(al, await shelf.imports("Sun", al, "Swim"))
-    monkeypatch.setattr(due_batches, "_BATCH_SIZE", 2)
 
     result = await due_batches.enrich_in_batches(
         "album",
@@ -502,6 +501,7 @@ async def test_a_service_that_is_signed_out_costs_the_others_nothing(
         lambda batch: shelf.enrich(
             spotify, monkeypatch, apple=SignedOut(), only=list(batch)
         ),
+        batch_size=2,
     )
 
     assert result.summary_metrics.get("unanswered") == 4

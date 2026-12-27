@@ -220,27 +220,10 @@ class TestComprehensiveErrorClassification:
             # get_tracks_batched is absent by design: its result is a
             # SpotifyTracksFetch, not a falsy None, and the classification
             # tests above already drive every error class through it.
-            # The searches are below: they raise.
+            # The searches and the writes are below: they raise.
             ("get_playlist", ("test_playlist_id",)),
-            ("create_playlist", ("Test Playlist",)),
             ("get_saved_tracks", ()),
             ("get_current_user", ()),
-            (
-                "playlist_add_items",
-                ("test_playlist_id", ["spotify:track:test_id"]),
-            ),
-            (
-                "playlist_remove_specific_occurrences_of_items",
-                ("test_playlist_id", [{"uri": "spotify:track:test_id"}]),
-            ),
-            (
-                "playlist_reorder_items",
-                ("test_playlist_id", 0, 1),
-            ),
-            (
-                "playlist_replace_items",
-                ("test_playlist_id", ["spotify:track:test_id"]),
-            ),
             (
                 "get_next_page",
                 (
@@ -269,6 +252,33 @@ class TestComprehensiveErrorClassification:
             f"Method {method_name} expected 3 calls for rate limit error, "
             f"got {mock_request.call_count}"
         )
+
+    @pytest.mark.parametrize(
+        ("method_name", "method_args"),
+        [
+            ("create_playlist", ("Mix", "")),
+            ("playlist_add_items", ("p1", ["spotify:track:a"])),
+            ("playlist_remove_items", ("p1", ["spotify:track:a"])),
+            ("playlist_reorder_item", ("p1", 0, 2, None)),
+        ],
+    )
+    @pytest.mark.parametrize(("status", "sent"), [(429, 3), (503, 1)])
+    async def test_a_write_is_sent_again_only_if_it_surely_did_nothing(
+        self,
+        fast_retry_client,
+        method_name: str,
+        method_args: tuple[object, ...],
+        status: int,
+        sent: int,
+    ) -> None:
+        """Spotify can have done what it answered with a 5xx."""
+        mock_request = AsyncMock(side_effect=make_httpx_error(status))
+        with (
+            patch.object(SpotifyAPIClient, "_request_json", mock_request),
+            pytest.raises(httpx2.HTTPStatusError),
+        ):
+            await getattr(fast_retry_client, method_name)(*method_args)
+        assert mock_request.call_count == sent
 
     @pytest.mark.parametrize(
         ("method_name", "argument"),

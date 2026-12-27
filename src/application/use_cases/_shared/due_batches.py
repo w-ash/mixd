@@ -44,6 +44,7 @@ async def enrich_in_batches(
     enrich: Callable[[Sequence[UUID]], Awaitable[BatchOutcome]],
     *,
     progress_emitter: ProgressEmitter | None = None,
+    batch_size: int = _BATCH_SIZE,
 ) -> OperationResult:
     """Fill in everything that is due, and count what came of it.
 
@@ -61,7 +62,7 @@ async def enrich_in_batches(
         # A zero total is rejected, and nothing due is normal.
         total_items=len(due) or None,
     ) as operation_id:
-        for batch in batched(due, _BATCH_SIZE, strict=False):
+        for batch in batched(due, batch_size, strict=False):
             looked_at += len(batch)
             try:
                 outcome = await enrich(batch)
