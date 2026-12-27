@@ -74,7 +74,9 @@ mixd
 │   └── revert WORKFLOW_ID VERSION   Revert to a previous version
 ├── playlist
 │   ├── list                         List all local playlists
-│   ├── backup CONNECTOR PLAYLIST_ID Backup a playlist from a music service
+│   ├── browse                       List your playlists on a service
+│   ├── import [PLAYLIST...]         Bring playlists from a service into Mixd
+│   ├── refresh PLAYLIST             Read one playlist on a service again
 │   ├── create --name NAME           Create a new empty playlist
 │   ├── update PLAYLIST_ID           Update playlist name/description
 │   ├── delete PLAYLIST_ID           Delete a playlist
@@ -146,7 +148,9 @@ Manage stored playlists, connector links, and sync operations.
 | Command | Description |
 |---------|-------------|
 | `mixd playlist list` | List all playlists in local database |
-| `mixd playlist backup CONNECTOR PLAYLIST_ID` | Backup a playlist from a music service |
+| `mixd playlist browse` | List your playlists on a service, with their import status |
+| `mixd playlist import [PLAYLIST...]` | Bring playlists from a service into Mixd, by ID or name |
+| `mixd playlist refresh PLAYLIST` | Read one playlist on a service again, without importing it |
 | `mixd playlist create --name NAME` | Create a new empty playlist |
 | `mixd playlist update PLAYLIST_ID` | Update playlist name and/or description |
 | `mixd playlist delete PLAYLIST_ID` | Delete a playlist from local database |
@@ -156,12 +160,16 @@ Manage stored playlists, connector links, and sync operations.
 | `mixd playlist sync LINK_ID` | Sync a linked playlist with its connector |
 | `mixd playlist sync-preview LINK_ID` | Preview what a sync would change |
 
-**`playlist link` options:** `--connector` / `-c` (required), `--playlist-id` (required), `--direction` / `-d` `push|pull` (default: push)
-**`playlist sync` options:** `--direction-override` `push|pull`, `--confirm` (skip confirmation)
+**`playlist link` options:** `--connector` / `-c` (required), `--playlist-id` (required), `--direction` / `-d` `push|pull` (default: pull)
+**`playlist sync` and `sync-preview` options:** `--direction` `push|pull` (default: the link's own); `sync` also `--confirm` (goes on with a sync that removes many tracks)
+**`playlist browse`, `import`, `refresh`, `assign` and `unassign` options:** `--connector` / `-c` names the service. It is needed only if you connected several that list playlists.
+
+`pull` brings the service's changes to Mixd, `push` sends Mixd's to the service. A service that only takes new songs has no push.
 
 ```bash
 mixd playlist list
-mixd playlist backup spotify 37i9dQZF1DX0XUsuxWHRQd
+mixd playlist browse --connector spotify --not-imported
+mixd playlist import "Chill Vibes" --connector spotify
 mixd playlist create --name "My Playlist" --description "Best tracks"
 mixd playlist links abc-123-uuid                                        # list linked connectors
 mixd playlist link abc-123-uuid --connector spotify --playlist-id 37i... --direction push

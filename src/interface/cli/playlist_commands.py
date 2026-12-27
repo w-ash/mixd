@@ -1,4 +1,4 @@
-"""CLI commands for playlist CRUD, connector links, and Spotify import."""
+"""CLI commands for playlists: in Mixd, on a service, and the links between them."""
 
 from collections.abc import Mapping, Sequence
 from typing import Annotated
@@ -9,17 +9,23 @@ from rich.prompt import Confirm
 from rich.table import Table
 import typer
 
+from src.application.use_cases.list_connector_playlists import (
+    ListConnectorPlaylistsResult,
+    run_list_connector_playlists,
+)
+from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.playlist import Playlist
+from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import NotFoundError
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     get_cli_user_id,
     handle_cli_error,
+    pick_playlist_service,
     report_connector_batch_outcome,
     resolve_playlist_ref,
     resolve_track_ref,
-    validate_sync_source,
 )
 from src.interface.cli.console import (
     GOLD,
@@ -674,27 +680,23 @@ def list_links(
 def create_link(
     playlist_id: Annotated[str, typer.Argument(help="Playlist UUID")],
     connector: Annotated[
-        str, typer.Option("--connector", "-c", help="Connector name (e.g., 'spotify')")
+        str, typer.Option("--connector", "-c", help="The service of the playlist")
     ],
     external_id: Annotated[
         str, typer.Option("--playlist-id", help="External playlist ID")
     ],
-    source: Annotated[
-        str | None,
+    direction: Annotated[
+        SyncDirection,
         typer.Option(
-            "--source",
-            "-s",
-            help="Standing direction: 'spotify' (pull) or 'mixd' (push). "
-            "Default: pull from the connector.",
+            "--direction",
+            "-d",
+            help="Which side changes: 'pull' brings the service's changes to Mixd, "
+            "'push' sends Mixd's to the service.",
         ),
-    ] = None,
+    ] = SyncDirection.PULL,
 ) -> None:
     """Link a playlist to an external connector playlist."""
     from uuid import UUID
-
-    from src.domain.entities.playlist_link import SyncDirection
-
-    sync_dir = validate_sync_source(source) if source else SyncDirection.PULL
 
     async def _create():
         from src.application.runner import execute_use_case
@@ -713,7 +715,7 @@ def create_link(
                     connector_playlist_identifier=ConnectorPlaylistIdentifier(
                         external_id
                     ),
-                    sync_direction=sync_dir,
+                    sync_direction=direction,
                 ),
                 uow,
             ),
@@ -727,7 +729,7 @@ def create_link(
 
     console.print(
         f"[green]Linked[/green] playlist {playlist_id} to {connector}:{external_id} "
-        f"(direction: {sync_dir.value}, link ID: {result.link.id})"
+        f"(direction: {direction.value}, link ID: {result.link.id})"
     )
 
 
@@ -765,12 +767,11 @@ def delete_link(
 @app.command(name="sync")
 def sync_link(
     link_id: Annotated[str, typer.Argument(help="Link UUID to sync")],
-    source: Annotated[
-        str | None,
+    direction: Annotated[
+        SyncDirection | None,
         typer.Option(
-            "--source",
-            help="Which side wins this sync: 'spotify' (pull) or 'mixd' (push). "
-            "Omit to use the link's configured direction.",
+            "--direction",
+            help="Which side changes this time. Omit to use the link's own direction.",
         ),
     ] = None,
     confirm: Annotated[
@@ -786,8 +787,6 @@ def sync_link(
 
     from src.domain.exceptions import ConfirmationRequiredError
 
-    dir_override = validate_sync_source(source) if source else None
-
     async def _sync():
         from src.application.runner import execute_use_case
         from src.application.use_cases.sync_playlist_link import (
@@ -801,7 +800,7 @@ def sync_link(
                 SyncPlaylistLinkCommand(
                     user_id=user_id,
                     link_id=UUID(link_id),
-                    direction_override=dir_override,
+                    direction_override=direction,
                     confirmed=confirm,
                 ),
                 uow,
@@ -813,7 +812,7 @@ def sync_link(
         result = run_async(_sync())
     except ConfirmationRequiredError as e:
         # Two-step destructive confirm: show what would be removed + how to proceed.
-        _render_destructive_sync_warning(e, link_id, source)
+        _render_destructive_sync_warning(e, link_id, direction)
         raise typer.Exit(1) from e
     except Exception as e:
         handle_cli_error(e, "Sync failed")
@@ -826,15 +825,15 @@ def sync_link(
 
 
 def _render_destructive_sync_warning(
-    exc: object, link_id: str, source: str | None
+    exc: object, link_id: str, direction: SyncDirection | None
 ) -> None:
     """Render the destructive-sync confirmation prompt (the CLI's 409 equivalent)."""
     removals = getattr(exc, "removals", 0)
     total = getattr(exc, "total", 0)
     remaining = getattr(exc, "remaining", 0)
     rerun = f"mixd playlist sync {link_id}"
-    if source:
-        rerun += f" --source {source}"
+    if direction is not None:
+        rerun += f" --direction {direction.value}"
     rerun += " --confirm"
     console.print(
         Panel.fit(
@@ -847,11 +846,17 @@ def _render_destructive_sync_warning(
     )
 
 
-@app.command(name="browse-spotify")
-def browse_spotify(
+@app.command(name="browse")
+def browse_playlists(
+    connector: Annotated[
+        str | None,
+        typer.Option(
+            "--connector", "-c", help="The service. Needed if you connected several."
+        ),
+    ] = None,
     refresh: Annotated[
         bool,
-        typer.Option("--refresh", help="Bypass the cache and force-fetch from Spotify"),
+        typer.Option("--refresh", help="Ask the service again instead of the cache"),
     ] = False,
     not_imported: Annotated[
         bool,
@@ -864,29 +869,16 @@ def browse_spotify(
         typer.Option("--search", help="Filter by substring match on playlist name"),
     ] = None,
 ) -> None:
-    """Browse your Spotify playlists with import status.
+    """Browse your playlists on a service, with their import status.
 
     Examples:
-        mixd playlist browse-spotify
-        mixd playlist browse-spotify --not-imported
-        mixd playlist browse-spotify --search chill
-        mixd playlist browse-spotify --refresh
+        mixd playlist browse
+        mixd playlist browse --connector spotify --not-imported
+        mixd playlist browse --search chill
+        mixd playlist browse --refresh
     """
-    from src.application.use_cases.list_connector_playlists import (
-        run_list_connector_playlists,
-    )
-    from src.domain.entities.playlist import SPOTIFY_CONNECTOR
-
-    try:
-        result = run_async(
-            run_list_connector_playlists(
-                user_id=get_cli_user_id(),
-                connector_name=SPOTIFY_CONNECTOR,
-                force_refresh=refresh,
-            )
-        )
-    except Exception as e:
-        handle_cli_error(e, "Failed to list Spotify playlists")
+    service = pick_playlist_service(connector)
+    result = _list_playlists(service, refresh=refresh)
 
     views = result.playlists
     if not_imported:
@@ -896,11 +888,12 @@ def browse_spotify(
         views = [v for v in views if needle in v.name.casefold()]
 
     if not views:
-        console.print("[yellow]No matching Spotify playlists.[/yellow]")
+        console.print(f"[yellow]No matching {service.display_name} playlists.[/yellow]")
         return
 
     table = Table(
-        title=f"Spotify Playlists ({'cached' if result.from_cache else 'refreshed'})",
+        title=f"{service.display_name} Playlists "
+        f"({'cached' if result.from_cache else 'refreshed'})",
         show_header=True,
         header_style="bold magenta",
     )
@@ -921,14 +914,30 @@ def browse_spotify(
     console.print(table)
 
 
-def _resolve_spotify_playlist_refs(
+def _list_playlists(
+    service: ConnectorDescriptor, *, refresh: bool = False
+) -> ListConnectorPlaylistsResult:
+    """The user's playlists on a service, from the cache unless ``refresh``."""
+    try:
+        return run_async(
+            run_list_connector_playlists(
+                user_id=get_cli_user_id(),
+                connector_name=service.name,
+                force_refresh=refresh,
+            )
+        )
+    except Exception as e:
+        handle_cli_error(e, f"Failed to list {service.display_name} playlists")
+
+
+def _resolve_playlist_refs(
     refs: Sequence[str],
     names_by_id: Mapping[str, str],
 ) -> tuple[list[str], list[str]]:
-    """Resolve CLI refs to Spotify ``connector_playlist_identifier`` values.
+    """Resolve CLI refs to ``connector_playlist_identifier`` values.
 
-    A ref is either an exact identifier (the 22-char Spotify base62 ID)
-    or a case-insensitive match on the playlist name (exact first, then
+    A ref is either the service's exact identifier or a case-insensitive match
+    on the playlist name (exact first, then
     substring). Returns ``(resolved_ids, errors)`` — errors are
     human-readable strings the caller emits via the error console.
     """
@@ -946,7 +955,7 @@ def _resolve_spotify_playlist_refs(
         matches = exact or [(i, n) for i, n, c in cased if needle in c]
 
         if not matches:
-            errors.append(f"No Spotify playlist matching '{ref}'")
+            errors.append(f"No playlist matching '{ref}'")
         elif len(matches) > 1:
             shown = ", ".join(f"'{n}'" for _, n in matches[:5])
             errors.append(
@@ -959,11 +968,17 @@ def _resolve_spotify_playlist_refs(
     return resolved, errors
 
 
-@app.command(name="import-spotify")
-def import_spotify(
+@app.command(name="import")
+def import_playlists(
     refs: Annotated[
         list[str] | None,
-        typer.Argument(help="Spotify playlist IDs or names (omit with --all)"),
+        typer.Argument(help="Playlist IDs or names (omit with --all)"),
+    ] = None,
+    connector: Annotated[
+        str | None,
+        typer.Option(
+            "--connector", "-c", help="The service. Needed if you connected several."
+        ),
     ] = None,
     all_not_imported: Annotated[
         bool,
@@ -983,21 +998,20 @@ def import_spotify(
         bool,
         typer.Option(
             "--refresh",
-            help="Bypass the snapshot-fresh short-circuit and re-fetch from Spotify",
+            help="Ask the service again, even if nothing changed there",
         ),
     ] = False,
 ) -> None:
-    """Import one or more Spotify playlists into Mixd.
+    """Import one or more playlists from a service into Mixd.
 
     Examples:
-        mixd playlist import-spotify 37i9dQZF1DX0XUsuxWHRQd
-        mixd playlist import-spotify "Chill Vibes"
-        mixd playlist import-spotify "Chill" "Workout"
-        mixd playlist import-spotify --all --not-imported
-        mixd playlist import-spotify "Chill Vibes" --refresh
+        mixd playlist import "Chill Vibes"
+        mixd playlist import "Chill" "Workout" --connector spotify
+        mixd playlist import --all --not-imported
+        mixd playlist import "Chill Vibes" --refresh
 
-    Import always pulls from Spotify into Mixd. To push Mixd → Spotify, link the
-    playlist (``mixd playlist link``) and ``mixd playlist sync --source mixd``.
+    An import always changes Mixd. To send Mixd's changes to the service, link the
+    playlist (``mixd playlist link``) and ``mixd playlist sync --direction push``.
     """
     if not all_not_imported and not refs:
         raise typer.BadParameter(
@@ -1007,24 +1021,10 @@ def import_spotify(
     from src.application.use_cases.import_connector_playlist_as_canonical import (
         run_import_connector_playlists_as_canonical,
     )
-    from src.application.use_cases.list_connector_playlists import (
-        run_list_connector_playlists,
-    )
-    from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 
-    try:
-        listing = run_async(
-            run_list_connector_playlists(
-                user_id=get_cli_user_id(),
-                connector_name=SPOTIFY_CONNECTOR,
-                # When the user wants fresh data via --refresh, the name→id
-                # lookup must also refresh — otherwise a brand-new playlist
-                # the curator just created on Spotify won't be matchable.
-                force_refresh=refresh,
-            )
-        )
-    except Exception as e:
-        handle_cli_error(e, "Failed to list Spotify playlists")
+    service = pick_playlist_service(connector)
+    # A playlist that is new at the service is only found by a new listing.
+    listing = _list_playlists(service, refresh=refresh)
 
     views = listing.playlists
 
@@ -1037,15 +1037,17 @@ def import_spotify(
         resolved_ids = [v.connector_playlist_identifier for v in target_views]
         if not resolved_ids:
             console.print(
-                "[yellow]No Spotify playlists matched the import criteria.[/yellow]"
+                f"[yellow]No {service.display_name} playlists matched the import "
+                "criteria.[/yellow]"
             )
             return
         console.print(
-            f"[cyan]Importing {len(resolved_ids)} playlists from Spotify...[/cyan]"
+            f"[cyan]Importing {len(resolved_ids)} playlists from "
+            f"{service.display_name}...[/cyan]"
         )
     else:
         names_by_id = {v.connector_playlist_identifier: v.name for v in views}
-        resolved_ids, errors = _resolve_spotify_playlist_refs(refs or [], names_by_id)
+        resolved_ids, errors = _resolve_playlist_refs(refs or [], names_by_id)
         for err in errors:
             err_console.print(f"[red]{err}[/red]")
         if not resolved_ids:
@@ -1056,7 +1058,7 @@ def import_spotify(
         result = run_async(
             run_import_connector_playlists_as_canonical(
                 user_id=get_cli_user_id(),
-                connector_name=SPOTIFY_CONNECTOR,
+                connector_name=service.name,
                 connector_playlist_identifiers=typed_resolved_ids,
                 # Import always pulls (external → canonical); the link's standing
                 # direction governs later syncs. Wrapper default is PULL.
@@ -1070,18 +1072,24 @@ def import_spotify(
         [(str(f.connector_playlist_identifier), f.message) for f in result.failed],
         succeeded=len(result.succeeded),
         skipped=len(result.skipped_unchanged),
-        title="Spotify Import",
+        title=f"{service.display_name} Import",
     )
 
 
-@app.command(name="refresh-spotify")
-def refresh_spotify(
+@app.command(name="refresh")
+def refresh_playlist(
     ref: Annotated[
         str,
         typer.Argument(
-            help="Spotify playlist ID or name (single playlist; bulk variant unscheduled)"
+            help="Playlist ID or name (single playlist; bulk variant unscheduled)"
         ),
     ],
+    connector: Annotated[
+        str | None,
+        typer.Option(
+            "--connector", "-c", help="The service. Needed if you connected several."
+        ),
+    ] = None,
     refresh: Annotated[
         bool,
         typer.Option(
@@ -1090,40 +1098,27 @@ def refresh_spotify(
         ),
     ] = False,
 ) -> None:
-    """Refresh ONE Spotify playlist's cache without forking into Mixd.
+    """Refresh ONE playlist's cache without forking into Mixd.
 
-    Lighter-weight than ``import-spotify`` — only updates the cached
+    Lighter-weight than ``import`` — only updates the cached
     ``DBConnectorPlaylist`` row; never creates a canonical Playlist or
     PlaylistLink. Useful for keeping the picker / preview state up to
     date before a downstream mapping flow.
 
     Examples:
-        mixd playlist refresh-spotify "Chill Vibes"
-        mixd playlist refresh-spotify 37i9dQZF1DX0XUsuxWHRQd --refresh
+        mixd playlist refresh "Chill Vibes"
+        mixd playlist refresh "Chill Vibes" --connector spotify --refresh
     """
-    from src.application.use_cases.list_connector_playlists import (
-        run_list_connector_playlists,
-    )
     from src.application.use_cases.refresh_connector_playlists import (
         run_refresh_connector_playlists,
     )
-    from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 
-    try:
-        listing = run_async(
-            run_list_connector_playlists(
-                user_id=get_cli_user_id(),
-                connector_name=SPOTIFY_CONNECTOR,
-                # --refresh implies "I know upstream changed" — refresh the
-                # cached listing too so a newly-created playlist resolves.
-                force_refresh=refresh,
-            )
-        )
-    except Exception as e:
-        handle_cli_error(e, "Failed to list Spotify playlists")
+    service = pick_playlist_service(connector)
+    # --refresh means "I know that it changed there", so a new playlist must resolve.
+    listing = _list_playlists(service, refresh=refresh)
 
     names_by_id = {v.connector_playlist_identifier: v.name for v in listing.playlists}
-    resolved_ids, errors = _resolve_spotify_playlist_refs([ref], names_by_id)
+    resolved_ids, errors = _resolve_playlist_refs([ref], names_by_id)
     for err in errors:
         err_console.print(f"[red]{err}[/red]")
     if not resolved_ids:
@@ -1134,7 +1129,7 @@ def refresh_spotify(
         result = run_async(
             run_refresh_connector_playlists(
                 user_id=get_cli_user_id(),
-                connector_name=SPOTIFY_CONNECTOR,
+                connector_name=service.name,
                 connector_playlist_identifiers=typed_resolved_ids,
                 force=refresh,
             )
@@ -1146,7 +1141,7 @@ def refresh_spotify(
         [(str(f.connector_playlist_identifier), f.message) for f in result.failed],
         succeeded=len(result.succeeded),
         skipped=len(result.skipped_unchanged),
-        title="Spotify Refresh",
+        title=f"{service.display_name} Refresh",
     )
 
 
@@ -1158,7 +1153,7 @@ def refresh_spotify(
 @app.command(name="assign")
 def assign_playlist(
     playlist_ref: Annotated[
-        str, typer.Argument(help="Spotify playlist ID or name fragment")
+        str, typer.Argument(help="ID or part of the name of a playlist on a service")
     ],
     action: Annotated[
         str,
@@ -1172,8 +1167,14 @@ def assign_playlist(
             "--value", "-v", help="hmm/nah/yah/star (preference) or tag string"
         ),
     ],
+    connector: Annotated[
+        str | None,
+        typer.Option(
+            "--connector", "-c", help="The service. Needed if you connected several."
+        ),
+    ] = None,
 ) -> None:
-    """Assign a tag or rating to all tracks in a Spotify playlist.
+    """Assign a tag or rating to all tracks in a playlist on a service.
 
     The assignment is applied to all the playlist's tracks on the next
     ``mixd playlist apply-assignments`` run.
@@ -1190,7 +1191,7 @@ def assign_playlist(
     action_type = validate_assignment_action(action)
     canonical_value = validate_assignment_action_value(value, action_type=action_type)
 
-    cp_id = _resolve_connector_playlist_id(playlist_ref)
+    cp_id = _resolve_connector_playlist_id(playlist_ref, connector)
 
     from src.application.use_cases.create_playlist_assignment import (
         run_create_playlist_assignment,
@@ -1222,7 +1223,7 @@ def assign_playlist(
 @app.command(name="unassign")
 def unassign_playlist(
     playlist_ref: Annotated[
-        str, typer.Argument(help="Spotify playlist ID or name fragment")
+        str, typer.Argument(help="ID or part of the name of a playlist on a service")
     ],
     action: Annotated[
         str, typer.Option("--action", "-a", help="set_preference or add_tag")
@@ -1230,8 +1231,14 @@ def unassign_playlist(
     value: Annotated[
         str, typer.Option("--value", "-v", help="The action value to remove")
     ],
+    connector: Annotated[
+        str | None,
+        typer.Option(
+            "--connector", "-c", help="The service. Needed if you connected several."
+        ),
+    ] = None,
 ) -> None:
-    """Remove an assignment from a Spotify playlist.
+    """Remove an assignment from a playlist on a service.
 
     Does NOT clear preferences/tags already written by past applies.
     Re-run ``apply-assignments`` to clear assignment-sourced metadata for
@@ -1248,7 +1255,7 @@ def unassign_playlist(
     action_type = validate_assignment_action(action)
     canonical_value = validate_assignment_action_value(value, action_type=action_type)
 
-    cp_id = _resolve_connector_playlist_id(playlist_ref)
+    cp_id = _resolve_connector_playlist_id(playlist_ref, connector)
 
     from src.application.runner import execute_use_case
     from src.application.use_cases.delete_playlist_assignment import (
@@ -1350,52 +1357,34 @@ def apply_assignments() -> None:
         raise typer.Exit(1)
 
 
-def _resolve_connector_playlist_id(ref: str):
-    """Resolve a CLI ref (Spotify base62 ID or name fragment) to a
-    ``DBConnectorPlaylist`` UUID via the cached browser listing."""
-    from src.application.use_cases.list_connector_playlists import (
-        run_list_connector_playlists,
-    )
-    from src.domain.entities.playlist import SPOTIFY_CONNECTOR
-
-    try:
-        listing = run_async(
-            run_list_connector_playlists(
-                user_id=get_cli_user_id(), connector_name=SPOTIFY_CONNECTOR
-            )
-        )
-    except Exception as e:
-        handle_cli_error(e, "Failed to list cached Spotify playlists")
-
-    views = listing.playlists
+def _resolve_connector_playlist_id(ref: str, connector: str | None) -> UUID:
+    """Resolve a playlist's ID on its service, or a part of its name, to the
+    ``DBConnectorPlaylist`` UUID, via the cached browser listing."""
+    views = _list_playlists(pick_playlist_service(connector)).playlists
     names_by_id = {v.connector_playlist_identifier: v.name for v in views}
-    resolved_ids, errors = _resolve_spotify_playlist_refs([ref], names_by_id)
+    resolved_ids, errors = _resolve_playlist_refs([ref], names_by_id)
     if errors:
         raise typer.BadParameter(errors[0])
 
-    spotify_id = resolved_ids[0]
     db_id_by_identifier = {
         v.connector_playlist_identifier: v.connector_playlist_db_id for v in views
     }
-    return db_id_by_identifier[spotify_id]
+    return db_id_by_identifier[resolved_ids[0]]
 
 
 @app.command(name="sync-preview")
 def sync_preview(
     link_id: Annotated[str, typer.Argument(help="Link UUID to preview")],
-    source: Annotated[
-        str | None,
+    direction: Annotated[
+        SyncDirection | None,
         typer.Option(
-            "--source",
-            help="Preview a specific direction: 'spotify' (pull) or 'mixd' (push). "
-            "Omit to use the link's configured direction.",
+            "--direction",
+            help="Preview this direction. Omit to use the link's own direction.",
         ),
     ] = None,
 ) -> None:
     """Preview what a sync would do without making changes."""
     from uuid import UUID
-
-    dir_override = validate_sync_source(source) if source else None
 
     async def _preview():
         from src.application.runner import execute_use_case
@@ -1410,7 +1399,7 @@ def sync_preview(
                 PreviewPlaylistSyncCommand(
                     user_id=user_id,
                     link_id=UUID(link_id),
-                    direction_override=dir_override,
+                    direction_override=direction,
                 ),
                 uow,
             ),

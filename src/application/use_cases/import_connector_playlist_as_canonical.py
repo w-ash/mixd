@@ -101,7 +101,7 @@ class ImportConnectorPlaylistsAsCanonicalCommand:
     # most-likely wants to keep pulling from the connector.
     sync_direction: SyncDirection = SyncDirection.PULL
     # When True, bypass the cache for first imports and fetch fresh. Backs the
-    # ``import-spotify --refresh`` CLI flag / web "Force re-fetch" toggle.
+    # ``playlist import --refresh`` CLI flag / web "Force re-fetch" toggle.
     # Re-imports always fetch fresh via the engine regardless of this flag.
     force: bool = False
 

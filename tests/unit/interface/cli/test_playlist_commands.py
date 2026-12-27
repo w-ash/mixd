@@ -1,7 +1,7 @@
 """Tests for the playlist CLI commands.
 
 Focus on the CLI command contract — argument parsing, reference
-resolution, --source flag mapping, validation errors, and clean error
+resolution, the service, the direction, validation errors, and clean error
 output. Use-case behavior itself is covered by
 ``test_import_connector_playlist_as_canonical.py``,
 ``test_apply_playlist_assignments.py``, and ``test_list_connector_playlists.py``.
@@ -32,10 +32,18 @@ from src.application.use_cases.list_connector_playlists import (
 from src.application.use_cases.refresh_connector_playlists import (
     RefreshConnectorPlaylistsResult,
 )
+from src.domain.entities.connector import Connection, ConnectorStatus
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
+from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors.discovery import discover_connectors
 from src.interface.cli.app import app
 from tests.fixtures import TEST_USER_ID, plain
+from tests.fixtures.service_playlists import (
+    FakePlaylistService,
+    RemotePlaylists,
+    fake_playlists_config,
+)
 
 runner = CliRunner()
 
@@ -47,8 +55,9 @@ _IMPORT_PATCH = (
     "src.application.use_cases.import_connector_playlist_as_canonical."
     "run_import_connector_playlists_as_canonical"
 )
-_LIST_PATCH = (
-    "src.application.use_cases.list_connector_playlists.run_list_connector_playlists"
+_LIST_PATCH = "src.interface.cli.playlist_commands.run_list_connector_playlists"
+_STATUS_PATCH = (
+    "src.infrastructure.connectors._shared.connector_status.get_all_connector_statuses"
 )
 _REFRESH_PATCH = (
     "src.application.use_cases.refresh_connector_playlists."
@@ -90,7 +99,7 @@ def _empty_import_result() -> ImportConnectorPlaylistsAsCanonicalResult:
     )
 
 
-class TestBrowseSpotify:
+class TestBrowse:
     """Cached browse reads the use case; filtering is client-side."""
 
     def test_renders_cached_results_without_force_refresh(self) -> None:
@@ -101,7 +110,7 @@ class TestBrowseSpotify:
             _LIST_PATCH,
             list_mock,
         ):
-            result = runner.invoke(app, ["playlist", "browse-spotify"])
+            result = runner.invoke(app, ["playlist", "browse"])
 
         assert result.exit_code == 0, result.output
         assert "Chill Vibes" in result.output
@@ -120,16 +129,14 @@ class TestBrowseSpotify:
             _LIST_PATCH,
             AsyncMock(return_value=_listing(views)),
         ):
-            result = runner.invoke(
-                app, ["playlist", "browse-spotify", "--not-imported"]
-            )
+            result = runner.invoke(app, ["playlist", "browse", "--not-imported"])
 
         assert result.exit_code == 0, result.output
         assert "Workout" in result.output
         assert "Chill Vibes" not in result.output
 
 
-class TestImportSpotifyResolution:
+class TestImportResolution:
     """Name-or-ID resolution against the cached listing."""
 
     def test_resolves_by_name(self) -> None:
@@ -146,7 +153,7 @@ class TestImportSpotifyResolution:
                 import_mock,
             ),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "Chill Vibes"])
+            result = runner.invoke(app, ["playlist", "import", "Chill Vibes"])
 
         assert result.exit_code == 0, result.output
         call_kwargs = import_mock.await_args.kwargs
@@ -165,15 +172,15 @@ class TestImportSpotifyResolution:
                 AsyncMock(return_value=_empty_import_result()),
             ),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "Chill"])
+            result = runner.invoke(app, ["playlist", "import", "Chill"])
 
         assert result.exit_code == 1
         assert "matches multiple" in result.output
         assert "Traceback" not in result.output
 
 
-class TestImportSpotifyDirection:
-    """Import always pulls (external → canonical); ``--source`` was removed."""
+class TestImportDirection:
+    """Import always pulls (external → canonical)."""
 
     def test_import_relies_on_pull_default(self) -> None:
         views = [_view("sp1", "A")]
@@ -182,22 +189,14 @@ class TestImportSpotifyDirection:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_IMPORT_PATCH, import_mock),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "sp1"])
+            result = runner.invoke(app, ["playlist", "import", "sp1"])
 
         assert result.exit_code == 0, result.output
         # Import never passes a direction — it relies on the wrapper's PULL default.
         assert "sync_direction" not in import_mock.await_args.kwargs
 
-    def test_source_flag_no_longer_accepted(self) -> None:
-        # The incoherent "import --source mixd" (push during import) path is gone.
-        result = runner.invoke(
-            app, ["playlist", "import-spotify", "sp1", "--source", "mixd"]
-        )
-        assert result.exit_code == 2  # unknown option
-        assert "Traceback" not in result.output
 
-
-class TestImportSpotifyAllNotImported:
+class TestImportAllNotImported:
     """`--all --not-imported` should skip playlists that already have links."""
 
     def test_skips_already_imported(self) -> None:
@@ -219,7 +218,7 @@ class TestImportSpotifyAllNotImported:
             ),
         ):
             result = runner.invoke(
-                app, ["playlist", "import-spotify", "--all", "--not-imported"]
+                app, ["playlist", "import", "--all", "--not-imported"]
             )
 
         assert result.exit_code == 0, result.output
@@ -235,7 +234,7 @@ class TestImportSpotifyAllNotImported:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_IMPORT_PATCH, import_mock),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "--all"])
+            result = runner.invoke(app, ["playlist", "import", "--all"])
 
         assert result.exit_code == 0, result.output
         assert import_mock.await_args.kwargs["connector_playlist_identifiers"] == [
@@ -268,7 +267,7 @@ class TestImportSpotifyAllNotImported:
                 AsyncMock(return_value=import_result),
             ),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "--all"])
+            result = runner.invoke(app, ["playlist", "import", "--all"])
 
         assert result.exit_code == 0, result.output
         output = plain(result.output)
@@ -296,7 +295,7 @@ class TestImportSpotifyAllNotImported:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_IMPORT_PATCH, AsyncMock(return_value=import_result)),
         ):
-            result = runner.invoke(app, ["playlist", "import-spotify", "--all"])
+            result = runner.invoke(app, ["playlist", "import", "--all"])
 
         assert result.exit_code == 0, result.output
         assert "Failed:" in result.output
@@ -387,7 +386,7 @@ class TestApplyAssignments:
         assert "No active assignments" not in output
 
 
-class TestImportSpotifyRefresh:
+class TestImportRefresh:
     """``--refresh`` forwards force=True to the import use case."""
 
     @pytest.mark.parametrize(
@@ -403,15 +402,13 @@ class TestImportSpotifyRefresh:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_IMPORT_PATCH, import_mock),
         ):
-            result = runner.invoke(
-                app, ["playlist", "import-spotify", "Chill Vibes", *flags]
-            )
+            result = runner.invoke(app, ["playlist", "import", "Chill Vibes", *flags])
 
         assert result.exit_code == 0, result.output
         assert import_mock.await_args.kwargs["force"] is expected_force
 
 
-class TestRefreshSpotify:
+class TestRefresh:
     """``refresh-spotify`` resolves a single ref and calls UC1 only."""
 
     def test_resolves_single_name_and_calls_refresh_uc(self) -> None:
@@ -426,7 +423,7 @@ class TestRefreshSpotify:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_REFRESH_PATCH, refresh_mock),
         ):
-            result = runner.invoke(app, ["playlist", "refresh-spotify", "Chill Vibes"])
+            result = runner.invoke(app, ["playlist", "refresh", "Chill Vibes"])
 
         assert result.exit_code == 0, result.output
         call_kwargs = refresh_mock.await_args.kwargs
@@ -448,7 +445,7 @@ class TestRefreshSpotify:
         ):
             result = runner.invoke(
                 app,
-                ["playlist", "refresh-spotify", "Chill Vibes", "--refresh"],
+                ["playlist", "refresh", "Chill Vibes", "--refresh"],
             )
 
         assert result.exit_code == 0, result.output
@@ -472,7 +469,7 @@ class TestRefreshSpotify:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_REFRESH_PATCH, AsyncMock(return_value=refresh_result)),
         ):
-            result = runner.invoke(app, ["playlist", "refresh-spotify", "Chill Vibes"])
+            result = runner.invoke(app, ["playlist", "refresh", "Chill Vibes"])
 
         assert result.exit_code == 0, result.output
         assert "Failed:" in result.output
@@ -486,17 +483,15 @@ class TestRefreshSpotify:
             patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))),
             patch(_REFRESH_PATCH, AsyncMock()) as refresh_mock,
         ):
-            result = runner.invoke(
-                app, ["playlist", "refresh-spotify", "Nonexistent Playlist"]
-            )
+            result = runner.invoke(app, ["playlist", "refresh", "Nonexistent Playlist"])
 
         assert result.exit_code == 1
-        assert "No Spotify playlist matching" in result.output
+        assert "No playlist matching" in result.output
         refresh_mock.assert_not_called()
         assert "Traceback" not in result.output
 
     def test_missing_arg_errors_via_typer(self) -> None:
-        result = runner.invoke(app, ["playlist", "refresh-spotify"])
+        result = runner.invoke(app, ["playlist", "refresh"])
         assert result.exit_code == 2  # Typer missing-arg exit
         assert "Traceback" not in result.output
 
@@ -582,30 +577,97 @@ def _invoke_sync_capturing(args: list[str], *, result=None, raises=None):
     return invoke_result, captured
 
 
-class TestSyncSource:
-    """``--source {spotify,mixd}`` maps to a one-time direction override."""
+class TestSyncDirection:
+    """``--direction`` changes the direction once, and names no service."""
 
     @pytest.mark.parametrize(
         ("flags", "expected"),
         [
-            (["--source", "spotify"], SyncDirection.PULL),
-            (["--source", "mixd"], SyncDirection.PUSH),
+            (["--direction", "pull"], SyncDirection.PULL),
+            (["--direction", "push"], SyncDirection.PUSH),
             ([], None),
         ],
     )
-    def test_source_maps_to_direction_override(
+    def test_it_overrides_the_links_own_direction(
         self, flags: list[str], expected: SyncDirection | None
     ) -> None:
         result, captured = _invoke_sync_capturing([str(uuid4()), *flags])
         assert result.exit_code == 0, result.output
         assert captured["command"].direction_override == expected
 
-    def test_invalid_source_exits_2(self) -> None:
+    def test_a_service_is_no_direction(self) -> None:
         result = runner.invoke(
-            app, ["playlist", "sync", str(uuid4()), "--source", "apple"]
+            app, ["playlist", "sync", str(uuid4()), "--direction", "spotify"]
         )
         assert result.exit_code == 2
         assert "Traceback" not in result.output
+
+
+class TestWhichService:
+    """A command asks for the service only where there is a choice."""
+
+    @pytest.fixture
+    def importers(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """ "newfm" lists playlists too."""
+        service = FakePlaylistService(RemotePlaylists())
+        registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
+        monkeypatch.setattr(discovery, "_connectors_cache", registry)
+
+    @staticmethod
+    def _browse(args: list[str], *connected: str):
+        list_mock = AsyncMock(return_value=_listing([_view("p1", "Mix")]))
+        statuses = [
+            ConnectorStatus(
+                name=name,
+                auth_method="oauth",
+                connection=Connection(
+                    state="usable" if name in connected else "not_connected"
+                ),
+            )
+            for name in ("newfm", "spotify", "lastfm")
+        ]
+        with (
+            patch(_LIST_PATCH, list_mock),
+            patch(_STATUS_PATCH, AsyncMock(return_value=statuses)),
+        ):
+            return runner.invoke(app, ["playlist", "browse", *args]), list_mock
+
+    def test_the_only_one_that_lists_playlists_needs_no_name(self) -> None:
+        result, listed = self._browse([])
+
+        assert result.exit_code == 0, result.output
+        assert listed.await_args.kwargs["connector_name"] == "spotify"
+
+    @pytest.mark.usefixtures("importers")
+    def test_the_only_connected_one_needs_no_name(self) -> None:
+        result, listed = self._browse([], "newfm", "lastfm")
+
+        assert result.exit_code == 0, result.output
+        assert listed.await_args.kwargs["connector_name"] == "newfm"
+
+    @pytest.mark.usefixtures("importers")
+    def test_two_connected_ones_need_a_name(self) -> None:
+        result, listed = self._browse([], "newfm", "spotify")
+
+        assert result.exit_code == 2
+        assert "--connector: newfm, spotify" in _on_one_line(result.output)
+        listed.assert_not_awaited()
+
+        named, listed = self._browse(["--connector", "newfm"], "newfm", "spotify")
+        assert named.exit_code == 0, named.output
+        assert listed.await_args.kwargs["connector_name"] == "newfm"
+
+    def test_a_service_without_playlists_is_refused(self) -> None:
+        result, listed = self._browse(["--connector", "lastfm"], "lastfm")
+
+        assert result.exit_code == 2
+        assert "Choose from: spotify" in _on_one_line(result.output)
+        listed.assert_not_awaited()
+
+
+def _on_one_line(output: str) -> str:
+    """The text of Typer's error panel, without its frame."""
+    return " ".join(plain(output).replace("│", " ").split())
 
 
 class TestSyncConfirm:
