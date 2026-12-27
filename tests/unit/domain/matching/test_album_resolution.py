@@ -5,6 +5,7 @@ undone, so every doubtful qualifier stays in the title.
 """
 
 from datetime import UTC, datetime
+from itertools import permutations
 import subprocess
 import sys
 from typing import Any
@@ -28,6 +29,8 @@ from src.domain.matching.album_resolution import (
     ShelvedAlbum,
     agreeing_release_groups,
     album_links,
+    is_edition_of,
+    joined_by_barcode,
     joined_by_release_group,
     placements_by_name,
     release_group_by_barcode,
@@ -38,7 +41,13 @@ from src.domain.matching.album_resolution import (
 )
 from src.domain.matching.minting import MintWrites, mint_intake, mint_writes
 from tests.fixtures import TEST_USER_ID, make_track
-from tests.fixtures.album_pairs import ALBUM_PAIRS, UNSETTLED_PAIRS, Edition, Pair
+from tests.fixtures.album_pairs import (
+    ALBUM_PAIRS,
+    BARCODE_PAIRS,
+    UNSETTLED_PAIRS,
+    Edition,
+    Pair,
+)
 
 
 class TestEditionsShareATitle:
@@ -710,6 +719,7 @@ def _record(
         family_identifier=family,
         format=edition.format,
         release_date=edition.released,
+        barcode=edition.barcode,
     )
 
 
@@ -1027,11 +1037,70 @@ class TestJoiningByReleaseGroup:
         }
 
 
+def _coded(title: str = "Swim", *barcodes: str, **fields) -> ShelvedAlbum:
+    edition = Edition(title, ("Caribou",))
+    return _shelved(*(evolve(edition, barcode=code) for code in barcodes), **fields)
+
+
+class TestJoiningByBarcode:
+    @_pairs(BARCODE_PAIRS)
+    def test_a_pair_joins_in_either_order_or_never(self, pair: Pair) -> None:
+        older, newer = _shelved(pair.one, added=1), _shelved(pair.other, added=2)
+        expected = {newer.album.id: older.album.id} if pair.joins else {}
+
+        assert joined_by_barcode([older, newer]) == expected
+        assert joined_by_barcode([newer, older]) == expected
+
+    @_pairs(BARCODE_PAIRS)
+    def test_an_edition_that_no_album_holds_goes_by_the_same_rule(
+        self, pair: Pair
+    ) -> None:
+        record = _record(pair.other, stored=True)
+
+        assert is_edition_of(_shelved(pair.one), record) is pair.joins
+
+    def test_two_release_groups_are_two_albums(self) -> None:
+        one = _coded("Swim", "1", release_group_mbid="rg-1")
+        other = _coded("Swim", "1", release_group_mbid="rg-2")
+        unidentified = _coded("Swim", "1", added=3)
+
+        assert joined_by_barcode([one, other]) == {}
+        assert joined_by_barcode([one, unidentified]) == {
+            unidentified.album.id: one.album.id
+        }
+
+    def test_an_album_joins_two_that_share_no_barcode(self) -> None:
+        first, last = _coded("Swim", "1", added=1), _coded("Swim", "2", added=2)
+        between = _coded("Swim", "1", "2", added=3)
+
+        for order in permutations((first, last, between)):
+            assert joined_by_barcode(order) == {
+                last.album.id: first.album.id,
+                between.album.id: first.album.id,
+            }
+
+    def test_one_objection_keeps_all_that_meet_apart(self) -> None:
+        first = _coded("Swim", "1", release_group_mbid="rg-1")
+        last = _coded("Swim", "2", release_group_mbid="rg-2")
+        between = _coded("Swim", "1", "2")
+
+        for order in permutations((first, last, between)):
+            assert joined_by_barcode(order) == {}
+
+    def test_an_album_whose_artists_nobody_states_proves_nothing(self) -> None:
+        """It counts as various because no artist has most of its tracks."""
+        unstated = Edition(
+            "Now 45", ("Various Artists",), barcode="1", states_credit=False
+        )
+
+        assert joined_by_barcode([_shelved(unstated), _shelved(unstated)]) == {}
+
+
 class TestTheCreditTheEditionStates:
     def test_a_compilation_stops_being_an_album_of_the_one_saved_artist(self) -> None:
         album = _shelved(Edition("Now 45", ("Caribou",))).album
 
-        stated = with_stated_credit(album, [_credit("Various Artists")])
+        stated = with_stated_credit(album, [[_credit("Various Artists")]])
 
         assert (stated.artists, stated.is_various) == ((), True)
 
@@ -1041,8 +1110,10 @@ class TestTheCreditTheEditionStates:
         stated = with_stated_credit(
             album,
             [
-                ConnectorArtistCredit("Karen O", join_phrase=" & "),
-                _credit("Danger Mouse"),
+                [
+                    ConnectorArtistCredit("Karen O", join_phrase=" & "),
+                    _credit("Danger Mouse"),
+                ]
             ],
         )
 
@@ -1057,13 +1128,16 @@ class TestTheCreditTheEditionStates:
         ("artist", "stated"),
         [
             ("Caribou", []),
-            ("Caribou", [_credit("CARIBOU")]),
-            ("Various Artists", [_credit("Various Artists")]),
+            ("Caribou", [[]]),
+            ("Caribou", [[_credit("CARIBOU")]]),
+            ("Various Artists", [[_credit("Various Artists")]]),
+            # Another service writes it in another way.
+            ("Caribou", [[_credit("Caribou & Koushik")], [_credit("Caribou")]]),
         ],
-        ids=["none", "the-same", "various"],
+        ids=["none", "an-empty-one", "the-same", "various", "the-second"],
     )
     def test_the_same_name_or_none_changes_nothing(
-        self, artist: str, stated: list[ConnectorArtistCredit]
+        self, artist: str, stated: list[list[ConnectorArtistCredit]]
     ) -> None:
         """The same object: a run writes every album that comes back as another."""
         album = _shelved(evolve(_SWIM, artists=(artist,))).album

@@ -29,7 +29,7 @@ from src.domain.matching.album_enrichment import (
 )
 from src.domain.matching.album_resolution import ShelvedAlbum
 from src.domain.matching.batch_answers import BatchAnswers
-from src.domain.repositories.album import AlbumEdition
+from src.domain.repositories.album import AlbumEdition, AlbumIdentity
 from tests.fixtures import TEST_USER_ID, make_mock_uow
 from tests.fixtures.mocks import (
     make_mock_album_enrichment_provider,
@@ -588,6 +588,126 @@ async def test_what_the_barcodes_found_is_saved_before_the_names_are_asked():
     assert timeline[-2:] == ["write", "commit"]
     assert batch.identities == [(by_code.id, "rg-flames")]
     assert batch.looked_at == [by_code.id]
+
+
+def _shelve(album: Album, *editions: AlbumEdition, day: int = 1) -> ShelvedAlbum:
+    return ShelvedAlbum(
+        album=album,
+        created_at=datetime(2026, 1, day, tzinfo=UTC),
+        tracks=1,
+        editions=tuple(edition.record for edition in editions),
+    )
+
+
+class TestOneBarcode:
+    """Two of the user's albums, each on one service, with one barcode."""
+
+    def _pair(self, *, spotify: _Answers = None, **newer: object) -> _Batch:
+        older, other = _album(), _album(**newer)
+        of_older = _edition(credit="Caribou", format="album")
+        of_other = _edition("apple", "ap-1", credit="Caribou", format="album")
+        batch = _Batch(
+            older,
+            other,
+            editions={
+                older.id: [
+                    of_older,
+                    *([_edition(identifier="al-2", barcode=None)] if spotify else []),
+                ],
+                other.id: [of_other],
+            },
+            spotify=spotify,
+        )
+        batch.placement.find_by_barcodes.return_value = [
+            _shelve(older, of_older, day=1),
+            _shelve(other, of_other, day=2),
+        ]
+
+        async def _merged(*_: object, **__: object) -> None:
+            batch.albums.get_owned.return_value = [older]
+
+        batch.placement.merge.side_effect = _merged
+        return batch
+
+    async def test_they_are_one_before_musicbrainz_is_asked(self):
+        released = datetime(2010, 4, 20, tzinfo=UTC)
+        batch = self._pair(
+            release_group_mbid="rg-swim",
+            album_type="album",
+            secondary_types={"live"},
+            release_date=released,
+        )
+        older, other = batch.ids
+        timeline: list[str] = []
+        ingest_lock = batch.uow.get_track_repository().acquire_ingest_lock
+        record_calls(timeline, "read", batch.placement.find_by_barcodes)
+        record_calls(timeline, "ingest", ingest_lock)
+        record_calls(timeline, "lock", batch.albums.lock)
+        record_calls(timeline, "merge", batch.placement.merge)
+        record_calls(timeline, "commit", batch.uow.commit_batch)
+        record_calls(timeline, "musicbrainz", batch.provider.find_by_barcode)
+
+        _ = await batch.enrich()
+
+        batch.placement.merge.assert_awaited_once_with(
+            {other: older}, user_id=TEST_USER_ID
+        )
+        # What the services said is committed first, so that a second lookup sees
+        # it. What was read before the locks can have changed.
+        assert timeline[:7] == [
+            "commit",
+            "read",
+            "ingest",
+            "lock",
+            "read",
+            "merge",
+            "commit",
+        ]
+        # The album that stays takes the identity of the one that goes.
+        assert batch.albums.set_identity.await_args_list[0].args == (
+            [AlbumIdentity(older, "rg-swim", "album", frozenset({"live"}), released)],
+        )
+        ((event,),) = batch.uow.get_resolution_recorder().record.await_args.args
+        assert (event.event_type, event.track_id, event.payload) == (
+            "superseded",
+            other,
+            {"successor_id": str(older)},
+        )
+        assert batch.looked_at == [older]
+
+    async def test_an_album_with_an_unread_edition_waits(self):
+        """The one that it would become part of counts as read, and is never due."""
+        batch = self._pair(spotify=RuntimeError("down"))
+        older, other = batch.ids
+        newer, elder = batch.placement.find_by_barcodes.return_value
+        batch.placement.find_by_barcodes.return_value = [
+            evolve(newer, created_at=elder.created_at),
+            evolve(elder, created_at=newer.created_at),
+        ]
+
+        result = await batch.enrich()
+
+        batch.placement.merge.assert_not_awaited()
+        assert result.unanswered == {older}
+        assert batch.looked_at == [other]
+
+    async def test_an_edition_that_only_a_song_is_on_is_mapped(self):
+        album = _album()
+        own = _edition(credit="Caribou")
+        same = _edition("apple", "ap-1", credit="Caribou", is_mapped=False)
+        single = _edition(
+            "apple", "ap-2", credit="Caribou", format="single", is_mapped=False
+        )
+        lp = evolve(own, record=evolve(own.record, format="album"))
+        batch = _Batch(album, editions={album.id: [lp, same, single]})
+        batch.placement.find_by_barcodes.return_value = [_shelve(album, lp)]
+
+        _ = await batch.enrich()
+
+        (claim,) = batch.claims
+        assert claim["connector_album_id"] == same.record.id
+        assert (claim["album_id"], claim["match_method"]) == (album.id, "direct")
+        assert claim["confidence_evidence"]["level"] == "barcode"
 
 
 class TestJoin:

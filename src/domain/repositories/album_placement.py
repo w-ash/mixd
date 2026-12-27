@@ -117,6 +117,12 @@ class AlbumPlacementRepositoryProtocol(Protocol):
         """The user's albums that are on one of these release groups."""
         ...
 
+    def find_by_barcodes(
+        self, barcodes: Sequence[str], *, user_id: str
+    ) -> Awaitable[list[ShelvedAlbum]]:
+        """The user's albums that are mapped to an edition with one of these barcodes."""
+        ...
+
     def merge(self, joined: Mapping[UUID, UUID], *, user_id: str) -> Awaitable[None]:
         """Make each album (key) part of another (value), and delete it.
 

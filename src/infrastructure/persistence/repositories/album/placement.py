@@ -261,6 +261,26 @@ class AlbumPlacementRepository:
             DBAlbum.release_group_mbid.in_(mbids), user_id=user_id
         )
 
+    @db_operation("find_by_barcodes")
+    async def find_by_barcodes(
+        self, barcodes: Sequence[str], *, user_id: str
+    ) -> list[ShelvedAlbum]:
+        """The user's albums that are mapped to an edition with one of these barcodes."""
+        if not barcodes:
+            return []
+        on_one = (
+            select(DBAlbumMapping.album_id)
+            .join(
+                DBConnectorAlbum,
+                DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
+            )
+            .where(
+                DBAlbumMapping.user_id == user_id,
+                DBConnectorAlbum.barcode.in_(barcodes),
+            )
+        )
+        return await self._shelved(DBAlbum.id.in_(on_one), user_id=user_id)
+
     async def _shelved(
         self, condition: ColumnElement[bool], *, user_id: str
     ) -> list[ShelvedAlbum]:

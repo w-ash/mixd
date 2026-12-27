@@ -8,7 +8,9 @@ engine.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from functools import partial
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -17,8 +19,12 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.application.services.track_resolution import TrackResolutionService
-from src.domain.entities import Album, Artist, ArtistCredit
+from src.application.use_cases import enrich_albums
+from src.domain.entities import Album, Artist, ArtistCredit, ConnectorArtistCredit
+from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.album_facts import AlbumFacts
+from src.domain.matching.album_enrichment import AlbumPayload
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
@@ -26,8 +32,10 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from src.infrastructure.persistence.unit_of_work import DatabaseUnitOfWork
 from tests.fixtures import make_connector_track, make_track
 from tests.fixtures.contention import racing_sessions, wait_until_blocked
+from tests.fixtures.mocks import make_mock_album_enrichment_provider
 
 pytestmark = pytest.mark.slow
 
@@ -242,3 +250,79 @@ async def test_a_merge_that_waits_for_an_import_takes_its_track_along(
         assert await _shelves(session) == {kept: {"Sun", "Kaili", "Bowls"}}
         mapped = await session.scalars(sa.select(DBAlbumMapping.album_id))
         assert set(mapped) == {kept}
+
+
+async def test_two_lookups_that_each_read_one_half_join_them(
+    concurrent_sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Neither knows the other's barcode when it asks, and one of them has to see both."""
+    shelved: list[UUID] = []
+    for service, track in (("spotify", "Sun"), ("apple", "Kaili")):
+        async with concurrent_sessions() as session:
+            _ = await TrackResolutionService().ingest(
+                service,
+                [
+                    make_connector_track(
+                        f"trk-{track}",
+                        service,
+                        title=track,
+                        artist="Caribou",
+                        album="Swim",
+                        album_identifier=f"al-{service}",
+                    )
+                ],
+                get_unit_of_work(session),
+                user_id=_USER,
+            )
+            await session.commit()
+            newest = sa.select(DBAlbum.id).order_by(DBAlbum.created_at.desc()).limit(1)
+            shelved.append((await session.scalars(newest)).one())
+    assert len(set(shelved)) == 2
+    both_asked = asyncio.Barrier(2)
+
+    async def _answers(
+        service: str, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, AlbumPayload]:
+        _ = await both_asked.wait()
+        return BatchAnswers({
+            identifier: AlbumPayload(
+                ConnectorAlbum(
+                    service,
+                    identifier,
+                    "Swim",
+                    artists=(ConnectorArtistCredit("Caribou"),),
+                    barcode="880319463921",
+                    format="album",
+                ),
+                (),
+            )
+            for identifier in identifiers
+        })
+
+    monkeypatch.setattr(
+        enrich_albums,
+        "resolve_album_payload_connector",
+        lambda service, _uow: SimpleNamespace(
+            get_album_payloads=partial(_answers, service)
+        ),
+    )
+    monkeypatch.setattr(
+        DatabaseUnitOfWork,
+        "get_album_enrichment_provider",
+        lambda _: make_mock_album_enrichment_provider(),
+    )
+
+    async def _look(album_id: UUID) -> None:
+        async with concurrent_sessions() as session:
+            _ = await enrich_albums.EnrichAlbumsUseCase().execute(
+                enrich_albums.EnrichAlbumsCommand(_USER, (album_id,)),
+                get_unit_of_work(session),
+            )
+
+    async with asyncio.timeout(20), asyncio.TaskGroup() as tg:
+        for album_id in shelved:
+            _ = tg.create_task(_look(album_id))
+
+    async with concurrent_sessions() as session:
+        assert await _shelves(session) == {shelved[0]: {"Sun", "Kaili"}}

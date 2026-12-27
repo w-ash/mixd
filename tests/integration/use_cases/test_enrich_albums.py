@@ -23,7 +23,7 @@ from src.application.use_cases.get_album_detail import (
     GetAlbumDetailUseCase,
 )
 from src.domain.entities import ConnectorArtistCredit
-from src.domain.entities.album import ConnectorAlbum
+from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
 from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.matching.album_enrichment import (
     AlbumPayload,
@@ -32,6 +32,7 @@ from src.domain.matching.album_enrichment import (
     TrackPosition,
 )
 from src.domain.matching.batch_answers import BatchAnswers
+from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumMapping,
@@ -74,8 +75,8 @@ class FakeMusicBrainz:
         return BatchAnswers({query: [self.group, *self.others] for query in queries})
 
 
-class FakeSpotify:
-    """Full album objects, by id."""
+class FakeService:
+    """The full albums of one service, by id."""
 
     def __init__(self, *payloads: AlbumPayload) -> None:
         self.payloads = {p.record.connector_album_identifier: p for p in payloads}
@@ -137,16 +138,19 @@ class Shelf:
         *tracks: str,
         credit: str = "Caribou",
         title: str = "Swim",
-    ) -> FakeSpotify:
-        return FakeSpotify(
+        service: str = "spotify",
+        format: str = "album",
+        barcode: str = BARCODE,
+    ) -> FakeService:
+        return FakeService(
             AlbumPayload(
                 record=ConnectorAlbum(
-                    "spotify",
+                    service,
                     album_id,
                     title,
                     artists=(ConnectorArtistCredit(credit),),
-                    barcode=BARCODE,
-                    format="album",
+                    barcode=barcode,
+                    format=format,
                     covers=(AlbumCover("https://img/1", 640),),
                 ),
                 positions=tuple(
@@ -159,18 +163,30 @@ class Shelf:
         repo = get_unit_of_work(self.session).get_album_repository()
         return await repo.list_due_ids(user_id=self.user_id)
 
-    async def enrich(self, spotify: FakeSpotify, monkeypatch) -> EnrichAlbumsResult:
-        """Fill in every album that is due, as one batch."""
+    async def enrich(
+        self,
+        spotify: FakeService,
+        monkeypatch,
+        *,
+        apple: FakeService | None = None,
+        only: Sequence[UUID] | None = None,
+    ) -> EnrichAlbumsResult:
+        """Fill in every album that is due, or ``only`` these, as one batch."""
+        services = {"spotify": spotify, "apple": apple or FakeService()}
         uow = get_unit_of_work(self.session)
         monkeypatch.setattr(
             type(uow), "get_album_enrichment_provider", lambda _: self.musicbrainz
         )
         monkeypatch.setattr(
             "src.application.use_cases.enrich_albums.resolve_album_payload_connector",
-            lambda _service, _uow: spotify,
+            lambda service, _uow: services[service],
         )
         result = await EnrichAlbumsUseCase().execute(
-            EnrichAlbumsCommand(user_id=self.user_id, album_ids=await self.due()), uow
+            EnrichAlbumsCommand(
+                user_id=self.user_id,
+                album_ids=await self.due() if only is None else only,
+            ),
+            uow,
         )
         self.session.expire_all()
         return result
@@ -241,9 +257,12 @@ async def test_an_older_librarys_editions_become_the_oldest_album(
     )
     kept, *gone = [album.id for album in await shelf.albums()]
     assert len(gone) == 2
-    spotify = FakeSpotify(
+    spotify = FakeService(
         *shelf.states(plain, first).payloads.values(),
-        *shelf.states(deluxe, second, title="Swim (Deluxe Edition)").payloads.values(),
+        # Another product, so only the release group joins the two.
+        *shelf.states(
+            deluxe, second, title="Swim (Deluxe Edition)", barcode="880319463938"
+        ).payloads.values(),
     )
 
     result = await shelf.enrich(spotify, monkeypatch)
@@ -290,7 +309,7 @@ async def test_a_single_keeps_its_page_and_its_own_group(
     single = evolve(shelf.group, mbid=str(uuid7()), album_type="single")
     shelf.musicbrainz.others = [single] if has_single else []
 
-    _ = await shelf.enrich(FakeSpotify(), monkeypatch)
+    _ = await shelf.enrich(FakeService(), monkeypatch)
 
     assert [album.release_group_mbid for album in await shelf.albums()] == [
         shelf.group.mbid,
@@ -363,3 +382,139 @@ async def test_an_unidentified_album_is_filled_and_no_longer_due(
     repo = get_unit_of_work(db_session).get_album_repository()
     assert await repo.get_cover_urls([album.id], user_id=shelf.user_id) != {}
     assert await shelf.due() == []
+
+
+class TestOneBarcode:
+    """An album that Spotify has and one that Apple has, and MusicBrainz has neither."""
+
+    async def _two(
+        self, shelf: Shelf, *, apple_title: str = "Swim (Deluxe Version)"
+    ) -> tuple[list[UUID], FakeService, FakeService]:
+        """The albums, oldest first, and what the services say of them."""
+        shelf.musicbrainz.group = evolve(shelf.group, primary_credit="Nobody")
+        on_spotify, on_apple = f"al-{uuid7()}", f"ap-{uuid7()}"
+        first = await shelf.imports("Sun", on_spotify, "Swim")
+        second = await shelf.imports(
+            "Kaili",
+            on_apple,
+            apple_title,
+            connector_name="apple",
+            connector_artist_identifier=None,
+        )
+        return (
+            [album.id for album in await shelf.albums()],
+            shelf.states(on_spotify, first),
+            shelf.states(
+                on_apple, second, title=apple_title, service="apple", format="ep"
+            )
+            if apple_title.endswith("EP")
+            else shelf.states(on_apple, second, title=apple_title, service="apple"),
+        )
+
+    @pytest.mark.parametrize("first_read", ["spotify", "apple", "together"])
+    async def test_they_are_one_album_once_both_were_read(
+        self, db_session, shelf, monkeypatch, first_read
+    ):
+        (older, newer), spotify, apple = await self._two(shelf)
+        looks = {
+            "spotify": [[older], [newer]],
+            "apple": [[newer], [older]],
+            "together": [[older, newer]],
+        }[first_read]
+
+        for only in looks:
+            assert len(await shelf.albums()) == 2
+            _ = await shelf.enrich(spotify, monkeypatch, apple=apple, only=only)
+
+        assert [album.id for album in await shelf.albums()] == [older]
+        opened = await GetAlbumDetailUseCase().execute(
+            GetAlbumDetailCommand(user_id=shelf.user_id, album_id=newer),
+            get_unit_of_work(db_session),
+        )
+        assert opened.album.id == older
+        assert {t.track.title for t in opened.tracks} == {"Sun", "Kaili"}
+        (credit,) = opened.album.artists
+        assert credit.artist_id is not None
+        # The next song of the Apple edition finds the album.
+        (on_apple,) = apple.payloads
+        _ = await shelf.imports("Bowls", on_apple, "Swim", connector_name="apple")
+        assert [album.id for album in await shelf.albums()] == [older]
+
+    async def test_the_older_one_takes_the_identity(
+        self, db_session, shelf, monkeypatch
+    ):
+        (older, newer), spotify, apple = await self._two(shelf)
+        _ = await db_session.execute(
+            text(
+                "UPDATE albums SET release_group_mbid = 'rg-1', album_type = 'album',"
+                " release_date = '2010-04-20' WHERE id = :id"
+            ),
+            {"id": newer},
+        )
+        await db_session.commit()
+
+        _ = await shelf.enrich(spotify, monkeypatch, apple=apple)
+
+        (album,) = await shelf.albums()
+        assert (album.id, album.release_group_mbid) == (older, "rg-1")
+        assert (album.album_type, album.release_date.year) == ("album", 2010)
+
+    @pytest.mark.parametrize("apple_title", ["Up in Flames", "Swim - EP"])
+    async def test_another_title_or_format_stays_an_album_of_its_own(
+        self, shelf, monkeypatch, apple_title
+    ):
+        albums, spotify, apple = await self._two(shelf, apple_title=apple_title)
+
+        _ = await shelf.enrich(spotify, monkeypatch, apple=apple)
+
+        assert [album.id for album in await shelf.albums()] == albums
+
+    async def test_the_album_shows_the_service_that_only_a_song_is_on(
+        self, db_session, shelf, monkeypatch
+    ):
+        """An export sent the song to Apple, which has it on the same product."""
+        on_spotify, on_apple = f"al-{uuid7()}", f"ap-{uuid7()}"
+        song = await shelf.imports("Sun", on_spotify, "Swim")
+        (album_id,) = [album.id for album in await shelf.albums()]
+        await self._also_on_apple(db_session, shelf, on_apple)
+
+        _ = await shelf.enrich(
+            shelf.states(on_spotify, song),
+            monkeypatch,
+            apple=shelf.states(on_apple, service="apple"),
+        )
+
+        mapped = await db_session.execute(
+            select(DBAlbumMapping.connector_name, DBAlbumMapping.match_method).where(
+                DBAlbumMapping.album_id == album_id,
+                DBAlbumMapping.connector_name != "musicbrainz",
+            )
+        )
+        assert {tuple(row) for row in mapped} == {
+            ("spotify", "direct"),
+            ("apple", "direct"),
+        }
+
+    async def _also_on_apple(self, session, shelf: Shelf, on_apple: str) -> None:
+        uow = get_unit_of_work(session)
+        (track,) = (
+            await uow.get_track_repository().list_tracks(user_id=shelf.user_id)
+        )["tracks"]
+        _ = await uow.get_connector_repository().map_tracks_to_connectors([
+            ConnectorMappingSpec(
+                track=track,
+                connector="apple",
+                connector_id=f"trk-{uuid7()}",
+                match_method="isrc",
+                confidence=100,
+                album=ConnectorAlbumPlacement(
+                    album_identifier=on_apple,
+                    title="Swim",
+                    artists=(),
+                    facts=AlbumFacts(),
+                    disc_number=1,
+                    track_number=1,
+                ),
+            )
+        ])
+        await session.commit()

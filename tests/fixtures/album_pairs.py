@@ -27,6 +27,7 @@ class Edition:
     service: str = "spotify"
     states_credit: bool = True
     artist_id: str | None = None
+    barcode: str | None = None
 
     def ids(self) -> tuple[str, ...]:
         """The service's id of each artist: its own for each name."""
@@ -299,3 +300,103 @@ UNSETTLED_PAIRS: Final[tuple[Pair, ...]] = (
         _tidal("Bloom", ("Nirvana",)),
     ),
 )
+
+
+def _coded(title: str, artists: tuple[str, ...] = ("Caribou",), **said) -> Edition:
+    return Edition(title, artists, **{"barcode": "880319463921"} | said)
+
+
+def _apple(title: str, artist: str = "Caribou", **said) -> Edition:
+    return _coded(title, (artist,), service="apple", **said)
+
+
+BARCODE_PAIRS: Final[tuple[Pair, ...]] = (
+    # ── one product ──────────────────────────────────────────────────────
+    Pair("two services", _coded("Swim"), _apple("Swim"), joins=True),
+    Pair(
+        "a plain title and an edition of it",
+        _coded("Swim"),
+        _apple("Swim (Deluxe Version)"),
+        joins=True,
+    ),
+    Pair(
+        "named after its artist",
+        _coded("Weezer", ("Weezer",)),
+        _apple("Weezer", "Weezer"),
+        joins=True,
+    ),
+    Pair(
+        "a title that artists use again",
+        _coded("Greatest Hits", ("Queen",)),
+        _apple("Greatest Hits", "Queen"),
+        joins=True,
+    ),
+    Pair(
+        "two years",
+        _coded("Swim", released="2010-04-20"),
+        _apple("Swim", released="2009"),
+        joins=True,
+    ),
+    Pair(
+        "an EP that one service calls a single",
+        _coded("Swim", format="single"),
+        _apple("Swim - EP", format="ep"),
+        joins=True,
+    ),
+    Pair(
+        "a format that one service does not state",
+        _coded("Swim"),
+        _apple("Swim", format=None),
+        joins=True,
+    ),
+    Pair(
+        "a joint credit in one name",
+        _coded("Lux Prima", _LUX),
+        _apple("Lux Prima", "Karen O & Danger Mouse"),
+        joins=True,
+    ),
+    Pair(
+        "a compilation of many",
+        _coded("Now 45", ("Various Artists",), format="compilation"),
+        _apple("Now 45", "Various Artists", format="compilation"),
+        joins=True,
+    ),
+    Pair(
+        "a reissue on one service",
+        _coded("Swim", released="2010"),
+        _coded("Swim", released="2020"),
+        joins=True,
+    ),
+    # ── two products ─────────────────────────────────────────────────────
+    Pair("two titles", _coded("Swim"), _apple("Up in Flames")),
+    Pair("two barcodes", _coded("Swim"), _apple("Swim", barcode="880319463938")),
+    Pair("one barcode not known", _coded("Swim"), _apple("Swim", barcode=None)),
+    Pair("no barcodes", _coded("Swim", barcode=None), _apple("Swim", barcode=None)),
+    Pair("two artists", _coded("Bloom", ("Beach House",)), _apple("Bloom", "Lane 8")),
+    Pair(
+        "a joint name with another second artist",
+        _apple("Lux Prima", "Karen O & Danger Mouse"),
+        _coded("Lux Prima", ("Karen O & Yo-Yo Ma",)),
+    ),
+    Pair(
+        "an artist and many",
+        _coded("Now 45", ("Various Artists",)),
+        _apple("Now 45", "Caribou"),
+    ),
+    Pair(
+        "two acts with one name on one service",
+        _coded("Bloom", ("Nirvana",), artist_id="one"),
+        _coded("Bloom", ("Nirvana",), artist_id="other"),
+    ),
+    Pair(
+        "a single under the barcode of its album",
+        _coded("Swim"),
+        _apple("Swim - Single", format="single"),
+    ),
+    Pair(
+        "an EP under the barcode of a compilation",
+        _coded("Swim", format="compilation"),
+        _apple("Swim - EP", format="ep"),
+    ),
+)
+"""Pairs of service albums with barcodes, and whether they are one product."""

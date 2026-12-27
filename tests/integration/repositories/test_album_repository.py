@@ -115,6 +115,7 @@ class Library:
         *,
         connector: str = "spotify",
         covers: Sequence[AlbumCover] = (),
+        barcode: str | None = None,
         credits: tuple[ConnectorArtistCredit, ...] = (),
     ) -> str:
         """Map a new service edition to ``album``, and give its service id."""
@@ -129,6 +130,7 @@ class Library:
                     title=album.title,
                     artists=credits,
                     covers=covers,
+                    barcode=barcode,
                 )
             ],
         )
@@ -918,12 +920,14 @@ class TestTenantIsolation:
             [AlbumIdentity(a.id, "rg-1", "album", frozenset(), None) for a in theirs],
             user_id=library.user_id,
         )
+        await library.edition(theirs[0], barcode="1")
         (track,) = await library.tracks(theirs[0], "Kaili")
         placement = stranger.uow.get_album_placement_repository()
         user_id = stranger.user_id
 
         assert await placement.find_by_titles(["Swim"], user_id=user_id) == []
         assert await placement.find_by_release_groups(["rg-1"], user_id=user_id) == []
+        assert await placement.find_by_barcodes(["1"], user_id=user_id) == []
         await placement.release_track(
             track.id, left_by=uuid7(), mapped_at=None, user_id=user_id
         )

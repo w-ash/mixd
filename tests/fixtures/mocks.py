@@ -394,6 +394,7 @@ def make_mock_album_placement_repo(**overrides) -> NonCallableMagicMock:
         "list_named_only_tracks",
         "find_by_titles",
         "find_by_release_groups",
+        "find_by_barcodes",
     ):
         getattr(repo, method).return_value = overrides.pop(method, [])
     for k, v in overrides.items():
