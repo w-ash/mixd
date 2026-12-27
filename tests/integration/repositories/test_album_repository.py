@@ -31,7 +31,12 @@ from src.domain.matching.batch_answers import is_due
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.persistence.database.models import DBAlbum, DBTrack
+from src.infrastructure.persistence.database.models import (
+    DBAlbum,
+    DBAlbumMapping,
+    DBConnectorAlbum,
+    DBTrack,
+)
 from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
@@ -117,6 +122,8 @@ class Library:
         covers: Sequence[AlbumCover] = (),
         barcode: str | None = None,
         credits: tuple[ConnectorArtistCredit, ...] = (),
+        format: str | None = None,
+        release_date: str | None = None,
     ) -> str:
         """Map a new service edition to ``album``, and give its service id."""
         identifier = f"alb-{uuid7()}"
@@ -131,6 +138,8 @@ class Library:
                     artists=credits,
                     covers=covers,
                     barcode=barcode,
+                    format=format,
+                    release_date=release_date,
                 )
             ],
         )
@@ -300,6 +309,96 @@ class TestListingSorts:
         ]
         by_title = await library.albums.list_albums(user_id=library.user_id)
         assert by_title["track_counts"] == page["track_counts"]
+
+
+class TestWhatTheEditionsState:
+    """The type and the date that are shown where MusicBrainz says nothing."""
+
+    async def _shown(self, library: Library, album: Album) -> tuple[object, ...]:
+        """Type, secondary types and date, which the page and the list must agree on."""
+        opened = await library.albums.get_album_by_id(album.id, user_id=library.user_id)
+        page = await library.albums.list_albums(user_id=library.user_id)
+        (listed,) = [one for one in page["albums"] if one.id == album.id]
+        facts = [
+            (
+                one.album_type,
+                set(one.secondary_types),
+                one.release_date and one.release_date.date().isoformat(),
+            )
+            for one in (opened, listed)
+        ]
+        assert facts[0] == facts[1]
+        return facts[0]
+
+    @pytest.mark.parametrize(
+        ("format", "release_date", "shown"),
+        [
+            ("ep", "1997-05-21", ("ep", set(), "1997-05-21")),
+            ("single", "1997-05", ("single", set(), "1997-05-01")),
+            ("compilation", "1997", ("album", {"compilation"}, "1997-01-01")),
+            ("box", "0000", (None, set(), None)),
+            (None, "1997-13-45", (None, set(), "1997-01-01")),
+            ("album", None, ("album", set(), None)),
+        ],
+    )
+    async def test_each_form_that_a_service_gives(
+        self, library, format, release_date, shown
+    ):
+        album = await library.owned("Swim")
+        _ = await library.edition(
+            album, connector="apple", format=format, release_date=release_date
+        )
+
+        assert await self._shown(library, album) == shown
+
+    async def test_what_musicbrainz_says_wins_field_by_field(self, library):
+        released = datetime(2010, 4, 20, tzinfo=UTC)
+        whole = await library.owned("A", album_type="other", release_date=released)
+        undated = await library.owned("B", album_type="other", secondary_types={"live"})
+        for album in (whole, undated):
+            _ = await library.edition(
+                album, format="compilation", release_date="2020-01-01"
+            )
+
+        assert await self._shown(library, whole) == ("other", set(), "2010-04-20")
+        assert await self._shown(library, undated) == ("other", {"live"}, "2020-01-01")
+
+    async def test_a_primary_edition_speaks_first_and_an_empty_one_not(
+        self, library, db_session
+    ):
+        album = await library.owned("Swim")
+        _ = await library.edition(album, format="ep", release_date="2001")
+        primary = await library.edition(album, format="album", release_date="2002")
+        _ = await db_session.execute(
+            update(DBAlbumMapping).values(
+                is_primary=DBAlbumMapping.connector_album_id
+                == select(DBConnectorAlbum.id)
+                .where(DBConnectorAlbum.connector_album_identifier == primary)
+                .scalar_subquery()
+            )
+        )
+        assert await self._shown(library, album) == ("album", set(), "2002-01-01")
+
+        _ = await db_session.execute(
+            update(DBConnectorAlbum)
+            .where(DBConnectorAlbum.connector_album_identifier == primary)
+            .values(release_date=None)
+        )
+        assert await self._shown(library, album) == ("album", set(), "2001-01-01")
+
+    async def test_the_date_sort_orders_by_what_is_shown(self, library):
+        by_musicbrainz = {"release_date": datetime(2010, 1, 1, tzinfo=UTC)}
+        ninth = await library.owned("From 2009")
+        _ = await library.edition(ninth, release_date="2009-12-31")
+        tenth = await library.owned("From 2010", **by_musicbrainz)
+        _ = await library.edition(tenth, release_date="2024")
+        eleventh = await library.owned("From 2011")
+        _ = await library.edition(eleventh, connector="apple", release_date="2011")
+        _ = await library.owned("From nowhere")
+
+        for limit in (1, 50):
+            walked = await _walk(library, sort_by="release_date_desc", limit=limit)
+            assert walked == ["From 2011", "From 2010", "From 2009", "From nowhere"]
 
 
 async def _walk(library: Library, **query) -> list[str]:

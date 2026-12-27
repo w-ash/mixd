@@ -15,8 +15,10 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     DateTime,
+    Integer,
     Result,
     Select,
+    SQLColumnExpression,
     String,
     Subquery,
     Text,
@@ -46,7 +48,9 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from src.domain.entities.album import Album
+from src.domain.entities import ensure_utc
+from src.domain.entities.album import Album, described_by_editions
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.shared import SortKey
 from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import ALBUM_LOOKUP_VERSION
@@ -80,6 +84,7 @@ from src.infrastructure.persistence.repositories._shared.artist_groups import (
     shown_with,
 )
 from src.infrastructure.persistence.repositories._shared.canonical import (
+    AttachSortColumn,
     CanonicalRepository,
 )
 from src.infrastructure.persistence.repositories._shared.credits import (
@@ -239,6 +244,63 @@ def _evidenced_artists(
     return agreed.subquery()
 
 
+def _stated_by_an_edition[T](
+    user_id: str, value: SQLColumnExpression[T]
+) -> ColumnElement[T | None]:
+    """What the first of an album's mapped editions to state it says, primary first."""
+    return (
+        select(value)
+        .select_from(DBAlbumMapping)
+        .join(
+            DBConnectorAlbum, DBConnectorAlbum.id == DBAlbumMapping.connector_album_id
+        )
+        .where(
+            DBAlbumMapping.album_id == DBAlbum.id,
+            DBAlbumMapping.user_id == user_id,
+            DBAlbumMapping.connector_name != MUSICBRAINZ_CONNECTOR,
+            value.is_not(None),
+        )
+        .order_by(DBAlbumMapping.is_primary.desc(), DBAlbumMapping.id)
+        .limit(1)
+        .correlate(DBAlbum)
+        .scalar_subquery()
+    )
+
+
+def _edition_date(user_id: str) -> ColumnElement[datetime | None]:
+    """The date that an edition states: a day, or the start of a month or a year.
+
+    Read here and nowhere else, so that the page, the list and its order agree. A
+    month or a day that does not exist is left out or moved on, never an error.
+    """
+    stated = DBConnectorAlbum.release_date
+    month = r"^\d{4}-(0[1-9]|1[0-2])"
+    year = sa_cast(func.substring(stated, r"^[1-9]\d{3}"), Integer)
+    day = func.substring(stated, rf"{month.replace('(', '(?:')}-(0[1-9]|[12]\d|3[01])")
+    start = func.make_date(
+        year, func.coalesce(sa_cast(func.substring(stated, month), Integer), 1), 1
+    )
+    moved = start + func.coalesce(sa_cast(day, Integer), 1) - 1
+    return _stated_by_an_edition(
+        user_id,
+        func.timezone("UTC", sa_cast(moved, DateTime()), type_=DateTime(timezone=True)),
+    )
+
+
+def _attach_shown_date(
+    stmt: Select[DBAlbum], user_id: str
+) -> tuple[Select[DBAlbum], ColumnElement[object]]:
+    """The date that the album is shown with."""
+    return stmt, func.coalesce(DBAlbum.release_date, _edition_date(user_id))
+
+
+# Every sort the domain declares ``computed`` that is not a total. The keyset
+# unit suite asserts that none is missing.
+COMPUTED_SORT_COLUMNS: Final[Mapping[str, AttachSortColumn[DBAlbum]]] = {
+    "shown_date": _attach_shown_date,
+}
+
+
 class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
     """Repository for canonical album operations."""
 
@@ -253,6 +315,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             ),
             library_tracks=_library_tracks,
             mbid_column="release_group_mbid",
+            computed_sorts=COMPUTED_SORT_COLUMNS,
         )
 
     @override
@@ -275,8 +338,40 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         album = await self._find_owned(album_id, user_id=user_id)
         if album is None:
             return None
-        (resolved,) = await self._with_credit_artists([album], user_id=user_id)
-        return resolved
+        (shown,) = await self._as_shown([album], user_id=user_id)
+        return shown
+
+    async def _as_shown(self, albums: Sequence[Album], *, user_id: str) -> list[Album]:
+        """The albums with what their editions and tracks say where nothing is stored."""
+        return await self._with_edition_facts(
+            await self._with_credit_artists(albums, user_id=user_id), user_id=user_id
+        )
+
+    async def _with_edition_facts(
+        self, albums: Sequence[Album], *, user_id: str
+    ) -> list[Album]:
+        """The albums, with the type and the date of an edition where they have none."""
+        without = [a.id for a in albums if a.album_type is None or not a.release_date]
+        if not without:
+            return list(albums)
+        rows = await self.session.execute(
+            select(
+                DBAlbum.id,
+                _stated_by_an_edition(user_id, DBConnectorAlbum.format),
+                _edition_date(user_id),
+            ).where(DBAlbum.id.in_(without), DBAlbum.user_id == user_id)
+        )
+        stated = {album_id: (format, released) for album_id, format, released in rows}
+        return [
+            described_by_editions(
+                album,
+                format=stated[album.id][0],
+                released=ensure_utc(stated[album.id][1]),
+            )
+            if album.id in stated
+            else album
+            for album in albums
+        ]
 
     async def _with_credit_artists(
         self, albums: Sequence[Album], *, user_id: str
@@ -580,7 +675,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
         )
         album_ids = [album.id for album in page.entities]
         return AlbumListingPage(
-            albums=await self._with_credit_artists(page.entities, user_id=user_id),
+            albums=await self._as_shown(page.entities, user_id=user_id),
             total=page.total,
             track_counts=page.totals.track_counts,
             play_counts=page.totals.play_counts,

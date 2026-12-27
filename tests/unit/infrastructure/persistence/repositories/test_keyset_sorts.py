@@ -30,8 +30,11 @@ from src.infrastructure.persistence.database.models import (
     DBTrackPlay,
 )
 from src.infrastructure.persistence.repositories._shared.canonical import TOTALS
+from src.infrastructure.persistence.repositories.album.core import (
+    COMPUTED_SORT_COLUMNS as ALBUM_SORT_COLUMNS,
+)
 from src.infrastructure.persistence.repositories.artist.core import (
-    COMPUTED_SORT_COLUMNS,
+    COMPUTED_SORT_COLUMNS as ARTIST_SORT_COLUMNS,
 )
 
 DECLARED: list[tuple[type[DatabaseModel], KeysetSort]] = [
@@ -61,7 +64,7 @@ class TestSortRegistries:
         ("model", "registry", "computed"),
         [
             (DBArtist, ARTIST_SORTS, {"track_count", "play_count", "favorited_at"}),
-            (DBAlbum, ALBUM_SORTS, {"track_count", "play_count"}),
+            (DBAlbum, ALBUM_SORTS, {"track_count", "play_count", "shown_date"}),
         ],
     )
     def test_a_computed_sort_is_not_a_stored_column(
@@ -73,9 +76,10 @@ class TestSortRegistries:
         assert {s.column for s in registry.values() if s.computed} == computed
         assert computed.isdisjoint(model.__table__.c.keys())
 
-    def test_the_artist_repository_attaches_every_computed_sort(self) -> None:
+    def test_the_repositories_attach_every_computed_sort(self) -> None:
         assert set(TOTALS) == {"track_count", "play_count"}
-        assert set(COMPUTED_SORT_COLUMNS) == {"favorited_at"}
+        assert set(ARTIST_SORT_COLUMNS) == {"favorited_at"}
+        assert set(ALBUM_SORT_COLUMNS) == {"shown_date"}
 
 
 class TestDeclaredKeysAreDistinct:

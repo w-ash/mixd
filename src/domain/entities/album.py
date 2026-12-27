@@ -97,6 +97,25 @@ class Album:
         return credits_display(self.artists) or "Various Artists"
 
 
+def described_by_editions(
+    album: Album, *, format: str | None, released: datetime | None
+) -> Album:
+    """The album with the type and the date of its editions, where it has none.
+
+    A service's "compilation" is an album with a secondary type at MusicBrainz.
+    """
+    if album.album_type is None and format is not None:
+        if format == "compilation":
+            album = attrs.evolve(
+                album,
+                album_type="album",
+                secondary_types=album.secondary_types | {"compilation"},
+            )
+        elif is_album_type(format):
+            album = attrs.evolve(album, album_type=format)
+    return attrs.evolve(album, release_date=album.release_date or released)
+
+
 @define(frozen=True, slots=True)
 class ConnectorAlbum:
     """An album edition as one service states it.
