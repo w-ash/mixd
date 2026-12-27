@@ -1079,3 +1079,21 @@ def make_mock_uow_with_connector(
         connector_provider=make_mock_connector_provider(connector), **uow_overrides
     )
     return uow, connector
+
+
+class WatchedService:
+    """A service that notes whether the session holds a connection when it is asked."""
+
+    def __init__(self, service: object, session) -> None:
+        self.service = service
+        self.session = session
+        self.asked: list[tuple[str, bool]] = []
+
+    def __getattr__(self, name: str):
+        method = getattr(self.service, name)
+
+        async def ask(*args):
+            self.asked.append((name, self.session.in_transaction()))
+            return await method(*args)
+
+        return ask

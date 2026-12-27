@@ -41,6 +41,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import make_connector_track
+from tests.fixtures.mocks import WatchedService
 from tests.fixtures.tenants import TEST_USER_ID
 
 MBID = "d2f1f4f0-0000-4000-8000-00000000abcd"
@@ -216,6 +217,20 @@ async def test_an_artist_that_nobody_knows_is_no_longer_due(db_session, shelf):
     stored = await db_session.get(DBArtist, artist.id)
     assert (stored.mbid, stored.enriched_at is None) == (None, False)
     assert await shelf.due() == []
+
+
+async def test_no_connection_is_held_while_musicbrainz_is_asked(db_session, shelf):
+    _ = await shelf.artist("T.E.E.D. (official)", "sp-teed")
+    _ = await shelf.artist("Halden Fjord")
+    shelf.musicbrainz = WatchedService(shelf.musicbrainz, db_session)
+
+    _ = await shelf.enrich()
+
+    assert shelf.musicbrainz.asked == [
+        ("find_by_page", False),
+        ("get_artists", False),
+        ("search_artists", False),
+    ]
 
 
 class TestTwoPagesOfOneAct:

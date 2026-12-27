@@ -135,6 +135,7 @@ class EnrichAlbumsUseCase:
             if await _join_by_barcode(uow, editions, unread=unread, user_id=user_id):
                 albums, editions = await _load(uow, command)
             await _map_by_barcode(uow, editions, user_id=user_id)
+            await commit_batch(uow)
 
             provider = uow.get_album_enrichment_provider()
             questions = {
@@ -414,7 +415,6 @@ async def _map_by_barcode(
     ]
     if claims:
         _ = await uow.get_album_connector_repository().claim_mappings(claims)
-    await commit_batch(uow)
 
 
 async def _merge(

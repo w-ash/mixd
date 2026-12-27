@@ -40,6 +40,7 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID, make_connector_track, put_in_library
+from tests.fixtures.mocks import WatchedService
 
 BARCODE = "880319463921"
 
@@ -382,6 +383,24 @@ async def test_an_unidentified_album_is_filled_and_no_longer_due(
     repo = get_unit_of_work(db_session).get_album_repository()
     assert await repo.get_cover_urls([album.id], user_id=shelf.user_id) != {}
     assert await shelf.due() == []
+
+
+@pytest.mark.parametrize("knows_barcode", [True, False])
+async def test_no_connection_is_held_while_a_service_is_asked(
+    db_session, shelf, monkeypatch, knows_barcode
+):
+    """The album has a barcode, and there is nothing to join or to map by it."""
+    al = f"al-{uuid7()}"
+    track = await shelf.imports("Sun", al, "Swim")
+    shelf.musicbrainz.knows_barcode = knows_barcode
+    spotify = WatchedService(shelf.states(al, track), db_session)
+    shelf.musicbrainz = WatchedService(shelf.musicbrainz, db_session)
+
+    _ = await shelf.enrich(spotify, monkeypatch)
+
+    then = "get_release_groups" if knows_barcode else "search_release_groups"
+    assert spotify.asked == [("get_album_payloads", False)]
+    assert shelf.musicbrainz.asked == [("find_by_barcode", False), (then, False)]
 
 
 class TestOneBarcode:
