@@ -197,7 +197,7 @@ class TestAWriteThatBreaksOff:
     async def test_a_sign_in_that_ends_after_the_first_songs(
         self, apple: RemotePlaylists
     ):
-        songs = await _library(apple, *_SIXTY)
+        songs = await _library(apple, *(str(n) for n in range(101, 231)))
 
         def signed_out(request: httpx2.Request) -> httpx2.Response | None:
             if "add" in apple.writes and "/me/" in request.url.path:
@@ -207,10 +207,10 @@ class TestAWriteThatBreaksOff:
         apple.intercept = signed_out
 
         with pytest.raises(ConnectorAuthRequiredError) as ended:
-            await _step(create_playlist, songs, name="Mix")
+            await _step(create_playlist, songs, name="Mix", max_new_songs=130)
 
         told = str(ended.value)
-        assert "25 of 60 songs were added to 'Mix'." in told
+        assert "100 of 130 songs were added to 'Mix'." in told
         assert "Running this again makes a second one." in told
         assert "Reconnect it in Settings" in told
 
@@ -300,7 +300,7 @@ class TestAWriteThatBreaksOff:
 
         with pytest.raises(
             ConnectorSyncError,
-            match=r"Up to 25 more may be there\. Look at the playlist before you run",
+            match=r"Up to 30 more may be there\. Look at the playlist before you run",
         ):
             await _step(update_playlist, songs, playlist_id="p.1", append=True)
 

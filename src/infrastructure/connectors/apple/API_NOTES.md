@@ -52,12 +52,14 @@ Redacted miss sample:
 
 ## GET /v1/catalog/{storefront}/albums?ids=
 
-Documented, not tried.
+Probe date: 2026-12-26, 16 well-known records (`scripts/probe_apple.py albums`). It answers without the MUT header.
 
-- [At most 100 ids](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-albums). mixd sends 25, because each album [brings up to 300 songs](https://developer.apple.com/documentation/applemusicapi/albums/relationships-data.dictionary); `relationships.tracks.next` leads to the rest.
-- [Attributes](https://developer.apple.com/documentation/applemusicapi/albums/attributes-data.dictionary): `upc` is the barcode. `isSingle` means that the album has one song. No flag names an EP; its title ends in " - EP".
+- [At most 100 ids](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-albums). 25 albums took 0.3 seconds and 266 KB, 100 took 2.3 seconds and 970 KB. mixd sends 25, because each album [brings up to 300 songs](https://developer.apple.com/documentation/applemusicapi/albums/relationships-data.dictionary); `relationships.tracks.next` leads to the rest.
+- [Attributes](https://developer.apple.com/documentation/applemusicapi/albums/attributes-data.dictionary): `upc` is the barcode. `isSingle` means that the album has one song, so a single with two songs has it false; its title ends in " - Single". No flag names an EP; its title ends in " - EP". A best-of by one artist and a sampler both have `isCompilation`. mixd reads the title's ending first.
 - `artwork.url` has `{w}` and `{h}`, and `artwork.width` is the largest size.
-- Not found: whether `upc` is always there, and whether it equals the one that Spotify states.
+- `upc` was there each time, with 12 to 14 digits, some with zeros in front. Whether it equals the one that Spotify states: not found.
+- An id that Apple doesn't have is left out of the answer, and the others come.
+- `artists` names the parts of "A & B" as two artists. A sampler by "Various Artists" has none.
 
 ## GET /v1/catalog/{storefront}/songs?filter[equivalents]=
 
@@ -107,7 +109,7 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 - `meta.total` counts the entries.
 - Documented: [at most 100 for each page](https://developer.apple.com/documentation/applemusicapi/fetch-a-relationship-on-this-resource-by-name-5l22w).
 - The newest heart came first both times. Nothing documents the order, so mixd reads to the end.
-- Inference: a 404 on the first page of a playlist that was just listed means that it has no songs.
+- A playlist without songs answers 404 here (2026-12-26, see Playlists).
 
 ### GET /v1/me/ratings/songs?ids=
 
@@ -119,7 +121,7 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 ### PUT /v1/me/ratings/songs/{id}
 
 - Body: `{"type": "rating", "attributes": {"value": 1}}`. Answers 200. Apple's reference names the type `ratings` in one place, and its example has `rating`.
-- **It also adds the song to the user's library.** The API documents no call that removes a song from the library.
+- **It also adds the song to the user's library** when mixd sets the heart. Not every song that got its heart in the app is in the library (2026-12-26). The API documents no call that removes a song from the library.
 
 ### DELETE /v1/me/ratings/songs/{id}
 
@@ -133,18 +135,20 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 
 ## Playlists
 
-Nothing here was tried yet: `scripts/probe_apple.py playlists` asks. `playlists.py` builds on it.
+Probe date: 2026-12-26, one account, one playlist (`scripts/probe_apple.py playlists`). `playlists.py` builds on this.
 
-- Documented: [create](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) answers 201 with the playlist. [Add](https://developer.apple.com/documentation/applemusicapi/add-tracks-to-a-library-playlist) puts songs at the end and answers 204 without a body. There is [no call](https://developer.apple.com/documentation/applemusicapi/playlists-api) to remove, reorder or rename.
-- Documented: a new resource can show late in the library. How late: not found. mixd waits up to 60 seconds (`_LOOK_AGAIN_AFTER`).
-- How many songs one request takes: not found. mixd sends 25 (`_SONGS_PER_REQUEST`).
-- Inference: a playlist that was just created answers 404 for its songs. On any other playlist mixd takes a 404 as "not known", so that a pull never empties a copy (`_has_no_songs`). An append takes it as empty, unless mixd has stored songs of it.
-- Whether a new playlist takes songs at once: not found. If the first add answers 404, mixd waits until the playlist can be read, and sends it again.
-- Whether Apple keeps two equal songs: not found. mixd waits until each different song shows once.
-- What Apple does with an id that has left the catalog: not found. mixd asks the catalog for each id before it writes.
+- [Create](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) answers 201 with the playlist. Two seconds later it is in the list and can be read by its id, with `canEdit` true.
+- **An empty playlist answers 404 (`40403`) for its songs**, though it can be read by its id. mixd reads a 404 as empty only for a playlist that it just created, and for an append if it has stored no songs of it. Any other 404 means "not known", so that a pull never empties a copy (`_has_no_songs`).
+- [Add](https://developer.apple.com/documentation/applemusicapi/add-tracks-to-a-library-playlist) answers 204 without a body. It worked two seconds after the create. If the first add answers 404 all the same, mixd waits until the playlist can be read, and sends it again.
+- The songs showed within 4 seconds each time, at the end and in the order sent, under the catalog ids that were sent. Apple [documents](https://developer.apple.com/documentation/applemusicapi/add-tracks-to-a-library-playlist) that a delay is possible, so mixd waits up to 60 seconds (`_LOOK_AGAIN_AFTER`).
+- Repeats stay, inside one request and across two.
+- **A song that the country's catalog doesn't have is left out without a word.** The answer is 204 and the other songs of the request are added. mixd asks the catalog for each id before it writes.
+- One request took 100 songs. Whether it takes more: not tried. mixd sends 100 (`_SONGS_PER_REQUEST`).
+- `lastModifiedDate` moves with each add. `meta.total` counts the entries.
+- An added song was not in the user's library five minutes later. The Music app has a setting for that; whether it applies here: not found.
+- There is [no call](https://developer.apple.com/documentation/applemusicapi/playlists-api) to remove, reorder or rename.
 - Documented: a library playlist has a cover and a description, and no number of songs.
 - An address that opens a library playlist: not found. mixd accepts `https://music.apple.com/library/playlist/p.…`, from memory.
-- Whether adding a song also puts it into the library: not found. If so, `connector.py` says it in `capability_notes`.
 
 ## Error envelope
 

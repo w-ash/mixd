@@ -44,8 +44,8 @@ from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 logger = get_logger(__name__).bind(service="apple_playlists")
 
-# Apple documents no limit for one request.
-_SONGS_PER_REQUEST: Final = 25
+# Apple documents no limit for one request, and takes this many.
+_SONGS_PER_REQUEST: Final = 100
 # Seconds before each further look for songs that were sent: a minute in all.
 _LOOK_AGAIN_AFTER: Final = (1, 2, 4, 8, 15, 30)
 _PLAYLIST_ID: Final = re.compile(

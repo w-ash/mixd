@@ -196,11 +196,11 @@ class TestWaiting:
     async def test_what_went_before_a_refusal_is_waited_for_too(self):
         remote = RemotePlaylists({"p.1": ["0"]}, late=99, refused=frozenset({2}))
 
-        result = await _apple(remote).add_songs("p.1", [str(n) for n in range(30)])
+        result = await _apple(remote).add_songs("p.1", [str(n) for n in range(130)])
 
-        assert result.added == 25
+        assert result.added == 100
         assert result.error is not None
-        assert "error (400), and it doesn't show 25 of them yet" in result.error
+        assert "error (400), and it doesn't show 100 of them yet" in result.error
 
 
 class TestWriting:
@@ -240,9 +240,9 @@ class TestWriting:
             return None
 
         connector = _answering(answer, remote)
-        result = await connector.add_songs("p.1", [str(n) for n in range(30)])
+        result = await connector.add_songs("p.1", [str(n) for n in range(130)])
 
-        assert (result.added, result.may_be_there) == (25, 0)
+        assert (result.added, result.may_be_there) == (100, 0)
         assert result.error == "it answered with an error (403)"
 
     async def test_a_disconnect_ends_a_write(self):
@@ -257,9 +257,9 @@ class TestWriting:
         connector.client._storage = storage
 
         with pytest.raises(ConnectorAuthRequiredError):
-            await connector.add_songs("p.1", [str(n) for n in range(60)])
+            await connector.add_songs("p.1", [str(n) for n in range(130)])
 
-        assert len(remote.songs["p.1"]) == 25
+        assert len(remote.songs["p.1"]) == 100
 
     async def test_a_song_is_there_gone_or_unanswered(self):
         connector = _apple(RemotePlaylists(gone=frozenset({"2"})))
