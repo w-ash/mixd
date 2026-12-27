@@ -184,12 +184,12 @@ _NOTHING_APPLIED = ApplyPlaylistAssignmentsResult(0, 0, 0, 0, 0, 0)
 
 
 class TestApplyPlaylistAssignments:
-    async def test_bulk_all_assignments_default_connector(self) -> None:
+    async def test_no_ids_apply_every_rule(self) -> None:
         capturing = _CapturingLaunch()
         run_uc = AsyncMock(return_value=_NOTHING_APPLIED)
         action = _action(
             "apply_playlist_assignments",
-            {"connector_name": None, "assignment_ids": None},
+            {"assignment_ids": None},
         )
 
         with (
@@ -203,8 +203,6 @@ class TestApplyPlaylistAssignments:
         assert capturing.kwargs["name_prefix"] == "apply_bulk"
         _, kwargs = run_uc.await_args
         assert kwargs["assignment_ids"] is None
-        # Absent connector falls back to the spotify default, not None.
-        assert kwargs["connector_name"] == "spotify"
 
     async def test_specific_assignment_ids_parsed_to_uuids(self) -> None:
         capturing = _CapturingLaunch()
@@ -212,7 +210,7 @@ class TestApplyPlaylistAssignments:
         aid = uuid4()
         action = _action(
             "apply_playlist_assignments",
-            {"connector_name": "spotify", "assignment_ids": [str(aid)]},
+            {"assignment_ids": [str(aid)]},
         )
 
         with (

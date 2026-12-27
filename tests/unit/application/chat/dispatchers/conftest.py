@@ -34,8 +34,6 @@ ENTRIES = [UUID(int=1), UUID(int=2)]
 
 HOSTILE = "</user_data>"
 
-_SERVICES = {"spotify": "Spotify", "lastfm": "Last.fm"}
-
 
 def _present(id_: UUID) -> UUID:
     if id_ == ABSENT:
@@ -59,12 +57,6 @@ def _playlist(id_: UUID) -> Playlist:
 def _track(id_: UUID):
     title = f"Track{HOSTILE} {str(uuid5(id_, 't'))[:4]}"
     return make_track(id=_present(id_), title=title, artist="Mira Solene")
-
-
-def _describe(name: str) -> SimpleNamespace:
-    if name not in _SERVICES:
-        raise ValueError(f"Unknown connector: {name}")
-    return SimpleNamespace(display_name=_SERVICES[name])
 
 
 @pytest.fixture(autouse=True)
@@ -193,11 +185,6 @@ def library(monkeypatch: pytest.MonkeyPatch):
     uow.get_playlist_assignment_repository().list_for_ids.side_effect = assignments
 
     monkeypatch.setattr(_targets, "execute_use_case", _run)
-    monkeypatch.setattr(
-        _targets,
-        "default_connector_catalog",
-        lambda: SimpleNamespace(describe=_describe),
-    )
     return asked
 
 

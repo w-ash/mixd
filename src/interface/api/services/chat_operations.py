@@ -32,7 +32,6 @@ from src.application.use_cases.import_connector_playlist_as_canonical import (
     to_operation_result,
 )
 from src.application.use_cases.rebuild_play_history import run_rebuild
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
 from src.domain.exceptions import ToolExecutionError
@@ -160,7 +159,6 @@ async def _launch_apply_playlist_assignments(
     details: JsonDict, user_id: str
 ) -> tuple[str, str | None]:
     """Mirror ``POST /playlist-assignments/apply-bulk``."""
-    connector_name = _opt_str(details, "connector_name") or SPOTIFY_CONNECTOR
     raw_ids = details.get("assignment_ids")
     assignment_ids = (
         [UUID(x) for x in _str_list(details, "assignment_ids")]
@@ -172,7 +170,6 @@ async def _launch_apply_playlist_assignments(
         return apply_to_operation_result(
             await run_apply_playlist_assignments(
                 user_id=user_id,
-                connector_name=connector_name,
                 assignment_ids=assignment_ids,
                 progress_emitter=emitter,
             )

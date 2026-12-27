@@ -30,7 +30,11 @@ from src.domain.entities.playlist_link import PlaylistLink
 from src.domain.entities.tag import normalize_tag
 from src.domain.entities.track import ConnectorTrack, Track
 from src.domain.entities.workflow import Workflow
-from src.domain.exceptions import NotFoundError, ToolExecutionError
+from src.domain.exceptions import (
+    NotFoundError,
+    PlaylistNotEditableError,
+    ToolExecutionError,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 FORCED_FETCH = "They are fetched again even if nothing changed"
@@ -65,11 +69,22 @@ def connector_label(name: str) -> str:
         raise ToolExecutionError(str(e)) from e
 
 
-def direction_text(direction: str, service: str) -> str:
-    """Which side of a sync link changes the other."""
-    if direction == "push":
-        return f"Changes in Mixd go to {service}"
-    return f"Changes in {service} come to Mixd"
+def direction_text(direction: str, connector: str) -> str:
+    """Which side of a sync link changes the other.
+
+    Raises:
+        ToolExecutionError: If the link is to push to a service that can't edit a
+            playlist. A card never proposes what can't happen.
+    """
+    service = connector_label(connector)
+    if direction != "push":
+        return f"Changes in {service} come to Mixd"
+    if (
+        "playlist_sync"
+        not in default_connector_catalog().describe(connector).capabilities
+    ):
+        raise ToolExecutionError(str(PlaylistNotEditableError(service)))
+    return f"Changes in Mixd go to {service}"
 
 
 async def _read[T](

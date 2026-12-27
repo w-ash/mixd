@@ -14,7 +14,7 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 
 - ``run_workflow`` — ``{operation, workflow_id}``
 - ``import_connector_playlists`` — ``{operation, connector_name, identifiers, sync_direction, force}``
-- ``apply_playlist_assignments`` — ``{operation, connector_name?, assignment_ids?}``
+- ``apply_playlist_assignments`` — ``{operation, assignment_ids?}``
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``run_sync`` — ``{operation, target, limit?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
@@ -52,7 +52,6 @@ from src.application.chat.dispatchers._targets import (
 )
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases._shared.sync_targets import SyncOptions, sync_targets
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
 
@@ -132,7 +131,7 @@ async def handle_import_connector_playlists(
     service = connector_label(connector)
     names = await connector_playlist_names(ctx, connector, identifiers)
     force = opt_bool(tool_input, "force", default=False)
-    changes = [*name_lines(names), direction_text(direction, service)]
+    changes = [*name_lines(names), direction_text(direction, connector)]
     if force:
         changes.append(FORCED_FETCH)
     details: JsonDict = {
@@ -158,10 +157,6 @@ async def handle_import_connector_playlists(
 APPLY_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
     "type": "object",
     "properties": {
-        "connector": {
-            "type": "string",
-            "description": "Connector name whose assignments to apply (default spotify).",
-        },
         "assignment_ids": {
             "type": "array",
             "items": {"type": "string"},
@@ -175,8 +170,6 @@ APPLY_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
 async def handle_apply_playlist_assignments(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    connector = opt_str(tool_input, "connector") or SPOTIFY_CONNECTOR
-    service = connector_label(connector)
     raw_ids = tool_input.get("assignment_ids")
     assignment_ids = (
         require_uuid_list(tool_input, "assignment_ids") if raw_ids is not None else None
@@ -184,24 +177,17 @@ async def handle_apply_playlist_assignments(
     if assignment_ids:
         count = len(assignment_ids)
         rows = await load_assignments(ctx, assignment_ids)
-        if any(playlist.connector_name != connector for _, playlist in rows):
-            services = {connector_label(p.connector_name) for _, p in rows}
-            raise ToolExecutionError(
-                f"One call applies the rules of one service. These are for "
-                f"{', '.join(sorted(services))}; 'connector' says {service}."
-            )
-        description = f"Apply {count} {service} playlist rule{plural(count)}"
+        description = f"Apply {count} playlist rule{plural(count)}"
         changes = name_lines([
             f"{quoted(playlist.display_name)} "
             f"{assignment_text(row.action_type, row.action_value)}"
             for row, playlist in rows
         ])
     else:
-        description = f"Apply all your {service} playlist rules"
+        description = "Apply all your playlist rules"
         changes = ["Each one tags or rates the tracks of its playlist"]
     details: JsonDict = {
         "operation": "apply_playlist_assignments",
-        "connector_name": connector,
         "assignment_ids": [str(i) for i in assignment_ids] if assignment_ids else None,
         "changes": changes,
     }
@@ -259,12 +245,7 @@ async def handle_sync_playlist_link(
         "link_id": str(link_id),
         "direction_override": direction,
         "confirm_token": opt_str(tool_input, "confirm_token"),
-        "changes": [
-            direction_text(
-                direction,
-                connector_label(link.connector_name),
-            )
-        ],
+        "changes": [direction_text(direction, link.connector_name)],
     }
     return await propose_action(
         ctx,
