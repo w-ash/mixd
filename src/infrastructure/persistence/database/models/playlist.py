@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql.schema import SchemaItem
@@ -74,6 +75,8 @@ class DBConnectorPlaylist(BaseEntity):
     follower_count: Mapped[int | None]
     cover_url: Mapped[str | None]
     track_count: Mapped[int | None]
+    # The server default is for the release that doesn't know the column.
+    can_add: Mapped[bool] = mapped_column(default=True, server_default=true())
     items: Mapped[list[JsonDict]] = mapped_column(PgJsonb, default=list)
     raw_metadata: Mapped[JsonDict] = mapped_column(PgJsonb)
     snapshot_id: Mapped[str | None] = mapped_column(String(64), default=None)

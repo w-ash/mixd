@@ -3,17 +3,9 @@
     "count": 25,
     "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
   },
-  "src/application/chat/dispatchers/long_ops.py": {
-    "count": 3,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
   "src/application/connector_protocols.py": {
     "count": 2,
     "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
-  },
-  "src/application/services/connector_playlist_sync_service.py": {
-    "count": 1,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
   },
   "src/application/use_cases/_shared/artist_credits.py": {
     "count": 7,
@@ -22,14 +14,6 @@
   "src/application/use_cases/_shared/connector_resolver.py": {
     "count": 12,
     "until": "Your Discogs collection, on your albums (v0.13.5); Tidal likes, both ways (v0.13.6)"
-  },
-  "src/application/use_cases/_shared/playlist_resolver.py": {
-    "count": 2,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/application/use_cases/apply_playlist_assignments.py": {
-    "count": 3,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
   },
   "src/application/use_cases/enrich_albums.py": {
     "count": 15,
@@ -48,14 +32,6 @@
   "src/application/use_cases/get_tidal_snapshot.py": {
     "count": 26,
     "until": "Tidal likes, both ways (v0.13.6)"
-  },
-  "src/application/use_cases/read_canonical_playlist.py": {
-    "count": 2,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/application/workflows/nodes/config_fields.py": {
-    "count": 3,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
   },
   "src/domain/entities/album.py": {
     "count": 1,
@@ -101,17 +77,5 @@
   "src/domain/matching/version.py": {
     "count": 2,
     "stays": "Last.fm's id for a song is its name, and how much a name proves is a matching rule."
-  },
-  "src/domain/playlist/__init__.py": {
-    "count": 2,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/domain/playlist/diff_engine.py": {
-    "count": 5,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
-  },
-  "src/domain/playlist/execution_strategies.py": {
-    "count": 4,
-    "until": "Playlists: read, add to, edit (v0.13.2)"
   }
 }

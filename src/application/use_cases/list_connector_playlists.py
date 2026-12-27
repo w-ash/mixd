@@ -65,6 +65,8 @@ class ConnectorPlaylistView:
     # None when nobody has counted: the service gives no number and mixd has not
     # read the tracks.
     track_count: int | None
+    # False when the service says that the user can't add songs to it.
+    can_add: bool
     snapshot_id: str | None
     collaborative: bool
     is_public: bool
@@ -152,6 +154,7 @@ class ListConnectorPlaylistsUseCase:
                     track_count=cp.item_count or None
                     if cp.track_count is None
                     else cp.track_count,
+                    can_add=cp.can_add,
                     snapshot_id=cp.snapshot_id,
                     collaborative=cp.collaborative,
                     is_public=cp.is_public,
@@ -174,6 +177,7 @@ class ListConnectorPlaylistsUseCase:
                     owner=None,
                     image_url=None,
                     track_count=0,
+                    can_add=False,
                     snapshot_id=None,
                     collaborative=False,
                     is_public=False,

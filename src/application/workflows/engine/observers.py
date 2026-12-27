@@ -33,6 +33,7 @@ from src.config.constants import WorkflowConstants
 from src.config.logging import get_logger
 from src.domain.entities.progress import ProgressStatus, create_progress_event
 from src.domain.entities.workflow import NodeExecutionEvent, RunStatus
+from src.domain.exceptions import DomainError
 
 logger = get_logger(__name__)
 
@@ -45,6 +46,11 @@ class NodePreviewSummary:
     node_type: str
     track_count: int
     sample_titles: list[str]
+
+
+def _code_of(error: Exception) -> str | None:
+    """The name of an error that a reader of the run acts on."""
+    return error.code if isinstance(error, DomainError) else None
 
 
 def _publish_node_status(
@@ -75,6 +81,8 @@ def _publish_node_status(
         data["run_id"] = run_id
     if error is not None and str(error):
         data["error_message"] = str(error)
+        if code := _code_of(error):
+            data["error_code"] = code
     try:
         stream.publish(WorkflowConstants.SSE_EVENT_NODE_STATUS, data)
     except Exception:
@@ -309,6 +317,7 @@ class RunHistoryObserver:
             completed_at=datetime.now(UTC),
             duration_ms=event.duration_ms,
             error=error,
+            node_details={"error_code": code} if (code := _code_of(error)) else None,
         )
 
     # -- internal helpers --

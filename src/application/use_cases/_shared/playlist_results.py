@@ -1,13 +1,14 @@
 """What a write did to a playlist, for a result, a log line and a run's history."""
 
 from collections.abc import Mapping, Sequence
-from typing import Final, Self
+from typing import Final, Self, cast
 from uuid import UUID
 
 from attrs import define
 
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
+from src.domain.entities.workflow import WorkflowRun
 from src.domain.playlist.edits import PlaylistEdit, PlaylistEditType
 
 # The most songs of one list that a run's history names. The total stands beside it.
@@ -72,3 +73,40 @@ def _summary(song: Track) -> JsonValue:
         "title": song.title or "Unknown",
         "artists": song.artists_display or "Unknown",
     }
+
+
+@define(frozen=True, slots=True)
+class SongsLeftOut:
+    """The songs that one step of a run didn't get to a service, for a person to read."""
+
+    service: str
+    # Each as "title by artist", at most ``_MOST_NAMED``. The totals count them all.
+    missing: Sequence[str]
+    missing_total: int
+    unanswered: Sequence[str]
+    unanswered_total: int
+
+
+def songs_left_out(run: WorkflowRun) -> list[SongsLeftOut]:
+    """Read back what ``to_node_details`` stored, for each step that left songs out."""
+    stored = [
+        cast("Mapping[str, JsonValue]", node.node_details["playlist_changes"])
+        for node in run.nodes
+        if node.node_details and "playlist_changes" in node.node_details
+    ]
+    steps = [
+        SongsLeftOut(
+            str(changes.get("connector")),
+            _names(changes, "tracks_missing"),
+            cast("int", changes.get("tracks_missing_total", 0)),
+            _names(changes, "tracks_unanswered"),
+            cast("int", changes.get("tracks_unanswered_total", 0)),
+        )
+        for changes in stored
+    ]
+    return [step for step in steps if step.missing or step.unanswered]
+
+
+def _names(changes: Mapping[str, JsonValue], key: str) -> list[str]:
+    songs = cast("Sequence[Mapping[str, JsonValue]]", changes.get(key, []))
+    return [f"{song['title']} by {song['artists']}" for song in songs]

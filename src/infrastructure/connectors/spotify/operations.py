@@ -23,6 +23,7 @@ from src.config import get_logger
 from src.domain.entities import ConnectorPlaylist, ConnectorPlaylistItem
 from src.domain.entities.likes import LikedSong, LikesPage
 from src.domain.exceptions import ServiceUnavailableError
+from src.infrastructure.connectors._shared.playlist_reads import report_page
 from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
@@ -165,18 +166,7 @@ class SpotifyOperations:
         all_items = list(items_page.items)
         total_tracks = items_page.total
 
-        async def _emit_page() -> None:
-            if on_page is None:
-                return
-            try:
-                await on_page(len(all_items), total_tracks)
-            except Exception:
-                logger.debug(
-                    "Progress callback raised; continuing fetch",
-                    exc_info=True,
-                )
-
-        await _emit_page()
+        await report_page(on_page, len(all_items), total_tracks)
 
         # Paginate until we get all items
         while items_page.next:
@@ -189,7 +179,7 @@ class SpotifyOperations:
                 )
             all_items.extend(next_page.items)
             items_page = next_page
-            await _emit_page()
+            await report_page(on_page, len(all_items), total_tracks)
 
         # Process each track item with its metadata
         playlist_items: list[ConnectorPlaylistItem] = []

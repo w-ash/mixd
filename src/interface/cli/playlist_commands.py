@@ -908,7 +908,7 @@ def browse_playlists(
             v.name,
             "-" if v.track_count is None else str(v.track_count),
             v.owner or "—",
-            v.import_status,
+            v.import_status + (", read only" if v.accessible and not v.can_add else ""),
             v.connector_playlist_identifier,
         )
     console.print(table)

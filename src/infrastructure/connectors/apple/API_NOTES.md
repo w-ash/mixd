@@ -121,6 +121,19 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 
 - One MUT reads the playlist and the ratings, and writes a rating. It is the one that reads the plays, so nobody has to sign in again for hearts.
 
+## Playlists
+
+Nothing here was tried yet: `scripts/probe_apple.py playlists` asks. `playlists.py` builds on it.
+
+- Documented: [create](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) answers 201 with the playlist. [Add](https://developer.apple.com/documentation/applemusicapi/add-tracks-to-a-library-playlist) puts songs at the end and answers 204 without a body. There is [no call](https://developer.apple.com/documentation/applemusicapi/playlists-api) to remove, reorder or rename.
+- Documented: a new resource can show late in the library. How late: not found. mixd waits up to 60 seconds (`_LOOK_AGAIN_AFTER`).
+- How many songs one request takes: not found. mixd sends 25 (`_SONGS_PER_REQUEST`).
+- Inference: a playlist that was just created answers 404 for its songs. On any other playlist mixd takes a 404 as "not known", so that a pull never empties a copy (`_has_no_songs`).
+- What Apple does with an id that has left the catalog: not found. mixd asks the catalog for each id before it writes.
+- Documented: a library playlist has a cover and a description, and no number of songs.
+- An address that opens a library playlist: not found. mixd accepts `https://music.apple.com/library/playlist/p.…`, from memory.
+- Whether adding a song also puts it into the library: not found. If so, `connector.py` says it in `capability_notes`.
+
 ## Error envelope
 
 - Errors arrive as JSON:API: `{"errors": [{id, title, detail, status, code}]}`.

@@ -19,6 +19,7 @@ from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorSyncError,
     PlaylistMayExistError,
+    TooManyNewSongsError,
 )
 from tests.fixtures import make_mock_connector_provider, make_mock_uow, make_track
 from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
@@ -196,6 +197,29 @@ async def test_nothing_is_created_while_a_lookup_has_no_answer():
     assert (service.asked, library.playlists) == ([], [])
 
 
+async def test_nothing_is_created_when_no_song_is_there_any_more():
+    service = FakePlaylistService(RemotePlaylists(gone=frozenset({"id of Airbag"})))
+    song = _song("Airbag").with_connector_track_id("newfm", "id of Airbag")
+
+    error, library = await _create(service, [song])
+
+    assert "it has none of the 1 songs" in str(error)
+    assert (service.asked, library.playlists) == ([], [])
+
+
+async def test_nothing_is_created_above_the_limit():
+    """101 songs, where nobody but the user can take one out again."""
+    service = FakePlaylistService(RemotePlaylists())
+
+    error, library = await _create(
+        service, [_song(f"Song {n}") for n in range(101)], capabilities=_ADD_ONLY
+    )
+
+    assert isinstance(error, TooManyNewSongsError)
+    assert "101 new songs" in str(error)
+    assert (service.asked, library.playlists) == ([], [])
+
+
 async def test_a_create_without_an_answer_says_to_look():
     service = FakePlaylistService(RemotePlaylists(unanswered=frozenset({1})))
 
@@ -209,6 +233,7 @@ async def test_a_refused_sign_in_stays_one():
     service = FakePlaylistService(RemotePlaylists())
     service.error = ConnectorAuthRequiredError("newfm", label="New FM")
 
-    error, _ = await _create(service, [_song("Airbag")])
+    error, library = await _create(service, [_song("Airbag")])
 
     assert isinstance(error, ConnectorAuthRequiredError)
+    assert library.playlists == []

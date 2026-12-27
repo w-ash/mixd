@@ -302,6 +302,23 @@ def validate_assignment_action_value(
         raise typer.BadParameter(str(e)) from e
 
 
+async def connected_services(services: Sequence[str]) -> set[str]:
+    """The services whose stored sign-in works."""
+    from src.application.runner import execute_use_case
+
+    user_id = get_cli_user_id()
+
+    async def _ask(uow: UnitOfWorkProtocol) -> set[str]:
+        connections = uow.get_connection_provider()
+        return {
+            service
+            for service in services
+            if (await connections.connection(service, user_id)).usable
+        }
+
+    return await execute_use_case(_ask, user_id=user_id)
+
+
 def pick_playlist_service(connector: str | None) -> ConnectorDescriptor:
     """The service whose playlists a command is about.
 
@@ -318,12 +335,9 @@ def pick_playlist_service(connector: str | None) -> ConnectorDescriptor:
             f"'{connector}' has no playlists that mixd can read. Choose from: {known}."
         )
     if len(services) > 1:
-        from src.infrastructure.connectors._shared.connector_status import (
-            get_all_connector_statuses,
+        connected = run_async(
+            connected_services([service.name for service in services])
         )
-
-        statuses = run_async(get_all_connector_statuses(get_cli_user_id()))
-        connected = {status.name for status in statuses if status.connection.usable}
         services = [service for service in services if service.name in connected]
     if len(services) == 1:
         return services[0]

@@ -12,7 +12,9 @@ from attrs import define, evolve, field
 from src.application.services.connector_push import (
     add_in_order,
     look_up_songs,
+    refuse_too_many,
     songs_to_push,
+    without_gone_songs,
 )
 from src.application.use_cases._shared.command_validators import (
     non_empty_string,
@@ -24,6 +26,7 @@ from src.application.use_cases._shared.connector_resolver import (
 from src.application.use_cases._shared.playlist_links import pull_where_mixd_cant_push
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist, Playlist
 from src.domain.entities.track import TrackList
 from src.domain.exceptions import ConnectorSyncError
@@ -41,6 +44,8 @@ class CreateConnectorPlaylistCommand:
     playlist_name: str = field(validator=non_empty_string)
     connector: str = field(validator=non_empty_string)
     playlist_description: str = "Created by Mixd"
+    # Counts only for a service that can't remove songs.
+    max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS
 
 
 @define(frozen=True, slots=True)
@@ -65,6 +70,8 @@ class CreateConnectorPlaylistUseCase:
         Raises:
             ConnectorActionRequiredError: If the user has to act first.
             PlaylistMayExistError: If the service gave no answer to the create.
+            TooManyNewSongsError: If these are more songs than the command allows.
+                Nothing was created.
             ConnectorSyncError: If nothing was created, or not every song was added.
         """
         service = command.connector
@@ -75,6 +82,7 @@ class CreateConnectorPlaylistUseCase:
             target = songs_to_push(
                 found.songs, None, service, unanswered=found.unanswered
             )
+            target = await without_gone_songs(target, service, uow)
             if target.unanswered:
                 # They can't be added later: the order would be another one.
                 raise ConnectorSyncError(
@@ -87,6 +95,8 @@ class CreateConnectorPlaylistUseCase:
                     service,
                     f"it has none of the {len(songs)} songs, so no playlist was created",
                 )
+
+            refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
             identifier = await writer.create_playlist(
                 command.playlist_name, command.playlist_description

@@ -22,12 +22,14 @@ from src.application.use_cases.update_connector_playlist import (
 )
 from src.application.workflows.protocols import NodeResult, WorkflowContext
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import TrackList
 from src.domain.exceptions import EmptyOverwriteError
 
 from .config_accessors import (
     cfg_bool,
+    cfg_int,
     cfg_str,
     cfg_str_or_none,
     require_canonical_playlist_uuid,
@@ -51,6 +53,10 @@ def _prepare_destination(
     config = render_playlist_config_templates(config, len(tracklist.tracks))
     workflow_context = ctx.extract_workflow_context()
     return ctx, tracklist, config, workflow_context
+
+
+def _max_new_songs(config: Mapping[str, JsonValue]) -> int:
+    return cfg_int(config, "max_new_songs", PlaylistConstants.MAX_NEW_SONGS)
 
 
 def _with_changes(
@@ -122,6 +128,7 @@ async def create_playlist(
             playlist_name=playlist_name,
             connector=connector,
             playlist_description=cfg_str(config, "description"),
+            max_new_songs=_max_new_songs(config),
         )
         result = await workflow_context.execute_use_case(
             workflow_context.use_cases.get_create_connector_playlist_use_case, command
@@ -232,6 +239,7 @@ async def update_playlist(
             append_mode=append,
             playlist_name=cfg_str_or_none(config, "name"),
             playlist_description=cfg_str_or_none(config, "description"),
+            max_new_songs=_max_new_songs(config),
         )
         result = await workflow_context.execute_use_case(
             workflow_context.use_cases.get_update_connector_playlist_use_case, command

@@ -331,6 +331,8 @@ class ConnectorPlaylist:
     cover_url: str | None = None
     # What the service says. None when it gives no number.
     track_count: int | None = None
+    # False when the service says that the user can't add songs to it.
+    can_add: bool = True
     raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
@@ -364,6 +366,7 @@ class ConnectorPlaylistSummary:
     follower_count: int | None = None
     cover_url: str | None = None
     track_count: int | None = None
+    can_add: bool = True
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
     item_count: int = 0

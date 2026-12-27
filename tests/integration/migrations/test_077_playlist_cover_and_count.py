@@ -52,6 +52,8 @@ def _cache(engine: sa.Engine, name: str, raw_metadata: object, songs: int = 0) -
 
 def _columns(engine: sa.Engine) -> dict[str, tuple[str | None, int | None]]:
     with engine.connect() as conn:
+        closed = "SELECT count(*) FROM connector_playlists WHERE NOT can_add"
+        assert conn.scalar(sa.text(closed)) == 0
         return {
             row.name: (row.cover_url, row.track_count)
             for row in conn.execute(

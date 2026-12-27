@@ -126,6 +126,8 @@ Execute and manage playlist workflows.
 | `mixd workflow versions WORKFLOW_ID` | List version history |
 | `mixd workflow revert WORKFLOW_ID VERSION` | Revert to a previous version |
 
+After a run, `workflow run` names the songs that a service doesn't have, and those whose search got no answer.
+
 **`workflow run` options:**
 - `--show-results` / `--no-results` — show detailed result metrics (default: show)
 - `--format` / `-f` `table|json` — output format (default: table)
@@ -164,7 +166,9 @@ Manage stored playlists, connector links, and sync operations.
 **`playlist sync` and `sync-preview` options:** `--direction` `push|pull` (default: the link's own); `sync` also `--confirm` (goes on with a sync that removes many tracks)
 **`playlist browse`, `import`, `refresh`, `assign` and `unassign` options:** `--connector` / `-c` names the service. It is needed only if you connected several that list playlists.
 
-`pull` brings the service's changes to Mixd, `push` sends Mixd's to the service. A service that only takes new songs has no push.
+`pull` brings the service's changes to Mixd, `push` sends Mixd's to the service. A service that only takes new songs, such as Apple Music, has no push.
+
+`playlist browse` shows the ID of each playlist, and marks one that takes no songs as "read only". Apple Music's IDs begin with `p.`; the link that Apple Music shares has another one and doesn't work here.
 
 ```bash
 mixd playlist list

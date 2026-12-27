@@ -269,11 +269,20 @@ class PlaylistWriter(Protocol):
         """
         ...
 
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        """Whether the service would take each song, by its own id for it.
+
+        Asked before a write, because an id can outlive its song. One that the
+        service gave no answer about is left out.
+        """
+        ...
+
     async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
         """Add songs at the end, in the order given, by the service's own ids.
 
-        No request goes out twice, and none after one that failed. A sign-in that
-        is refused raises.
+        No request goes out twice, and none after one that failed. A service that
+        shows new songs late says in ``error`` when it doesn't show them in time. A
+        sign-in that is refused raises.
         """
         ...
 

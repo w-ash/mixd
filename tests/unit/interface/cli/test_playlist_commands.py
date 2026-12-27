@@ -32,7 +32,6 @@ from src.application.use_cases.list_connector_playlists import (
 from src.application.use_cases.refresh_connector_playlists import (
     RefreshConnectorPlaylistsResult,
 )
-from src.domain.entities.connector import Connection, ConnectorStatus
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.infrastructure.connectors import discovery
@@ -47,6 +46,13 @@ from tests.fixtures.service_playlists import (
 
 runner = CliRunner()
 
+
+@pytest.fixture(autouse=True)
+def _one_connected_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spotify is connected, so no command has to name a service."""
+    monkeypatch.setattr(_CONNECTED_PATCH, AsyncMock(return_value={"spotify"}))
+
+
 _APPLY_PATCH = (
     "src.application.use_cases.apply_playlist_assignments."
     "run_apply_playlist_assignments"
@@ -56,9 +62,7 @@ _IMPORT_PATCH = (
     "run_import_connector_playlists_as_canonical"
 )
 _LIST_PATCH = "src.interface.cli.playlist_commands.run_list_connector_playlists"
-_STATUS_PATCH = (
-    "src.infrastructure.connectors._shared.connector_status.get_all_connector_statuses"
-)
+_CONNECTED_PATCH = "src.interface.cli.cli_helpers.connected_services"
 _REFRESH_PATCH = (
     "src.application.use_cases.refresh_connector_playlists."
     "run_refresh_connector_playlists"
@@ -72,6 +76,7 @@ def _view(
     status: ImportStatus = "not_imported",
     track_count: int = 10,
     accessible: bool = True,
+    can_add: bool = True,
 ) -> ConnectorPlaylistView:
     return ConnectorPlaylistView(
         connector_playlist_identifier=identifier,
@@ -81,6 +86,7 @@ def _view(
         owner="ash",
         image_url=None,
         track_count=track_count,
+        can_add=can_add,
         snapshot_id="snap",
         collaborative=False,
         is_public=False,
@@ -134,6 +140,15 @@ class TestBrowse:
         assert result.exit_code == 0, result.output
         assert "Workout" in result.output
         assert "Chill Vibes" not in result.output
+
+    def test_a_playlist_that_takes_no_songs_is_marked(self) -> None:
+        views = [_view("sp1", "Chill Vibes", can_add=False), _view("sp2", "Workout")]
+        with patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))):
+            result = runner.invoke(app, ["playlist", "browse"], env={"COLUMNS": "200"})
+
+        marked = [line for line in result.output.splitlines() if "read only" in line]
+        assert len(marked) == 1
+        assert "Chill Vibes" in marked[0]
 
 
 class TestImportResolution:
@@ -616,23 +631,18 @@ class TestWhichService:
     @staticmethod
     def _browse(args: list[str], *connected: str):
         list_mock = AsyncMock(return_value=_listing([_view("p1", "Mix")]))
-        statuses = [
-            ConnectorStatus(
-                name=name,
-                auth_method="oauth",
-                connection=Connection(
-                    state="usable" if name in connected else "not_connected"
-                ),
-            )
-            for name in ("newfm", "spotify", "lastfm")
-        ]
         with (
             patch(_LIST_PATCH, list_mock),
-            patch(_STATUS_PATCH, AsyncMock(return_value=statuses)),
+            patch(_CONNECTED_PATCH, AsyncMock(return_value=set(connected))),
         ):
             return runner.invoke(app, ["playlist", "browse", *args]), list_mock
 
-    def test_the_only_one_that_lists_playlists_needs_no_name(self) -> None:
+    def test_the_only_one_that_lists_playlists_needs_no_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        registry = {"spotify": discover_connectors()["spotify"]}
+        monkeypatch.setattr(discovery, "_connectors_cache", registry)
+
         result, listed = self._browse([])
 
         assert result.exit_code == 0, result.output
@@ -661,7 +671,7 @@ class TestWhichService:
         result, listed = self._browse(["--connector", "lastfm"], "lastfm")
 
         assert result.exit_code == 2
-        assert "Choose from: spotify" in _on_one_line(result.output)
+        assert "Choose from: apple, spotify" in _on_one_line(result.output)
         listed.assert_not_awaited()
 
 

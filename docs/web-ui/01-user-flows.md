@@ -952,7 +952,7 @@ With one operation running, the badge leads straight to that run.
    - Calls `PATCH /playlists/{id}/links/{link_id}` with `{ sync_direction }`.
 3. Updated direction reflected in the table.
 
-**After v0.13.2**: a service that can't remove or reorder songs (Apple Music) is offered for **PULL** only, with the line "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one." A workflow can still create an Apple playlist or add to one.
+**A service that can't remove or reorder songs (Apple Music, v0.13.2+)** is offered for **PULL** only, with the line "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one." The API refuses a push there with `422 PLAYLIST_NOT_EDITABLE`, before it asks the service anything. A workflow can still create an Apple playlist or add to one (Flow 6.2), and the link that it makes pulls.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -994,6 +994,8 @@ With one operation running, the badge leads straight to that run.
 | 3 | `GET /operations/{id}/progress` | SSE stream | ✅ Implemented (v0.3.1) |
 
 **Edge cases**:
+- A service that can't remove songs (Apple Music, v0.13.2+) has no **Push**, only **Pull**.
+- Apple Music shows a playlist but not its songs: the pull stops and says so, and the Mixd playlist stays as it is.
 - Sync conflicts (tracks modified on both sides since last sync): Backend resolves based on sync direction. Mixd Master = Mixd wins. Connector Master = connector wins. Summary shows conflict count.
 - Connector API failure mid-sync: Partial sync committed. Summary shows "3 of 5 tracks synced. 2 failed." Retry option.
 
@@ -1093,6 +1095,7 @@ With one operation running, the badge leads straight to that run.
    - All nodes green (or red for failures).
    - **Result summary**: "Pipeline complete. 42 tracks output to 'Weekly Obsessions - 2026-03-01' on Spotify."
    - Link to the output playlist (if destination created/updated one).
+   - **Songs that didn't get there (v0.13.2+)** are named, in two lists: the ones that the service doesn't have, and the ones whose search got no answer, which the next run asks for again. `mixd workflow run` prints them, and the assistant reads them from the run.
 
 7. **Inline completion (v0.4.2+)**:
    - **From detail page**: Last Run card updates with new run data. Summary card shows output track count + link to full run detail. Tanstack Query invalidation refreshes Recent Runs table.
@@ -1107,6 +1110,10 @@ With one operation running, the badge leads straight to that run.
 | 4-5 | `GET /operations/{id}/progress` | SSE with `node_status` events | ✅ Implemented (v0.4.1) |
 
 **Edge cases**:
+- **Apple Music as the destination (v0.13.2+)**: a run makes a new playlist, or adds the songs that an existing one doesn't have. It never removes, reorders or renames there, so the step asks for Append Mode, and the editor lists only playlists that take songs.
+  - More new songs than the step may add (100, unless **Most new songs** says more): the step fails with `TOO_MANY_NEW_SONGS`, writes nothing, and says which setting to raise.
+  - Apple Music doesn't show the new songs within a minute: the step fails, says how many are missing, and asks the user to look before they run it again. A second run would add what it can't see.
+  - A request gets no answer: mixd doesn't send it again. The error says how many songs are there and how many may be, or that the new playlist may be there.
 - Workflow already running: Backend returns `409 Conflict`. Toast: "This workflow is already running."
 - A node fails mid-pipeline: Pipeline halts at failed node. Completed nodes keep their results. Error message shown on the failed node. Overall status: Failed.
 - Connector not connected: Pre-flight check catches this before execution starts (see step 1).

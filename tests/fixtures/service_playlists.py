@@ -9,6 +9,7 @@ the tests of the application.
 from collections.abc import Callable, Mapping, Sequence
 import json
 from typing import Final
+from zlib import crc32
 
 from attrs import define, field
 import httpx2
@@ -24,8 +25,11 @@ from src.domain.playlist.edits import (
     PlaylistOpsOutcome,
     SongsAdded,
 )
+from src.infrastructure.connectors._shared.token_storage import StoredToken
+from src.infrastructure.connectors.apple.connector import AppleMusicConnector
 from src.infrastructure.connectors.protocols import ConnectorConfig
 from src.infrastructure.connectors.spotify import SpotifyConnector
+from tests.fixtures.connector_transport import FakeTokenStorage
 from tests.fixtures.factories import make_connector_track
 
 # An entry that the service shows without a song.
@@ -46,6 +50,18 @@ class RemotePlaylists:
     refused: frozenset[int] = frozenset()
     # The writes that it turns away because there were too many.
     throttled: frozenset[int] = frozenset()
+    # The writes that work, with an answer that says nothing.
+    garbled: frozenset[int] = frozenset()
+    # The playlists that take no songs, on a service that says so.
+    closed: frozenset[str] = frozenset()
+    # The songs that have left the service, on one that is asked before a write.
+    gone: frozenset[str] = frozenset()
+    # The id under which it shows a song that was added by another one.
+    shown_as: dict[str, str] = field(factory=dict)
+    # The ISRC of a song, by its id. The others have one of their own.
+    isrcs: dict[str, str] = field(factory=dict)
+    # How many reads after a write still show the playlist as it was.
+    late: int = 0
 
     def create(self, name: str) -> str:
         """Create an empty playlist and give its id."""
@@ -53,6 +69,28 @@ class RemotePlaylists:
         self.songs[playlist_id] = []
         self.names[playlist_id] = name
         return playlist_id
+
+    def isrc(self, song_id: str) -> str:
+        """The ISRC of a song."""
+        return self.isrcs.get(song_id) or f"GBAYE{crc32(song_id.encode()) % 10**7:07d}"
+
+    def answer_a_write(
+        self,
+        request: httpx2.Request,
+        write: Callable[[httpx2.Request, Sequence[str]], httpx2.Response],
+    ) -> httpx2.Response:
+        """What becomes of the next write: done, lost, refused or turned away."""
+        number = len(self.writes) + 1
+        if number in self.throttled:
+            self.writes.append("throttled")
+            return httpx2.Response(429, headers={"Retry-After": "0"}, json={})
+        if number in self.refused:
+            self.writes.append("refused")
+            return httpx2.Response(400, json={"error": {"message": "no"}})
+        done = write(request, request.url.path.split("/"))
+        if number in self.unanswered:
+            raise httpx2.ReadTimeout("slow", request=request)
+        return httpx2.Response(201, json={}) if number in self.garbled else done
 
 
 def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
@@ -65,6 +103,10 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
             "id": song_id,
             "name": f"Song {song_id}",
             "artists": [{"id": "a1", "name": "Radiohead"}],
+            "album": {"id": "al1", "name": "Pablo Honey"},
+            "external_ids": {"isrc": remote.isrc(song_id)},
+            "disc_number": 1,
+            "track_number": 7,
             "duration_ms": 200_000,
         }
         return {"item": song, "added_at": "2026-01-01T00:00:00Z"}
@@ -90,13 +132,15 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
             "items": items,
         }
 
-    def write(request: httpx2.Request, path: Sequence[str]) -> dict[str, object]:
+    def write(request: httpx2.Request, path: Sequence[str]) -> httpx2.Response:
         body = json.loads(request.content)
-        if path == ["me", "playlists"]:
+        if path[-2:] == ["me", "playlists"]:
             remote.writes.append("create")
             playlist_id = remote.create(body["name"])
-            return playlist(playlist_id, page(playlist_id, 0))
-        songs = remote.songs[path[1]]
+            return httpx2.Response(
+                201, json=playlist(playlist_id, page(playlist_id, 0))
+            )
+        songs = remote.songs[path[3]]
         match request.method:
             case "POST":
                 remote.writes.append("add")
@@ -126,7 +170,7 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
                 assert 0 <= before <= len(songs)
                 song = songs.pop(start)
                 songs.insert(before - 1 if before > start else before, song)
-        return {"snapshot_id": f"v{len(remote.writes)}"}
+        return httpx2.Response(201, json={"snapshot_id": f"v{len(remote.writes)}"})
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path.removeprefix("/v1/").split("/")
@@ -144,17 +188,7 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
                 start = int(request.url.params["offset"])
                 return httpx2.Response(200, json=page(path[1], start))
             return httpx2.Response(200, json=playlist(path[1], page(path[1], 0)))
-        number = len(remote.writes) + 1
-        if number in remote.throttled:
-            remote.writes.append("throttled")
-            return httpx2.Response(429, headers={"Retry-After": "0"}, json={})
-        if number in remote.refused:
-            remote.writes.append("refused")
-            return httpx2.Response(400, json={"error": {"message": "no"}})
-        done = write(request, path)
-        if number in remote.unanswered:
-            raise httpx2.ReadTimeout("slow", request=request)
-        return httpx2.Response(201, json=done)
+        return remote.answer_a_write(request, write)
 
     connector = SpotifyConnector()
     client = connector.client
@@ -165,7 +199,126 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
     return connector
 
 
+def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
+    """An id that begins with "i." is a file of the user's own."""
+    library = "/v1/me/library/playlists"
+    # What it shows of each playlist, and for how many more reads.
+    before: dict[str, tuple[list[str], int]] = {}
+
+    def attributes(song_id: str) -> dict[str, object]:
+        return {
+            "name": f"Song {song_id}",
+            "artistName": "Radiohead",
+            "albumName": "Pablo Honey",
+            "durationInMillis": 200_000,
+        }
+
+    def entry(song_id: str) -> dict[str, object]:
+        if song_id == UNREADABLE:
+            return {"type": "library-songs"}
+        own = song_id.startswith("i.")
+        library_id = song_id if own else f"i.{song_id}"
+        play = {"id": library_id, "isLibrary": True}
+        if not own:
+            play["catalogId"] = song_id
+        return {
+            "id": library_id,
+            "type": "library-songs",
+            "attributes": attributes(song_id) | {"playParams": play},
+        }
+
+    def in_catalog(song_id: str) -> dict[str, object]:
+        known = {"isrc": remote.isrc(song_id), "discNumber": 1, "trackNumber": 7}
+        return {
+            "id": song_id,
+            "type": "songs",
+            "attributes": attributes(song_id) | known,
+            "relationships": {"albums": {"data": [{"id": "al1", "type": "albums"}]}},
+        }
+
+    def playlist(playlist_id: str) -> dict[str, object]:
+        return {
+            "id": playlist_id,
+            "type": "library-playlists",
+            "attributes": {
+                "name": remote.names.get(playlist_id, playlist_id),
+                "canEdit": playlist_id not in remote.closed,
+                "hasCatalog": False,
+                "isPublic": False,
+            },
+        }
+
+    def tracks(playlist_id: str, start: int) -> httpx2.Response:
+        songs, reads = before.get(playlist_id, ([], 0))
+        if reads:
+            before[playlist_id] = (songs, reads - 1)
+        else:
+            songs = remote.songs[playlist_id]
+        if not songs:
+            return httpx2.Response(404, json={"errors": [{"status": "404"}]})
+        end = start + 100
+        path = f"{library}/{playlist_id}/tracks"
+        more = {"next": f"{path}?offset={end}"} if end < len(songs) else {}
+        found = [entry(song_id) for song_id in songs[start:end]]
+        return httpx2.Response(
+            200, json={"data": found, "meta": {"total": len(songs)}} | more
+        )
+
+    def catalog(request: httpx2.Request) -> httpx2.Response:
+        ids = [i for i in request.url.params.get("ids", "").split(",") if i]
+        assert len(ids) <= 300
+        assert not any(song_id.startswith("i.") for song_id in ids)
+        found = [in_catalog(i) for i in dict.fromkeys(ids) if i not in remote.gone]
+        return httpx2.Response(200, json={"data": found})
+
+    def write(request: httpx2.Request, path: Sequence[str]) -> httpx2.Response:
+        body = json.loads(request.content)
+        if request.url.path == library:
+            remote.writes.append("create")
+            made = playlist(remote.create(body["attributes"]["name"]))
+            return httpx2.Response(201, json={"data": [made]})
+        playlist_id = path[-2]
+        remote.writes.append("add")
+        assert playlist_id not in remote.closed
+        assert {song["type"] for song in body["data"]} == {"songs"}
+        ids = [song["id"] for song in body["data"]]
+        assert remote.gone.isdisjoint(ids)
+        songs = remote.songs[playlist_id]
+        before[playlist_id] = ([*songs], remote.late)
+        songs.extend(remote.shown_as.get(song_id, song_id) for song_id in ids)
+        return httpx2.Response(204)
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if request.method == "POST":
+            return remote.answer_a_write(request, write)
+        if path == "/v1/catalog/us/songs":
+            return catalog(request)
+        if path == library:
+            return httpx2.Response(
+                200,
+                json={"data": [playlist(playlist_id) for playlist_id in remote.songs]},
+            )
+        playlist_id = path.removeprefix(f"{library}/").removesuffix("/tracks")
+        if playlist_id not in remote.songs:
+            return httpx2.Response(404, json={"errors": [{"status": "404"}]})
+        if path.endswith("/tracks"):
+            return tracks(playlist_id, int(request.url.params.get("offset", 0)))
+        return httpx2.Response(200, json={"data": [playlist(playlist_id)]})
+
+    connector = AppleMusicConnector()
+    client = connector.client
+    client.cached_storefront = "us"
+    client._retry_policy.wait = wait_none()
+    client._storage = FakeTokenStorage(StoredToken(access_token="mut"))
+    client._client = httpx2.AsyncClient(
+        base_url="https://api.music.apple.com", transport=httpx2.MockTransport(answer)
+    )
+    return connector
+
+
 SERVICE_PLAYLISTS: Final[Mapping[str, Callable[[RemotePlaylists], object]]] = {
+    "apple": _apple,
     "spotify": _spotify,
 }
 
@@ -185,6 +338,8 @@ class FakePlaylistService:
         # What the next write raises.
         self.error: Exception | None = None
         self.batch_size = 100
+        # The songs that it gives no answer about.
+        self.silent_about: frozenset[str] = frozenset()
         self.gives_payloads = True
 
     async def fetch_user_playlists(self) -> list[ConnectorPlaylist]:
@@ -199,6 +354,7 @@ class FakePlaylistService:
             connector_name=self.name,
             connector_playlist_identifier=playlist_id,
             name=self.remote.names.get(playlist_id, playlist_id),
+            can_add=playlist_id not in self.remote.closed,
             tracks_known=tracks_known,
             items=[
                 self._item(song_id, position)
@@ -234,6 +390,13 @@ class FakePlaylistService:
         return make_connector_track(
             song_id, self.name, title=f"Song {song_id}", isrc=self.isrcs.get(song_id)
         )
+
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        return {
+            song_id: song_id not in self.remote.gone
+            for song_id in song_ids
+            if song_id not in self.silent_about
+        }
 
     def _write(self, kind: str) -> str | None:
         """Note a write. Gives the reason why it fails, or None."""

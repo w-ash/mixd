@@ -96,6 +96,9 @@ class ConnectorPlaylistBrowseSchema(BaseModel):
     owner: str | None
     image_url: str | None
     track_count: int | None
+    # False: the service says that the user can't add songs to it, so it can't be
+    # the destination of a workflow.
+    can_add: bool
     snapshot_id: str | None
     collaborative: bool
     is_public: bool

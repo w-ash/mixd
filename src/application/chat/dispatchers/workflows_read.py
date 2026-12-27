@@ -33,6 +33,7 @@ from src.application.chat.dispatchers._common import (
 )
 from src.application.chat.protocols import ToolContext
 from src.application.runner import execute_use_case
+from src.application.use_cases._shared.playlist_results import songs_left_out
 from src.application.use_cases.workflow_preview import PreviewWorkflowUseCase
 from src.application.use_cases.workflow_runs import (
     GetLatestWorkflowRunsCommand,
@@ -371,7 +372,23 @@ async def _run_detail(
             f"No run {run_id} for workflow {command.workflow_id} — call "
             "query_workflow_history with scope 'history' to find real run ids."
         ) from e
-    return {"run": _project_run(result.run)}
+    return {
+        "run": _project_run(result.run)
+        | {
+            "songs_left_out": [
+                {
+                    "service": step.service,
+                    "service_lacks": [user_text(song) for song in step.missing],
+                    "service_lacks_total": step.missing_total,
+                    "search_got_no_answer": [
+                        user_text(song) for song in step.unanswered
+                    ],
+                    "search_got_no_answer_total": step.unanswered_total,
+                }
+                for step in songs_left_out(result.run)
+            ]
+        }
+    }
 
 
 async def _query_versions(

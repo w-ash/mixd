@@ -16,6 +16,7 @@ from src.application.use_cases._shared.connector_resolver import (
 )
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import TrackList
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -36,6 +37,8 @@ class UpdateConnectorPlaylistCommand:
     append_mode: bool = False  # True=append new tracks, False=overwrite to match
     playlist_name: str | None = None  # optional name update
     playlist_description: str | None = None  # optional description update
+    # Counts only for a service that can't remove songs.
+    max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS
 
 
 @define(frozen=True, slots=True)
@@ -73,6 +76,7 @@ class UpdateConnectorPlaylistUseCase:
                 append_mode=command.append_mode,
                 name=command.playlist_name,
                 description=command.playlist_description,
+                max_new_songs=command.max_new_songs,
             )
             await uow.commit()
 

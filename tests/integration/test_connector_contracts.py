@@ -456,6 +456,21 @@ class TestPlaylists:
         assert playlist.track_count in (123, None)
 
     @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_an_entry_says_as_much_of_a_song_as_a_play(self, name: str):
+        """Else a pull stores a poorer copy, and matches it by the names."""
+        connector = SERVICE_PLAYLISTS[name](RemotePlaylists({"p1": ["7"]}))
+
+        [item] = (await connector.get_playlist("p1")).items
+        song = connector.convert_track_to_connector(item.payload)
+
+        assert song.connector_track_identifier == item.connector_track_identifier == "7"
+        assert (song.title, song.isrc) == ("Song 7", RemotePlaylists().isrc("7"))
+        assert [credit.credited_name for credit in song.artists] == ["Radiohead"]
+        assert (song.album, song.album_identifier) == ("Pablo Honey", "al1")
+        assert (song.disc_number, song.track_number) == (1, 7)
+        assert song.duration_ms == 200_000
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
     async def test_a_listing_is_not_a_playlist_without_songs(self, name: str):
         remote = RemotePlaylists({"p1": ["1", "2"]}, names={"p1": "Mix"})
 
@@ -478,8 +493,9 @@ class TestPlaylists:
         assert await _song_ids(connector, playlist_id) == songs
 
     @pytest.mark.parametrize("name", _declaring("playlist_export"))
-    async def test_a_create_without_an_answer_is_sent_once(self, name: str):
-        remote = RemotePlaylists(unanswered=frozenset({1}))
+    @pytest.mark.parametrize("fate", ["unanswered", "garbled"])
+    async def test_a_create_without_an_answer_is_sent_once(self, name: str, fate: str):
+        remote = RemotePlaylists(**{fate: frozenset({1})})
 
         with pytest.raises(PlaylistMayExistError, match="The playlist may be there"):
             await SERVICE_PLAYLISTS[name](remote).create_playlist("Mix", "")

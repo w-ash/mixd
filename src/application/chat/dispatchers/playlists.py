@@ -104,6 +104,7 @@ def _project_connector_view(view: ConnectorPlaylistView) -> JsonDict:
         "description": user_text(view.description),
         "owner": user_text(view.owner),
         "track_count": view.track_count,
+        "can_add": view.can_add,
         "import_status": view.import_status,
         "accessible": view.accessible,
     }

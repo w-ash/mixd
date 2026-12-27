@@ -1,10 +1,11 @@
-"""A cached playlist says its cover and its number of songs in columns.
+"""A cached playlist says its cover, its number of songs and who may add to it.
 
-Both were read out of Spotify's payload. Each service's adapter fills them now, and
-both can be empty. The payload keeps its keys, so a downgrade loses nothing.
+The first two were read out of Spotify's payload. Each service's adapter fills them
+now, and both can be empty. The payload keeps its keys, so a downgrade loses nothing.
+``can_add`` is true until a service says that the user can't add songs.
 
 The release before this one doesn't know the columns. A row that it writes while this
-runs gets them at the user's next listing.
+runs gets the first two at the user's next listing, and the default of the third.
 
 Revision ID: 077_playlist_cover_and_count
 Revises: 076_apple_plays_polled
@@ -27,6 +28,10 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("connector_playlists", sa.Column("cover_url", sa.String()))
     op.add_column("connector_playlists", sa.Column("track_count", sa.Integer()))
+    op.add_column(
+        "connector_playlists",
+        sa.Column("can_add", sa.Boolean(), server_default=sa.true(), nullable=False),
+    )
     # A playlist without a total and without stored songs was never counted.
     op.execute(
         sa.text(
@@ -40,5 +45,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("connector_playlists", "can_add")
     op.drop_column("connector_playlists", "track_count")
     op.drop_column("connector_playlists", "cover_url")

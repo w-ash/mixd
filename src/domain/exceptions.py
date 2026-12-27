@@ -13,6 +13,9 @@ from uuid import UUID
 class DomainError(Exception):
     """Base class for domain-level errors."""
 
+    # The name under which a run's history has this error, where a reader acts on it.
+    code: str | None = None
+
 
 class NotFoundError(Exception):
     """Raised when a requested entity does not exist."""
@@ -360,6 +363,22 @@ class PlaylistNotEditableError(DomainError):
         super().__init__(
             f"{label} can take new songs, but mixd can't keep a playlist there equal "
             "to this one."
+        )
+
+
+class TooManyNewSongsError(DomainError):
+    """A workflow step would add more songs than it may to a service that keeps them.
+
+    Nothing was written. Only the user could take the songs out again, by hand.
+    """
+
+    code: str | None = "TOO_MANY_NEW_SONGS"
+
+    def __init__(self, label: str, songs: int, most: int) -> None:
+        super().__init__(
+            f"This step would add {songs} new songs to {label}, and mixd can't remove "
+            f"them there again. It may add {most}, so nothing was added. To allow "
+            "more, raise “Most new songs” in the step."
         )
 
 

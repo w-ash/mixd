@@ -246,6 +246,10 @@ class PlaylistConstants:
     # to a playlist (playlist/connector.py). ASCII "plwr" (0x706C7772).
     WRITE_LOCK_CLASS: Final = 0x706C7772
 
+    # The most new songs that one workflow step sends to a service that can't remove
+    # them, unless the step says more. Only the user can take them out, by hand.
+    MAX_NEW_SONGS: Final = 100
+
 
 class PlayConstants:
     """Fixed values for the play projection seam."""

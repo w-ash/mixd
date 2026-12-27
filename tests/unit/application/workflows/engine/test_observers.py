@@ -21,6 +21,7 @@ from src.domain.entities.workflow import (
     NodeExecutionEvent,
     WorkflowTaskDef,
 )
+from src.domain.exceptions import TooManyNewSongsError
 from tests.fixtures import TEST_USER_ID
 
 
@@ -218,6 +219,21 @@ class TestRunHistoryObserver:
         [(_, sse)] = stream.published
         assert sse["status"] == "failed"
         assert sse["error_message"] == "API timeout"
+
+    async def test_an_error_that_a_reader_acts_on_goes_by_its_code(self, task_def):
+        """The editor offers the setting to raise, which it can't read from a text."""
+        stream = _RecordingStream()
+        updater = AsyncMock()
+        observer = RunHistoryObserver(10, updater, stream)
+        event = NodeExecutionEvent(task_def=task_def, execution_order=1, total_nodes=1)
+
+        await observer.on_node_failed(event, TooManyNewSongsError("New FM", 120, 100))
+
+        [(_, sse)] = stream.published
+        assert sse["error_code"] == "TOO_MANY_NEW_SONGS"
+        assert updater.await_args.kwargs["node_details"] == {
+            "error_code": "TOO_MANY_NEW_SONGS"
+        }
 
     async def test_db_failure_does_not_propagate(self, task_def, sample_result):
         """If DB write fails, the observer logs and continues — never crashes the workflow."""

@@ -265,7 +265,17 @@ def test_metric_options_matches_enricher_metric_defs() -> None:
     assert actual_values == expected_values
 
 
-def test_connector_options_come_from_the_connector_catalog() -> None:
+@pytest.mark.parametrize(
+    ("node", "capability"),
+    [
+        ("source.playlist", "playlist_import"),
+        ("destination.create_playlist", "playlist_export"),
+        ("destination.update_playlist", "playlist_export"),
+    ],
+)
+def test_connector_options_come_from_the_connector_catalog(
+    node: str, capability: str
+) -> None:
     """Service pickers list exactly the connectors declaring the capability."""
     from src.application.use_cases._shared.connector_catalog import (
         default_connector_catalog,
@@ -273,10 +283,10 @@ def test_connector_options_come_from_the_connector_catalog() -> None:
     from src.application.workflows.nodes.config_fields import get_node_config_fields
 
     descriptors = default_connector_catalog().list_descriptors()
-    expected = {d.name for d in descriptors if "playlist_sync" in d.capabilities}
+    expected = {d.name for d in descriptors if capability in d.capabilities}
 
     connector_field = next(
-        f for f in get_node_config_fields()["source.playlist"] if f.key == "connector"
+        f for f in get_node_config_fields()[node] if f.key == "connector"
     )
     assert {opt.value for opt in connector_field.options} == expected
 

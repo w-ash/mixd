@@ -200,6 +200,10 @@ class SpotifyConnector:
         """Create an empty, private playlist and give its id."""
         return await self._playlist_writes.create_playlist(name, description)
 
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        """Yes for each, without asking: mixd sends Spotify every id that it has."""
+        return dict.fromkeys(song_ids, True)
+
     async def add_songs(self, playlist_id: str, song_ids: Sequence[str]) -> SongsAdded:
         """Add songs at the end of a playlist, in the order given."""
         return await self._playlist_writes.add_songs(playlist_id, song_ids)

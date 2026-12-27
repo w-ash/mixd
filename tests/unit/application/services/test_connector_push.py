@@ -18,6 +18,7 @@ from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorSyncError,
     PlaylistNotEditableError,
+    TooManyNewSongsError,
 )
 from tests.fixtures import make_mock_connector_provider, make_mock_uow, make_track
 from tests.fixtures.service_playlists import (
@@ -228,6 +229,72 @@ class TestAppend:
             await _push(service, [*songs.values()], songs, append_mode=True)
 
         assert remote.writes == ["add", "add"]
+
+    async def test_a_song_that_has_left_the_service_is_named_and_not_sent(self):
+        """Its id is still in mixd. The service would refuse it, or keep a dead entry."""
+        remote = RemotePlaylists({"p1": []}, gone=frozenset("B"))
+        service = FakePlaylistService(remote)
+        service.silent_about = frozenset("C")
+        songs = _songs("ABCD")
+
+        result = await _push(service, [*songs.values()], songs, append_mode=True)
+
+        assert remote.songs["p1"] == [*"AD"]
+        assert _titles(result.changes.added) == ["Song A", "Song D"]
+        assert _titles(result.changes.missing) == ["Song B"]
+        assert _titles(result.changes.unanswered) == ["Song C"]
+
+    async def test_a_playlist_that_takes_no_songs_gets_none(self):
+        remote = RemotePlaylists({"p1": []}, closed=frozenset({"p1"}))
+        songs = _songs("A")
+
+        with pytest.raises(ConnectorSyncError, match="songs can't be added to 'p1'"):
+            await _push(remote, [songs["A"]], songs, append_mode=True)
+
+        assert remote.writes == []
+
+
+class TestTheLimit:
+    """Only for a service that keeps what it was sent: the user can't undo it."""
+
+    async def test_more_new_songs_than_the_step_may_send_are_none(self):
+        remote = RemotePlaylists({"p1": ["A"]})
+        songs = _songs("ABCD")
+
+        with pytest.raises(TooManyNewSongsError, match=r"add 3 new songs.* may add 2"):
+            await _push(
+                remote,
+                [*songs.values()],
+                songs,
+                capabilities=_ADD_ONLY,
+                append_mode=True,
+                max_new_songs=2,
+            )
+
+        assert remote.writes == []
+
+    async def test_songs_that_are_there_or_gone_dont_count(self):
+        remote = RemotePlaylists({"p1": ["A"]}, gone=frozenset("B"))
+        songs = _songs("ABCD")
+
+        await _push(
+            remote,
+            [*songs.values()],
+            songs,
+            capabilities=_ADD_ONLY,
+            append_mode=True,
+            max_new_songs=2,
+        )
+
+        assert remote.songs["p1"] == [*"ACD"]
+
+    async def test_a_service_that_can_remove_songs_has_none(self):
+        remote = RemotePlaylists({"p1": []})
+        songs = _songs("ABC")
+
+        await _push(remote, [*songs.values()], songs, append_mode=True, max_new_songs=1)
+
+        assert remote.songs["p1"] == [*"ABC"]
 
 
 class TestWhatAServiceCantDo:

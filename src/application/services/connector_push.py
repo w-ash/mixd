@@ -26,10 +26,11 @@ from src.application.use_cases._shared.service_ids import (
     with_service_ids,
 )
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
-from src.domain.exceptions import ConnectorSyncError
+from src.domain.exceptions import ConnectorSyncError, TooManyNewSongsError
 from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -123,6 +124,49 @@ def songs_to_push(
         missing=[song for song in without_id if song.id not in asked_in_vain],
         unanswered=[song for song in without_id if song.id in asked_in_vain],
     )
+
+
+async def without_gone_songs(
+    target: SongsToPush, service: str, uow: UnitOfWorkProtocol
+) -> SongsToPush:
+    """Ask the service for each song once more, and leave out what it doesn't have.
+
+    An id that mixd stored can outlive its song.
+    """
+    there = await resolve_playlist_writer(service, uow).has_songs([
+        slot.song_id for slot in target.slots
+    ])
+    known: list[PlaylistSlot] = []
+    gone: list[Track] = []
+    unanswered: list[Track] = []
+    for slot in target.slots:
+        match there.get(slot.song_id):
+            case True:
+                known.append(slot)
+            case False:
+                gone.append(target.songs[slot.song])
+            case None:
+                unanswered.append(target.songs[slot.song])
+    return evolve(
+        target,
+        slots=known,
+        missing=[*target.missing, *gone],
+        unanswered=[*target.unanswered, *unanswered],
+    )
+
+
+def refuse_too_many(
+    songs: int, most: int, service: str, uow: UnitOfWorkProtocol
+) -> None:
+    """Stop a step before it adds more songs than it may, where nobody can undo it.
+
+    Raises:
+        TooManyNewSongsError: If the service can't remove songs, and these are more
+            than ``most``.
+    """
+    descriptor = uow.get_service_connector_provider().describe(service)
+    if "playlist_sync" not in descriptor.capabilities and songs > most:
+        raise TooManyNewSongsError(descriptor.display_name, songs, most)
 
 
 async def look_up_songs(
@@ -274,12 +318,17 @@ async def push_tracklist_to_connector(
     append_mode: bool = False,
     name: str | None = None,
     description: str | None = None,
+    max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS,
 ) -> PushResult:
     """Replace the songs of a playlist, or add the ones that it doesn't have.
+
+    ``max_new_songs`` counts only for a service that can't remove songs.
 
     Raises:
         PlaylistNotEditableError: If the service only takes new songs, and this is
             more. Nothing was asked of the service then.
+        TooManyNewSongsError: If these are more songs than ``max_new_songs`` to a
+            service that can't remove them. Nothing was written.
         ConnectorSyncError: If not everything was written.
     """
     updates = {
@@ -294,13 +343,20 @@ async def push_tracklist_to_connector(
     remote = await hold_and_read(service, identifier, uow, user_id=user_id)
     target = songs_to_push(found.songs, remote, service, unanswered=found.unanswered)
     if append_mode:
-        new = _new_songs(remote, target, uow)
+        if not remote.found.can_add:
+            raise ConnectorSyncError(
+                service, f"songs can't be added to '{remote.found.name}' there"
+            )
+        target = await without_gone_songs(
+            evolve(target, slots=_new_songs(remote, target, uow)), service, uow
+        )
+        refuse_too_many(len(target.slots), max_new_songs, service, uow)
         await add_in_order(
-            service, identifier, new, uow, there_before=_entries(remote.found)
+            service, identifier, target.slots, uow, there_before=_entries(remote.found)
         )
         result = PushResult(
             PlaylistChanges(
-                added=[target.songs[slot.song] for slot in new],
+                added=[target.songs[slot.song] for slot in target.slots],
                 missing=target.missing,
                 unanswered=target.unanswered,
             )

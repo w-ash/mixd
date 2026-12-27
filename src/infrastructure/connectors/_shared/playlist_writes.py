@@ -35,7 +35,8 @@ async def create_once(service: str, create: Awaitable[str]) -> str:
     """Create a playlist and give its id.
 
     Raises:
-        PlaylistMayExistError: If the service gave no answer.
+        PlaylistMayExistError: If the service gave no answer, or one that can't be
+            read.
         ConnectorSyncError: If it refused.
     """
     try:
@@ -44,6 +45,9 @@ async def create_once(service: str, create: Awaitable[str]) -> str:
         if may_have_arrived(error):
             raise PlaylistMayExistError(service_label(service)) from error
         raise ConnectorSyncError(service, why_it_failed(error)) from error
+    except (ValueError, ConnectorSyncError) as error:
+        # It said yes, but not to which playlist.
+        raise PlaylistMayExistError(service_label(service)) from error
 
 
 async def add_in_batches(

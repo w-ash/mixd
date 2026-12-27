@@ -23,7 +23,7 @@ from attrs import define
 
 from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.metric_config import default_metric_config
-from src.config.constants import BusinessLimits
+from src.config.constants import BusinessLimits, PlaylistConstants
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
 
@@ -376,6 +376,14 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
     """
     readable = _connector_options("playlist_import")
     writable = _connector_options("playlist_export")
+    max_new_songs = ConfigFieldDef(
+        key="max_new_songs",
+        label="Most new songs",
+        field_type="number",
+        description="Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
+        default=PlaylistConstants.MAX_NEW_SONGS,
+        min=1,
+    )
     service_options = _service_options()
     metric_options = get_metric_options()
 
@@ -891,6 +899,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 description="Also create it on this service (leave empty for local only). Each run makes a new playlist. For one that grows, use Update Playlist with Append Mode.",
                 options=writable,
             ),
+            max_new_songs,
         ),
         # KNOWN TERMINOLOGY EXCEPTION — see source.playlist above.
         # Same polymorphic ``playlist_id`` shape: canonical UUID without
@@ -918,6 +927,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 description="Add the tracks that are not there yet, and leave the rest. Some services can only do this.",
                 default=False,
             ),
+            max_new_songs,
             ConfigFieldDef(
                 key="name",
                 label="New Name",
