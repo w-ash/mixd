@@ -1,6 +1,7 @@
 """Connector playlist repository implementation."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from uuid import UUID
 
 from attrs import evolve
@@ -12,6 +13,7 @@ from sqlalchemy import (
     exists,
     func,
     select,
+    text,
     tuple_,
     update,
 )
@@ -25,6 +27,8 @@ from src.domain.entities.playlist import (
     ConnectorPlaylistLabel,
     ConnectorPlaylistSummary,
 )
+from src.domain.exceptions import PlaylistBusyError
+from src.domain.repositories.errors import LOCK_NOT_AVAILABLE, postgres_sqlstate
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBUserConnectorPlaylist,
@@ -42,6 +46,17 @@ from src.infrastructure.persistence.repositories.repo_decorator import db_operat
 
 # Create module logger
 logger = get_logger(__name__)
+
+
+@contextmanager
+def _busy_if_locked() -> Generator[None]:
+    """Say that another run writes, where the database says that a wait was too long."""
+    try:
+        yield
+    except Exception as error:
+        if postgres_sqlstate(error) == LOCK_NOT_AVAILABLE:
+            raise PlaylistBusyError from error
+        raise
 
 
 def _seen_by(user_id: str, *conditions: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -115,10 +130,12 @@ class ConnectorPlaylistRepository(
             ]
         }
 
-        stored = await self.upsert(
-            lookup_attrs=lookup_attrs,
-            create_attrs=create_attrs,
-        )
+        # A push keeps the row until its end.
+        with _busy_if_locked():
+            stored = await self.upsert(
+                lookup_attrs=lookup_attrs,
+                create_attrs=create_attrs,
+            )
         await self._record_seen(
             [stored.id],
             user_id=user_id,
@@ -185,11 +202,12 @@ class ConnectorPlaylistRepository(
         ]
         for entity in entities:
             del entity["items"], entity["snapshot_id"]
-        await self.bulk_upsert(
-            entities,
-            lookup_keys=["connector_name", "connector_playlist_identifier"],
-            return_models=False,
-        )
+        with _busy_if_locked():
+            await self.bulk_upsert(
+                entities,
+                lookup_keys=["connector_name", "connector_playlist_identifier"],
+                return_models=False,
+            )
         versions = [
             (cp.connector_playlist_identifier, cp.snapshot_id)
             for cp in connector_playlists
@@ -260,16 +278,30 @@ class ConnectorPlaylistRepository(
         return bool(await self.session.scalar(stmt))
 
     @db_operation("lock_for_write")
-    async def lock_for_write(
-        self, connector: str, identifier: str, *, user_id: str
+    async def lock_for_write(self, connector: str, identifier: str) -> None:
+        """Hold a service's playlist alone until the transaction ends."""
+        await self._hold(connector, identifier)
+
+    @db_operation("lock_for_read")
+    async def lock_for_read(self, connector: str, identifier: str) -> None:
+        """Hold a service's playlist, with other readers, until the transaction ends."""
+        await self._hold(connector, identifier, shared=True)
+
+    async def _hold(
+        self, connector: str, identifier: str, *, shared: bool = False
     ) -> None:
-        """Hold one of the user's playlists at a service until the transaction ends."""
-        await take_advisory_lock(
-            self.session,
-            advisory_lock_keys(
-                PlaylistConstants.WRITE_LOCK_CLASS,
-                f"{user_id}|{connector}|{identifier}",
-            ),
+        with _busy_if_locked():
+            await take_advisory_lock(
+                self.session,
+                advisory_lock_keys(
+                    PlaylistConstants.WRITE_LOCK_CLASS, f"{connector}|{identifier}"
+                ),
+                shared=shared,
+            )
+        # The service can take longer than the database lets a transaction idle, and
+        # the lock would go with the connection. The setting ends with the transaction.
+        _ = await self.session.execute(
+            text("SET LOCAL idle_in_transaction_session_timeout = 0")
         )
 
     @db_operation("list_summaries_by_connector")

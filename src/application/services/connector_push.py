@@ -209,9 +209,7 @@ async def hold_and_read(
     user_id: str,
 ) -> RemotePlaylist:
     """Read a playlist that no other run can write to before the next commit."""
-    await uow.get_connector_playlist_repository().lock_for_write(
-        service, identifier, user_id=user_id
-    )
+    await uow.get_connector_playlist_repository().lock_for_write(service, identifier)
     playlist = await sync_connector_playlist(service, identifier, uow, user_id=user_id)
     return await read_remote_playlist(playlist, uow, user_id=user_id)
 

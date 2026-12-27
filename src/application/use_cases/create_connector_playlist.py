@@ -99,6 +99,9 @@ class CreateConnectorPlaylistUseCase:
                 tracks_known=False,
             )
             playlist = await self._store(command, twin, uow)
+            cache = uow.get_connector_playlist_repository()
+            # The link is there, so a sync of it could add the songs as well.
+            await cache.lock_for_write(service, identifier)
             try:
                 await add_in_order(
                     service, identifier, target.slots, uow, there_before=0
@@ -109,7 +112,7 @@ class CreateConnectorPlaylistUseCase:
                     f"{error.reason} The playlist '{command.playlist_name}' is there."
                     " Running this again makes a second one",
                 ) from error
-            _ = await uow.get_connector_playlist_repository().upsert_model(
+            _ = await cache.upsert_model(
                 evolve(twin, track_count=len(target.slots)), user_id=command.user_id
             )
             await uow.commit()

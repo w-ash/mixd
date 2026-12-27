@@ -42,6 +42,7 @@ from src.domain.exceptions import (
     InvalidConnectorTokenError,
     NotFoundError,
     OptimisticLockError,
+    PlaylistBusyError,
     PlaylistNotEditableError,
     PlaylistTracksUnavailableError,
     ScheduleAlreadyExistsError,
@@ -353,6 +354,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         SyncAlreadyRunningError,
         _simple_handler(SyncAlreadyRunningError, 409, "SYNC_RUNNING"),
+    )
+    app.add_exception_handler(
+        PlaylistBusyError, _simple_handler(PlaylistBusyError, 409, "PLAYLIST_BUSY")
     )
     app.add_exception_handler(AddressChangeRefusedError, address_change_refused_handler)
     app.add_exception_handler(ScheduleAlreadyExistsError, schedule_exists_handler)

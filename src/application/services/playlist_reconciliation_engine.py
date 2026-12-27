@@ -175,6 +175,9 @@ class PlaylistReconciliationEngine:
             self._gate(plan, confirmed=confirmed)
             result, base_snapshot = await self._apply_push(target, remote, uow)
         else:
+            await uow.get_connector_playlist_repository().lock_for_read(
+                link.connector_name, link.connector_playlist_identifier
+            )
             remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
             plan = self._pull_plan(canonical, remote_cp)
             self._gate(plan, confirmed=confirmed)

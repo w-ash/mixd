@@ -208,6 +208,15 @@ class SyncAlreadyRunningError(DomainError):
         )
 
 
+class PlaylistBusyError(DomainError):
+    """Another run holds a service's playlist, and didn't give it back in time."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Another run is writing to this playlist. Try again when it is done."
+        )
+
+
 class ScheduleAlreadyExistsError(DomainError):
     """Raised when a user already has a schedule for the same target.
 
