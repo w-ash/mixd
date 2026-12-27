@@ -40,6 +40,10 @@ function services({ providers = ["credential"] } = {}) {
     calls.push(await request.json());
     return HttpResponse.json({ success: true });
   });
+  answerAuth("/revoke-other-sessions", () => {
+    calls.push("revoke");
+    return HttpResponse.json({ status: true });
+  });
   server.use(
     http.post("*/api/v1/account/address/check", async ({ request }) => {
       calls.push(await request.json());
@@ -66,6 +70,12 @@ async function askForCode() {
   return page;
 }
 
+async function typeAndConfirm() {
+  await userEvent.type(await screen.findByLabelText("Code"), "123456");
+  await userEvent.type(screen.getByLabelText("Your password"), "a-password-1");
+  await userEvent.click(button("Confirm address"));
+}
+
 describe("ChangeAddress", () => {
   beforeEach(async () => {
     loadPage.mockReset();
@@ -77,6 +87,9 @@ describe("ChangeAddress", () => {
     await askForCode();
     await userEvent.type(await screen.findByLabelText("Code"), "123 456");
     expect(screen.getByText(OLD)).toBeInTheDocument();
+    expect(
+      screen.getByText(/your other devices have to sign in again/),
+    ).toBeInTheDocument();
     expect(calls.filter((call) => call !== "session")).toEqual([
       { new_address: NEW },
       { email: NEW, type: "sign-in" },
@@ -90,12 +103,13 @@ describe("ChangeAddress", () => {
     await userEvent.click(button("Confirm address"));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      `Your address is changed. From now on, sign in with ${NEW}.`,
+      `Your address is changed. From now on, sign in with ${NEW}. Your other devices have to sign in again.`,
     );
     expect(screen.getByText(NEW)).toBeInTheDocument();
     expect(screen.queryByText(OLD)).not.toBeInTheDocument();
     expect(calls.filter((call) => call !== "session")).toEqual([
       { new_address: NEW, code: "123456", password: "a-password-1" },
+      "revoke",
     ]);
     expect(
       screen.getByRole("region", { name: "Change address" }),
@@ -212,6 +226,129 @@ describe("ChangeAddress", () => {
 
     await waitFor(() =>
       expect(loadPage).toHaveBeenCalledWith("/settings/account"),
+    );
+  });
+
+  it("says so when the other devices stay signed in", async () => {
+    services();
+    answerAuth("/revoke-other-sessions", () =>
+      HttpResponse.json({}, { status: 500 }),
+    );
+    await askForCode();
+    await typeAndConfirm();
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(/sign in with ada@new.example/);
+    expect(status).toHaveTextContent(/couldn't sign out your other devices/);
+    expect(status).not.toHaveTextContent(/have to sign in again/);
+  });
+
+  describe("when the answer to the change gets lost", () => {
+    /** The change is made, and the connection drops. `address` says to where. */
+    function loseAnswer(address: string) {
+      server.use(
+        http.post("*/api/v1/account/address", () => {
+          answerAuth("/get-session", sessionOf({ email: address }));
+          return HttpResponse.error();
+        }),
+      );
+    }
+
+    it("finds the change in the session", async () => {
+      const calls = services();
+      loseAnswer(NEW);
+      await askForCode();
+      await typeAndConfirm();
+
+      expect(await screen.findByRole("status")).toHaveTextContent(NEW);
+      expect(calls).toContain("revoke");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("says that it failed when the session has the old address", async () => {
+      const calls = services();
+      loseAnswer(OLD);
+      await askForCode();
+      await typeAndConfirm();
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText(OLD)).toBeInTheDocument();
+      expect(calls).not.toContain("revoke");
+    });
+
+    it("finds it when the user starts over", async () => {
+      services();
+      server.use(
+        http.post("*/api/v1/account/address/check", () => {
+          answerAuth("/get-session", sessionOf({ email: NEW }));
+          return refuse(422, "ADDRESS_UNCHANGED");
+        }),
+      );
+      await askForCode();
+
+      expect(await screen.findByRole("status")).toHaveTextContent(NEW);
+    });
+  });
+
+  it("refuses the address that the account has", async () => {
+    services();
+    server.use(
+      http.post("*/api/v1/account/address/check", () =>
+        refuse(422, "ADDRESS_UNCHANGED"),
+      ),
+    );
+    renderWithProviders(<Account />);
+    await userEvent.click(await screen.findByText("Change address"));
+    await userEvent.type(screen.getByLabelText("New address"), OLD);
+    await userEvent.click(button("Email me a code"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That is this account's address already.",
+    );
+  });
+
+  it("waits for the list of sign-in ways before it sends codes", async () => {
+    const calls = services();
+    const answered = Promise.withResolvers<void>();
+    answerAuth("/list-accounts", async () => {
+      await answered.promise;
+      return HttpResponse.json([{ id: "a", providerId: "apple" }]);
+    });
+    await askForCode();
+    await waitFor(() => expect(calls).toContainEqual({ new_address: NEW }));
+    await delay(50);
+    expect(calls).not.toContainEqual({ email: NEW, type: "sign-in" });
+    answered.resolve();
+
+    expect(await screen.findByLabelText(/second email/)).toBeInTheDocument();
+    expect(calls).toContainEqual({ email: OLD, type: "email-verification" });
+  });
+
+  it("sends no code when that list can't be read", async () => {
+    const calls = services();
+    answerAuth("/list-accounts", () => HttpResponse.json({}, { status: 500 }));
+    await askForCode();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /The sign-in service had a problem/,
+    );
+    expect(calls).not.toContainEqual({ email: NEW, type: "sign-in" });
+  });
+
+  it("says when only one of two new codes went out", async () => {
+    services({ providers: ["apple"] });
+    await askForCode();
+    await screen.findByLabelText("Code");
+    answerAuth("/email-otp/send-verification-otp", async ({ request }) => {
+      const { email } = (await request.json()) as { email: string };
+      return email === NEW
+        ? HttpResponse.json({ success: true })
+        : HttpResponse.json({}, { status: 429 });
+    });
+    await userEvent.click(button("Send a new code"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `Only the email to ${NEW} went out. That was too many tries. Wait a minute, then try again.`,
     );
   });
 

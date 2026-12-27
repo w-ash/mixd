@@ -1,6 +1,6 @@
 """The address that an account signs in with, in the sign-in service's own table.
 
-Neon Auth has no call that changes it, so mixd writes ``neon_auth."user"``. That
+Neon Auth has no call that changes it, so mixd writes to ``neon_auth``. That
 schema belongs to the table owner, and the app's role is to have no part in it:
 this module opens the owner's session itself, touches the rows of one user, and
 hands no session on. An import-linter contract names it.
@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     cast,
     column,
+    delete,
     func,
     select,
     table,
@@ -46,6 +47,10 @@ _USER: Final = table(
     column("emailVerified"),
     column("updatedAt"),
     schema="neon_auth",
+)
+# What the service has sent out and waits for: links and codes.
+_VERIFICATION: Final = table(
+    "verification", column("value", String), schema="neon_auth"
 )
 
 
@@ -85,12 +90,26 @@ async def replace_address(user_id: str, *, current: str, new: str) -> None:
 
     All or nothing. It raises when the address isn't ``current`` any more, or when
     another account took ``new``.
+
+    A link to set a new password opens the account by the user's id, so one in the
+    old mailbox would still work. Those end too, with every other link or code
+    that the service keeps under that id.
     """
     async with _owner_session() as session:
+        # Waits for a client that renews its token now. The update below then
+        # finds the renewed one.
+        await session.execute(
+            select(DBOAuthRefreshToken.id)
+            .where(DBOAuthRefreshToken.user_id == user_id)
+            .with_for_update()
+        )
         for sign_ins in (DBOAuthRefreshToken, DBOAuthAuthorizationCode):
             await session.execute(
                 update(sign_ins).where(sign_ins.user_id == user_id).values(email=new)
             )
+        await session.execute(
+            delete(_VERIFICATION).where(_VERIFICATION.c.value == user_id)
+        )
         changed = await session.scalar(
             update(_USER)
             .where(_is_user(user_id), _USER.c.email == current)

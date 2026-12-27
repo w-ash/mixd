@@ -3,7 +3,7 @@ import { useState } from "react";
 import { authService } from "#/api/auth";
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { Button } from "#/components/ui/button";
-import { useHasPassword } from "#/hooks/useAccountProviders";
+import { useAccountProviders } from "#/hooks/useAccountProviders";
 import { useAuthCall } from "#/hooks/useAuthCall";
 import { loadPage } from "#/lib/page-load";
 
@@ -22,7 +22,9 @@ export function DeleteAccount({
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
-  const hasPassword = useHasPassword(user.id);
+  const { data: providers } = useAccountProviders(user.id);
+  // An unread list asks for the password too: the safe side.
+  const hasPassword = providers?.includes("credential") ?? true;
 
   // The signal isn't passed on: a deletion that has begun must end the session.
   const remove = useAuthCall(async (body: { password?: string }) => {

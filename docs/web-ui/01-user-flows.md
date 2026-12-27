@@ -229,18 +229,20 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 **Steps**:
 
 1. User types the new address. mixd checks that they may have it, and only then the auth service emails a code to it. The page says where the email comes from, and that it speaks of signing in.
-2. User types the code and their password. An account without a password asks for a second code instead, which went to the old address.
-3. The page shows the new address as confirmed. The user signs in with it from now on, and stays signed in here. The library stays, because it hangs on the account and not on the address.
+2. User types the code and their password. An account without a password asks for a second code instead, which went to the old address. The page says that other devices will have to sign in again.
+3. The page shows the new address as confirmed. The user signs in with it from now on, and stays signed in here. Other devices are signed out, at the latest after 15 minutes, and the page says so if that failed. The library stays, because it hangs on the account and not on the address.
 
 Until step 2 is right, the account keeps the old address.
 
-**Backend calls**: `POST /account/address/check`, then `POST /account/address`.
+**Backend calls**: `POST /account/address/check`, then `POST /account/address`. The browser asks the auth service itself for the codes, and to end the other sessions.
 
 **Edge cases**:
 - The new address isn't on the allowlist: no code goes out, and a message says to ask the person who runs this mixd.
 - The new address already has an account: the page says so only after the right code, so nobody can find out who has an account.
 - A wrong code or password: the address stays, and the user tries again. After three wrong codes only a new code works; after five tries in a minute, the user waits.
 - The auth service fails or gives an answer that mixd doesn't know: the address stays.
+- The connection drops while mixd makes the change: the page reads the session, and shows the change if it was made.
+- A link to set a new password that is still in the old mailbox: it no longer works.
 - Connected MCP clients keep working.
 
 ---

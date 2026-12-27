@@ -4,18 +4,21 @@ The browser asks ``/check`` first, then has the service email the codes, and com
 back with them. A mixd without Neon Auth answers 404.
 """
 
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 
 from src.config import settings
 from src.domain.exceptions import NotFoundError
 from src.infrastructure.services.sign_in_service import SignInService
-from src.interface.api.auth_gate import JWTClaims
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.rate_limit import InMemoryRateLimiter
 from src.interface.api.schemas.account import AddressChangeRequest, NewAddressRequest
-from src.interface.api.services.address_change import change_address, usable_address
+from src.interface.api.services.address_change import (
+    address_now,
+    change_address,
+    usable_address,
+)
 
 router = APIRouter(prefix="/account/address", tags=["account"])
 
@@ -23,6 +26,12 @@ router = APIRouter(prefix="/account/address", tags=["account"])
 # one user from using up what the service allows this server.
 _limiter = InMemoryRateLimiter(
     max_requests=5, window_seconds=60, message="Too many tries. Wait a minute."
+)
+
+
+# Each answer tells whether an address is on the allowlist.
+_check_limiter = InMemoryRateLimiter(
+    max_requests=10, window_seconds=60, message="Too many tries. Wait a minute."
 )
 
 
@@ -35,10 +44,12 @@ def sign_in_service(request: Request) -> SignInService:
 
 
 @router.post("/check", status_code=204, dependencies=[Depends(sign_in_service)])
-async def check_new_address(body: NewAddressRequest, request: Request) -> Response:
+async def check_new_address(
+    body: NewAddressRequest, user_id: str = Depends(get_current_user_id)
+) -> Response:
     """Refuse an address that the account can't have, before any code goes out."""
-    claims = cast("JWTClaims", request.scope["auth_user"])
-    _ = usable_address(body.new_address, claims.get("email", ""))
+    _check_limiter.check(user_id)
+    _ = usable_address(body.new_address, await address_now(user_id))
     return Response(status_code=204)
 
 

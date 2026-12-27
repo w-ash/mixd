@@ -605,7 +605,7 @@ def empty_database(app_database: None, owner_url: str) -> Iterator[None]:
 
 @pytest.fixture
 def neon_auth(empty_database: None, owner_url: str) -> Iterator[psycopg.Connection]:
-    """The sign-in service's own table, which only a hosted database has.
+    """The sign-in service's own tables, which only a hosted database has.
 
     It gives the owner's connection. The app's role has no rights on the schema.
     """
@@ -621,6 +621,10 @@ def neon_auth(empty_database: None, owner_url: str) -> Iterator[psycopg.Connecti
                 "updatedAt" timestamptz NOT NULL DEFAULT '2026-01-01T00:00:00Z'
             )
             """
+        )
+        owner.execute(
+            "CREATE TABLE neon_auth.verification "
+            "(identifier text NOT NULL, value text NOT NULL)"
         )
         yield owner
         owner.execute("DROP SCHEMA neon_auth CASCADE")

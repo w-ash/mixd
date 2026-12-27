@@ -25,6 +25,14 @@ logger = get_logger(__name__)
 _ADDRESS: Final = re.compile(r"[^\s@,]+@[^\s@,]+\.[^\s@,]+")
 
 
+async def address_now(user_id: str) -> str:
+    """The address that the account has. A token can name an older one."""
+    address = await current_address(user_id)
+    if address is None:
+        raise ServiceUnavailableError("This account isn't in the sign-in service.")
+    return address
+
+
 def usable_address(typed: str, current: str) -> str:
     """The typed address as the sign-in service writes it, or a refusal.
 
@@ -57,9 +65,7 @@ async def change_address(
     with a code that the current address got. That code is worth as much, because
     the same mailbox can set a new password.
     """
-    current = await current_address(user_id)
-    if current is None:
-        raise ServiceUnavailableError("This account isn't in the sign-in service.")
+    current = await address_now(user_id)
     new = usable_address(typed, current)
 
     if await service.address_has_account(new, code):

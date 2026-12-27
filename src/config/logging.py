@@ -25,7 +25,7 @@ import logging
 import logging.handlers
 from pathlib import Path
 import sys
-from typing import TextIO, cast, override
+from typing import Final, TextIO, cast, override
 
 from rich.console import Console
 import structlog
@@ -54,6 +54,24 @@ def _shared_processors() -> list[structlog.types.Processor]:
         structlog.processors.StackInfoRenderer(),
         structlog.processors.UnicodeDecoder(),
     ]
+
+
+# structlog's tracebacks show the local variables of each frame by default. Those
+# can hold a password: FastAPI has the body of a request in one.
+_DICT_TRACEBACKS: Final = structlog.processors.ExceptionRenderer(
+    structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
+)
+
+
+def _console_renderer(
+    *, colors: bool = True, level_styles: dict[str, str] | None = None
+) -> structlog.dev.ConsoleRenderer:
+    """Render lines for people, with tracebacks that show no local variables."""
+    return structlog.dev.ConsoleRenderer(
+        colors=colors,
+        level_styles=level_styles,
+        exception_formatter=structlog.dev.RichTracebackFormatter(show_locals=False),
+    )
 
 
 def setup_logging(
@@ -110,10 +128,7 @@ def setup_logging(
             foreign_pre_chain=shared,
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.dev.ConsoleRenderer(
-                    colors=True,
-                    level_styles=level_styles,
-                ),
+                _console_renderer(level_styles=level_styles),
             ],
         )
     )
@@ -174,7 +189,7 @@ def _build_file_handler(
             foreign_pre_chain=shared,
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.processors.dict_tracebacks,
+                _DICT_TRACEBACKS,
                 structlog.processors.JSONRenderer(),
             ],
         )
@@ -200,7 +215,7 @@ def setup_script_logger(_script_name: str) -> None:
         structlog.stdlib.ProcessorFormatter(
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.dev.ConsoleRenderer(colors=True),
+                _console_renderer(),
             ],
         )
     )
@@ -280,7 +295,7 @@ def add_workflow_run_logger(workflow_id: str, run_id: str) -> str:
         foreign_pre_chain=_shared_processors(),
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-            structlog.processors.dict_tracebacks,
+            _DICT_TRACEBACKS,
             structlog.processors.JSONRenderer(),
         ],
     )
@@ -371,7 +386,7 @@ def enable_unified_console_output(progress_console: Console) -> None:
             foreign_pre_chain=_shared_processors(),
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.dev.ConsoleRenderer(colors=False),
+                _console_renderer(colors=False),
             ],
         )
     )

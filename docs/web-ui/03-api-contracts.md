@@ -157,7 +157,7 @@ POST   /account/address/check
        { new_address: str }
        → 204
 ```
-- **Use case**: None. Refuses an address that the account can't have, before the browser asks the auth service for a code. It doesn't tell whether the address has an account.
+- **Use case**: None. Refuses an address that the account can't have, before the browser asks the auth service for a code. It doesn't tell whether the address has an account. `429 RATE_LIMIT_EXCEEDED` after ten tries in a minute, so nobody can read the allowlist out.
 
 ```
 POST   /account/address

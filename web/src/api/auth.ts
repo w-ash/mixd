@@ -54,9 +54,19 @@ export async function sendConfirmationCode(email: string) {
   });
 }
 
+/** Ends the user's sessions on other devices. Says whether it worked. */
+export async function signOutOtherDevices(): Promise<boolean> {
+  try {
+    const { data } = await authService().revokeOtherSessions();
+    return data?.status === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Reads the session anew, after a change that the service made to its user, and
- * gives the id of the user who is signed in now.
+ * Reads the session anew, after a change to its user, and gives the user who is
+ * signed in now.
  *
  * The client answers from its own copy until the token ends, and only this
  * header takes it past that copy.
@@ -68,5 +78,5 @@ export async function refreshSession(signal?: AbortSignal) {
     fetchOptions: { headers: { "X-Force-Fetch": "true" }, signal },
   });
   await client.$store.atoms.session.get().refetch();
-  return data?.user.id;
+  return data?.user;
 }

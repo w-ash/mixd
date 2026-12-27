@@ -33,9 +33,9 @@ export function AppleLink({ user }: AppleLinkProps) {
   const link = useAuthCall<string>(async (_, signal) => {
     if (hasConfirmed.current) {
       // The link doesn't need this read, so it goes on when the read fails.
-      const userId = await refreshSession(signal).catch(() => user.id);
+      const now = await refreshSession(signal).catch(() => user);
       // SessionBoundary takes the page away from another user.
-      if (userId !== user.id) return "leaving";
+      if (now?.id !== user.id) return "leaving";
     }
     if (hasConfirmed.current || user.emailVerified) {
       const here = `${window.location.origin}/settings/account`;

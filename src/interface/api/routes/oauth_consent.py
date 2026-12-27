@@ -12,14 +12,13 @@ the v0.6.5 credential carve-out — this is credential machinery, not domain
 data.
 """
 
-from typing import cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from src.config import settings
 from src.domain.exceptions import NotFoundError
-from src.interface.api.auth_gate import JWTClaims
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.oauth.provider import (
     ConsentRequestExpiredError,
@@ -27,6 +26,7 @@ from src.interface.api.oauth.provider import (
     deny_consent_request,
     describe_consent_request,
 )
+from src.interface.api.services.address_change import address_now
 
 router = APIRouter(prefix="/oauth/consent", tags=["oauth"])
 
@@ -48,13 +48,6 @@ class ConsentRedirect(BaseModel):
     redirect_url: str
 
 
-def _session_email(request: Request) -> str:
-    raw_claims = request.scope.get("auth_user")
-    if isinstance(raw_claims, dict):
-        return cast("JWTClaims", raw_claims).get("email", "")
-    return ""
-
-
 @router.get("/{request_id}")
 async def get_consent_details(request_id: UUID) -> ConsentDetails:
     """What the consent card shows: who is asking, where the code will go."""
@@ -68,13 +61,13 @@ async def get_consent_details(request_id: UUID) -> ConsentDetails:
 @router.post("/{request_id}/approve")
 async def approve_consent(
     request_id: UUID,
-    request: Request,
     user_id: str = Depends(get_current_user_id),
 ) -> ConsentRedirect:
     """Issue the authorization code for the session user; return the redirect."""
+    email = await address_now(user_id) if settings.server.neon_auth_url else ""
     try:
         redirect_url = await approve_consent_request(
-            request_id, user_id=user_id, email=_session_email(request)
+            request_id, user_id=user_id, email=email
         )
     except ConsentRequestExpiredError as err:
         raise NotFoundError(_EXPIRED_MESSAGE) from err

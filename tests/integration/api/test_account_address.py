@@ -6,6 +6,9 @@ roles, and only the owner may touch the service's table.
 
 from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime
+from io import StringIO
+import logging
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import Request
@@ -15,6 +18,8 @@ import pytest
 from structlog.testing import capture_logs
 
 from src.config import settings
+from src.config.logging import setup_logging
+from src.infrastructure.persistence.repositories import oauth_as
 from src.infrastructure.services.sign_in_service import SignInService
 from src.interface.api.app import create_app
 import src.interface.api.auth_gate as auth_gate_mod
@@ -85,6 +90,13 @@ class Account:
             {"u": user_id},
         ).fetchall()
 
+    def verifications(self) -> list[object]:
+        found = self.owner.execute(
+            "SELECT value FROM neon_auth.verification "
+            "ORDER BY value <> '123456:0', value"
+        )
+        return [value for (value,) in found]
+
     def assert_nothing_changed(self) -> None:
         assert self.rows(self.user_id) == [(OLD, False), (OLD, None), (OLD, None)]
         assert self.rows(self.other_id) == [
@@ -136,6 +148,12 @@ async def ada(
         yield client
 
 
+async def check(ada: httpx2.AsyncClient, address: str) -> tuple[int, str | None]:
+    return answer(
+        await ada.post("/api/v1/account/address/check", json={"new_address": address})
+    )
+
+
 async def change(ada: httpx2.AsyncClient, **fields: str) -> tuple[int, str | None]:
     """Status and error code of a change that is right, but for ``fields``."""
     body = {"new_address": NEW, "code": CODE, "password": PASSWORD} | fields
@@ -174,12 +192,26 @@ class TestChange:
         assert changed_at is not None
         assert changed_at[0] > datetime(2026, 1, 2, tzinfo=UTC)
 
-    async def test_the_password_counts_on_an_address_that_is_not_confirmed(
+    async def test_a_password_link_in_the_old_mailbox_stops_working(
         self, ada: httpx2.AsyncClient, account: Account
     ) -> None:
-        account.service.accounts[OLD].is_confirmed = False
+        """The service stores it with the user's id, so it outlives the address."""
+        for kind, value in (
+            ("reset-password", account.user_id),
+            ("delete-account", account.user_id),
+            ("reset-password", account.other_id),
+            ("sign-in-otp", "123456:0"),
+        ):
+            account.owner.execute(
+                "INSERT INTO neon_auth.verification VALUES (%s, %s)",
+                (f"{kind}:{value}", value),
+            )
 
+        assert await change(ada, password="guess") == (422, "INVALID_PASSWORD")
+        assert len(account.verifications()) == 4
         assert await change(ada) == (204, None)
+
+        assert account.verifications() == ["123456:0", account.other_id]
 
     async def test_goes_by_the_address_of_now_and_not_by_the_token(
         self, ada: httpx2.AsyncClient, account: Account
@@ -189,8 +221,35 @@ class TestChange:
         account.service.accounts[NEW] = account.service.accounts.pop(OLD)
         account.service.codes["sign-in", OLD] = CODE
 
+        for address, says in ((NEW, (422, "ADDRESS_UNCHANGED")), (OLD, (204, None))):
+            assert await check(ada, address) == says
         assert await change(ada, new_address=OLD) == (204, None)
         assert account.rows(account.user_id)[0] == (OLD, True)
+
+    async def test_a_new_mcp_sign_in_gets_the_address_of_now(
+        self, ada: httpx2.AsyncClient, account: Account
+    ) -> None:
+        assert await change(ada) == (204, None)
+        request_id = await oauth_as.create_authorization_request(
+            "client",
+            "A client",
+            {
+                "state": None,
+                "scopes": None,
+                "code_challenge": "x",
+                "redirect_uri": "https://client.test/callback",
+                "redirect_uri_provided_explicitly": True,
+            },
+        )
+
+        response = await ada.post(f"/api/v1/oauth/consent/{request_id}/approve")
+
+        assert response.status_code == 200
+        addresses = account.owner.execute(
+            "SELECT email FROM oauth_authorization_codes WHERE user_id = %s",
+            (account.user_id,),
+        ).fetchall()
+        assert addresses == [(NEW,), (NEW,)]
 
 
 class TestRefusals:
@@ -242,11 +301,7 @@ class TestRefusals:
     async def test_an_address_that_can_not_be_had_is_refused_before_any_code(
         self, ada: httpx2.AsyncClient, account: Account, address: str, code: str
     ) -> None:
-        response = await ada.post(
-            "/api/v1/account/address/check", json={"new_address": address}
-        )
-
-        assert answer(response) == (422, code)
+        assert await check(ada, address) == (422, code)
         # The change asks again, because the page may not have.
         assert await change(ada, new_address=address) == (422, code)
         assert account.service.calls == []
@@ -257,10 +312,7 @@ class TestRefusals:
     ) -> None:
         account.service.codes["sign-in", OTHER] = CODE
         for address in (OTHER, NEW):
-            response = await ada.post(
-                "/api/v1/account/address/check", json={"new_address": address}
-            )
-            assert answer(response) == (204, None)
+            assert await check(ada, address) == (204, None)
             wrong = await change(ada, new_address=address, code="000000")
             assert wrong == (422, "INVALID_OTP")
 
@@ -283,6 +335,17 @@ class TestRefusals:
 
         assert await change(ada) == (429, "RATE_LIMIT_EXCEEDED")
         account.assert_nothing_changed()
+
+    async def test_the_allowlist_can_not_be_read_out(
+        self, ada: httpx2.AsyncClient
+    ) -> None:
+        for number in range(10):
+            guess = await check(ada, f"guess-{number}@new.test")
+            assert guess == (422, "ADDRESS_NOT_ALLOWED")
+
+        assert await check(ada, OTHER) == (429, "RATE_LIMIT_EXCEEDED")
+        # It has a limit of its own, so the user can still make a change.
+        assert await change(ada) == (204, None)
 
     async def test_a_mixd_without_neon_auth_has_no_such_route(
         self, client: httpx2.AsyncClient
@@ -309,9 +372,15 @@ class TestUnexpectedAnswers:
             (CHECK_PATH, lambda: httpx2.Response(404, json={"code": "USER_NOT_FOUND"})),
             (CHECK_PATH, lambda: httpx2.Response(200, json={})),
             (CHECK_PATH, lambda: httpx2.Response(500, text="<html>")),
+            (CHECK_PATH, lambda: httpx2.Response(400, json={"code": {"a": 1}})),
             (CHECK_PATH, _down),
             ("/sign-in/email", lambda: httpx2.Response(500, json=None)),
             ("/sign-in/email", _down),
+            # It says nothing about the password.
+            (
+                "/sign-in/email",
+                lambda: httpx2.Response(403, json={"code": "EMAIL_NOT_VERIFIED"}),
+            ),
             # Without a cookie there would be no session to end.
             ("/sign-in/email", lambda: httpx2.Response(200, json={"user": {}})),
         ],
@@ -344,6 +413,20 @@ class TestUnexpectedAnswers:
         assert await change(ada) == (503, "SERVICE_UNAVAILABLE")
         assert account.rows(account.user_id)[0] == (OLD, False)
 
+    @pytest.mark.parametrize(
+        "says", [lambda: httpx2.Response(429), lambda: httpx2.Response(500), _down]
+    )
+    async def test_a_session_that_ends_at_the_second_try(
+        self,
+        ada: httpx2.AsyncClient,
+        account: Account,
+        says: Callable[[], httpx2.Response],
+    ) -> None:
+        account.service.first["/sign-out"] = says
+
+        assert await change(ada) == (204, None)
+        assert account.service.sessions == set()
+
     async def test_too_many_calls_at_the_service(
         self, ada: httpx2.AsyncClient, account: Account
     ) -> None:
@@ -368,4 +451,36 @@ async def test_the_log_names_the_user_and_no_secret(
     assert [log["user_id"] for log in changes] == [account.user_id]
     said = f"{logs} {caplog.text}"
     for secret in (OLD, NEW, PASSWORD, "guess", CODE, "000000"):
+        assert secret not in said
+
+
+@pytest.mark.parametrize("sink", ["console", "file"])
+async def test_a_crash_logs_no_secret(
+    ada: httpx2.AsyncClient,
+    account: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    sink: str,
+) -> None:
+    """A traceback with local variables would hold the body of the request."""
+
+    def crash() -> httpx2.Response:
+        raise RuntimeError("something new")
+
+    account.service.instead[CHECK_PATH] = crash
+    monkeypatch.setattr(settings.logging, "log_file", tmp_path / "mixd.log")
+    # `setup_logging` changes the root logger, and this puts it back.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
+    console = StringIO()
+    setup_logging(console_stream=console)
+
+    with pytest.raises(RuntimeError, match="something new"):
+        await change(ada)
+
+    said = (
+        console.getvalue() if sink == "console" else (tmp_path / "mixd.log").read_text()
+    )
+    assert "something new" in said
+    for secret in (OLD, NEW, PASSWORD, CODE):
         assert secret not in said

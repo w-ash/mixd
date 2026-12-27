@@ -19,7 +19,7 @@ const ADA = "ada@old.test";
 const NEW = "ada@new.test";
 const PASSWORD = "a-password-1";
 
-function makeService({ needsConfirmed = false } = {}) {
+function makeService() {
   const db: Record<string, Record<string, unknown>[]> = {
     user: [],
     session: [],
@@ -36,10 +36,7 @@ function makeService({ needsConfirmed = false } = {}) {
     telemetry: { enabled: false },
     // Better Auth looks at the origin only outside of tests, unless told to.
     advanced: { disableCSRFCheck: false, disableOriginCheck: false },
-    emailAndPassword: {
-      enabled: true,
-      requireEmailVerification: needsConfirmed,
-    },
+    emailAndPassword: { enabled: true, sendResetPassword: async () => {} },
     plugins: [
       emailOTP({
         sendVerificationOTP: async ({ email, otp, type }) => {
@@ -80,6 +77,12 @@ function makeService({ needsConfirmed = false } = {}) {
   const check = "/email-otp/check-verification-otp";
   return { db, post, refusal, send, check };
 }
+
+const cookieOf = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
 
 describe("The sign-in service", () => {
   let service: ReturnType<typeof makeService>;
@@ -175,11 +178,7 @@ describe("The sign-in service", () => {
     expect(body.user.id).toBe(service.db.user[0].id);
     expect(service.db.session).toHaveLength(1);
 
-    const cookie = response.headers
-      .getSetCookie()
-      .map((line) => line.split(";")[0])
-      .join("; ");
-    const end = await service.post("/sign-out", {}, cookie);
+    const end = await service.post("/sign-out", {}, cookieOf(response));
 
     expect(end.body.success).toBe(true);
     expect(service.db.session).toHaveLength(0);
@@ -203,18 +202,27 @@ describe("The sign-in service", () => {
     ).toEqual(refusals[name]);
   });
 
-  it("says that an address isn't confirmed only after the right password", async () => {
-    service = makeService({ needsConfirmed: true });
-    await signUp();
-    const signIn = (password: string) =>
-      service.refusal("/sign-in/email", { email: ADA, password });
+  it("keeps a link to set a new password under the user's id", async () => {
+    // So the change of an address has to delete it, or it still opens the account.
+    await service.post("/request-password-reset", { email: ADA });
 
-    expect(await signIn("another-password")).toEqual(
-      refusals["wrong password"],
+    expect(service.db.verification).toHaveLength(1);
+    expect(service.db.verification[0].value).toBe(service.db.user[0].id);
+  });
+
+  it("ends the user's other sessions, and not the one that asks", async () => {
+    const signIn = () =>
+      service.post("/sign-in/email", { email: ADA, password: PASSWORD });
+    await signIn();
+    const { response, body } = await signIn();
+
+    const end = await service.post(
+      "/revoke-other-sessions",
+      {},
+      cookieOf(response),
     );
-    expect(await signIn(PASSWORD)).toEqual(
-      refusals["right password, address not confirmed"],
-    );
-    expect(service.db.session).toHaveLength(0);
+
+    expect([end.response.status, end.body]).toEqual([200, { status: true }]);
+    expect(service.db.session.map(({ token }) => token)).toEqual([body.token]);
   });
 });

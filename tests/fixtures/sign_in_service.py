@@ -31,7 +31,6 @@ def refuse(name: str) -> httpx2.Response:
 class FakeAccount:
     user_id: str
     password: str | None = None
-    is_confirmed: bool = True
 
 
 @define
@@ -44,6 +43,8 @@ class FakeSignInService:
     calls: list[str] = field(factory=list)
     # Answers in place of the service, for a path.
     instead: dict[str, Callable[[], httpx2.Response]] = field(factory=dict)
+    # Answers that come once, before the service goes on as usual.
+    first: dict[str, Callable[[], httpx2.Response]] = field(factory=dict)
 
     @property
     def transport(self) -> httpx2.MockTransport:
@@ -52,6 +53,8 @@ class FakeSignInService:
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path.removeprefix("/neondb/auth")
         self.calls.append(path)
+        if path in self.first:
+            return self.first.pop(path)()
         if path in self.instead:
             return self.instead[path]()
         body = json.loads(request.content)
@@ -84,8 +87,6 @@ class FakeSignInService:
         account = self.accounts.get(body["email"])
         if account is None or account.password != body["password"]:
             return refuse("wrong password")
-        if not account.is_confirmed:
-            return refuse("right password, address not confirmed")
         session = f"session-{len(self.sessions)}"
         self.sessions.add(session)
         return httpx2.Response(

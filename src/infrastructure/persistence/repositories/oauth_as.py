@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 from uuid import UUID, uuid7
 
-from attrs import define
+from attrs import define, evolve
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -295,6 +295,9 @@ async def load_refresh_token(hash_value: str) -> StoredRefreshToken | None:
 async def rotate_refresh_token(old_hash: str, replacement: StoredRefreshToken) -> bool:
     """Mark the old generation revoked and insert the new one, atomically.
 
+    The new one takes the address of the old, which can have changed since the
+    caller read it.
+
     Returns False when the old token was already rotated/gone (the caller
     treats that as replay — see ``revoke_refresh_family``).
     """
@@ -307,12 +310,13 @@ async def rotate_refresh_token(old_hash: str, replacement: StoredRefreshToken) -
                 DBOAuthRefreshToken.revoked_at.is_(None),
             )
             .values(revoked_at=now)
-            .returning(DBOAuthRefreshToken.token_hash)
+            .returning(DBOAuthRefreshToken.email)
             .execution_options(synchronize_session=False)
         )
-        if result.one_or_none() is None:
+        email = result.scalar_one_or_none()
+        if email is None:
             return False
-        session.add(_refresh_row(replacement))
+        session.add(_refresh_row(evolve(replacement, email=email)))
         return True
 
 

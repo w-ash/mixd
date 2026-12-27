@@ -99,6 +99,10 @@ Required for full functionality:
       minutes, because a sign-in token names the old address until it ends. A
       connected MCP client gets a new token by itself.
 
+   Do both in one go, with the user at hand. The list lets in whoever has the
+   address, and between the two steps somebody else could make an account with it
+   first.
+
    A user who can't read mail at the old address and has no password, or forgot
    it, can't prove who they are. mixd has no way around that.
 
@@ -150,7 +154,7 @@ Row-level security filters rows only when the app's role cannot bypass it, so pr
 | Secret | Role | Used by |
 |---|---|---|
 | `DATABASE_URL` | `mixd_app`, no `BYPASSRLS`, pooled host | The app |
-| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs, and the work that must see every user's rows: the startup run reaper, the deploy busy gate, `mixd admin reset`, the change of an account's address (it writes Neon's `neon_auth."user"`, and two tables of mixd), and the cross-user scripts |
+| `MIGRATION_DATABASE_URL` | The owner, direct host (no `-pooler`) | `alembic`, which the release command runs, and the work that must see every user's rows: the startup run reaper, the deploy busy gate, `mixd admin reset`, the change of an account's address (it writes Neon's `neon_auth."user"` and `neon_auth.verification`, and two tables of mixd), and the cross-user scripts |
 
 Without `MIGRATION_DATABASE_URL`, everything uses `DATABASE_URL`. If that is the owner, the app works but the policies filter nothing, and startup logs `Row-level security is NOT enforcing`.
 

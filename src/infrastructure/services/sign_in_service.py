@@ -11,6 +11,7 @@ real Better Auth package.
 """
 
 from collections.abc import Mapping
+from contextlib import suppress
 from http import HTTPStatus
 from typing import Final, Literal, NoReturn, cast
 from uuid import uuid4
@@ -37,9 +38,10 @@ class _Answer:
     body: Mapping[str, object]
 
     @property
-    def error(self) -> tuple[int, object]:
+    def error(self) -> tuple[int, str | None]:
         """Status and code, because a code alone isn't enough to go by."""
-        return self.status, self.body.get("code")
+        code = self.body.get("code")
+        return self.status, code if isinstance(code, str) else None
 
     @property
     def is_yes(self) -> bool:
@@ -48,9 +50,8 @@ class _Answer:
 
 _WRONG_CODE: Final = (400, "INVALID_OTP")
 _NO_ACCOUNT: Final = (400, "USER_NOT_FOUND")
-_NOT_CONFIRMED: Final = (403, "EMAIL_NOT_VERIFIED")
 # The refusals of a code that the web app has words for.
-_CODE_REFUSALS: Final[Mapping[tuple[int, object], str]] = {
+_CODE_REFUSALS: Final[Mapping[tuple[int, str | None], str]] = {
     _WRONG_CODE: "INVALID_OTP",
     (400, "OTP_EXPIRED"): "OTP_EXPIRED",
     (403, "TOO_MANY_ATTEMPTS"): "TOO_MANY_ATTEMPTS",
@@ -112,8 +113,7 @@ class SignInService:
         """Check a user's password. A wrong one raises.
 
         Only a sign-in checks a password without a session, so this signs in and
-        out again. An address that isn't confirmed is refused after the password
-        was right, and gets no session.
+        out again.
         """
         async with self._client() as client:
             answer = await self._post(
@@ -127,20 +127,25 @@ class SignInService:
             )
             if answer.error in _WRONG_PASSWORD:
                 raise AddressChangeRefusedError("INVALID_PASSWORD")
-            if answer.error == _NOT_CONFIRMED:
-                return
             # Without its cookie, the service answers yes to a sign-out and ends
             # nothing.
             if answer.status != HTTPStatus.OK or not client.cookies:
                 _refuse_answer("sign-in", answer)
-            end = await self._post(client, "/sign-out", {})
-            if not end.is_yes:
-                _refuse_answer("sign-out", end)
+            await self._sign_out(client)
             user = answer.body.get("user")
             if not isinstance(user, dict) or (
                 cast("dict[str, object]", user).get("id") != user_id
             ):
                 _refuse_answer("sign-in of this user", answer)
+
+    async def _sign_out(self, client: httpx2.AsyncClient) -> None:
+        """End the session of ``client``. It would last a day, so this tries twice."""
+        for _ in range(2):
+            with suppress(ServiceUnavailableError, RateLimitExceededError):
+                if (await self._post(client, "/sign-out", {})).is_yes:
+                    return
+        logger.warning("sign_in_service_session_left")
+        raise ServiceUnavailableError(_NO_ANSWER)
 
     def _client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
