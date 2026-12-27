@@ -281,7 +281,7 @@ fly secrets unset KEY               # Remove a secret
    ```bash
    fly secrets import --stage   # type TOKEN_ENCRYPTION_KEY=<key>, then Ctrl+D
    ```
-3. mixd encrypts a sign-in when it next writes it. Encrypt the ones that are stored already once the key is live. The first command only counts. Both need the key and `MIGRATION_DATABASE_URL` in their environment.
+3. mixd encrypts a sign-in when it next writes it. Encrypt the ones that are stored already once the key is live. The first command only counts. Both need the key and the database URL of the server in their environment, and `MIGRATION_DATABASE_URL` too if you set one.
    ```bash
    uv run python scripts/encrypt_stored_tokens.py
    uv run python scripts/encrypt_stored_tokens.py --apply
