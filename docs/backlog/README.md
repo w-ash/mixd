@@ -204,7 +204,7 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.12.2** | First-class albums | 🚀 Shipped | [details](v0.12.x.md#v0122-first-class-albums) |
 | **v0.13.0** | Sign-in and shared seams — Sign in with Apple; one name, credential rule, sync, import and likes port for every service | 🚀 Shipped | [details](v0.13.x.md#v0130-sign-in-and-shared-seams) |
 | **v0.13.1** | Apple Music likes — hearts both ways; plays that found no song retried; Apple plays polled while you listen | 🚀 Shipped | [details](v0.13.x.md#v0131-apple-music-likes) |
-| **v0.13.2** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔜 Not Started | [details](v0.13.x.md#v0132-apple-music-playlists-and-albums) |
+| **v0.13.2** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🔨 In Progress | [details](v0.13.x.md#v0132-apple-music-playlists-and-albums) |
 | **v0.13.3** | Now Playing — see, steer, tag and rate what Spotify plays | 🔜 Not Started | [details](v0.13.x.md#v0133-now-playing) |
 | **v0.13.4** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0134-manual-listens) |
 | **v0.13.5** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0135-the-record-collection) |
