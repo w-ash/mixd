@@ -142,13 +142,16 @@ class TestByPage:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1"), _mapped("lfm-1", "lastfm")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+            find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-teed"]}),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
         result = await batch.enrich()
 
-        batch.provider.find_by_spotify_id.assert_awaited_once_with(["sp-1"])
+        batch.provider.find_by_page.assert_awaited_once_with([
+            ("lastfm", "lfm-1"),
+            ("spotify", "sp-1"),
+        ])
         batch.provider.search_artists.assert_not_awaited()
         assert batch.identities == [(artist.id, "mb-teed", "person")]
         assert batch.looked_at == {artist.id}
@@ -162,7 +165,7 @@ class TestByPage:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+            find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-teed"]}),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
@@ -185,8 +188,8 @@ class TestByPage:
     @pytest.mark.parametrize(
         "links",
         [
-            {"sp-1": ["mb-teed", "mb-other"]},
-            {"sp-1": ["mb-teed"], "sp-2": ["mb-other"]},
+            {("spotify", "sp-1"): ["mb-teed", "mb-other"]},
+            {("spotify", "sp-1"): ["mb-teed"], ("spotify", "sp-2"): ["mb-other"]},
             {},
         ],
         ids=["one-page-two-artists", "two-pages-two-artists", "no-link"],
@@ -198,7 +201,7 @@ class TestByPage:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1"), _mapped("sp-2")]},
-            find_by_spotify_id=BatchAnswers(links),
+            find_by_page=BatchAnswers(links),
             search_artists=BatchAnswers({"TEED": [TEED]}),
         )
 
@@ -215,7 +218,7 @@ class TestByItsOwnId:
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-stray"]}),
+            find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-stray"]}),
             get_artists=BatchAnswers({
                 "mb-teed": TEED,
                 "mb-stray": ArtistLookup("mb-stray", "TEED"),
@@ -259,9 +262,9 @@ class TestWhereThePagesLead:
                 torn.id: [_mapped("sp-2")],
                 unlinked.id: [_mapped("sp-3")],
             },
-            find_by_spotify_id=BatchAnswers({
-                "sp-1": ["mb-teed"],
-                "sp-2": ["mb-teed", "mb-other"],
+            find_by_page=BatchAnswers({
+                ("spotify", "sp-1"): ["mb-teed"],
+                ("spotify", "sp-2"): ["mb-teed", "mb-other"],
             }),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
@@ -274,12 +277,42 @@ class TestWhereThePagesLead:
             unlinked.id: None,
         }
 
+    async def test_a_page_that_nobody_can_be_asked_about_says_nothing(self):
+        """Else a Last.fm name would undo what an earlier look stored."""
+        artist = make_artist("TEED", mbid="mb-teed")
+        page = ("lastfm", "TEED")
+        batch = _Batch(
+            artist,
+            pages={artist.id: [_mapped("TEED", "lastfm")]},
+            find_by_page=BatchAnswers(unusable=frozenset({page})),
+            get_artists=BatchAnswers({"mb-teed": TEED}),
+        )
+
+        _ = await batch.enrich()
+
+        batch.provider.find_by_page.assert_awaited_once_with([page])
+        assert batch.page_mbids == {}
+        assert batch.looked_at == {artist.id}
+
+    async def test_the_pages_of_two_services_have_to_agree(self):
+        artist = make_artist("TEED")
+        spotify, apple = ("spotify", "sp-1"), ("apple", "ap-1")
+        batch = _Batch(
+            artist,
+            pages={artist.id: [_mapped("sp-1"), _mapped("ap-1", "apple")]},
+            find_by_page=BatchAnswers({spotify: ["mb-teed"], apple: ["mb-other"]}),
+        )
+
+        _ = await batch.enrich()
+
+        assert batch.page_mbids == {artist.id: None}
+
     async def test_a_link_to_a_merged_artist_is_stored_under_the_newer_id(self):
         artist = make_artist("TEED")
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-old"]}),
+            find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-old"]}),
             get_artists=BatchAnswers({"mb-old": TEED}),
         )
 
@@ -298,7 +331,10 @@ class TestWhereThePagesLead:
             asked=[member],
             groups=[group],
             pages={lead.id: [_mapped("sp-1")], member.id: [_mapped("sp-2")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"], "sp-2": ["mb-teed"]}),
+            find_by_page=BatchAnswers({
+                ("spotify", "sp-1"): ["mb-teed"],
+                ("spotify", "sp-2"): ["mb-teed"],
+            }),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
@@ -326,8 +362,9 @@ class TestWhereThePagesLead:
                 member.id: [_mapped("sp-2")],
                 alone.id: [_mapped("sp-3")],
             },
-            find_by_spotify_id=BatchAnswers(
-                {"sp-2": ["mb-new"], "sp-3": ["mb-new"]}, frozenset({"sp-1"})
+            find_by_page=BatchAnswers(
+                {("spotify", "sp-2"): ["mb-new"], ("spotify", "sp-3"): ["mb-new"]},
+                frozenset({("spotify", "sp-1")}),
             ),
             get_artists=BatchAnswers({
                 "mb-teed": TEED,
@@ -352,7 +389,10 @@ class TestWhereThePagesLead:
             member,
             groups=[ArtistGroup(lead.id, {lead.id: None, member.id: None})],
             pages={lead.id: [_mapped("sp-1")], member.id: [_mapped("sp-2")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-new"], "sp-2": ["mb-new"]}),
+            find_by_page=BatchAnswers({
+                ("spotify", "sp-1"): ["mb-new"],
+                ("spotify", "sp-2"): ["mb-new"],
+            }),
             get_artists=BatchAnswers({"mb-teed": TEED}),
         )
 
@@ -428,7 +468,7 @@ class TestOutage:
             artist,
             pageless,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers(unanswered=frozenset({"sp-1"})),
+            find_by_page=BatchAnswers(unanswered=frozenset({("spotify", "sp-1")})),
             search_artists=BatchAnswers({"TEED": [TEED]}),
         )
 
@@ -440,21 +480,24 @@ class TestOutage:
         assert result.unanswered == {artist.id}
 
     @pytest.mark.parametrize(
-        ("known", "pages"),
+        ("known", "pages", "is_outage"),
         [
-            (BatchAnswers(unanswered=frozenset({"mb-teed"})), []),
-            (BatchAnswers(), ["mb-teed"]),
+            (BatchAnswers(unanswered=frozenset({"mb-teed"})), [], True),
+            (BatchAnswers(), ["mb-teed"], False),
         ],
         ids=["no-answer", "not-in-the-search-yet"],
     )
     async def test_a_linked_artist_that_cannot_be_read_keeps_its_stored_aliases(
-        self, known: BatchAnswers[str, ArtistLookup], pages: list[str]
+        self,
+        known: BatchAnswers[str, ArtistLookup],
+        pages: list[str],
+        is_outage: bool,
     ):
         artist = make_artist("TEED")
         batch = _Batch(
             artist,
             pages={artist.id: [_mapped("sp-1")]},
-            find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+            find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-teed"]}),
             get_artists=known,
         )
 
@@ -464,7 +507,7 @@ class TestOutage:
         assert (batch.identities, batch.looked_at) == ([], set())
         # Without an answer the id can be an old one of a merged artist.
         assert list(batch.page_mbids.values()) == pages
-        assert result.unanswered == {artist.id}
+        assert (result.unanswered, result.is_outage) == ({artist.id}, is_outage)
 
     async def test_an_identified_artist_without_an_answer_stays_due(self):
         artist = make_artist("TEED", mbid="mb-teed")
@@ -489,7 +532,7 @@ class TestOutage:
 
         assert batch.identities == [(found.id, "mb-teed", "person")]
         assert batch.looked_at == {found.id}
-        assert result.unanswered == {lost.id}
+        assert (result.unanswered, result.is_outage) == ({lost.id}, False)
 
 
 async def test_what_the_pages_found_is_saved_before_the_names_are_asked():
@@ -499,7 +542,7 @@ async def test_what_the_pages_found_is_saved_before_the_names_are_asked():
         linked,
         nameless,
         pages={linked.id: [_mapped("sp-1")]},
-        find_by_spotify_id=BatchAnswers({"sp-1": ["mb-teed"]}),
+        find_by_page=BatchAnswers({("spotify", "sp-1"): ["mb-teed"]}),
         get_artists=BatchAnswers({"mb-teed": TEED}),
     )
     batch.provider.search_artists.side_effect = TimeoutError

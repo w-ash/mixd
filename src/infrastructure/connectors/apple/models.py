@@ -16,6 +16,8 @@ Endpoint coverage:
 - GET /v1/me/storefront                     → AppleMusicStorefrontResponse
 - GET /v1/catalog/{storefront}/songs        → AppleMusicSongsResponse
   (ids=, filter[isrc]=, filter[equivalents]= all share the envelope)
+- GET /v1/catalog/{storefront}/albums?ids=  → AppleMusicAlbumsResponse
+- GET …/albums/{id}/tracks                  → AppleMusicAlbumTracks
 - GET /v1/me/recent/played/tracks           → AppleMusicRecentlyPlayedResponse
 - GET /v1/me/library/playlists              → AppleMusicLibraryPlaylistsResponse
 - GET /v1/me/library/playlists/{id}         → AppleMusicLibraryPlaylistResponse
@@ -88,10 +90,33 @@ class AppleMusicRelationship(AppleMusicBaseModel):
     data: list[AppleMusicResourceId] = Field(default_factory=list)
 
 
+class AppleMusicArtistAttributes(AppleMusicBaseModel):
+    """Consumed attributes of an artist resource."""
+
+    name: str = Field(default="")
+
+
+class AppleMusicArtist(AppleMusicBaseModel):
+    """One artist of a song or an album.
+
+    ``attributes`` come only where the request asked for ``include=artists``.
+    """
+
+    id: str
+    attributes: AppleMusicArtistAttributes | None = Field(default=None)
+
+
+class AppleMusicArtists(AppleMusicBaseModel):
+    """The artists that a song or an album links."""
+
+    data: list[AppleMusicArtist] = Field(default_factory=list)
+
+
 class AppleMusicSongRelationships(AppleMusicBaseModel):
     """Consumed relationships of a song resource."""
 
     albums: AppleMusicRelationship | None = Field(default=None)
+    artists: AppleMusicArtists = Field(default_factory=AppleMusicArtists)
 
 
 class AppleMusicSong(AppleMusicBaseModel):
@@ -138,6 +163,82 @@ class AppleMusicSongsResponse(AppleMusicBaseModel):
     next: str | None = Field(default=None)
 
 
+class AppleMusicArtwork(AppleMusicBaseModel):
+    """An image that Apple makes in any size up to this one.
+
+    ``url`` has ``{w}`` and ``{h}`` where the size goes.
+    """
+
+    url: str = Field(default="")
+    width: int | None = Field(default=None)
+
+
+class AppleMusicAlbumAttributes(AppleMusicBaseModel):
+    """Consumed attributes of an album resource."""
+
+    name: str = Field(default="")
+    artist_name: str = Field(default="")
+    upc: str | None = Field(default=None)
+    # "2023-06-30" or "2023".
+    release_date: str | None = Field(default=None)
+    # Whether it has one song only. No flag says that an album is an EP.
+    is_single: bool | None = Field(default=None)
+    is_compilation: bool | None = Field(default=None)
+    artwork: AppleMusicArtwork | None = Field(default=None)
+
+
+class AppleMusicAlbumTrackAttributes(AppleMusicBaseModel):
+    """Where a track sits on its album."""
+
+    disc_number: int | None = Field(default=None)
+    track_number: int | None = Field(default=None)
+
+
+class AppleMusicAlbumTrack(AppleMusicBaseModel):
+    """A song or a music video on an album."""
+
+    id: str
+    type: str
+    attributes: AppleMusicAlbumTrackAttributes = Field(
+        default_factory=AppleMusicAlbumTrackAttributes
+    )
+
+
+class AppleMusicAlbumTracks(AppleMusicBaseModel):
+    """One page of an album's tracks."""
+
+    data: list[AppleMusicAlbumTrack] = Field(default_factory=list)
+    next: str | None = Field(default=None)
+
+
+class AppleMusicAlbumRelationships(AppleMusicBaseModel):
+    """Consumed relationships of an album resource."""
+
+    artists: AppleMusicArtists = Field(default_factory=AppleMusicArtists)
+    tracks: AppleMusicAlbumTracks = Field(default_factory=AppleMusicAlbumTracks)
+
+
+class AppleMusicAlbum(AppleMusicBaseModel):
+    """Album resource of the catalog.
+
+    From ``get_albums_by_ids``, ``relationships.tracks`` holds every page.
+    """
+
+    id: str
+    attributes: AppleMusicAlbumAttributes = Field(
+        default_factory=AppleMusicAlbumAttributes
+    )
+    relationships: AppleMusicAlbumRelationships = Field(
+        default_factory=AppleMusicAlbumRelationships
+    )
+
+
+class AppleMusicAlbumsResponse(AppleMusicBaseModel):
+    """Envelope of the catalog's album lookup. An unknown id is left out."""
+
+    data: list[AppleMusicAlbum]
+
+
 class AppleMusicRecentlyPlayedResponse(AppleMusicBaseModel):
     """Paged envelope for GET /v1/me/recent/played/tracks."""
 
@@ -151,12 +252,6 @@ class AppleMusicDescription(AppleMusicBaseModel):
     standard: str | None = Field(default=None)
 
 
-class AppleMusicPlaylistArtwork(AppleMusicBaseModel):
-    """The cover of a playlist. Its address can leave the size open."""
-
-    url: str | None = Field(default=None)
-
-
 class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     """Consumed attributes of a playlist in the user's library."""
 
@@ -166,7 +261,7 @@ class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     has_catalog: bool
     is_public: bool = Field(default=False)
     description: AppleMusicDescription | None = Field(default=None)
-    artwork: AppleMusicPlaylistArtwork | None = Field(default=None)
+    artwork: AppleMusicArtwork | None = Field(default=None)
 
 
 class AppleMusicLibraryPlaylist(AppleMusicBaseModel):

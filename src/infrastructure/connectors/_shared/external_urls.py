@@ -38,6 +38,13 @@ def connector_artist_url(service: str, connector_artist_id: str) -> str | None:
     return hook(connector_artist_id) if hook else None
 
 
+def connector_artist_address(service: str, connector_artist_id: str) -> str | None:
+    """Where MusicBrainz lists a service's artist, or None when it lists none there."""
+    config = _config_for(service)
+    artist_address = config.get("artist_address") if config else None
+    return artist_address(connector_artist_id) if artist_address else None
+
+
 def connector_album_url(album: ConnectorAlbum) -> str | None:
     """Public page for a service's album record, or None when the service has none."""
     config = _config_for(album.connector_name)

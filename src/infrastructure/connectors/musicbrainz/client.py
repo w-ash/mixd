@@ -15,6 +15,7 @@ No authentication required — MusicBrainz read-only endpoints are public.
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from http import HTTPStatus
+import re
 from typing import ClassVar, Final, override
 
 from attrs import define, field
@@ -52,6 +53,9 @@ _MAX_SEARCH_PAGES: Final = 5
 # Quotes and backslashes are the two that appear in real artist names.
 _LUCENE_ESCAPES: Final[Mapping[str, str]] = {"\\": "\\\\", '"': '\\"'}
 
+# Every other syntax character, but not the wildcard.
+_LUCENE_SYNTAX: Final = re.compile(r'[+\-&|!(){}\[\]^"~?:\\/\s]')
+
 
 class SearchTooBroadError(Exception):
     """A search for several things at once has more hits than are read."""
@@ -65,6 +69,15 @@ def phrase(field: str, value: str) -> str:
     """
     escaped = "".join(_LUCENE_ESCAPES.get(char, char) for char in value)
     return f'{field}:"{escaped}"'
+
+
+def wildcard(field: str, value: str) -> str:
+    """A Lucene query for a field that holds the value, where ``*`` is any text.
+
+    >>> print(wildcard("url", "https://a.com/*/b"))
+    url:https\\:\\/\\/a.com\\/*\\/b
+    """
+    return f"{field}:{_LUCENE_SYNTAX.sub(r'\\\g<0>', value)}"
 
 
 @define(slots=True)
@@ -203,6 +216,13 @@ class MusicBrainzAPIClient(BaseAPIClient):
         if not isinstance(pages, list):
             return []
         return [MusicBrainzPage.model_validate(p) for p in pages if isinstance(p, dict)]
+
+    async def search_pages(self, query: str) -> list[MusicBrainzPage]:
+        """The addresses that a Lucene query matches.
+
+        Without their artists: the answer does not say whether a link has ended.
+        """
+        return await self._search_all("/url", "urls", query, MusicBrainzPage)
 
     # ── Release and Release-Group Search ─────────────────────────────────
 

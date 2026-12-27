@@ -22,6 +22,7 @@ from src.domain.entities import (
     ConnectorTrack,
 )
 from src.domain.entities.album import AlbumType
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import ReleaseGroup
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
@@ -133,7 +134,7 @@ def musicbrainz_album_placement(
         album_identifier=release.id or None if release else None,
         title=release.title or None if release else None,
         artists=_artist_credits(release.artist_credit) if release else (),
-        raw_metadata={},
+        facts=AlbumFacts(),
         disc_number=None,
         track_number=None,
     )

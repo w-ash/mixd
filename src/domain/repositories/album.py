@@ -41,8 +41,9 @@ ALBUM_SORTS: Final[Mapping[AlbumSortBy, KeysetSort]] = sorts(
         "play_count_asc": KeysetSort("play_count", "asc", computed=True),
         "title_asc": KeysetSort("title", "asc"),
         "title_desc": KeysetSort("title", "desc"),
+        # The stored date, or the one that an edition states.
         "release_date_desc": KeysetSort(
-            "release_date", "desc", nullable=True, is_datetime=True
+            "shown_date", "desc", nullable=True, is_datetime=True, computed=True
         ),
         "track_count_desc": KeysetSort("track_count", "desc", computed=True),
         "track_count_asc": KeysetSort("track_count", "asc", computed=True),
@@ -85,11 +86,13 @@ class AlbumTrack:
 class AlbumEdition:
     """A service album that a canonical album is on.
 
-    ``is_primary`` is False for one that its tracks are on and that is not mapped.
+    ``is_mapped`` is False for one that only its tracks are on, such as a best-of
+    that a service has one of its songs on. It says nothing of what the album is.
     """
 
     record: ConnectorAlbum
-    is_primary: bool = False
+    is_mapped: bool
+    is_primary: bool
 
 
 @define(frozen=True, slots=True)
@@ -110,6 +113,10 @@ class AlbumRepositoryProtocol(Protocol):
     one its evidence agrees on: the credit of the same name on the album's
     tracks, or on a mapped service edition. Evidence that names two artists
     names neither. A name that the album credits twice has no evidence.
+
+    A type or a date that MusicBrainz does not state is the one that a service
+    edition mapped to the album states, a primary one first. ``get_owned`` gives the
+    album as it is stored.
     """
 
     def get_album_by_id(
@@ -272,6 +279,10 @@ class AlbumRepositoryProtocol(Protocol):
         self, entity_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[None]:
         """Stamp ``enriched_at``: the services answered, whatever they found."""
+        ...
+
+    def mark_due(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Take the stamp off a batch, so that the next lookup asks about it."""
         ...
 
 

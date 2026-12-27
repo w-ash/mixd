@@ -173,7 +173,9 @@ def connector_album_record(
         connector_album_identifier=placement.album_identifier,
         title=placement.title,
         artists=placement.artists,
-        raw_metadata=dict(placement.raw_metadata),
+        format=placement.facts.format,
+        release_date=placement.facts.release_date,
+        covers=placement.facts.covers,
     )
 
 

@@ -5,11 +5,13 @@ The rest is fetched when somebody opens a page that shows the album
 (``detail_fetch``), or for the whole library from the CLI. One album is a batch
 of one.
 
-**Spotify first.** Each Spotify edition that was never read gives its cover,
-its barcode, its credits and its tracks' positions. That is committed before
-MusicBrainz is asked, which can take much longer to answer. An album credited
-by a guess, from the user's own tracks on it, takes the credit that its primary
-edition states: the search by name needs the right artist.
+**The services first.** Each edition that was never read gives its cover, its
+barcode, its credits and its tracks' positions. Every service that can read an
+album is asked for its own, and one that fails costs only those. An edition that an
+earlier release stored without its cover takes it from the stored payload, or is read
+again. That is committed before MusicBrainz is asked, which can take much longer to
+answer. An album credited by a guess, from the user's own tracks on it, takes the
+credit that its primary edition states: the search by name needs the right artist.
 
 **Then MusicBrainz**, for the albums on no release group: by barcode, and by
 title and artist for those that no barcode found. What one step found is
@@ -20,20 +22,22 @@ they found. An album that one of them did not answer for is not marked, so it
 is asked about again. :func:`~src.domain.matching.batch_answers.is_due` is the
 rule.
 
-**Join.** Two of the user's albums on one release group become the one that the
-user has had for longest, if nothing speaks against it: see
-``joined_by_release_group``. Those that stay apart keep the identity, and only
-the first maps it.
+**Join.** Two of the user's albums become the one that the user has had for longest
+when they are one product or one work, and nothing speaks against it. Those with one
+barcode join before MusicBrainz is asked: see ``joined_by_barcode``. Those on one
+release group join after it: see ``joined_by_release_group``. Those that stay apart
+keep the identity, and only the first maps it. An album that takes over an unread
+edition is due again.
 """
 
-from collections.abc import Collection, Mapping, Sequence, Set as AbstractSet
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set as AbstractSet
 from functools import partial
 from uuid import UUID
 
 from attrs import define, evolve, field
 
-from src.application.connector_protocols import AlbumPayloadConnector
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import (
     resolve_album_payload_connector,
 )
@@ -41,7 +45,7 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, get_logger
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR, SPOTIFY_CONNECTOR
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import (
@@ -52,10 +56,14 @@ from src.domain.matching.album_enrichment import (
 )
 from src.domain.matching.album_resolution import (
     AlbumDescription,
+    ShelvedAlbum,
     agreeing_release_groups,
     describe_album,
+    is_edition_of,
+    joined_by_barcode,
     joined_by_release_group,
     release_group_by_barcode,
+    titles_agree,
     with_stated_credit,
     work_title,
 )
@@ -81,11 +89,13 @@ class EnrichAlbumsCommand:
 class EnrichAlbumsResult:
     """What the services gave for one batch.
 
-    ``unanswered`` are the albums that one of them did not answer for.
+    ``unanswered`` are the albums that one of them did not answer for. ``is_outage``
+    says that MusicBrainz was asked and answered nothing.
     """
 
     identified: int
     unanswered: frozenset[UUID]
+    is_outage: bool
 
 
 @define(frozen=True, slots=True)
@@ -104,13 +114,24 @@ class _Question:
         )
 
 
+@define(frozen=True, slots=True)
+class _Joined:
+    """What each album (key of ``into``) became part of.
+
+    ``due`` are the albums that took over an edition that nobody read.
+    """
+
+    into: Mapping[UUID, UUID] = field(factory=dict[UUID, UUID])
+    due: frozenset[UUID] = frozenset()
+
+
 # What MusicBrainz says each album is, and why they match.
 type _Identities = BatchAnswers[UUID, tuple[ReleaseGroup, AlbumEvidence]]
 
 
 @define(slots=True)
 class EnrichAlbumsUseCase:
-    """Complete albums from Spotify and identify them on MusicBrainz."""
+    """Complete albums from their services and identify them on MusicBrainz."""
 
     async def execute(
         self, command: EnrichAlbumsCommand, uow: UnitOfWorkProtocol
@@ -118,15 +139,23 @@ class EnrichAlbumsUseCase:
         """Fill in one batch of albums."""
         user_id = command.user_id
         async with uow:
-            repository = uow.get_album_repository()
-            unread = await _read_spotify_editions(
-                uow, command.album_ids, user_id=user_id
-            )
-            albums = await repository.get_owned(command.album_ids, user_id=user_id)
-            editions = await repository.find_editions(
-                command.album_ids, user_id=user_id
-            )
+            albums, editions = await _load(uow, command)
+            if await _fill_from_payloads(uow, editions):
+                albums, editions = await _load(uow, command)
+            unread: set[UUID] = set()
+            if to_read := _unread_editions(albums, editions):
+                unread = await _read_editions(uow, to_read)
+                albums, editions = await _load(uow, command)
             albums = await _with_stated_credits(uow, albums, editions, user_id=user_id)
+            await commit_batch(uow)
+
+            joined = await _join_by_barcode(
+                uow, editions, unread=unread, user_id=user_id
+            )
+            if joined.into:
+                unread |= joined.due
+                albums, editions = await _load(uow, command)
+            await _map_by_barcode(uow, editions, user_id=user_id)
             await commit_batch(uow)
 
             provider = uow.get_album_enrichment_provider()
@@ -136,7 +165,7 @@ class EnrichAlbumsUseCase:
                 if album.release_group_mbid is None
             }
             by_barcode = await _identify_by_barcode(questions, provider)
-            await _write(
+            unread |= await _write(
                 uow,
                 list(by_barcode.found),
                 by_barcode.found,
@@ -146,12 +175,13 @@ class EnrichAlbumsUseCase:
             await commit_batch(uow)
 
             # An album whose barcode got no answer waits for that better evidence.
-            settled = by_barcode.found.keys() | by_barcode.unanswered
+            waiting = by_barcode.unanswered | by_barcode.unusable
+            settled = by_barcode.found.keys() | waiting
             by_name = await _identify_by_name(
                 {i: q for i, q in questions.items() if i not in settled}, provider
             )
-            unanswered = unread | by_barcode.unanswered | by_name.unanswered
-            await _write(
+            unanswered = unread | waiting | by_name.unanswered
+            unanswered |= await _write(
                 uow,
                 [album.id for album in albums if album.id not in by_barcode.found],
                 by_name.found,
@@ -161,57 +191,109 @@ class EnrichAlbumsUseCase:
             await uow.commit()
         return EnrichAlbumsResult(
             identified=len(by_barcode.found) + len(by_name.found),
-            unanswered=frozenset(unanswered),
+            unanswered=frozenset(command.album_ids) & unanswered,
+            is_outage=_is_outage(questions, by_barcode.unanswered | by_name.unanswered),
         )
 
 
-# ---------------------------------------------------------------------------
-# Spotify
-# ---------------------------------------------------------------------------
-
-
-async def _read_spotify_editions(
-    uow: UnitOfWorkProtocol, album_ids: Sequence[UUID], *, user_id: str
-) -> set[UUID]:
-    """Store the editions that were never read; return the albums left without.
-
-    Only a full album object states a barcode, so an edition with one was read.
-    """
-    editions = await uow.get_album_repository().find_editions(
-        album_ids, user_id=user_id
-    )
-    unread = [
-        (album_id, edition.record.connector_album_identifier)
-        for album_id, held in editions.items()
-        for edition in held
-        if edition.record.connector_name == SPOTIFY_CONNECTOR
-        and edition.record.barcode is None
-    ]
-    if not unread:
-        return set()
-    await commit_batch(uow)
-    payloads = await _ask_spotify(uow, [identifier for _, identifier in unread])
-    if payloads.found:
-        _ = await uow.get_connector_repository().store_album_payloads(
-            SPOTIFY_CONNECTOR, list(payloads.found.values())
-        )
-    return {
-        album_id for album_id, identifier in unread if identifier in payloads.unanswered
+def _is_outage(
+    questions: Mapping[UUID, _Question], unanswered: AbstractSet[UUID]
+) -> bool:
+    """Whether MusicBrainz was asked about albums and answered for none of them."""
+    asked = {
+        i for i, question in questions.items() if question.barcodes or question.query
     }
+    return bool(asked) and asked <= unanswered
 
 
-async def _ask_spotify(
-    uow: UnitOfWorkProtocol, identifiers: Sequence[str]
+async def _load(
+    uow: UnitOfWorkProtocol, command: EnrichAlbumsCommand
+) -> tuple[list[Album], dict[UUID, list[AlbumEdition]]]:
+    """The albums of the batch that are still there, and their editions."""
+    repository = uow.get_album_repository()
+    return (
+        await repository.get_owned(command.album_ids, user_id=command.user_id),
+        await repository.find_editions(command.album_ids, user_id=command.user_id),
+    )
+
+
+# ---------------------------------------------------------------------------
+# The services
+# ---------------------------------------------------------------------------
+
+
+async def _fill_from_payloads(
+    uow: UnitOfWorkProtocol, editions: Mapping[UUID, Sequence[AlbumEdition]]
+) -> bool:
+    """Give the editions without a cover what their stored payloads state.
+
+    An earlier release stores a payload and leaves the album's own fields empty.
+    """
+    bare = {
+        edition.record.id
+        for held in editions.values()
+        for edition in _service_editions(held)
+        if not edition.record.covers
+    }
+    filled = await uow.get_album_placement_repository().fill_stored_facts(sorted(bare))
+    return filled > 0
+
+
+def _unread_editions(
+    albums: Sequence[Album], editions: Mapping[UUID, Sequence[AlbumEdition]]
+) -> dict[str, dict[str, set[UUID]]]:
+    """The editions to read: by service and identifier, the albums that are on each.
+
+    Only a full album object states a barcode, so an edition with one was read. When
+    its cover is not stored, it is read again. One that only an album's tracks are on
+    is read when it has the album's title.
+    """
+    readers = {service.name for service in descriptors_with("album_lookup")}
+    unread: dict[str, dict[str, set[UUID]]] = {}
+    for album in albums:
+        for edition in editions.get(album.id, ()):
+            record = edition.record
+            if (
+                record.connector_name in readers
+                and (record.barcode is None or not record.covers)
+                and (edition.is_mapped or titles_agree(album.title, record.title))
+            ):
+                of_service = unread.setdefault(record.connector_name, {})
+                of_service.setdefault(record.connector_album_identifier, set()).add(
+                    album.id
+                )
+    return unread
+
+
+async def _read_editions(
+    uow: UnitOfWorkProtocol, unread: Mapping[str, Mapping[str, AbstractSet[UUID]]]
+) -> set[UUID]:
+    """Store what each service says of its editions; return the albums left without."""
+    without: set[UUID] = set()
+    for service, asked in unread.items():
+        await commit_batch(uow)
+        payloads = await _ask(uow, service, list(asked))
+        if payloads.found:
+            _ = await uow.get_connector_repository().store_album_payloads(
+                service, list(payloads.found.values())
+            )
+        without.update(*(asked[identifier] for identifier in payloads.unanswered))
+    return without
+
+
+async def _ask(
+    uow: UnitOfWorkProtocol, service: str, identifiers: Sequence[str]
 ) -> BatchAnswers[str, AlbumPayload]:
-    """Spotify's own album objects. A fault costs only what they would add."""
+    """The service's own album objects. A fault costs only what they would add."""
     try:
-        source: AlbumPayloadConnector = resolve_album_payload_connector(
-            SPOTIFY_CONNECTOR, uow
-        )
+        source = resolve_album_payload_connector(service, uow)
         return await source.get_album_payloads(identifiers)
     except Exception:
         logger.warning(
-            "Spotify albums not read", albums=len(identifiers), exc_info=True
+            "Albums not read",
+            connector=service,
+            albums=len(identifiers),
+            exc_info=True,
         )
         return BatchAnswers(unanswered=frozenset(identifiers))
 
@@ -225,7 +307,7 @@ async def _with_stated_credits(
 ) -> list[Album]:
     """The albums with the credit that their primary editions state, saved."""
     credited = [
-        with_stated_credit(album, _stated_credit(editions.get(album.id, ())))
+        with_stated_credit(album, _stated_credits(editions.get(album.id, ())))
         for album in albums
     ]
     corrected = [
@@ -238,18 +320,15 @@ async def _with_stated_credits(
     return credited
 
 
-def _stated_credit(
+def _stated_credits(
     editions: Sequence[AlbumEdition],
-) -> Sequence[ConnectorArtistCredit]:
-    """What the primary edition with the most of the album's tracks says."""
-    return next(
-        (
-            edition.record.artists
-            for edition in _service_editions(editions)
-            if edition.is_primary and edition.record.artists
-        ),
-        (),
-    )
+) -> list[Sequence[ConnectorArtistCredit]]:
+    """What the primary editions say, the one with the most of its tracks first."""
+    return [
+        edition.record.artists
+        for edition in _service_editions(editions)
+        if edition.is_primary
+    ]
 
 
 def _service_editions(editions: Sequence[AlbumEdition]) -> list[AlbumEdition]:
@@ -258,13 +337,193 @@ def _service_editions(editions: Sequence[AlbumEdition]) -> list[AlbumEdition]:
 
 
 # ---------------------------------------------------------------------------
+# One barcode
+# ---------------------------------------------------------------------------
+
+
+async def _join_by_barcode(
+    uow: UnitOfWorkProtocol,
+    editions: Mapping[UUID, Sequence[AlbumEdition]],
+    *,
+    unread: AbstractSet[UUID],
+    user_id: str,
+) -> _Joined:
+    """Join the batch's albums with those that have one of their barcodes.
+
+    What the services said is committed, so of two lookups that each read one half,
+    the later one sees both. An album with an edition in ``unread`` stays: it is due,
+    and joins when it was read. The album that stays keeps its MusicBrainz identity,
+    or takes the one of an album that goes.
+    """
+    barcodes = {
+        edition.record.barcode
+        for held in editions.values()
+        for edition in held
+        if edition.is_mapped and edition.record.barcode
+    }
+    meeting = await _meeting(uow, barcodes, user_id=user_id)
+    if not joined_by_barcode(meeting.values()):
+        return _Joined()
+    await uow.get_track_repository().acquire_ingest_lock(user_id)
+    repository = uow.get_album_repository()
+    locked = await repository.lock(list(meeting), user_id=user_id)
+    # Another batch can have changed them since.
+    meeting = await _meeting(uow, barcodes, user_id=user_id)
+    joined = {
+        album_id: kept_id
+        for album_id, kept_id in joined_by_barcode(meeting.values()).items()
+        if album_id not in unread and {album_id, kept_id} <= locked
+    }
+    if not joined:
+        await commit_batch(uow)
+        return _Joined()
+    identities: dict[UUID, AlbumIdentity] = {}
+    for album_id, kept_id in joined.items():
+        album = meeting[album_id].album
+        if (
+            album.release_group_mbid
+            and meeting[kept_id].album.release_group_mbid is None
+        ):
+            identities[kept_id] = AlbumIdentity(
+                album_id=kept_id,
+                release_group_mbid=album.release_group_mbid,
+                album_type=album.album_type,
+                secondary_types=album.secondary_types,
+                release_date=album.release_date,
+            )
+    result = await _merge(
+        uow,
+        joined,
+        [one.album for one in meeting.values()],
+        {
+            album_id: next(e for e in meeting[album_id].editions if e.barcode)
+            for album_id in joined
+        },
+        user_id=user_id,
+    )
+    await repository.set_identity(list(identities.values()), user_id=user_id)
+    _ = await repository.link_credit_artists(
+        list(dict.fromkeys(joined.values())), user_id=user_id
+    )
+    await commit_batch(uow)
+    logger.info("Albums joined by barcode", albums=len(joined))
+    return result
+
+
+async def _meeting(
+    uow: UnitOfWorkProtocol, barcodes: AbstractSet[str], *, user_id: str
+) -> dict[UUID, ShelvedAlbum]:
+    """The user's albums with one of the barcodes, and those that these lead to."""
+    placement = uow.get_album_placement_repository()
+    meeting: dict[UUID, ShelvedAlbum] = {}
+    asked: set[str] = set()
+    while wanted := barcodes - asked:
+        asked |= wanted
+        found = await placement.find_by_barcodes(sorted(wanted), user_id=user_id)
+        meeting |= {one.album.id: one for one in found}
+        barcodes = {e.barcode for one in found for e in one.editions if e.barcode}
+    return meeting
+
+
+async def _map_by_barcode(
+    uow: UnitOfWorkProtocol,
+    editions: Mapping[UUID, Sequence[AlbumEdition]],
+    *,
+    user_id: str,
+) -> None:
+    """Map the editions that only an album's tracks are on, if they are the same product.
+
+    So the album shows the other service, and the next track that is imported from
+    there finds it.
+    """
+    loose: dict[UUID, list[ConnectorAlbum]] = {}
+    for album_id, held in editions.items():
+        own = {e.record.barcode for e in held if e.is_mapped and e.record.barcode}
+        for edition in _service_editions(held):
+            if not edition.is_mapped and edition.record.barcode in own:
+                loose.setdefault(album_id, []).append(edition.record)
+    if not loose:
+        return
+    present = await uow.get_album_repository().lock(list(loose), user_id=user_id)
+    shelved = await uow.get_album_placement_repository().find_by_barcodes(
+        sorted({r.barcode for held in loose.values() for r in held if r.barcode}),
+        user_id=user_id,
+    )
+    evidence = calculate_album_confidence("barcode")
+    claims = [
+        {
+            "user_id": user_id,
+            "album_id": one.album.id,
+            "connector_album_id": record.id,
+            "connector_name": record.connector_name,
+            "match_method": "direct",
+            "confidence": evidence.final_score,
+            "confidence_evidence": evidence.as_dict(),
+        }
+        for one in shelved
+        if one.album.id in present
+        for record in loose.get(one.album.id, ())
+        if is_edition_of(one, record)
+    ]
+    if claims:
+        _ = await uow.get_album_connector_repository().claim_mappings(claims)
+
+
+async def _merge(
+    uow: UnitOfWorkProtocol,
+    joined: Mapping[UUID, UUID],
+    albums: Iterable[Album],
+    evidence: Mapping[UUID, ConnectorAlbum],
+    *,
+    user_id: str,
+) -> _Joined:
+    """Join the albums (key) into others (value). ``evidence`` is what led to each.
+
+    The event is what still finds the album at the address of one that is gone.
+    One that goes can have an edition that nobody read. The album that stays is due
+    then, also when it is outside the batch.
+    """
+    repository = uow.get_album_repository()
+    unread = _unread_editions(
+        [album for album in albums if album.id in joined],
+        await repository.find_editions(list(joined), user_id=user_id),
+    )
+    due = {
+        joined[album_id]
+        for of_service in unread.values()
+        for album_ids in of_service.values()
+        for album_id in album_ids
+    }
+    await uow.get_album_placement_repository().merge(joined, user_id=user_id)
+    _ = await uow.get_resolution_recorder().record(
+        [
+            ResolutionDecision(
+                event_type="superseded",
+                entity_kind="album",
+                connector_name=evidence[album_id].connector_name,
+                connector_track_id=evidence[album_id].id,
+                track_id=album_id,
+                payload={"successor_id": str(kept_id)},
+            )
+            for album_id, kept_id in joined.items()
+        ],
+        user_id=user_id,
+    )
+    await repository.mark_due(sorted(due), user_id=user_id)
+    return _Joined(joined, frozenset(due))
+
+
+# ---------------------------------------------------------------------------
 # MusicBrainz
 # ---------------------------------------------------------------------------
 
 
 def _question(album: Album, editions: Sequence[AlbumEdition]) -> _Question:
-    """The album with what its services call it, which tells an LP from its single."""
-    records = [edition.record for edition in _service_editions(editions)]
+    """The album with what its services call it, which tells an LP from its single.
+
+    Only the mapped editions count: one of an album's tracks can be on a best-of.
+    """
+    records = [e.record for e in _service_editions(editions) if e.is_mapped]
     return _Question(
         description=evolve(
             describe_album(album),
@@ -277,9 +536,13 @@ def _question(album: Album, editions: Sequence[AlbumEdition]) -> _Question:
 async def _identify_by_barcode(
     questions: Mapping[UUID, _Question], provider: AlbumEnrichmentProviderProtocol
 ) -> _Identities:
-    """Accept the one group that an album's barcodes lead to."""
+    """Accept the one group that an album's barcodes lead to.
+
+    An album whose group the search does not have yet is ``unusable``.
+    """
     found: dict[UUID, tuple[ReleaseGroup, AlbumEvidence]] = {}
     unanswered: set[UUID] = set()
+    unusable: set[UUID] = set()
     barcodes = {code for question in questions.values() for code in question.barcodes}
     if not barcodes:
         return BatchAnswers(found, frozenset(unanswered))
@@ -303,10 +566,11 @@ async def _identify_by_barcode(
     for album_id, group in led_to.items():
         if (full := groups.found.get(group.mbid)) is not None:
             found[album_id] = (full, calculate_album_confidence("barcode"))
-        else:
-            # Also when the search does not have the group yet: ask again later.
+        elif group.mbid in groups.unanswered:
             unanswered.add(album_id)
-    return BatchAnswers(found, frozenset(unanswered))
+        else:
+            unusable.add(album_id)
+    return BatchAnswers(found, frozenset(unanswered), frozenset(unusable))
 
 
 async def _identify_by_name(
@@ -359,16 +623,18 @@ async def _write(
     *,
     unanswered: AbstractSet[UUID],
     user_id: str,
-) -> None:
+) -> frozenset[UUID]:
     """Write the service records, then the albums, their mappings and joins.
 
     That is the order that an import takes them in. The albums are locked
     together before the first of them changes, so two batches of one user queue
     up. A join also writes tracks, which an import can hold before it asks for
     an album, so it takes the import's own lock before anything.
+
+    Returns the albums that a join left due.
     """
     if not album_ids:
-        return
+        return frozenset()
     repository = uow.get_album_repository()
     sharing = await _sharing_a_group(uow, found, user_id=user_id)
     if sharing:
@@ -394,8 +660,8 @@ async def _write(
         [i for i in album_ids if i in present and i not in unanswered],
         user_id=user_id,
     )
-    kept = await _join(uow, sharing & present, records, user_id=user_id)
-    now_on = {i: kept.get(i, i) for i in album_ids if i in present}
+    joined = await _join(uow, sharing & present, records, user_id=user_id)
+    now_on = {i: joined.into.get(i, i) for i in album_ids if i in present}
     _ = await repository.link_credit_artists(
         list(dict.fromkeys(now_on.values())), user_id=user_id
     )
@@ -417,6 +683,7 @@ async def _write(
         _ = await uow.get_album_connector_repository().claim_mappings(
             list(claims.values())
         )
+    return joined.due
 
 
 async def _sharing_a_group(
@@ -445,13 +712,10 @@ async def _join(
     groups: Mapping[str, ConnectorAlbum],
     *,
     user_id: str,
-) -> dict[UUID, UUID]:
-    """Join the locked albums that are one work; return what each became.
-
-    The event is what still finds the album at the address of one that is gone.
-    """
+) -> _Joined:
+    """Join the locked albums that are one work."""
     if not locked:
-        return {}
+        return _Joined()
     placement = uow.get_album_placement_repository()
     shelved = [
         one
@@ -460,24 +724,15 @@ async def _join(
     ]
     joined = joined_by_release_group(shelved)
     if not joined:
-        return {}
-    await placement.merge(joined, user_id=user_id)
-    mbids = {one.album.id: one.album.release_group_mbid or "" for one in shelved}
-    _ = await uow.get_resolution_recorder().record(
-        [
-            ResolutionDecision(
-                event_type="superseded",
-                entity_kind="album",
-                connector_name=MUSICBRAINZ_CONNECTOR,
-                connector_track_id=groups[mbids[album_id]].id,
-                track_id=album_id,
-                payload={"successor_id": str(kept_id)},
-            )
-            for album_id, kept_id in joined.items()
-        ],
-        user_id=user_id,
+        return _Joined()
+    evidence = {
+        one.album.id: groups[one.album.release_group_mbid]
+        for one in shelved
+        if one.album.release_group_mbid
+    }
+    return await _merge(
+        uow, joined, [one.album for one in shelved], evidence, user_id=user_id
     )
-    return joined
 
 
 def _identity(album_id: UUID, group: ReleaseGroup) -> AlbumIdentity:
@@ -498,10 +753,8 @@ def _release_group_record(group: ReleaseGroup) -> ConnectorAlbum:
         title=group.title,
         artists=(),
         family_identifier=group.mbid,
-        raw_metadata={
-            "album_type": group.album_type,
-            "secondary_types": sorted(group.secondary_types),
-        },
+        format=group.album_type,
+        raw_metadata={"secondary_types": sorted(group.secondary_types)},
     )
 
 

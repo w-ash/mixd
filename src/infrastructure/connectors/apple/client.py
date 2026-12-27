@@ -42,6 +42,7 @@ from src.domain.exceptions import (
     PlaylistAccessRefusedError,
     ServiceUnavailableError,
 )
+from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors._shared.connections import (
     load_required_access_token,
     service_label,
@@ -69,6 +70,9 @@ from src.infrastructure.connectors.apple.error_classifier import (
     is_music_user_token_request,
 )
 from src.infrastructure.connectors.apple.models import (
+    AppleMusicAlbum,
+    AppleMusicAlbumsResponse,
+    AppleMusicAlbumTracks,
     AppleMusicCreatedPlaylistResponse,
     AppleMusicLibraryPlaylist,
     AppleMusicLibraryPlaylistResponse,
@@ -110,6 +114,10 @@ CATALOG_ISRC_CHUNK_SIZE: Final = 25
 CATALOG_IDS_CHUNK_SIZE: Final = 300
 # filter[equivalents] accepts up to ~300 ids per request.
 CATALOG_EQUIVALENTS_CHUNK_SIZE: Final = 300
+
+# Apple documents a 100-id cap for /catalog/{storefront}/albums?ids=. Each album
+# brings up to 300 songs, so mixd asks for fewer.
+CATALOG_ALBUMS_CHUNK_SIZE: Final = 25
 
 # Fixed page size for /v1/me/recent/played/tracks — the endpoint maximum
 # (limit=50 → 400 with code "40005", "less than or equal to 30").
@@ -335,13 +343,18 @@ class AppleMusicAPIClient(BaseAPIClient):
     async def get_songs_by_ids(
         self, storefront: str, ids: Sequence[str]
     ) -> CatalogSongsLookup:
-        """Fetch catalog songs by id via ``?ids=``, chunked at 300 per request."""
+        """Fetch catalog songs by id via ``?ids=``, chunked at 300 per request.
+
+        Each states its artists with their names, so that an id can be told from
+        the one beside it.
+        """
         return await self._get_catalog_songs(
             "get_apple_songs_by_ids",
             storefront,
             "ids",
             ids,
             CATALOG_IDS_CHUNK_SIZE,
+            asking_for={"include": "artists"},
         )
 
     async def get_songs_with_favorites(
@@ -354,7 +367,8 @@ class AppleMusicAPIClient(BaseAPIClient):
             "ids",
             ids,
             CATALOG_IDS_CHUNK_SIZE,
-            with_favorites=True,
+            asking_for={"extend": "inFavorites"},
+            as_user=True,
         )
 
     async def get_song_equivalents(
@@ -377,7 +391,8 @@ class AppleMusicAPIClient(BaseAPIClient):
         values: Sequence[str],
         chunk_size: int,
         *,
-        with_favorites: bool = False,
+        asking_for: Mapping[str, str] | None = None,
+        as_user: bool = False,
     ) -> CatalogSongsLookup:
         """Shared chunk-and-merge loop for the catalog songs endpoint.
 
@@ -392,11 +407,9 @@ class AppleMusicAPIClient(BaseAPIClient):
             chunk = list(values[start : start + chunk_size])
             data = await self._api_call(
                 operation,
-                self._get_catalog_songs_impl,
-                storefront,
-                param,
-                chunk,
-                with_favorites,
+                self._get_as_user if as_user else self._get_from_catalog,
+                f"/v1/catalog/{storefront}/songs",
+                {param: ",".join(chunk), **(asking_for or {})},
             )
             if data is None:
                 logger.warning(
@@ -409,14 +422,57 @@ class AppleMusicAPIClient(BaseAPIClient):
             songs.extend(AppleMusicSongsResponse.model_validate(data).data)
         return CatalogSongsLookup(songs=songs, failed_values=failed_values)
 
-    async def _get_catalog_songs_impl(
-        self, storefront: str, param: str, values: list[str], with_favorites: bool
+    async def get_albums_by_ids(
+        self, storefront: str, ids: Sequence[str]
+    ) -> BatchAnswers[str, AppleMusicAlbum]:
+        """Fetch catalog albums with every page of their tracks.
+
+        An album with a page that did not arrive is ``unanswered``: a short list
+        looks complete to a reader.
+        """
+        found: dict[str, AppleMusicAlbum] = {}
+        unanswered: set[str] = set()
+        for chunk in batched(ids, CATALOG_ALBUMS_CHUNK_SIZE, strict=False):
+            data = await self._api_call(
+                "get_apple_albums_by_ids",
+                self._get_from_catalog,
+                f"/v1/catalog/{storefront}/albums",
+                {"ids": ",".join(chunk), "include": "artists"},
+            )
+            if data is None:
+                unanswered.update(chunk)
+                continue
+            for album in AppleMusicAlbumsResponse.model_validate(data).data:
+                whole = await self._with_every_track(album)
+                if whole is None:
+                    unanswered.add(album.id)
+                else:
+                    found[album.id] = whole
+        return BatchAnswers(found, frozenset(unanswered))
+
+    async def _with_every_track(self, album: AppleMusicAlbum) -> AppleMusicAlbum | None:
+        """The album with the later pages of its tracks. None: one did not arrive."""
+        page = album.relationships.tracks
+        tracks = list(page.data)
+        while page.next is not None:
+            data = await self._api_call(
+                "get_apple_album_tracks", self._get_from_catalog, page.next
+            )
+            if data is None:
+                return None
+            page = AppleMusicAlbumTracks.model_validate(data)
+            if not page.data:
+                return None
+            tracks.extend(page.data)
+        relationships = album.relationships.model_copy(
+            update={"tracks": AppleMusicAlbumTracks(data=tracks)}
+        )
+        return album.model_copy(update={"relationships": relationships})
+
+    async def _get_from_catalog(
+        self, path: str, params: Mapping[str, str] | None = None
     ) -> JsonDict:
-        """Pure implementation without retry logic."""
-        path = f"/v1/catalog/{storefront}/songs"
-        params = {param: ",".join(values)}
-        if with_favorites:
-            return await self._get_as_user(path, params | {"extend": "inFavorites"})
+        """Pure implementation without retry logic. It needs no user token."""
         response = await self._client.get(path, params=params)
         await self._raise_if_auth_rejected(response)
         _ = response.raise_for_status()

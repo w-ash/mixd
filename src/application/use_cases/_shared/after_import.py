@@ -32,7 +32,7 @@ async def complete_after_import(uow: UnitOfWorkProtocol, *, user_id: str) -> Non
     The import has committed its own work. A failure here is logged and does
     not change the import's result: the next import tries again.
     """
-    # What Spotify says about a song can name its album too, so that comes first.
+    # What a service says about a song can name its album too, so that comes first.
     for step in (
         read_unidentified_records,
         link_stored_credits,

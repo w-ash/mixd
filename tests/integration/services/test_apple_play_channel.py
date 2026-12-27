@@ -47,6 +47,7 @@ from src.infrastructure.connectors.apple.models import (
     AppleMusicRecentlyPlayedResponse,
     AppleMusicSong,
     AppleMusicSongAttributes,
+    AppleMusicSongRelationships,
 )
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
@@ -74,6 +75,15 @@ def _song(song_id: str = _SONG_ID) -> AppleMusicSong:
             isrc="GBALB7600123",
         ),
     )
+
+
+def _catalog_song() -> AppleMusicSong:
+    """The song as a lookup by id gives it, with the artist's own id."""
+    led_zeppelin = {"id": "994656", "attributes": {"name": "Led Zeppelin"}}
+    relationships = AppleMusicSongRelationships.model_validate({
+        "artists": {"data": [led_zeppelin]}
+    })
+    return _song().model_copy(update={"relationships": relationships})
 
 
 def _page(*songs: AppleMusicSong) -> AppleMusicRecentlyPlayedResponse:
@@ -271,7 +281,7 @@ class TestOlderPlays:
     ) -> None:
         await _store_older_play(exclusion_reason=exclusion_reason)
         catalog = AsyncMock(
-            return_value=CatalogSongsLookup(songs=[_song()], failed_values=[])
+            return_value=CatalogSongsLookup(songs=[_catalog_song()], failed_values=[])
         )
         with (
             patch.object(
@@ -358,7 +368,7 @@ class TestOlderPlays:
         """The song is stored by then, so only the missing play shows the loss."""
         await _store_older_play(exclusion_reason="unresolved")
         catalog = AsyncMock(
-            return_value=CatalogSongsLookup(songs=[_song()], failed_values=[])
+            return_value=CatalogSongsLookup(songs=[_catalog_song()], failed_values=[])
         )
         with patch.object(
             PlayProjectionService,

@@ -23,7 +23,8 @@ from src.domain.entities import (
     ConnectorTrack,
 )
 from src.domain.entities.album import ConnectorAlbum
-from src.domain.entities.shared import JsonDict, JsonValue
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
+from src.domain.entities.shared import JsonDict, JsonValue, json_int, json_str
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.infrastructure.connectors._shared.barcode import normalize_barcode
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
@@ -68,11 +69,24 @@ def spotify_album_dump(album: SpotifyAlbum) -> JsonDict:
     return dump
 
 
+def _album_facts(album: SpotifyAlbum) -> AlbumFacts:
+    return AlbumFacts(
+        format=(album.album_type or "").lower() or None,
+        release_date=album.release_date or None,
+        covers=tuple(
+            AlbumCover(url, json_int(image.get("width")) or None)
+            for image in album.images
+            if (url := json_str(image.get("url")))
+        ),
+    )
+
+
 def spotify_album_payload(identifier: str, album: SpotifyFullAlbum) -> AlbumPayload:
     """A full album object as album enrichment stores it.
 
     ``identifier`` is the id the album was asked for by.
     """
+    facts = _album_facts(album)
     return AlbumPayload(
         record=ConnectorAlbum(
             connector_name="spotify",
@@ -80,6 +94,9 @@ def spotify_album_payload(identifier: str, album: SpotifyFullAlbum) -> AlbumPayl
             title=album.name,
             artists=spotify_artist_credits(album.artists),
             barcode=normalize_barcode(album.external_ids.upc),
+            format=facts.format,
+            release_date=facts.release_date,
+            covers=facts.covers,
             raw_metadata=spotify_album_dump(album),
         ),
         positions=tuple(
@@ -138,7 +155,7 @@ def convert_spotify_track_to_connector(
         disc_number=track.disc_number,
         track_number=track.track_number,
         album_artists=spotify_artist_credits(album.artists) if album else (),
-        album_metadata=spotify_album_dump(album) if album else {},
+        album_facts=_album_facts(album) if album else AlbumFacts(),
         duration_ms=track.duration_ms or None,
         release_date=release_date,
         isrc=normalize_isrc(raw_isrc) if raw_isrc else None,

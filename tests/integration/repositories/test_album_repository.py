@@ -6,6 +6,7 @@ of an unlinked credit, which albums are due, track placement, and the tenant
 scoping that *is* the isolation.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -24,16 +25,22 @@ from src.domain.entities import (
     ConnectorArtistCredit,
     Track,
 )
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.domain.matching.batch_answers import is_due
 from src.domain.repositories.album import AlbumIdentity
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.domain.repositories.uow import UnitOfWorkProtocol
-from src.infrastructure.persistence.database.models import DBAlbum, DBTrack
+from src.infrastructure.persistence.database.models import (
+    DBAlbum,
+    DBAlbumMapping,
+    DBConnectorAlbum,
+    DBTrack,
+)
 from tests.fixtures import make_track, put_in_library, seed_db_track
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, as_owner
 
-_COVER = {"images": [{"url": "https://img/640", "width": 640, "height": 640}]}
+_COVER = AlbumCover("https://img/640", 640)
 
 
 @define
@@ -112,8 +119,11 @@ class Library:
         album: Album,
         *,
         connector: str = "spotify",
-        raw_metadata=None,
+        covers: Sequence[AlbumCover] = (),
+        barcode: str | None = None,
         credits: tuple[ConnectorArtistCredit, ...] = (),
+        format: str | None = None,
+        release_date: str | None = None,
     ) -> str:
         """Map a new service edition to ``album``, and give its service id."""
         identifier = f"alb-{uuid7()}"
@@ -126,7 +136,10 @@ class Library:
                     connector_album_identifier=identifier,
                     title=album.title,
                     artists=credits,
-                    raw_metadata=raw_metadata or {},
+                    covers=covers,
+                    barcode=barcode,
+                    format=format,
+                    release_date=release_date,
                 )
             ],
         )
@@ -165,7 +178,7 @@ class Library:
                     album_identifier=edition,
                     title="Edition",
                     artists=credits,
-                    raw_metadata={},
+                    facts=AlbumFacts(),
                     disc_number=disc,
                     track_number=number,
                 ),
@@ -298,6 +311,96 @@ class TestListingSorts:
         assert by_title["track_counts"] == page["track_counts"]
 
 
+class TestWhatTheEditionsState:
+    """The type and the date that are shown where MusicBrainz says nothing."""
+
+    async def _shown(self, library: Library, album: Album) -> tuple[object, ...]:
+        """Type, secondary types and date, which the page and the list must agree on."""
+        opened = await library.albums.get_album_by_id(album.id, user_id=library.user_id)
+        page = await library.albums.list_albums(user_id=library.user_id)
+        (listed,) = [one for one in page["albums"] if one.id == album.id]
+        facts = [
+            (
+                one.album_type,
+                set(one.secondary_types),
+                one.release_date and one.release_date.date().isoformat(),
+            )
+            for one in (opened, listed)
+        ]
+        assert facts[0] == facts[1]
+        return facts[0]
+
+    @pytest.mark.parametrize(
+        ("format", "release_date", "shown"),
+        [
+            ("ep", "1997-05-21", ("ep", set(), "1997-05-21")),
+            ("single", "1997-05", ("single", set(), "1997-05-01")),
+            ("compilation", "1997", ("album", {"compilation"}, "1997-01-01")),
+            ("box", "0000", (None, set(), None)),
+            (None, "1997-13-45", (None, set(), "1997-01-01")),
+            ("album", None, ("album", set(), None)),
+        ],
+    )
+    async def test_each_form_that_a_service_gives(
+        self, library, format, release_date, shown
+    ):
+        album = await library.owned("Swim")
+        _ = await library.edition(
+            album, connector="apple", format=format, release_date=release_date
+        )
+
+        assert await self._shown(library, album) == shown
+
+    async def test_what_musicbrainz_says_wins_field_by_field(self, library):
+        released = datetime(2010, 4, 20, tzinfo=UTC)
+        whole = await library.owned("A", album_type="other", release_date=released)
+        undated = await library.owned("B", album_type="other", secondary_types={"live"})
+        for album in (whole, undated):
+            _ = await library.edition(
+                album, format="compilation", release_date="2020-01-01"
+            )
+
+        assert await self._shown(library, whole) == ("other", set(), "2010-04-20")
+        assert await self._shown(library, undated) == ("other", {"live"}, "2020-01-01")
+
+    async def test_a_primary_edition_speaks_first_and_an_empty_one_not(
+        self, library, db_session
+    ):
+        album = await library.owned("Swim")
+        _ = await library.edition(album, format="ep", release_date="2001")
+        primary = await library.edition(album, format="album", release_date="2002")
+        _ = await db_session.execute(
+            update(DBAlbumMapping).values(
+                is_primary=DBAlbumMapping.connector_album_id
+                == select(DBConnectorAlbum.id)
+                .where(DBConnectorAlbum.connector_album_identifier == primary)
+                .scalar_subquery()
+            )
+        )
+        assert await self._shown(library, album) == ("album", set(), "2002-01-01")
+
+        _ = await db_session.execute(
+            update(DBConnectorAlbum)
+            .where(DBConnectorAlbum.connector_album_identifier == primary)
+            .values(release_date=None)
+        )
+        assert await self._shown(library, album) == ("album", set(), "2001-01-01")
+
+    async def test_the_date_sort_orders_by_what_is_shown(self, library):
+        by_musicbrainz = {"release_date": datetime(2010, 1, 1, tzinfo=UTC)}
+        ninth = await library.owned("From 2009")
+        _ = await library.edition(ninth, release_date="2009-12-31")
+        tenth = await library.owned("From 2010", **by_musicbrainz)
+        _ = await library.edition(tenth, release_date="2024")
+        eleventh = await library.owned("From 2011")
+        _ = await library.edition(eleventh, connector="apple", release_date="2011")
+        _ = await library.owned("From nowhere")
+
+        for limit in (1, 50):
+            walked = await _walk(library, sort_by="release_date_desc", limit=limit)
+            assert walked == ["From 2011", "From 2010", "From 2009", "From nowhere"]
+
+
 async def _walk(library: Library, **query) -> list[str]:
     """Every title, page by page through the cursor."""
     titles: list[str] = []
@@ -345,7 +448,7 @@ class TestListingPaging:
         for title in ("A", "B", "C", "D"):
             album = await library.album(title)
             await library.tracks(album, f"{title} 1")
-            await library.edition(album, raw_metadata=_COVER)
+            await library.edition(album, covers=[_COVER])
 
         costs: list[int] = []
         for limit in (1, 4):
@@ -398,7 +501,7 @@ class TestSideMaps:
     async def test_each_album_names_its_services_and_its_cover(self, library):
         both, bare = await library.owned("Both"), await library.owned("Bare")
         await library.edition(both, connector="tidal")
-        await library.edition(both, raw_metadata=_COVER)
+        await library.edition(both, covers=[_COVER])
         await library.edition(bare)
 
         page = await library.albums.list_albums(user_id=library.user_id)
@@ -413,10 +516,8 @@ class TestSideMaps:
         self, library
     ):
         album = await library.owned("Kid A")
-        images = [
-            {"url": f"https://img/{width}", "width": width} for width in (640, 300, 64)
-        ]
-        await library.edition(album, raw_metadata={"images": images})
+        covers = [AlbumCover(f"https://img/{width}", width) for width in (640, 300, 64)]
+        await library.edition(album, covers=covers)
 
         page = await library.albums.list_albums(user_id=library.user_id)
         covers = await library.albums.get_cover_urls(
@@ -428,8 +529,8 @@ class TestSideMaps:
 
     async def test_the_primary_editions_cover_wins(self, library):
         album = await library.album("Kid A")
-        await library.edition(album, raw_metadata={"images": [{"url": "primary"}]})
-        await library.edition(album, raw_metadata=_COVER)
+        await library.edition(album, covers=[AlbumCover("primary")])
+        await library.edition(album, covers=[_COVER])
 
         covers = await library.albums.get_cover_urls(
             [album.id], user_id=library.user_id
@@ -703,12 +804,21 @@ class TestDueAlbums:
         return await library.albums.list_due_ids(user_id=library.user_id, limit=limit)
 
     async def _looked_at(
-        self, db_session: AsyncSession, album: Album, days_ago: int
+        self,
+        db_session: AsyncSession,
+        album: Album,
+        days_ago: int,
+        *,
+        version: int | None = 1,
     ) -> None:
+        """``version`` is None when the release before lookup versions did it."""
         _ = await db_session.execute(
             update(DBAlbum)
             .where(DBAlbum.id == album.id)
-            .values(enriched_at=datetime.now(UTC) - timedelta(days=days_ago))
+            .values(
+                enriched_at=datetime.now(UTC) - timedelta(days=days_ago),
+                lookup_version=version,
+            )
         )
 
     async def test_the_query_and_the_rule_name_the_same_albums(
@@ -719,12 +829,15 @@ class TestDueAlbums:
                 album = await library.owned(f"{days_ago}", release_group_mbid=mbid)
                 if days_ago is not None:
                     await self._looked_at(db_session, album, days_ago)
+        older_release = await library.owned("whole, but", release_group_mbid="rg-1")
+        await self._looked_at(db_session, older_release, 1, version=None)
         ids = list(await db_session.scalars(select(DBAlbum.id)))
         albums = await library.albums.get_owned(ids, user_id=library.user_id)
 
         due = await self._due(library)
 
-        assert len(albums) == 8
+        assert len(albums) == 9
+        assert older_release.id in due
         assert sorted(due) == sorted(
             album.id
             for album in albums
@@ -848,7 +961,7 @@ class TestTenantIsolation:
     async def test_no_read_reaches_another_tenants_album(self, library, stranger):
         album = await library.album("Shared Name", release_group_mbid=None)
         await library.tracks(album, "Song")
-        await library.edition(album, raw_metadata=_COVER)
+        await library.edition(album, covers=[_COVER])
         mine = await stranger.owned("Shared Name", "Other")
         repo, user_id = stranger.albums, stranger.user_id
 
@@ -918,12 +1031,14 @@ class TestTenantIsolation:
             [AlbumIdentity(a.id, "rg-1", "album", frozenset(), None) for a in theirs],
             user_id=library.user_id,
         )
+        await library.edition(theirs[0], barcode="1")
         (track,) = await library.tracks(theirs[0], "Kaili")
         placement = stranger.uow.get_album_placement_repository()
         user_id = stranger.user_id
 
         assert await placement.find_by_titles(["Swim"], user_id=user_id) == []
         assert await placement.find_by_release_groups(["rg-1"], user_id=user_id) == []
+        assert await placement.find_by_barcodes(["1"], user_id=user_id) == []
         await placement.release_track(
             track.id, left_by=uuid7(), mapped_at=None, user_id=user_id
         )
@@ -983,14 +1098,15 @@ class TestEditions:
         assert [
             (
                 edition.record.connector_album_identifier,
+                edition.is_mapped,
                 edition.is_primary,
                 edition.record.artists,
             )
             for edition in editions[album.id]
         ] == [
-            (release, False, ()),
-            (compilation, False, ()),
-            (mapped, True, (stated,)),
+            (release, False, False, ()),
+            (compilation, False, False, ()),
+            (mapped, True, True, (stated,)),
         ]
 
     @pytest.mark.owner_role(PREDICATE)

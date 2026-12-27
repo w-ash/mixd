@@ -1,7 +1,7 @@
 """Link the credits of stored songs to artists.
 
 A credit is linked by the service's artist id, never by a name. An older import
-stored names only, so those songs are read from Spotify again first.
+stored names only, so those songs are read from their service again first.
 """
 
 from collections import defaultdict
@@ -10,12 +10,12 @@ from itertools import batched
 from typing import Final
 
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import (
     resolve_track_payload_connector,
 )
 from src.config import create_matching_config, get_logger
 from src.domain.entities import ConnectorTrack, Track
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR
 from src.domain.matching.artist_resolution import ArtistCreditSource
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.content_digest import DigestSide
@@ -30,19 +30,37 @@ _BATCH_SONGS: Final = 500
 
 
 async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) -> None:
-    """Store what Spotify says now about the songs whose record lacks artist ids.
+    """Store what each service says now about its songs without artist ids.
 
-    Commits each batch. A song that Spotify does not know, or knows without the
-    ids, waits, longer each time. Only the first kind counts as a miss of its id.
-    One that got no answer is asked about by the next import.
+    A service that fails, or that the user is signed out of, costs only its own
+    songs.
+    """
+    for service in descriptors_with("song_lookup"):
+        try:
+            await _read_songs_again(uow, service.name, user_id=user_id)
+        except Exception:
+            logger.warning(
+                "Songs without artist ids not read",
+                connector=service.name,
+                exc_info=True,
+            )
+            await uow.rollback()
+
+
+async def _read_songs_again(
+    uow: UnitOfWorkProtocol, connector: str, *, user_id: str
+) -> None:
+    """Read one service's songs again, and commit each batch.
+
+    A song that the service does not know, or knows without the ids, waits, longer
+    each time. Only the first kind counts as a miss of its id. One that got no
+    answer is asked about by the next import.
     """
     connectors = uow.get_connector_repository()
-    identifiers = await connectors.list_unidentified_records(
-        SPOTIFY_CONNECTOR, user_id=user_id
-    )
+    identifiers = await connectors.list_unidentified_records(connector, user_id=user_id)
     if not identifiers:
         return
-    source = resolve_track_payload_connector(SPOTIFY_CONNECTOR, uow)
+    source = resolve_track_payload_connector(connector, uow)
     recorder = uow.get_resolution_recorder()
     # A read can take seconds, and must not hold a connection.
     await commit_batch(uow)
@@ -55,29 +73,30 @@ async def read_unidentified_records(uow: UnitOfWorkProtocol, *, user_id: str) ->
         }
         unidentified = (answers.found.keys() - found.keys()) | answers.unusable
         unknown = set(batch) - found.keys() - unidentified - answers.unanswered
-        _ = await connectors.upsert_connector_tracks(
-            SPOTIFY_CONNECTOR, list(found.values())
-        )
+        _ = await connectors.upsert_connector_tracks(connector, list(found.values()))
         _ = await recorder.clear_negatives(
-            list(found), user_id=user_id, connector_name=SPOTIFY_CONNECTOR
+            list(found), user_id=user_id, connector_name=connector
         )
         for waiting, absent in ((unknown, True), (unidentified, False)):
             _ = await recorder.remember_no_match(
                 [DigestSide(identifier) for identifier in sorted(waiting)],
                 user_id=user_id,
-                connector_name=SPOTIFY_CONNECTOR,
+                connector_name=connector,
                 absent=absent,
             )
         await commit_batch(uow)
         logger.info(
             "Songs read again for their artist ids",
+            connector=connector,
             found=len(found),
             unknown=len(unknown),
             unidentified=len(unidentified),
             unanswered=len(answers.unanswered),
         )
         if answers.unanswered and not answers.found:
-            logger.warning("Spotify gave no answer about songs without artist ids")
+            logger.warning(
+                "No answer about songs without artist ids", connector=connector
+            )
             return
 
 

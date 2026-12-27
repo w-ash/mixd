@@ -8,28 +8,35 @@ Token is stored by ``interface/api/routes/apple_auth.py``. There is no
 redirect URL to build, so ``build_auth_url`` is ``None``.
 
 ``AppleMusicConnector`` holds the API client, lists, takes and checks likes
-(``hearts.py``), reads and fills playlists (``playlists.py``), and satisfies the
-registry's ``Closeable`` cleanup contract.
+(``hearts.py``), reads and fills playlists (``playlists.py``), reads songs and albums
+by id, and satisfies the registry's ``Closeable`` cleanup contract.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import cast
 from uuid import UUID
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikeResult, LikesPage
 from src.domain.entities.shared import JsonValue
+from src.domain.matching.album_enrichment import AlbumPayload
+from src.domain.matching.batch_answers import BatchAnswers
 from src.domain.playlist.edits import SentReport, SongsAdded, nobody_asked
 from src.infrastructure.connectors.apple import hearts
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
-from src.infrastructure.connectors.apple.conversions import apple_song_from_payload
+from src.infrastructure.connectors.apple.conversions import (
+    apple_album_payload,
+    apple_connector_track,
+    apple_song_from_payload,
+)
 from src.infrastructure.connectors.apple.playlists import (
     ApplePlaylists,
     parse_playlist_id,
 )
+from src.infrastructure.connectors.apple.storefront import resolve_storefront
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
 
@@ -106,6 +113,43 @@ class AppleMusicConnector:
         """Add songs at the end, and wait until the playlist shows them."""
         return await self._playlists.add(playlist_id, song_ids, report)
 
+    async def get_album_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, AlbumPayload]:
+        """Read full album resources, 25 ids a request."""
+        storefront = await resolve_storefront(self._client)
+        if storefront is None:
+            return BatchAnswers(unanswered=frozenset(identifiers))
+        albums = await self._client.get_albums_by_ids(storefront, identifiers)
+        return BatchAnswers(
+            found={
+                identifier: apple_album_payload(album)
+                for identifier, album in albums.found.items()
+                if album.attributes.name
+            },
+            unanswered=albums.unanswered,
+        )
+
+    async def get_track_payloads(
+        self, identifiers: Sequence[str]
+    ) -> BatchAnswers[str, ConnectorTrack]:
+        """Read songs, 300 ids a request, under the ids they were asked for by."""
+        storefront = await resolve_storefront(self._client)
+        if storefront is None:
+            return BatchAnswers(unanswered=frozenset(identifiers))
+        lookup = await self._client.get_songs_by_ids(storefront, identifiers)
+        named = {song.id: song for song in lookup.songs if song.attributes.name}
+        return BatchAnswers(
+            found={
+                identifier: evolve(
+                    apple_connector_track(song), connector_track_identifier=identifier
+                )
+                for identifier, song in named.items()
+            },
+            unanswered=frozenset(lookup.failed_values),
+            unusable=frozenset(song.id for song in lookup.songs) - named.keys(),
+        )
+
     async def aclose(self) -> None:
         """Close the underlying API client's HTTP connection pool."""
         await self._client.aclose()
@@ -138,6 +182,8 @@ def get_connector_config() -> ConnectorConfig:
             "likes_check",
             "playlist_import",
             "playlist_export",
+            "album_lookup",
+            "song_lookup",
         }),
         "capability_notes": {
             "likes_import": (
@@ -162,6 +208,10 @@ def get_connector_config() -> ConnectorConfig:
         "play_polling": PlayPolling(window=FINGERPRINT_LENGTH, dated=False),
         "needs_isrc": True,
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
+        # Under the country of the editor who added it.
+        "artist_address": lambda artist_id: (
+            f"https://music.apple.com/*/artist/{artist_id}"
+        ),
         "album_url": lambda album: (
             f"https://music.apple.com/album/{album.connector_album_identifier}"
         ),

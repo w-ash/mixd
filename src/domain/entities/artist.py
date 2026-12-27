@@ -68,13 +68,13 @@ class Artist:
     """A canonical artist in one user's library.
 
     ``mbid`` is the identity anchor when present but a *reference, not a key*:
-    one act can have two Spotify pages, each page makes an artist, and both get
+    one act can have two pages, each page makes an artist, and both get
     the act's id. ``name`` is no key either: different acts share one. Identity
     uniqueness lives in the mappings.
 
     ``lead_id`` is the artist that this one is shown with, or None when it is
     shown as itself (:mod:`src.domain.matching.artist_groups`). ``page_mbid`` is
-    the one MusicBrainz artist that all its Spotify pages lead to; ``mbid`` can
+    the one MusicBrainz artist that all its pages lead to; ``mbid`` can
     come from the name alone.
     """
 

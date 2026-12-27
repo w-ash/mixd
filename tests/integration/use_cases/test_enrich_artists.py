@@ -12,6 +12,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases.answer_same_artist import (
     AnswerSameArtistCommand,
     AnswerSameArtistResult,
@@ -25,7 +26,11 @@ from src.application.use_cases.enrich_artists import (
     EnrichArtistsUseCase,
 )
 from src.domain.entities.artist import Artist, ConnectorArtist
-from src.domain.matching.artist_enrichment import ArtistAliasRecord, ArtistLookup
+from src.domain.matching.artist_enrichment import (
+    ArtistAliasRecord,
+    ArtistLookup,
+    ArtistPage,
+)
 from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.persistence.database.models import (
     DBArtist,
@@ -35,6 +40,8 @@ from src.infrastructure.persistence.database.models import (
     DBResolutionEvent,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from tests.fixtures import make_connector_track
+from tests.fixtures.mocks import WatchedService
 from tests.fixtures.tenants import TEST_USER_ID
 
 MBID = "d2f1f4f0-0000-4000-8000-00000000abcd"
@@ -57,12 +64,16 @@ class FakeMusicBrainz:
         self.links: dict[str, list[str]] = {"sp-teed": [MBID]}
         self.down: frozenset[str] = frozenset()
 
-    async def find_by_spotify_id(
-        self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, list[str]]:
-        answered = [i for i in identifiers if i in self.links and i not in self.down]
+    async def find_by_page(
+        self, pages: Sequence[ArtistPage]
+    ) -> BatchAnswers[ArtistPage, list[str]]:
         return BatchAnswers(
-            {i: self.links[i] for i in answered}, self.down & set(identifiers)
+            {
+                page: self.links[page[1]]
+                for page in pages
+                if page[1] in self.links and page[1] not in self.down
+            },
+            frozenset(page for page in pages if page[1] in self.down),
         )
 
     async def get_artists(
@@ -208,6 +219,20 @@ async def test_an_artist_that_nobody_knows_is_no_longer_due(db_session, shelf):
     assert await shelf.due() == []
 
 
+async def test_no_connection_is_held_while_musicbrainz_is_asked(db_session, shelf):
+    _ = await shelf.artist("T.E.E.D. (official)", "sp-teed")
+    _ = await shelf.artist("Halden Fjord")
+    shelf.musicbrainz = WatchedService(shelf.musicbrainz, db_session)
+
+    _ = await shelf.enrich()
+
+    assert shelf.musicbrainz.asked == [
+        ("find_by_page", False),
+        ("get_artists", False),
+        ("search_artists", False),
+    ]
+
+
 class TestTwoPagesOfOneAct:
     """``shelf.musicbrainz.links`` says which artists each page is linked to."""
 
@@ -285,3 +310,37 @@ class TestTwoPagesOfOneAct:
             UndoSameArtistAnswerCommand(TEST_USER_ID, answer.replaced), shelf.uow
         )
         assert await shelf.are_one(*twins)
+
+
+async def test_a_song_on_each_of_two_services_leads_to_one_artist(shelf: Shelf):
+    """Each service's id makes an artist of its own, and a shared name joins nobody."""
+    for service, song in (("spotify", "Airbag"), ("apple", "Lucky")):
+        payload = make_connector_track(
+            f"trk-{song}",
+            service,
+            title=song,
+            artist="Radiohead",
+            connector_artist_identifier=f"radiohead on {service}",
+        )
+        _ = await TrackResolutionService().ingest(
+            service, [payload], shelf.uow, user_id=TEST_USER_ID
+        )
+    on_spotify, on_apple = await shelf.session.scalars(
+        select(DBArtist).order_by(DBArtist.created_at, DBArtist.id)
+    )
+    twins = (
+        Artist(name="Radiohead", user_id=TEST_USER_ID, id=on_spotify.id),
+        Artist(name="Radiohead", user_id=TEST_USER_ID, id=on_apple.id),
+    )
+    assert not await shelf.are_one(*twins)
+    shelf.musicbrainz.links = {
+        "radiohead on spotify": ["mb-radiohead"],
+        "radiohead on apple": ["mb-radiohead"],
+    }
+
+    _ = await shelf.enrich(*twins)
+    assert await shelf.are_one(*twins)
+
+    _ = await shelf.say(*twins, same=False)
+    _ = await shelf.enrich(*twins)
+    assert not await shelf.are_one(*twins)

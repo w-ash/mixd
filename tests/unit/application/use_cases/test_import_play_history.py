@@ -166,9 +166,8 @@ async def test_a_run_that_somebody_waits_for_tries_no_older_ones() -> None:
 async def test_a_failed_last_step_does_not_fail_the_import() -> None:
     """The plays are committed first, and the steps after it still run."""
     uow = _uow()
-    uow.get_connector_repository().list_unidentified_records.side_effect = RuntimeError(
-        "no artists today"
-    )
+    connectors = uow.get_connector_repository()
+    connectors.list_unlinked_credit_sources.side_effect = RuntimeError("no artists")
     imported = OperationResult(operation_name="test")
 
     with _two_phase(imported):

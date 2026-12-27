@@ -37,7 +37,8 @@ from src.application.use_cases.sync_checkpoints import get_sync_checkpoint_statu
 from src.application.workflows.context import ConnectorRegistryImpl
 from src.config import settings
 from src.config.settings import CredentialsConfig
-from src.domain.entities import OperationResult, Track
+from src.domain.entities import ConnectorArtistCredit, OperationResult, Track
+from src.domain.entities.album_facts import AlbumCover
 from src.domain.entities.connector import (
     CREDENTIAL_AUTH_METHODS,
     Capability,
@@ -48,6 +49,7 @@ from src.domain.exceptions import (
     ConnectorSyncError,
     PlaylistMayExistError,
 )
+from src.domain.matching.album_enrichment import TrackPosition
 from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_edits
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections, http_client
@@ -65,6 +67,12 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures.service_albums import (
+    ALBUM_ID,
+    SECOND_SONG_ID,
+    SERVICE_LOOKUPS,
+    SONG_ID,
+)
 from tests.fixtures.service_likes import (
     SERVICE_LIKES,
     FakeLikesService,
@@ -706,6 +714,63 @@ class TestSearch:
         assert found.not_asked == ({song.id} if not asked else set())
 
 
+class TestLookups:
+    """What a service says of one of its albums or songs when it is asked by id."""
+
+    def test_each_service_that_answers_has_a_sample(self):
+        answering = {
+            name
+            for name, config in discover_connectors().items()
+            if config["capabilities"] & {"album_lookup", "song_lookup"}
+        }
+
+        assert set(SERVICE_LOOKUPS) == answering
+
+    @pytest.mark.parametrize("name", SERVICE_LOOKUPS)
+    async def test_an_album_states_all_that_a_song_leaves_out(self, name: str):
+        service = SERVICE_LOOKUPS[name]
+        connector = service.connector(
+            lambda _: httpx2.Response(200, json=service.album)
+        )
+
+        answers = await connector.get_album_payloads([ALBUM_ID])
+
+        payload = answers.found[ALBUM_ID]
+        album = payload.record
+        assert (album.connector_name, album.title) == (name, "OK Computer")
+        assert (album.format, album.release_date) == ("album", "1997-05-21")
+        assert album.barcode == "634904078164"
+        assert AlbumCover("https://img/640x640.jpg", 640) in album.covers
+        assert album.artists == (ConnectorArtistCredit("Radiohead", "artist-1"),)
+        assert payload.positions == (
+            TrackPosition(SONG_ID, 1, 1),
+            TrackPosition(SECOND_SONG_ID, 1, 2),
+        )
+
+    @pytest.mark.parametrize("name", SERVICE_LOOKUPS)
+    async def test_a_song_stands_under_the_id_it_was_asked_for_by(self, name: str):
+        service = SERVICE_LOOKUPS[name]
+        connector = service.connector(lambda _: httpx2.Response(200, json=service.song))
+
+        answers = await connector.get_track_payloads([SONG_ID])
+
+        song = answers.found[SONG_ID]
+        assert (song.connector_name, song.connector_track_identifier) == (name, SONG_ID)
+        assert song.artists == (ConnectorArtistCredit("Radiohead", "artist-1"),)
+
+    @pytest.mark.parametrize("name", SERVICE_LOOKUPS)
+    async def test_a_request_that_fails_is_no_answer(self, name: str):
+        connector = SERVICE_LOOKUPS[name].connector(
+            lambda _: httpx2.Response(400, json={"message": "down"})
+        )
+
+        albums = await connector.get_album_payloads([ALBUM_ID])
+        songs = await connector.get_track_payloads([SONG_ID])
+
+        assert (dict(albums.found), albums.unanswered) == ({}, {ALBUM_ID})
+        assert (dict(songs.found), songs.unanswered) == ({}, {SONG_ID})
+
+
 class _RecordingStorage:
     """Holds no token; remembers which services were asked for."""
 
@@ -1015,13 +1080,13 @@ class TestOneSongPerService:
             )
             of_the_like = await _stored_song(db_session, liked.id)
 
-        artist_id = {"spotify": "artist-1", "tidal": "artist-0"}
+        artist_id = {"apple": "artist-1", "spotify": "artist-1", "tidal": "artist-0"}
         released = {"spotify": datetime(1993, 2, 22, tzinfo=UTC)}
         assert of_the_play == of_the_like
         assert of_the_play == {
             "title": "Creep",
             "artists_text": "Radiohead",
-            "credits": [("Radiohead", artist_id.get(service))],
+            "credits": [("Radiohead", artist_id[service])],
             "album": "Pablo Honey",
             "album_record": "Pablo Honey",
             "duration_ms": 239_000,

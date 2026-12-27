@@ -43,6 +43,14 @@ class AlbumPlacementRepositoryProtocol(Protocol):
         """
         ...
 
+    def fill_stored_facts(self, connector_album_ids: Sequence[UUID]) -> Awaitable[int]:
+        """Give the service albums the format, date and covers of their stored payloads.
+
+        For those that an earlier release stored without them. A fact that is there
+        stays. Returns how many changed.
+        """
+        ...
+
     def list_unplaced_tracks(
         self, *, user_id: str, track_ids: Sequence[UUID] | None = None
     ) -> Awaitable[list[UnplacedTrack]]:
@@ -115,6 +123,12 @@ class AlbumPlacementRepositoryProtocol(Protocol):
         self, mbids: Sequence[str], *, user_id: str
     ) -> Awaitable[list[ShelvedAlbum]]:
         """The user's albums that are on one of these release groups."""
+        ...
+
+    def find_by_barcodes(
+        self, barcodes: Sequence[str], *, user_id: str
+    ) -> Awaitable[list[ShelvedAlbum]]:
+        """The user's albums that are mapped to an edition with one of these barcodes."""
         ...
 
     def merge(self, joined: Mapping[UUID, UUID], *, user_id: str) -> Awaitable[None]:

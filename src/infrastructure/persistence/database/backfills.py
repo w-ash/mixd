@@ -172,6 +172,61 @@ def backfill_connector_track_albums_sql() -> str:
     """
 
 
+def fill_album_facts_sql() -> str:
+    """Copy what the stored album payloads state into the columns for it.
+
+    The payloads are Spotify's album objects, and Tidal's two keys of the same
+    names. A column that has a value keeps it, so re-running converges, and a
+    value of another type than the service's own is passed over.
+    ``connector_albums`` is global: the rows are locked in the order that every
+    batch takes them. ``:connector_album_ids`` keeps the statement to those rows,
+    and NULL is all of them.
+    """
+    return """
+        WITH facts AS (
+            SELECT ca.id, stated.format, stated.release_date, images.covers
+            FROM connector_albums ca
+            CROSS JOIN LATERAL (
+                SELECT CASE WHEN jsonb_typeof(ca.raw_metadata->'album_type') = 'string'
+                            THEN NULLIF(lower(ca.raw_metadata->>'album_type'), '')
+                       END AS format,
+                       CASE WHEN jsonb_typeof(ca.raw_metadata->'release_date') = 'string'
+                            THEN NULLIF(ca.raw_metadata->>'release_date', '')
+                       END AS release_date
+            ) AS stated
+            CROSS JOIN LATERAL (
+                SELECT jsonb_agg(
+                           jsonb_build_object(
+                               'url', image.item->'url',
+                               'width',
+                               CASE WHEN jsonb_typeof(image.item->'width') = 'number'
+                                    THEN image.item->'width' END
+                           ) ORDER BY image.place
+                       ) AS covers
+                FROM jsonb_array_elements(
+                         CASE WHEN jsonb_typeof(ca.raw_metadata->'images') = 'array'
+                              THEN ca.raw_metadata->'images' ELSE '[]'::jsonb END
+                     ) WITH ORDINALITY AS image(item, place)
+                WHERE jsonb_typeof(image.item->'url') = 'string'
+                  AND image.item->>'url' <> ''
+            ) AS images
+            WHERE (CAST(:connector_album_ids AS uuid[]) IS NULL
+                   OR ca.id = ANY(:connector_album_ids))
+              AND (ca.format IS NULL AND stated.format IS NOT NULL
+                   OR ca.release_date IS NULL AND stated.release_date IS NOT NULL
+                   OR ca.covers IS NULL AND images.covers IS NOT NULL)
+            ORDER BY ca.connector_name, ca.connector_album_identifier COLLATE "C"
+            FOR UPDATE OF ca
+        )
+        UPDATE connector_albums ca
+        SET format = COALESCE(ca.format, facts.format),
+            release_date = COALESCE(ca.release_date, facts.release_date),
+            covers = COALESCE(ca.covers, facts.covers)
+        FROM facts
+        WHERE ca.id = facts.id
+    """
+
+
 def backfill_albums_sql() -> str:
     r"""Mint ``albums``, credit and map them, and place the tracks on them.
 

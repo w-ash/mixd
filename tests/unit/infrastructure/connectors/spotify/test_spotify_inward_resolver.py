@@ -15,6 +15,7 @@ import pytest
 from src.config import settings
 from src.config.constants import SpotifyConstants
 from src.domain.entities import ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors.spotify.client import (
     SpotifyTracksFetch,
@@ -144,7 +145,7 @@ class TestMappingCredits:
             album_identifier="alb1",
             title="OK Computer",
             artists=(),
-            raw_metadata={"id": "alb1", "name": "OK Computer"},
+            facts=AlbumFacts(),
             disc_number=2,
             track_number=8,
         )

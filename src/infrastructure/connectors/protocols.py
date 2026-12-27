@@ -130,7 +130,10 @@ class ConnectorConfig(TypedDict):
     ``track_url``, ``artist_url`` and ``album_url`` turn a
     stored identifier into the connector's own web page for that entity, so
     every surface that offers an "open on <service>" link reads one
-    declaration instead of a switch of its own. ``validate_token`` is the live validator for a BYO credential: it
+    declaration instead of a switch of its own. ``artist_address`` is the address
+    under which MusicBrainz lists an artist of the service, which can be another one
+    than its page. A ``*`` in it stands for a part that the id doesn't tell, such as a
+    country. ``validate_token`` is the live validator for a BYO credential: it
     proves the secret before it is stored, and declaring it is what makes a
     ``token`` connector reachable from ``PUT /connectors/{service}/token``.
     """
@@ -156,5 +159,6 @@ class ConnectorConfig(TypedDict):
     sign_in: NotRequired[SignInRules]
     track_url: NotRequired[ExternalUrlFn]
     artist_url: NotRequired[ExternalUrlFn]
+    artist_address: NotRequired[ExternalUrlFn]
     album_url: NotRequired[AlbumUrlFn]
     validate_token: NotRequired[Callable[[str], Awaitable[StoredToken]]]

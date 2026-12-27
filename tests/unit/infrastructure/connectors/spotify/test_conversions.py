@@ -11,6 +11,7 @@ from typing import ClassVar
 import pytest
 
 from src.domain.entities import ConnectorArtistCredit
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.matching.album_enrichment import TrackPosition
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_playlist_to_connector,
@@ -158,7 +159,9 @@ class TestAlbumPlacement:
                 credited_name="Radiohead", connector_artist_identifier="a1"
             ),
         )
-        assert ct.album_metadata == payload["album"]
+        assert ct.album_facts.covers == (
+            AlbumCover("https://i.scdn.co/image/cover", 640),
+        )
 
     def test_the_cover_goes_to_the_album_record_and_not_to_the_tracks_payload(self):
         payload = {
@@ -168,14 +171,30 @@ class TestAlbumPlacement:
 
         ct = convert_spotify_track_to_connector(payload)
 
-        assert ct.album_metadata["images"] == [self.COVER]
+        assert ct.album_facts.covers == (
+            AlbumCover("https://i.scdn.co/image/cover", 640),
+        )
         assert "images" not in ct.raw_metadata["album"]
 
-    def test_a_dump_without_a_cover_states_none(self):
-        """Stating an empty list would erase the cover the album record has."""
-        ct = convert_spotify_track_to_connector(self.PAYLOAD)
+    def test_what_the_payload_leaves_out_is_not_stated(self):
+        payload = {
+            **self.PAYLOAD,
+            "album": {
+                "name": "OK Computer",
+                "album_type": "SINGLE",
+                "release_date": "1997-05",
+                "release_date_precision": "month",
+                "images": [{"width": 640}, {"url": "https://img/any", "width": None}],
+            },
+        }
 
-        assert "images" not in ct.album_metadata
+        assert convert_spotify_track_to_connector(payload).album_facts == AlbumFacts(
+            format="single",
+            release_date="1997-05",
+            covers=(AlbumCover("https://img/any"),),
+        )
+        bare = {**self.PAYLOAD, "album": {"id": "alb1", "name": "OK Computer"}}
+        assert convert_spotify_track_to_connector(bare).album_facts == AlbumFacts()
 
 
 class TestAlbumPayload:
@@ -203,7 +222,7 @@ class TestAlbumPayload:
         assert payload.record.artists == (
             ConnectorArtistCredit("Caribou", connector_artist_identifier="ar1"),
         )
-        assert payload.record.raw_metadata["images"][0]["url"] == "https://img/1"
+        assert payload.record.covers == (AlbumCover("https://img/1", 640),)
         assert "tracks" not in payload.record.raw_metadata
         assert payload.positions == (TrackPosition("t1", 1, 1),)
 

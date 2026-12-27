@@ -325,6 +325,7 @@ class PlaylistEditor(Protocol):
 type CapabilityBacking = type[object] | ImportMode
 
 CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
+    "album_lookup": AlbumPayloadConnector,
     "history_import_api": "incremental",
     "history_import_file": "file",
     "likes_check": LikesChecker,
@@ -333,6 +334,7 @@ CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
     "playlist_export": PlaylistWriter,
     "playlist_import": PlaylistReader,
     "playlist_sync": PlaylistEditor,
+    "song_lookup": TrackPayloadConnector,
     "track_enrichment": TrackMetadataConnector,
 }
 """What a connector must have for each capability that it declares.

@@ -20,6 +20,7 @@ from src.application.use_cases.enrich_albums import (
     EnrichAlbumsUseCase,
 )
 from src.domain.entities.album import Album, ConnectorAlbum
+from src.domain.entities.album_facts import AlbumCover
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
 from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
@@ -29,12 +30,13 @@ from src.domain.matching.album_enrichment import (
 )
 from src.domain.matching.album_resolution import ShelvedAlbum
 from src.domain.matching.batch_answers import BatchAnswers
-from src.domain.repositories.album import AlbumEdition
+from src.domain.repositories.album import AlbumEdition, AlbumIdentity
 from tests.fixtures import TEST_USER_ID, make_mock_uow
 from tests.fixtures.mocks import (
     make_mock_album_enrichment_provider,
     make_mock_album_placement_repo,
     make_mock_album_repo,
+    make_mock_connector_provider,
     make_mock_connector_record_repo,
     make_mock_connector_repo,
     record_calls,
@@ -70,22 +72,26 @@ def _edition(
     connector: str = "spotify",
     identifier: str = "al-1",
     *,
+    title: str = "Swim",
     barcode: str | None = BARCODE,
     credit: str | None = None,
+    is_mapped: bool = True,
     is_primary: bool = True,
     **record,
 ) -> AlbumEdition:
     """One edition; one without a barcode was never read."""
+    record.setdefault("covers", (AlbumCover("https://img/1"),) if barcode else ())
     return AlbumEdition(
         ConnectorAlbum(
             connector,
             identifier,
-            "Swim",
+            title,
             artists=(ConnectorArtistCredit(credit),) if credit else (),
             barcode=barcode,
             **record,
         ),
-        is_primary=is_primary,
+        is_mapped=is_mapped,
+        is_primary=is_mapped and is_primary,
     )
 
 
@@ -108,6 +114,18 @@ def _records_repo() -> MagicMock:
     return repo
 
 
+type _Answers = BatchAnswers[str, AlbumPayload] | Exception | None
+
+
+def _album_reader(answers: _Answers) -> AsyncMock:
+    reader = AsyncMock(spec=AlbumPayloadConnector)
+    if isinstance(answers, Exception):
+        reader.get_album_payloads.side_effect = answers
+    else:
+        reader.get_album_payloads.return_value = answers or BatchAnswers()
+    return reader
+
+
 class _Batch:
     """One batch of albums, wired to fakes a test can read back."""
 
@@ -115,7 +133,8 @@ class _Batch:
         self,
         *albums: Album,
         editions: Mapping[UUID, list[AlbumEdition]] | None = None,
-        spotify: BatchAnswers[str, AlbumPayload] | Exception | None = None,
+        spotify: _Answers = None,
+        apple: _Answers = None,
         **provider: object,
     ) -> None:
         self.ids = [album.id for album in albums]
@@ -126,11 +145,8 @@ class _Batch:
         self.placement = make_mock_album_placement_repo()
         self.records = _records_repo()
         self.tracks = make_mock_connector_repo()
-        self.spotify = AsyncMock(spec=AlbumPayloadConnector)
-        if isinstance(spotify, Exception):
-            self.spotify.get_album_payloads.side_effect = spotify
-        else:
-            self.spotify.get_album_payloads.return_value = spotify or BatchAnswers()
+        self.spotify = _album_reader(spotify)
+        self.apple = _album_reader(apple)
         self.uow = make_mock_uow(
             album_repo=self.albums,
             album_placement_repo=self.placement,
@@ -138,8 +154,11 @@ class _Batch:
             album_enrichment_provider=self.provider,
             connector_repo=self.tracks,
         )
-        connectors = self.uow.get_service_connector_provider.return_value
-        connectors.get_connector.return_value = self.spotify
+        self.uow.get_service_connector_provider.return_value = (
+            make_mock_connector_provider(
+                get_connector={"spotify": self.spotify, "apple": self.apple}.get
+            )
+        )
 
     async def enrich(self) -> EnrichAlbumsResult:
         return await EnrichAlbumsUseCase().execute(
@@ -224,6 +243,30 @@ class TestByBarcode:
         assert batch.identities == [(album.id, "rg-swim")]
         batch.provider.get_release_groups.assert_not_awaited()
 
+    async def test_a_best_of_that_only_a_song_is_on_does_not_say_what_it_is(self):
+        """MusicBrainz knows the best-of's barcode, and its artist is the album's."""
+        album = _album()
+        best_of = _edition(
+            identifier="best-of",
+            is_mapped=False,
+            format="compilation",
+        )
+        own = _edition(barcode="1", format="album")
+        batch = _Batch(
+            album,
+            editions={album.id: [best_of, own]},
+            find_by_barcode=_by_barcode(_group("rg-best-of", "The Best Of")),
+            get_release_groups=BatchAnswers({"rg-best-of": _group("rg-best-of")}),
+            search_release_groups=_by_name(
+                _group(), _group("rg-single", album_type="single")
+            ),
+        )
+
+        _ = await batch.enrich()
+
+        batch.provider.find_by_barcode.assert_awaited_once_with(["1"])
+        assert batch.identities == [(album.id, "rg-swim")]
+
 
 class TestByName:
     async def test_the_one_group_with_its_title_and_artist_is_the_albums(self):
@@ -241,7 +284,7 @@ class TestByName:
         album = _album()
         batch = _Batch(
             album,
-            editions={album.id: [_edition(raw_metadata={"album_type": "single"})]},
+            editions={album.id: [_edition(format="single")]},
             search_release_groups=_by_name(
                 _group("rg-album"), _group("rg-single", album_type="single")
             ),
@@ -304,12 +347,15 @@ class TestOutage:
         assert result.unanswered == {album.id}
 
     @pytest.mark.parametrize(
-        "groups",
-        [BatchAnswers(unanswered=frozenset({"rg-swim"})), BatchAnswers()],
+        ("groups", "is_outage"),
+        [
+            (BatchAnswers(unanswered=frozenset({"rg-swim"})), True),
+            (BatchAnswers(), False),
+        ],
         ids=["no-answer", "not-in-the-search-yet"],
     )
     async def test_a_group_that_cannot_be_read_is_not_stored_without_a_date(
-        self, groups: BatchAnswers[str, ReleaseGroup]
+        self, groups: BatchAnswers[str, ReleaseGroup], is_outage: bool
     ):
         album = _album()
         batch = _Batch(
@@ -322,7 +368,7 @@ class TestOutage:
         result = await batch.enrich()
 
         assert (batch.identities, batch.looked_at) == ([], [])
-        assert result.unanswered == {album.id}
+        assert (result.unanswered, result.is_outage) == ({album.id}, is_outage)
 
     async def test_a_search_left_open_costs_only_its_own_albums(self):
         found, lost = _album(), _album("Lost")
@@ -338,7 +384,39 @@ class TestOutage:
 
         assert batch.identities == [(found.id, "rg-swim")]
         assert batch.looked_at == [found.id]
-        assert result.unanswered == {lost.id}
+        assert (result.unanswered, result.is_outage) == ({lost.id}, False)
+
+    async def test_it_is_an_outage_when_neither_barcode_nor_name_got_an_answer(self):
+        """An album that MusicBrainz isn't asked about says nothing of it."""
+        coded, named, various = _album(), _album("Lost"), _album("Now 45", None)
+        batch = _Batch(
+            coded,
+            named,
+            various,
+            editions={coded.id: [_edition()]},
+            find_by_barcode=BatchAnswers(unanswered=frozenset({BARCODE})),
+            search_release_groups=BatchAnswers(
+                unanswered=frozenset({AlbumQuery("Lost", "Caribou")})
+            ),
+        )
+
+        result = await batch.enrich()
+
+        assert (result.unanswered, result.is_outage) == ({coded.id, named.id}, True)
+
+    async def test_a_service_that_is_down_is_no_outage(self):
+        """Not either when MusicBrainz is asked nothing, or knows nothing."""
+        known, unknown = _album(release_group_mbid="rg-swim"), _album()
+        for album in (known, unknown):
+            batch = _Batch(
+                album,
+                editions={album.id: [_edition(barcode=None)]},
+                spotify=ConnectorQuotaExhaustedError("spotify"),
+            )
+
+            result = await batch.enrich()
+
+            assert (result.unanswered, result.is_outage) == ({album.id}, False)
 
     @pytest.mark.parametrize(
         "spotify",
@@ -369,7 +447,31 @@ class TestOutage:
         assert result.unanswered == {unread.id}
 
 
-class TestSpotify:
+class TestServices:
+    async def test_one_that_fails_costs_only_its_own_albums(self):
+        both, on_apple = _album(), _album("Up in Flames")
+        unread = {"barcode": None}
+        batch = _Batch(
+            both,
+            on_apple,
+            editions={
+                both.id: [_edition(**unread), _edition("apple", "ap-1", **unread)],
+                on_apple.id: [_edition("apple", "ap-2", **unread)],
+            },
+            spotify=ConnectorQuotaExhaustedError("spotify"),
+            apple=BatchAnswers({"ap-1": _payload("ap-1"), "ap-2": _payload("ap-2")}),
+        )
+
+        result = await batch.enrich()
+
+        batch.apple.get_album_payloads.assert_awaited_once_with(["ap-1", "ap-2"])
+        ((service, stored),) = (
+            call.args for call in batch.tracks.store_album_payloads.await_args_list
+        )
+        assert (service, len(stored)) == ("apple", 2)
+        assert batch.looked_at == [on_apple.id]
+        assert result.unanswered == {both.id}
+
     async def test_only_the_editions_never_read_are_read(self):
         album, payload = _album(), _payload()
         batch = _Batch(
@@ -388,6 +490,34 @@ class TestSpotify:
 
         batch.spotify.get_album_payloads.assert_awaited_once_with(["al-1"])
         batch.tracks.store_album_payloads.assert_awaited_once_with("spotify", [payload])
+
+    async def test_an_edition_that_only_a_song_is_on_is_read_if_it_has_the_title(self):
+        album = _album()
+        batch = _Batch(
+            album,
+            editions={
+                album.id: [
+                    _edition(
+                        identifier="al-1",
+                        barcode=None,
+                        title="Swim (Deluxe) - Single",
+                        is_mapped=False,
+                    ),
+                    _edition(
+                        identifier="best-of",
+                        barcode=None,
+                        title="The Best Of",
+                        is_mapped=False,
+                    ),
+                    # Its own edition can have a title that the user's doesn't.
+                    _edition(identifier="al-2", barcode=None, title="Swim XX"),
+                ]
+            },
+        )
+
+        _ = await batch.enrich()
+
+        batch.spotify.get_album_payloads.assert_awaited_once_with(["al-1", "al-2"])
 
     async def test_what_it_said_is_saved_before_musicbrainz_is_asked(self):
         """And nothing is read or written while a service is asked."""
@@ -497,6 +627,144 @@ async def test_what_the_barcodes_found_is_saved_before_the_names_are_asked():
     assert batch.looked_at == [by_code.id]
 
 
+def _shelve(album: Album, *editions: AlbumEdition, day: int = 1) -> ShelvedAlbum:
+    return ShelvedAlbum(
+        album=album,
+        created_at=datetime(2026, 1, day, tzinfo=UTC),
+        tracks=1,
+        editions=tuple(edition.record for edition in editions),
+    )
+
+
+class TestOneBarcode:
+    """Two of the user's albums, each on one service, with one barcode."""
+
+    def _pair(self, *, spotify: _Answers = None, **newer: object) -> _Batch:
+        older, other = _album(), _album(**newer)
+        of_older = _edition(credit="Caribou", format="album")
+        of_other = _edition("apple", "ap-1", credit="Caribou", format="album")
+        batch = _Batch(
+            older,
+            other,
+            editions={
+                older.id: [
+                    of_older,
+                    *([_edition(identifier="al-2", barcode=None)] if spotify else []),
+                ],
+                other.id: [of_other],
+            },
+            spotify=spotify,
+        )
+        batch.placement.find_by_barcodes.return_value = [
+            _shelve(older, of_older, day=1),
+            _shelve(other, of_other, day=2),
+        ]
+
+        async def _merged(*_: object, **__: object) -> None:
+            batch.albums.get_owned.return_value = [older]
+
+        batch.placement.merge.side_effect = _merged
+        return batch
+
+    async def test_they_are_one_before_musicbrainz_is_asked(self):
+        released = datetime(2010, 4, 20, tzinfo=UTC)
+        batch = self._pair(
+            release_group_mbid="rg-swim",
+            album_type="album",
+            secondary_types={"live"},
+            release_date=released,
+        )
+        older, other = batch.ids
+        timeline: list[str] = []
+        ingest_lock = batch.uow.get_track_repository().acquire_ingest_lock
+        record_calls(timeline, "read", batch.placement.find_by_barcodes)
+        record_calls(timeline, "ingest", ingest_lock)
+        record_calls(timeline, "lock", batch.albums.lock)
+        record_calls(timeline, "merge", batch.placement.merge)
+        record_calls(timeline, "commit", batch.uow.commit_batch)
+        record_calls(timeline, "musicbrainz", batch.provider.find_by_barcode)
+
+        _ = await batch.enrich()
+
+        batch.placement.merge.assert_awaited_once_with(
+            {other: older}, user_id=TEST_USER_ID
+        )
+        # What the services said is committed first, so that a second lookup sees
+        # it. What was read before the locks can have changed.
+        assert timeline[:7] == [
+            "commit",
+            "read",
+            "ingest",
+            "lock",
+            "read",
+            "merge",
+            "commit",
+        ]
+        # The album that stays takes the identity of the one that goes.
+        assert batch.albums.set_identity.await_args_list[0].args == (
+            [AlbumIdentity(older, "rg-swim", "album", frozenset({"live"}), released)],
+        )
+        ((event,),) = batch.uow.get_resolution_recorder().record.await_args.args
+        assert (event.event_type, event.track_id, event.payload) == (
+            "superseded",
+            other,
+            {"successor_id": str(older)},
+        )
+        assert batch.looked_at == [older]
+
+    async def test_an_album_with_an_unread_edition_waits(self):
+        """The one that it would become part of counts as read, and is never due."""
+        batch = self._pair(spotify=RuntimeError("down"))
+        older, other = batch.ids
+        newer, elder = batch.placement.find_by_barcodes.return_value
+        batch.placement.find_by_barcodes.return_value = [
+            evolve(newer, created_at=elder.created_at),
+            evolve(elder, created_at=newer.created_at),
+        ]
+
+        result = await batch.enrich()
+
+        batch.placement.merge.assert_not_awaited()
+        assert result.unanswered == {older}
+        assert batch.looked_at == [other]
+
+    async def test_an_album_that_came_after_the_locks_waits(self):
+        """The second read shows it, but nothing keeps others from changing it."""
+        batch = self._pair()
+        older, other = batch.ids
+        both = batch.placement.find_by_barcodes.return_value
+        third = _album()
+        shelved = [
+            *both,
+            _shelve(third, _edition("apple", "ap-9", credit="Caribou"), day=3),
+        ]
+        batch.placement.find_by_barcodes.side_effect = [both, shelved]
+
+        _ = await batch.enrich()
+
+        batch.placement.merge.assert_awaited_once_with(
+            {other: older}, user_id=TEST_USER_ID
+        )
+
+    async def test_an_edition_that_only_a_song_is_on_is_mapped(self):
+        album = _album()
+        own = _edition(credit="Caribou")
+        same = _edition("apple", "ap-1", credit="Caribou", is_mapped=False)
+        single = _edition(
+            "apple", "ap-2", credit="Caribou", format="single", is_mapped=False
+        )
+        lp = evolve(own, record=evolve(own.record, format="album"))
+        batch = _Batch(album, editions={album.id: [lp, same, single]})
+        batch.placement.find_by_barcodes.return_value = [_shelve(album, lp)]
+
+        _ = await batch.enrich()
+
+        (claim,) = batch.claims
+        assert claim["connector_album_id"] == same.record.id
+        assert (claim["album_id"], claim["match_method"]) == (album.id, "direct")
+        assert claim["confidence_evidence"]["level"] == "barcode"
+
+
 class TestJoin:
     def _shared(self, *albums: Album) -> _Batch:
         batch = _Batch(
@@ -508,7 +776,7 @@ class TestJoin:
             "al-1",
             "Swim",
             artists=(ConnectorArtistCredit("Caribou"),),
-            raw_metadata={"album_type": "album"},
+            format="album",
         )
         batch.placement.find_by_release_groups.return_value = [
             ShelvedAlbum(

@@ -18,6 +18,7 @@ from src.domain.entities import (
     ConnectorTrack,
     Track,
 )
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikesPage
 from src.domain.entities.shared import JsonValue
@@ -314,7 +315,7 @@ def _under_requested_id(track: SpotifyTrack, requested_id: str) -> ConnectorTrac
         disc_number=None,
         track_number=None,
         album_artists=(),
-        album_metadata={},
+        album_facts=AlbumFacts(),
     )
 
 
@@ -344,6 +345,8 @@ def get_connector_config() -> ConnectorConfig:
             "history_import_api",
             "track_enrichment",
             "likes_check",
+            "album_lookup",
+            "song_lookup",
         }),
         "capability_notes": {
             "history_import_api": (
@@ -369,6 +372,9 @@ def get_connector_config() -> ConnectorConfig:
         "play_polling": PlayPolling(window=RECENTLY_PLAYED_PAGE_LIMIT, dated=True),
         "track_url": lambda track_id: f"https://open.spotify.com/track/{track_id}",
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
+        "artist_address": lambda artist_id: (
+            f"https://open.spotify.com/artist/{artist_id}"
+        ),
         "album_url": lambda album: (
             f"https://open.spotify.com/album/{album.connector_album_identifier}"
         ),

@@ -8,6 +8,7 @@ import pytest
 
 from src.config import create_matching_config
 from src.domain.entities.album import ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.matching.config import MatchingConfig
 from src.domain.matching.evaluation_service import MatchEvaluationService
 from src.domain.matching.types import RawProviderMatch
@@ -112,7 +113,7 @@ class TestEvaluateSingleMatch:
             album_identifier="al-1",
             title="Swim",
             artists=(),
-            raw_metadata={},
+            facts=AlbumFacts(),
             disc_number=1,
             track_number=1,
         )

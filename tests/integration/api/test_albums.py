@@ -15,6 +15,7 @@ import pytest
 from src.application.runner import execute_use_case
 import src.application.use_cases.enrich_albums as enrich_albums_mod
 from src.domain.entities.album import ConnectorAlbum, ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts
 from src.domain.entities.artist import Artist
 from src.domain.entities.track import ArtistCredit
 from src.domain.matching.album_enrichment import AlbumQuery, ReleaseGroup
@@ -54,9 +55,7 @@ async def _add_album(
                         connector_album_identifier=edition,
                         title=f"{title} (Deluxe)",
                         artists=(),
-                        raw_metadata={
-                            "images": [{"url": _COVER, "width": 640, "height": 640}]
-                        },
+                        covers=(AlbumCover(_COVER, 640),),
                     )
                 ],
             )
@@ -89,7 +88,7 @@ async def _add_album(
                             album_identifier=edition,
                             title=f"{title} (Deluxe)",
                             artists=(),
-                            raw_metadata={},
+                            facts=AlbumFacts(),
                             disc_number=1,
                             track_number=len(tracks) - index,
                         ),

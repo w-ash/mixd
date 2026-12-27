@@ -5,6 +5,7 @@ side-loaded relationship resources.
 """
 
 from src.domain.entities import ConnectorArtistCredit
+from src.domain.entities.album_facts import AlbumFacts
 from src.infrastructure.connectors.tidal.conversions import tidal_connector_track
 from src.infrastructure.connectors.tidal.models import TidalTrack, TidalTrackDetail
 
@@ -48,11 +49,9 @@ class TestTidalConnectorTrack:
         assert record.duration_ms == 200_000
         assert record.isrc == "USUM72309818"
         assert (record.album_identifier, record.album) == ("al1", "Blue Lines")
-        # The key and the case that every service's album record has.
-        assert record.album_metadata == {
-            "album_type": "album",
-            "release_date": "1991-04-08",
-        }
+        assert record.album_facts == AlbumFacts(
+            format="album", release_date="1991-04-08"
+        )
 
     def test_ids_that_do_not_line_up_name_no_artist(self):
         record = tidal_connector_track(_detail(artist_ids=("a1",)))
@@ -70,4 +69,4 @@ class TestTidalConnectorTrack:
         assert record.isrc is None
         assert record.duration_ms is None
         assert record.album is None
-        assert record.album_metadata == {}
+        assert record.album_facts == AlbumFacts()

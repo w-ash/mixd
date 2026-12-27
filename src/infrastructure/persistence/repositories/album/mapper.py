@@ -1,12 +1,9 @@
 """Album mappers: pure functions of the loaded row, no session, no writes."""
 
-from collections.abc import Sequence
-from operator import itemgetter
-from typing import Final, cast, override
+from collections.abc import Iterable, Sequence
+from typing import cast, override
 
 from attrs import define
-from sqlalchemy import ColumnElement, cast as sa_cast, func
-from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import ORMOption
 
@@ -17,12 +14,13 @@ from src.domain.entities.album import (
     ConnectorAlbum,
     is_album_type,
 )
+from src.domain.entities.album_facts import AlbumCover
 from src.domain.entities.shared import (
     JsonDict,
     json_int,
-    json_mappings,
     json_str,
 )
+from src.domain.matching.album_enrichment import ALBUM_LOOKUP_VERSION
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
@@ -37,36 +35,32 @@ from src.infrastructure.persistence.repositories.mappers import (
     mapping_vocabulary,
 )
 
-# Connector albums whose payload states cover art: the SQL side of ``cover_url``.
-STATES_COVER: Final[ColumnElement[bool]] = func.jsonb_path_exists(
-    DBConnectorAlbum.raw_metadata, sa_cast("$.images[*].url", JSONPATH)
-)
+
+def read_covers(stored: list[JsonDict] | None) -> tuple[AlbumCover, ...]:
+    """The covers of a ``connector_albums`` row."""
+    return tuple(
+        AlbumCover(json_str(cover["url"]), json_int(cover.get("width")) or None)
+        for cover in stored or ()
+    )
 
 
-def cover_url(raw_metadata: JsonDict, *, min_width: int | None = None) -> str | None:
-    """A cover image that an album payload states, or None.
+def cover_url(
+    covers: Iterable[AlbumCover], *, min_width: int | None = None
+) -> str | None:
+    """The address of one of the covers, or None when there are none.
 
     The largest one, or with ``min_width`` the smallest one at least that wide.
-    When none is that wide, the largest again. A payload lists its images as
-    ``{"url", "width", "height"}`` objects. An image with no stated width ranks
+    When none is that wide, the largest again. A cover with no stated width ranks
     last.
     """
-    largest_first = sorted(
-        (
-            (json_int(image.get("width")), url)
-            for image in json_mappings(raw_metadata.get("images"))
-            if (url := json_str(image.get("url")))
-        ),
-        key=itemgetter(0),
-        reverse=True,
-    )
+    largest_first = sorted(covers, key=lambda cover: cover.width or 0, reverse=True)
     if not largest_first:
         return None
     if min_width is not None:
-        wide_enough = [url for width, url in largest_first if width >= min_width]
+        wide_enough = [c for c in largest_first if (c.width or 0) >= min_width]
         if wide_enough:
-            return wide_enough[-1]
-    return largest_first[0][1]
+            return wide_enough[-1].url
+    return largest_first[0].url
 
 
 @define(frozen=True, slots=True)
@@ -79,7 +73,8 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
         """Convert a database album to the domain entity.
 
         ``album_type`` is narrowed at the boundary: a value the domain
-        vocabulary no longer knows reads as ``None``.
+        vocabulary no longer knows reads as ``None``, and so does ``enriched_at``
+        when a lookup of another version set it.
         """
         album_type = db_model.album_type
         return Album(
@@ -97,7 +92,11 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
             ),
             secondary_types=db_model.secondary_types,
             release_group_mbid=db_model.release_group_mbid,
-            enriched_at=ensure_utc(db_model.enriched_at),
+            enriched_at=(
+                ensure_utc(db_model.enriched_at)
+                if db_model.lookup_version == ALBUM_LOOKUP_VERSION
+                else None
+            ),
             id=db_model.id,
         )
 
@@ -142,6 +141,9 @@ class ConnectorAlbumMapper(BaseModelMapper[DBConnectorAlbum, ConnectorAlbum]):
             artists=(),
             family_identifier=db_model.family_identifier,
             barcode=db_model.barcode,
+            format=db_model.format,
+            release_date=db_model.release_date,
+            covers=read_covers(db_model.covers),
             raw_metadata=db_model.raw_metadata,
             last_updated=ensure_utc(db_model.last_updated),
             id=db_model.id,
@@ -158,6 +160,13 @@ class ConnectorAlbumMapper(BaseModelMapper[DBConnectorAlbum, ConnectorAlbum]):
             title=domain_model.title,
             family_identifier=domain_model.family_identifier,
             barcode=domain_model.barcode,
+            format=domain_model.format,
+            release_date=domain_model.release_date,
+            covers=[
+                {"url": cover.url, "width": cover.width}
+                for cover in domain_model.covers
+            ]
+            or None,
             raw_metadata=domain_model.raw_metadata,
             last_updated=domain_model.last_updated,
         )

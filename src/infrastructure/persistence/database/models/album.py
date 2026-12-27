@@ -18,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -64,6 +65,9 @@ class DBAlbum(BaseEntity):
     release_group_mbid: Mapped[str | None] = mapped_column(String(64))
     # When the services last answered for the album. NULL when none has.
     enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The ``ALBUM_LOOKUP_VERSION`` of the lookup that set ``enriched_at``. An
+    # earlier release leaves it NULL.
+    lookup_version: Mapped[int | None] = mapped_column(SmallInteger)
 
     mappings: Mapped[list[DBAlbumMapping]] = relationship(
         back_populates="album",
@@ -108,6 +112,12 @@ class DBConnectorAlbum(BaseEntity):
     # group, a Discogs master.
     family_identifier: Mapped[str | None] = mapped_column(String())
     barcode: Mapped[str | None] = mapped_column(String())
+    format: Mapped[str | None] = mapped_column(String())
+    # As the service states it: "1997", "1997-05" or "1997-05-21".
+    release_date: Mapped[str | None] = mapped_column(String())
+    # ``[{"url", "width"}]``. NULL when none is stated, never a JSON null, which
+    # would count as a statement and erase the covers.
+    covers: Mapped[list[JsonDict] | None] = mapped_column(PgJsonb(none_as_null=True))
     raw_metadata: Mapped[JsonDict] = mapped_column(PgJsonb, nullable=False)
     last_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

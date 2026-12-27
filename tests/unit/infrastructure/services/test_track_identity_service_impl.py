@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 from src.config import create_evaluation_service
 from src.domain.entities import ConnectorAlbumPlacement
+from src.domain.entities.album_facts import AlbumFacts
 from src.domain.matching.types import RawProviderMatch
 from src.infrastructure.services.track_identity_service_impl import (
     TrackIdentityServiceImpl,
@@ -17,7 +18,7 @@ async def test_an_accepted_match_carries_the_providers_album_to_the_mapping():
         album_identifier="alb1",
         title="Pablo Honey",
         artists=(),
-        raw_metadata={},
+        facts=AlbumFacts(),
         disc_number=1,
         track_number=2,
     )

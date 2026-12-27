@@ -5,7 +5,7 @@ an artist of its own, and it stays one. What the user sees as one act is a group
 each artist is shown with one artist of the group, its lead.
 
 A group is computed, never edited. It follows from what the user answered about
-two artists, and from the MusicBrainz artist that their Spotify pages lead to. To
+two artists, and from the MusicBrainz artist that their pages lead to. To
 undo an answer, the user's answers become what they were and the groups are
 computed again. Nothing else has to be put back.
 """
@@ -47,7 +47,7 @@ type AnswerChanges = Mapping[Pair, ArtistAnswer | None]
 class JoinableArtist:
     """An artist as the grouping sees it.
 
-    ``page_mbid`` is the one MusicBrainz artist that all its Spotify pages lead
+    ``page_mbid`` is the one MusicBrainz artist that all its pages lead
     to. ``track_count`` is the library songs that credit this artist itself.
     """
 

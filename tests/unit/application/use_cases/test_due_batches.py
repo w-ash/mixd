@@ -13,6 +13,7 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 class _Outcome:
     identified: int
     unanswered: frozenset[UUID] = frozenset()
+    is_outage: bool = False
 
 
 async def test_every_batch_is_looked_up_and_counted() -> None:
@@ -33,13 +34,13 @@ async def test_every_batch_is_looked_up_and_counted() -> None:
     assert metrics.get("left") == 0
 
 
-async def test_a_batch_with_no_answer_at_all_ends_the_run() -> None:
+async def test_an_outage_ends_the_run() -> None:
     due = [uuid7() for _ in range(250)]
     batches: list[Sequence[UUID]] = []
 
     async def enrich(batch: Sequence[UUID]) -> _Outcome:
         batches.append(batch)
-        return _Outcome(identified=0, unanswered=frozenset(batch))
+        return _Outcome(identified=0, unanswered=frozenset(batch), is_outage=True)
 
     metrics = (await enrich_in_batches("album", due, enrich)).summary_metrics
 
@@ -48,16 +49,16 @@ async def test_a_batch_with_no_answer_at_all_ends_the_run() -> None:
     assert metrics.get("left") == 150
 
 
-async def test_a_service_that_is_out_does_not_hide_what_another_one_found() -> None:
-    """Without Spotify every album stays due, but MusicBrainz identifies some."""
+async def test_a_batch_that_stays_due_is_no_outage() -> None:
+    """Its service is signed out, and MusicBrainz answered that it knows none of it."""
     due = [uuid7() for _ in range(250)]
 
     async def enrich(batch: Sequence[UUID]) -> _Outcome:
-        return _Outcome(identified=1, unanswered=frozenset(batch))
+        return _Outcome(identified=0, unanswered=frozenset(batch))
 
     metrics = (await enrich_in_batches("album", due, enrich)).summary_metrics
 
-    assert metrics.get("resolved") == 3
+    assert metrics.get("unanswered") == 250
     assert metrics.get("left") == 0
 
 

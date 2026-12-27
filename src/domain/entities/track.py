@@ -11,6 +11,7 @@ from uuid import UUID, uuid7
 import attrs
 from attrs import define, field, validators
 
+from .album_facts import AlbumFacts
 from .preference import TrackPreference
 from .shared import (
     JsonValue,
@@ -267,7 +268,7 @@ class ConnectorTrack:
     connector conversion state it; ``None`` is valid (a Last.fm album is a
     name, not an id). ``disc_number`` and ``track_number`` are the position on
     that edition. ``album_artists`` are the album's own credits and
-    ``album_metadata`` its own payload; both are stored on the album record, so
+    ``album_facts`` what else is stated of it; both are stored on the album record, so
     a connector track read from the database carries neither.
     """
 
@@ -282,9 +283,7 @@ class ConnectorTrack:
     disc_number: int | None = field(default=None, kw_only=True)
     track_number: int | None = field(default=None, kw_only=True)
     album_artists: tuple[ConnectorArtistCredit, ...] = field(default=(), kw_only=True)
-    album_metadata: Mapping[str, JsonValue] = field(
-        factory=empty_json_map, kw_only=True
-    )
+    album_facts: AlbumFacts = field(factory=AlbumFacts, kw_only=True)
     duration_ms: int | None = None
     isrc: str | None = None
     release_date: datetime | None = None

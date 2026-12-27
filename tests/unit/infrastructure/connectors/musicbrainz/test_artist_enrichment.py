@@ -7,8 +7,9 @@ from typing import Any
 
 import httpx2
 import pytest
+from tenacity import AsyncRetrying, stop_after_attempt
 
-from src.domain.matching.artist_enrichment import ArtistAliasRecord
+from src.domain.matching.artist_enrichment import ArtistAliasRecord, ArtistPage
 from src.infrastructure.connectors.musicbrainz.artist_enrichment import (
     MusicBrainzArtistEnrichmentProvider,
     artist_kind_of,
@@ -65,16 +66,22 @@ def test_an_artist_carries_its_kind_and_each_named_alias():
     assert lookup.alias_names() == ("Starfucker", "STRFKR", "Pyramiddd")
 
 
-class TestBySpotifyPage:
+def _link(mbid: str, *, ended: bool = False) -> dict[str, Any]:
+    return {"ended": ended, "artist": {"id": mbid, "name": "Freestyle"}}
+
+
+def _spotify(*identifiers: str) -> list[ArtistPage]:
+    return [("spotify", identifier) for identifier in identifiers]
+
+
+class TestByPage:
     async def test_each_page_leads_to_the_artists_linked_to_it(self, serve: Serve):
         client, requests = serve(live("spotify_artist_pages"))
         unknown = "0000000000000000000000"
 
-        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_spotify_id([
-            RADIOHEAD,
-            CARIBOU,
-            unknown,
-        ])
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page(
+            _spotify(RADIOHEAD, CARIBOU, unknown)
+        )
 
         (request,) = requests
         assert request.url.path == "/ws/2/url"
@@ -84,45 +91,108 @@ class TestBySpotifyPage:
             for i in (RADIOHEAD, CARIBOU, unknown)
         ]
         assert answers.found == {
-            CARIBOU: [CARIBOU_MBID],
-            RADIOHEAD: ["a74b1b7f-71a5-4011-9441-d0b5e4122711"],
+            ("spotify", CARIBOU): [CARIBOU_MBID],
+            ("spotify", RADIOHEAD): ["a74b1b7f-71a5-4011-9441-d0b5e4122711"],
         }
-        assert answers.unanswered == frozenset()
+        assert (answers.unanswered, answers.unusable) == (frozenset(), frozenset())
 
     async def test_one_known_page_comes_without_a_list(self, serve: Serve):
         client, _ = serve(live("spotify_artist_page"))
 
-        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_spotify_id([
-            CARIBOU
-        ])
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page(
+            _spotify(CARIBOU)
+        )
 
-        assert answers.found == {CARIBOU: [CARIBOU_MBID]}
+        assert answers.found == {("spotify", CARIBOU): [CARIBOU_MBID]}
 
     async def test_a_link_that_ended_leads_nowhere(self, serve: Serve):
         """The page can show another act since then."""
-
-        def link(mbid: str, *, ended: bool) -> dict[str, Any]:
-            return {"ended": ended, "artist": {"id": mbid, "name": "Freestyle"}}
-
         client, _ = serve({
             "resource": "https://open.spotify.com/artist/sp-1",
-            "relations": [link("mb-old", ended=True), link("mb-now", ended=False)],
+            "relations": [_link("mb-old", ended=True), _link("mb-now")],
         })
 
-        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_spotify_id([
-            "sp-1"
-        ])
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page(
+            _spotify("sp-1")
+        )
 
-        assert answers.found == {"sp-1": ["mb-now"]}
+        assert answers.found == {("spotify", "sp-1"): ["mb-now"]}
 
     async def test_no_known_page_is_a_404_and_an_answer(self, serve: Serve):
         client, _ = serve(lambda _: httpx2.Response(404, json={"error": "Not Found"}))
 
-        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_spotify_id([
-            "sp-1"
-        ])
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page(
+            _spotify("sp-1")
+        )
 
         assert (answers.found, answers.unanswered) == ({}, frozenset())
+
+    async def test_an_apple_page_is_found_in_any_country(self, serve: Serve):
+        at = "https://music.apple.com/{}/artist/{}".format
+        linked = {
+            at("gb", "657515"): [_link("mb-radiohead")],
+            # Two countries of one page: one link is over.
+            at("us", "42"): [_link("mb-old", ended=True)],
+            at("jp", "42"): [_link("mb-caribou")],
+        }
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            if "query" in request.url.params:
+                # The search says nothing about links that ended, and "*" can be more
+                # than a country.
+                strays = [at("gb/album", "657515"), at("us", "6575150")]
+                hits = [{"resource": url} for url in (*linked, *strays)]
+                return httpx2.Response(200, json={"count": len(hits), "urls": hits})
+            pages = [
+                {"resource": url, "relations": linked[url]}
+                for url in request.url.params.get_list("resource")
+            ]
+            return httpx2.Response(200, json={"urls": pages})
+
+        client, requests = serve(answer)
+
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page([
+            ("apple", "657515"),
+            ("apple", "42"),
+            ("apple", "7"),
+        ])
+
+        assert requests[0].url.path == requests[1].url.path == "/ws/2/url"
+        assert requests[0].url.params["query"] == " OR ".join(
+            rf"url:https\:\/\/music.apple.com\/*\/artist\/{i}"
+            for i in ("657515", 42, 7)
+        )
+        assert answers.found == {
+            ("apple", "657515"): ["mb-radiohead"],
+            ("apple", "42"): ["mb-caribou"],
+        }
+        assert (answers.unanswered, answers.unusable) == (frozenset(), frozenset())
+
+    async def test_each_service_is_asked_about_under_its_own_address(
+        self, serve: Serve
+    ):
+        """TIDAL's is not the page that mixd opens. Last.fm's names no artist."""
+        address = "https://tidal.com/artist/3498232"
+        client, requests = serve({"resource": address, "relations": [_link("mb-1")]})
+
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page([
+            ("tidal", "3498232"),
+            ("lastfm", "Caribou"),
+        ])
+
+        assert requests[0].url.params.get_list("resource") == [address]
+        assert answers.found == {("tidal", "3498232"): ["mb-1"]}
+        assert answers.unusable == {("lastfm", "Caribou")}
+
+    async def test_an_outage_leaves_every_page_open(self, serve: Serve):
+        client, _ = serve(lambda _: httpx2.Response(503))
+        client._retry_policy = AsyncRetrying(stop=stop_after_attempt(1), reraise=True)
+        pages = [("spotify", "sp-1"), ("apple", "1"), ("lastfm", "Caribou")]
+
+        answers = await MusicBrainzArtistEnrichmentProvider(client).find_by_page(pages)
+
+        assert answers.found == {}
+        assert answers.unanswered == set(pages[:2])
 
 
 class TestSearch:

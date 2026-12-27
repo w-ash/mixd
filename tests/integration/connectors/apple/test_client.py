@@ -206,6 +206,78 @@ class TestRetryBehavior:
         assert len(requests) == settings.api.apple.retry_count
 
 
+def _album(identifier: str, *tracks: str, following: str | None = None) -> dict:
+    page: dict[str, object] = {"data": [{"id": t, "type": "songs"} for t in tracks]}
+    if following:
+        page["next"] = following
+    return {"id": identifier, "relationships": {"tracks": page}}
+
+
+class TestAlbums:
+    async def test_the_artists_are_asked_for_and_no_user_token_is_needed(
+        self, make_client, storage: FakeTokenStorage
+    ):
+        storage.token = None
+        handler, requests = recording(
+            lambda _: httpx2.Response(200, json={"data": [_album("a1")]})
+        )
+
+        answers = await make_client(handler).get_albums_by_ids("gb", ["a1", "gone"])
+
+        assert requests[0].url.path == "/v1/catalog/gb/albums"
+        assert dict(requests[0].url.params) == {"ids": "a1,gone", "include": "artists"}
+        # Apple leaves out an id that it doesn't have.
+        assert (set(answers.found), answers.unanswered) == ({"a1"}, frozenset())
+
+    async def test_a_long_album_is_read_to_its_end(self, make_client):
+        def pages(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.endswith("/tracks"):
+                offset = request.url.params["offset"]
+                body = {"data": [{"id": f"t{offset}", "type": "songs"}]}
+                if offset == "1":
+                    body["next"] = "/v1/catalog/us/albums/a1/tracks?offset=2"
+                return httpx2.Response(200, json=body)
+            path = "/v1/catalog/us/albums/a1/tracks?offset=1"
+            return httpx2.Response(
+                200, json={"data": [_album("a1", "t0", following=path)]}
+            )
+
+        answers = await make_client(pages).get_albums_by_ids("us", ["a1"])
+
+        listed = answers.found["a1"].relationships.tracks
+        assert [track.id for track in listed.data] == ["t0", "t1", "t2"]
+
+    @pytest.mark.parametrize(
+        "page",
+        [httpx2.Response(400, json={}), httpx2.Response(200, json={"data": []})],
+        ids=["fails", "is empty"],
+    )
+    async def test_a_page_that_is_missing_leaves_only_that_album_open(
+        self, make_client, page: httpx2.Response
+    ):
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.endswith("/tracks"):
+                return page
+            long = _album("long", "t0", following="/v1/catalog/us/albums/long/tracks")
+            return httpx2.Response(200, json={"data": [long, _album("short", "s0")]})
+
+        answers = await make_client(answer).get_albums_by_ids("us", ["long", "short"])
+
+        assert (set(answers.found), answers.unanswered) == ({"short"}, {"long"})
+
+    async def test_a_batch_that_fails_costs_only_its_own_albums(self, make_client):
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            ids = request.url.params["ids"].split(",")
+            if "0" in ids:
+                return httpx2.Response(400, json={})
+            return httpx2.Response(200, json={"data": [_album(i) for i in ids]})
+
+        asked = [str(n) for n in range(26)]
+        answers = await make_client(answer).get_albums_by_ids("us", asked)
+
+        assert (set(answers.found), answers.unanswered) == ({"25"}, set(asked[:25]))
+
+
 class TestChunking:
     async def test_isrc_lookup_chunks_at_25_and_merges(self, make_client):
         def echo_isrcs(request: httpx2.Request) -> httpx2.Response:

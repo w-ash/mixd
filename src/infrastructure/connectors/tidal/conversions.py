@@ -5,6 +5,7 @@ wire shapes.
 """
 
 from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
+from src.domain.entities.album_facts import AlbumFacts
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
 from src.infrastructure.connectors.tidal.models import TidalTrack, TidalTrackDetail
 
@@ -46,14 +47,10 @@ def tidal_connector_track(detail: TidalTrackDetail) -> ConnectorTrack:
         ),
         album=detail.album_title,
         album_identifier=detail.album_id,
-        album_metadata={
-            key: value
-            for key, value in (
-                ("album_type", (detail.album_type or "").lower()),
-                ("release_date", detail.album_release_date),
-            )
-            if value
-        },
+        album_facts=AlbumFacts(
+            format=(detail.album_type or "").lower() or None,
+            release_date=detail.album_release_date or None,
+        ),
         duration_ms=tidal_duration_ms(track),
         isrc=normalize_isrc(track.isrc) if track.isrc else None,
         raw_metadata={

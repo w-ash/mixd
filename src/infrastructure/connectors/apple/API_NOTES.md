@@ -47,7 +47,17 @@ Redacted miss sample:
 - Returns full song resources for known ids.
 - Same song shape as the ISRC lookup. Same `playParams` rule.
 - Documented: [at most 300 ids](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-songs-by-id).
+- Documented: a song links its artists [by id only](https://developer.apple.com/documentation/applemusicapi/songs/relationships-data.dictionary). `include=artists` adds their names. mixd needs those, because `artistName` is one name for the whole credit ("A & B").
 - With the MUT header and `extend=inFavorites` each song says whether the user likes it (2026-12-26).
+
+## GET /v1/catalog/{storefront}/albums?ids=
+
+Documented, not tried.
+
+- [At most 100 ids](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-albums). mixd sends 25, because each album [brings up to 300 songs](https://developer.apple.com/documentation/applemusicapi/albums/relationships-data.dictionary); `relationships.tracks.next` leads to the rest.
+- [Attributes](https://developer.apple.com/documentation/applemusicapi/albums/attributes-data.dictionary): `upc` is the barcode. `isSingle` means that the album has one song. No flag names an EP; its title ends in " - EP".
+- `artwork.url` has `{w}` and `{h}`, and `artwork.width` is the largest size.
+- Not found: whether `upc` is always there, and whether it equals the one that Spotify states.
 
 ## GET /v1/catalog/{storefront}/songs?filter[equivalents]=
 

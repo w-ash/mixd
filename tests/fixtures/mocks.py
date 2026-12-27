@@ -391,7 +391,7 @@ def _every_row_is_there(repo: NonCallableMagicMock) -> None:
 def make_mock_album_placement_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`AlbumPlacementRepositoryProtocol`."""
     repo = protocol_mock(AlbumPlacementRepositoryProtocol)
-    for method in ("link_stored_albums", "place_by_name"):
+    for method in ("link_stored_albums", "fill_stored_facts", "place_by_name"):
         getattr(repo, method).return_value = overrides.pop(method, 0)
     for method in (
         "list_unplaced_tracks",
@@ -399,6 +399,7 @@ def make_mock_album_placement_repo(**overrides) -> NonCallableMagicMock:
         "list_named_only_tracks",
         "find_by_titles",
         "find_by_release_groups",
+        "find_by_barcodes",
     ):
         getattr(repo, method).return_value = overrides.pop(method, [])
     for k, v in overrides.items():
@@ -505,7 +506,7 @@ def make_mock_album_enrichment_provider(**overrides) -> NonCallableMagicMock:
 def make_mock_artist_enrichment_provider(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ArtistEnrichmentProviderProtocol` that knows nothing."""
     provider = protocol_mock(ArtistEnrichmentProviderProtocol)
-    for method in ("find_by_spotify_id", "get_artists", "search_artists"):
+    for method in ("find_by_page", "get_artists", "search_artists"):
         getattr(provider, method).return_value = overrides.pop(method, BatchAnswers())
     for k, v in overrides.items():
         setattr(provider, k, v)
@@ -1091,3 +1092,21 @@ def make_mock_uow_with_connector(
         connector_provider=make_mock_connector_provider(connector), **uow_overrides
     )
     return uow, connector
+
+
+class WatchedService:
+    """A service that notes whether the session holds a connection when it is asked."""
+
+    def __init__(self, service: object, session) -> None:
+        self.service = service
+        self.session = session
+        self.asked: list[tuple[str, bool]] = []
+
+    def __getattr__(self, name: str):
+        method = getattr(self.service, name)
+
+        async def ask(*args):
+            self.asked.append((name, self.session.in_transaction()))
+            return await method(*args)
+
+        return ask

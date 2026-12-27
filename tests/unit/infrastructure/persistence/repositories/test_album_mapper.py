@@ -1,28 +1,22 @@
-"""The cover-art accessor over the payloads services store for an album."""
+"""Which of an album's stored covers is shown."""
 
 import pytest
 
+from src.domain.entities.album_facts import AlbumCover
 from src.infrastructure.persistence.repositories.album.mapper import cover_url
 
 
+def _covers(*widths: int | None) -> list[AlbumCover]:
+    return [AlbumCover(f"https://img/{width}", width) for width in widths]
+
+
 class TestCoverUrl:
-    def test_the_largest_image_wins_in_any_order(self) -> None:
-        payload = {
-            "images": [
-                {"url": "https://img/64", "width": 64, "height": 64},
-                {"url": "https://img/640", "width": 640, "height": 640},
-                {"url": "https://img/300", "width": 300, "height": 300},
-            ]
-        }
+    def test_the_largest_wins_in_any_order(self) -> None:
+        assert cover_url(_covers(64, 640, 300)) == "https://img/640"
 
-        assert cover_url(payload) == "https://img/640"
-
-    def test_an_image_with_no_width_is_the_last_choice(self) -> None:
-        sized = {"url": "https://img/64", "width": 64}
-        unsized = {"url": "https://img/any", "width": None}
-
-        assert cover_url({"images": [unsized, sized]}) == "https://img/64"
-        assert cover_url({"images": [unsized]}) == "https://img/any"
+    def test_one_with_no_width_is_the_last_choice(self) -> None:
+        assert cover_url(_covers(None, 64)) == "https://img/64"
+        assert cover_url(_covers(None)) == "https://img/None"
 
     @pytest.mark.parametrize(
         ("widths", "expected"),
@@ -35,24 +29,7 @@ class TestCoverUrl:
         ],
     )
     def test_a_least_width_picks_the_thumbnail(self, widths, expected) -> None:
-        images = [{"url": f"https://img/{width}", "width": width} for width in widths]
+        assert cover_url(_covers(*widths), min_width=128) == f"https://img/{expected}"
 
-        assert cover_url({"images": images}, min_width=128) == f"https://img/{expected}"
-
-    def test_an_image_with_no_url_is_passed_over(self) -> None:
-        payload = {"images": [{"width": 640}, {"url": "https://img/300", "width": 300}]}
-
-        assert cover_url(payload) == "https://img/300"
-
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            {"id": "alb1", "name": "Kid A"},
-            {"images": []},
-            {"images": None},
-            {"images": "https://img/640"},
-            {"images": ["https://img/640"]},
-        ],
-    )
-    def test_a_payload_that_states_no_image_has_no_cover(self, payload) -> None:
-        assert cover_url(payload) is None
+    def test_an_album_with_no_covers_has_none(self) -> None:
+        assert cover_url([]) is None

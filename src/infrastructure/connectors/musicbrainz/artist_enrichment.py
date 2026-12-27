@@ -2,20 +2,30 @@
 
 Adapts :class:`MusicBrainzAPIClient` to
 :class:`~src.domain.matching.artist_enrichment.ArtistEnrichmentProviderProtocol`.
-A Spotify artist page is the best question: editors link nearly every artist to
-one (228 of 300 in a sample of 2026-12-24), and it is an id where a name is not.
+A service's artist page is the best question: editors link nearly every artist to
+its Spotify page (228 of 300 in a sample of 2026-12-24), and it is an id where a name
+is not. Each connector declares the address that MusicBrainz lists its artists under.
 
 Pacing, 503 backoff and the outage error are the client's.
 """
 
 from collections.abc import Mapping, Sequence
+from itertools import batched
+import re
 from typing import Final
 
 from attrs import define
 
 from src.domain.entities.artist import ArtistKind
-from src.domain.matching.artist_enrichment import ArtistAliasRecord, ArtistLookup
+from src.domain.matching.artist_enrichment import (
+    ArtistAliasRecord,
+    ArtistLookup,
+    ArtistPage,
+)
 from src.domain.matching.batch_answers import BatchAnswers
+from src.infrastructure.connectors._shared.external_urls import (
+    connector_artist_address,
+)
 from src.infrastructure.connectors.musicbrainz.batches import (
     IDS_PER_REQUEST,
     NAMES_PER_REQUEST,
@@ -25,6 +35,7 @@ from src.infrastructure.connectors.musicbrainz.batches import (
 from src.infrastructure.connectors.musicbrainz.client import (
     MusicBrainzAPIClient,
     phrase,
+    wildcard,
 )
 from src.infrastructure.connectors.musicbrainz.models import (
     MusicBrainzAlias,
@@ -35,7 +46,8 @@ from src.infrastructure.connectors.musicbrainz.models import (
 # request line may have 8 KB.
 _PAGES_PER_REQUEST: Final = 50
 
-_SPOTIFY_PAGE: Final = "https://open.spotify.com/artist/"
+# Each of them can be at an address for each of several countries.
+_SEARCHED_PER_REQUEST: Final = 25
 
 # MusicBrainz ``type`` → the three buckets an artist page acts on. An
 # orchestra or a choir is a group of people, so both read as "group"; every
@@ -81,28 +93,70 @@ class MusicBrainzArtistEnrichmentProvider:
 
     client: MusicBrainzAPIClient
 
-    async def find_by_spotify_id(
-        self, identifiers: Sequence[str]
-    ) -> BatchAnswers[str, Sequence[str]]:
-        """The artists that editors linked to each Spotify artist page.
+    async def find_by_page(
+        self, pages: Sequence[ArtistPage]
+    ) -> BatchAnswers[ArtistPage, Sequence[str]]:
+        """The artists that editors linked to each service's artist page.
 
-        A link that has ended is left out: the page can show another act now.
+        A link that has ended is left out: the page can show another act now. A page
+        of a service that MusicBrainz lists under no address is ``unusable``.
         """
+        addresses = {
+            page: address
+            for page in pages
+            if (address := connector_artist_address(*page)) is not None
+        }
+        exact = [page for page, address in addresses.items() if "*" not in address]
+        searched = [page for page, address in addresses.items() if "*" in address]
 
-        async def ask(batch: Sequence[str]) -> dict[str, Sequence[str]]:
-            pages = await self.client.get_pages([
-                f"{_SPOTIFY_PAGE}{identifier}" for identifier in batch
-            ])
-            return {
-                page.resource.removeprefix(_SPOTIFY_PAGE): [
-                    relation.artist.id
-                    for relation in page.relations
-                    if relation.artist and not relation.ended
-                ]
-                for page in pages
+        async def ask(batch: Sequence[ArtistPage]) -> dict[ArtistPage, Sequence[str]]:
+            return await self._linked_to({addresses[page]: page for page in batch})
+
+        async def search(
+            batch: Sequence[ArtistPage],
+        ) -> dict[ArtistPage, Sequence[str]]:
+            hits = await self.client.search_pages(
+                " OR ".join(wildcard("url", addresses[page]) for page in batch)
+            )
+            shapes = {
+                page: re.compile(
+                    "[^/]+".join(map(re.escape, addresses[page].split("*")))
+                )
+                for page in batch
             }
+            return await self._linked_to({
+                hit.resource: page
+                for hit in hits
+                for page, shape in shapes.items()
+                if shape.fullmatch(hit.resource)
+            })
 
-        return await ask_in_batches(identifiers, _PAGES_PER_REQUEST, ask)
+        found = await ask_in_batches(exact, _PAGES_PER_REQUEST, ask)
+        by_search = (
+            BatchAnswers[ArtistPage, Sequence[str]](unanswered=frozenset(searched))
+            if found.unanswered
+            else await ask_in_batches(searched, _SEARCHED_PER_REQUEST, search)
+        )
+        return BatchAnswers(
+            {**found.found, **by_search.found},
+            found.unanswered | by_search.unanswered,
+            frozenset(pages) - addresses.keys(),
+        )
+
+    async def _linked_to(
+        self, page_at: Mapping[str, ArtistPage]
+    ) -> dict[ArtistPage, Sequence[str]]:
+        """The artists linked to each page, which can be at several addresses."""
+        linked: dict[ArtistPage, dict[str, None]] = {}
+        for batch in batched(page_at, _PAGES_PER_REQUEST, strict=False):
+            for listed in await self.client.get_pages(batch):
+                if (page := page_at.get(listed.resource)) is None:
+                    continue
+                artists = linked.setdefault(page, {})
+                for relation in listed.relations:
+                    if relation.artist and not relation.ended:
+                        artists[relation.artist.id] = None
+        return {page: list(artists) for page, artists in linked.items()}
 
     async def get_artists(
         self, mbids: Sequence[str]

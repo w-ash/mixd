@@ -8,6 +8,7 @@ every pair apart.
 
 from uuid import UUID, uuid7
 
+from attrs import evolve
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,7 @@ from src.application.use_cases.unlink_connector_track import (
     UnlinkConnectorTrackUseCase,
 )
 from src.domain.entities import ConnectorArtistCredit, ConnectorTrack
+from src.domain.entities.album_facts import AlbumFacts
 from src.infrastructure.persistence.database.backfills import (
     backfill_albums_sql,
     backfill_connector_albums_sql,
@@ -51,7 +53,7 @@ def _payload(track: str, edition: Edition, album_id: str | None) -> ConnectorTra
         album=edition.title,
         album_identifier=album_id,
         album_artists=credits if edition.states_credit and album_id else (),
-        album_metadata=edition.metadata() if album_id else {},
+        album_facts=edition.facts() if album_id else AlbumFacts(),
         # What an older release stored: the album's id and title, and no format.
         raw_metadata={"album": {"id": album_id, "name": edition.title}}
         if album_id
@@ -137,6 +139,25 @@ async def test_a_pair_joins_on_an_import_and_never_without_a_format(
     _ = await place_library_tracks(get_unit_of_work(db_session), user_id=TEST_USER_ID)
 
     assert await _shelves(db_session) == _APART
+
+
+async def test_a_run_reads_the_format_that_a_stored_song_states(
+    db_session: AsyncSession,
+):
+    for track, title in (("One", "OK Computer"), ("Other", "OK Computer (Deluxe)")):
+        payload = _payload(track, Edition(title), f"al-{track}")
+        dump = {
+            "id": f"al-{track}",
+            "name": title,
+            "album_type": "album",
+            "artists": [{"id": "radiohead", "name": "Radiohead"}],
+        }
+        await _import(db_session, evolve(payload, raw_metadata={"album": dump}))
+    await _forget_albums(db_session)
+
+    _ = await place_library_tracks(get_unit_of_work(db_session), user_id=TEST_USER_ID)
+
+    assert await _shelves(db_session) == _TOGETHER
 
 
 async def test_the_backfill_and_a_run_place_the_same_tracks(db_session: AsyncSession):

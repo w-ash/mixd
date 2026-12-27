@@ -5,6 +5,11 @@ deluxe or anniversary edition, a mono mix. A re-recording, a concert, or a
 remix album is a different work. The rule errs toward two albums: a wrong split
 can be joined later by its release group, and a wrong merge cannot be undone.
 
+**Joining by barcode.** A barcode names the product, so two albums with one barcode
+join when the title and the artist agree and nothing speaks against it, also where
+the name alone proves too little: a self-titled album, a single, a plain reissue.
+See :func:`joined_by_barcode`.
+
 **Joining by name.** An import mints an album from the service's own album id
 and never from a title. A second service album joins the first only when both
 have one name (the title without its edition, and the whole credit),
@@ -136,6 +141,7 @@ class AlbumDescription:
     - ``plain_years``: the release years of the editions that do not say in
       their title that they are one.
     - ``artist_ids``: the primary artist, as pairs of a service and its id.
+    - ``is_various``: a service credits it to various artists.
     """
 
     title: str
@@ -146,6 +152,7 @@ class AlbumDescription:
     release_group: str | None = None
     plain_years: frozenset[int] = frozenset()
     artist_ids: frozenset[tuple[str, str]] = frozenset()
+    is_various: bool = False
 
     @property
     def primary_artist(self) -> str | None:
@@ -215,6 +222,8 @@ class ShelvedAlbum:
                 if (identifier := edition.artists[0].connector_artist_identifier)
             )
             or self.track_artist_ids,
+            is_various=self.album.is_various
+            and any(is_various_artists(e.artists[0].credited_name) for e in stated),
         )
 
 
@@ -284,14 +293,11 @@ def joins_by_name(description: AlbumDescription) -> bool:
     )
 
 
-def _are_two_works(one: AlbumDescription, other: AlbumDescription) -> bool:
-    """Whether anything says that two albums with one name are different works.
+def _are_filed_apart(one: AlbumDescription, other: AlbumDescription) -> bool:
+    """Whether MusicBrainz or a service says that two albums are different works.
 
-    - They are on different release groups.
-    - One service files them under different artists.
-    - They came out in different years, and neither title says "edition". A
-      piece recorded twice and a new film's score look like this. So does a
-      plain reissue, which stays a duplicate.
+    They are on different release groups, or one service files them under different
+    artists.
     """
     if (
         one.release_group
@@ -302,10 +308,20 @@ def _are_two_works(one: AlbumDescription, other: AlbumDescription) -> bool:
     services = {service for service, _ in one.artist_ids} & {
         service for service, _ in other.artist_ids
     }
-    if any(
+    return any(
         not {pair for pair in one.artist_ids if pair[0] == service} & other.artist_ids
         for service in services
-    ):
+    )
+
+
+def _are_two_works(one: AlbumDescription, other: AlbumDescription) -> bool:
+    """Whether anything says that two albums with one name are different works.
+
+    They are filed apart, or they came out in different years, and neither title
+    says "edition". A piece recorded twice and a new film's score look like this. So
+    does a plain reissue, which stays a duplicate.
+    """
+    if _are_filed_apart(one, other):
         return True
     return bool(one.plain_years and other.plain_years) and not (
         one.plain_years & other.plain_years
@@ -392,8 +408,126 @@ def placements_by_name(
 
 
 # ---------------------------------------------------------------------------
+# Joining by barcode
+# ---------------------------------------------------------------------------
+
+
+# What the services call a release that is shorter than an album.
+_SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
+_LONG_FORMATS: Final[frozenset[str]] = frozenset({"album", "compilation"})
+# Where one credited name can join the next. Apple states a joint credit as one
+# string.
+_CREDIT_JOIN: Final = re.compile(
+    r"\s*,\s|\s(?:&|\+|x|and|with|feat\.?|ft\.?|featuring|vs\.?)\s", re.IGNORECASE
+)
+
+
+def _have_one_first_artist(one: AlbumDescription, other: AlbumDescription) -> bool:
+    """Whether two albums are by one artist first, or both by various artists.
+
+    A joint name counts by its first too: "Karen O & Danger Mouse" and "Karen O".
+    """
+    if one.primary_artist is None or other.primary_artist is None:
+        return one.is_various and other.is_various
+    first, second = one.primary_artist, other.primary_artist
+    return (
+        comparison_key(first) == comparison_key(second)
+        or comparison_key(_leading_name(first)) == comparison_key(second)
+        or comparison_key(first) == comparison_key(_leading_name(second))
+    )
+
+
+def _leading_name(credit: str) -> str:
+    join = _CREDIT_JOIN.search(credit)
+    return credit[: join.start()] if join else credit
+
+
+def _are_two_products(one: AlbumDescription, other: AlbumDescription) -> bool:
+    """Whether anything says that a label reused the barcode of two albums.
+
+    - They are filed apart.
+    - They are not by one artist.
+    - One is called a single or an EP, and the other an album.
+
+    Different years say nothing, since the services date one product differently.
+    """
+    return (
+        _are_filed_apart(one, other)
+        or not _have_one_first_artist(one, other)
+        or bool(one.formats & _SHORT_FORMATS and other.formats & _LONG_FORMATS)
+        or bool(one.formats & _LONG_FORMATS and other.formats & _SHORT_FORMATS)
+    )
+
+
+def joined_by_barcode(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]:
+    """Which album (value) each duplicate (key) becomes part of.
+
+    Two albums meet when an edition of each has the same barcode and they have one
+    title without its edition and its format. Two can also meet through a third.
+    When any two of those that meet are two products, none of them joins. The album
+    that the user has had for longest stays.
+    """
+    meeting: dict[tuple[str, str], list[ShelvedAlbum]] = {}
+    for one in shelved:
+        title = comparison_key(work_title(one.album.title))
+        keys = {(edition.barcode, title) for edition in one.editions if edition.barcode}
+        met = {id(group): group for key in keys if (group := meeting.get(key))}
+        together = [*(album for group in met.values() for album in group), one]
+        for key, group in meeting.items():
+            if id(group) in met:
+                meeting[key] = together
+        meeting.update(dict.fromkeys(keys, together))
+    joined: dict[UUID, UUID] = {}
+    for group in {id(group): group for group in meeting.values()}.values():
+        if not any(
+            starmap(_are_two_products, combinations([o.description for o in group], 2))
+        ):
+            joined.update(_part_of_the_oldest(group))
+    return joined
+
+
+def is_edition_of(one: ShelvedAlbum, record: ConnectorAlbum) -> bool:
+    """Whether a service album is the same product as an edition of the user's album.
+
+    The rule of :func:`joined_by_barcode`, for one that no album holds.
+    """
+    description = AlbumDescription(
+        title=record.title,
+        artists=_canonical_credits(
+            ()
+            if record.artists and is_various_artists(record.artists[0].credited_name)
+            else record.artists
+        ),
+        formats=frozenset({record.format} if record.format else ()),
+        artist_ids=frozenset(
+            (record.connector_name, credit.connector_artist_identifier)
+            for credit in record.artists[:1]
+            if credit.connector_artist_identifier
+        ),
+        is_various=any(is_various_artists(c.credited_name) for c in record.artists[:1]),
+    )
+    return (
+        record.barcode in {edition.barcode for edition in one.editions} - {None}
+        and titles_agree(one.album.title, record.title)
+        and not _are_two_products(one.description, description)
+    )
+
+
+# ---------------------------------------------------------------------------
 # Joining by release group
 # ---------------------------------------------------------------------------
+
+
+def _part_of_the_oldest(group: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]:
+    """Each album but the one that the user has had for longest, with that one.
+
+    So its page keeps its address. Of several from one moment, the one with the most
+    tracks stays.
+    """
+    kept, *others = sorted(
+        group, key=lambda one: (one.created_at, -one.tracks, one.album.id)
+    )
+    return {one.album.id: kept.album.id for one in others}
 
 
 def _namesakes(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
@@ -408,10 +542,7 @@ def _namesakes(group: Sequence[ShelvedAlbum]) -> list[ShelvedAlbum]:
 def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]:
     """Which album (value) each duplicate (key) becomes part of.
 
-    The album that the user has had for longest stays, so its page keeps its
-    address. Of several from one moment, the one with the most tracks stays.
-
-    Only albums with one title join. A barcode can lead an album to the group of
+    The album that the user has had for longest stays. Only albums with one title join. A barcode can lead an album to the group of
     another by the same artist, and a join cannot be undone.
     """
     groups: dict[tuple[str, str], list[ShelvedAlbum]] = defaultdict(list)
@@ -421,13 +552,8 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
             groups[mbid, title].append(one)
     joined: dict[UUID, UUID] = {}
     for group in groups.values():
-        by_seniority = sorted(
-            _namesakes(group),
-            key=lambda one: (one.created_at, -one.tracks, one.album.id),
-        )
-        joined.update({
-            one.album.id: by_seniority[0].album.id for one in by_seniority[1:]
-        })
+        if namesakes := _namesakes(group):
+            joined.update(_part_of_the_oldest(namesakes))
     return joined
 
 
@@ -436,22 +562,32 @@ def joined_by_release_group(shelved: Iterable[ShelvedAlbum]) -> dict[UUID, UUID]
 # ---------------------------------------------------------------------------
 
 
-def with_stated_credit(album: Album, stated: Sequence[ConnectorArtistCredit]) -> Album:
-    """The album with the credit that its primary edition states.
+def with_stated_credit(
+    album: Album, stated: Iterable[Sequence[ConnectorArtistCredit]]
+) -> Album:
+    """The album with the credit that its primary editions state, the first's first.
 
     Without one, an album's credit goes by the user's own tracks, which makes
     a compilation with one saved track an album of that track's artist. The
-    album comes back as it is when the names agree.
+    album comes back as it is when one of the editions states what it has: services
+    write a joint credit in different ways.
     """
-    if not stated:
+    credits = [one for one in stated if one]
+    if not credits or any(_states_the_credit_of(album, one) for one in credits):
         return album
+    if is_various_artists(credits[0][0].credited_name):
+        return evolve(album, artists=(), is_various=True)
+    return evolve(album, artists=_canonical_credits(credits[0]), is_various=False)
+
+
+def _states_the_credit_of(
+    album: Album, stated: Sequence[ConnectorArtistCredit]
+) -> bool:
     if is_various_artists(stated[0].credited_name):
-        return album if album.is_various else evolve(album, artists=(), is_various=True)
-    if [comparison_key(credit.credited_name) for credit in album.artists] == [
+        return album.is_various
+    return [comparison_key(credit.credited_name) for credit in album.artists] == [
         comparison_key(credit.credited_name) for credit in stated
-    ]:
-        return album
-    return evolve(album, artists=_canonical_credits(stated), is_various=False)
+    ]
 
 
 def _canonical_credits(
@@ -471,8 +607,6 @@ def _canonical_credits(
 
 # Apple ends the title of an EP or a single with its format.
 _FORMAT_ENDING: Final = re.compile(r"\s+-\s+(EP|Single)$", re.IGNORECASE)
-# What the services call a release that is shorter than an album.
-_SHORT_FORMATS: Final[frozenset[str]] = frozenset({"single", "ep"})
 # Another version of an album often has the album's own title. The words that
 # say so, by MusicBrainz secondary type.
 _VERSION_WORDS: Final[Mapping[str, re.Pattern[str]]] = {
@@ -500,8 +634,8 @@ def work_title(title: str) -> str:
     return strip_edition_qualifiers(without_format)
 
 
-def _stated_format(title: str) -> str | None:
-    """The release-group type that the title's ending names, or None."""
+def stated_format(title: str) -> str | None:
+    """The format that the title's ending names ("ep" or "single"), or None."""
     ending = _FORMAT_ENDING.search(strip_edition_qualifiers(title))
     return ending[1].lower() if ending else None
 
@@ -538,7 +672,7 @@ def names_release_group(description: AlbumDescription, group: ReleaseGroup) -> b
         return False
     if _unstated_version(description, group.secondary_types):
         return False
-    if _stated_format(description.title) not in {None, group.album_type}:
+    if stated_format(description.title) not in {None, group.album_type}:
         return False
     if _calls_it_otherwise(description.formats, group.album_type):
         return False
@@ -708,13 +842,6 @@ class AlbumIntake:
                 if credit.connector_artist_identifier
             ),
         )
-
-
-# Where one credited name can join the next. Apple states a joint credit as one
-# string.
-_CREDIT_JOIN: Final = re.compile(
-    r"\s*,\s|\s(?:&|\+|x|and|with|feat\.?|ft\.?|featuring|vs\.?)\s", re.IGNORECASE
-)
 
 
 def _majority_credit(

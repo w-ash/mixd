@@ -59,7 +59,7 @@ class DBArtist(BaseEntity):
     """A canonical artist in one user's library.
 
     Neither ``name`` nor ``mbid`` is unique. Different acts share a name, and one
-    act can have two Spotify pages: each page makes an artist here, and both get
+    act can have two pages: each page makes an artist here, and both get
     the act's MusicBrainz id. Identity uniqueness lives in
     ``artist_mappings.(user_id, connector_artist_id)``.
 
@@ -78,7 +78,7 @@ class DBArtist(BaseEntity):
     kind: Mapped[str | None] = mapped_column(String(16))
     # When MusicBrainz last answered for the artist. NULL when it never has.
     enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The one MusicBrainz artist that all its Spotify pages lead to. ``mbid`` can
+    # The one MusicBrainz artist that all its pages lead to. ``mbid`` can
     # come from the name alone, which proves nothing about two artists.
     page_mbid: Mapped[str | None] = mapped_column(String(64))
     # NULL for an artist that is shown as itself. One level: a lead has no lead.

@@ -45,6 +45,7 @@ from src.domain.repositories.album_placement import UnplacedTrack
 from src.infrastructure.persistence.database.backfills import (
     backfill_connector_albums_sql,
     backfill_connector_track_albums_sql,
+    fill_album_facts_sql,
 )
 from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import (
@@ -140,8 +141,30 @@ class AlbumPlacementRepository:
             return 0
         ids = {"connector_track_ids": list(unlinked)}
         _ = await self.session.execute(text(backfill_connector_albums_sql()), ids)
-        return rows_affected(
+        linked = rows_affected(
             await self.session.execute(text(backfill_connector_track_albums_sql()), ids)
+        )
+        named = await self.session.scalars(
+            select(DBConnectorTrack.connector_album_id)
+            .where(
+                DBConnectorTrack.id.in_(unlinked),
+                DBConnectorTrack.connector_album_id.is_not(None),
+            )
+            .distinct()
+        )
+        _ = await self.fill_stored_facts([i for i in named if i is not None])
+        return linked
+
+    @db_operation("fill_stored_facts")
+    async def fill_stored_facts(self, connector_album_ids: Sequence[UUID]) -> int:
+        """Copy what the stored payloads state into the empty columns for it."""
+        if not connector_album_ids:
+            return 0
+        return rows_affected(
+            await self.session.execute(
+                text(fill_album_facts_sql()),
+                {"connector_album_ids": list(connector_album_ids)},
+            )
         )
 
     @db_operation("list_unplaced_tracks")
@@ -227,7 +250,7 @@ class AlbumPlacementRepository:
                     converted,
                     album=album.title,
                     album_artists=credits.get(album.id, ()),
-                    album_metadata=album.raw_metadata,
+                    album_facts=(await ConnectorAlbumMapper.to_domain(album)).facts,
                 )
             pairs.append((await TrackMapper.to_domain(track), converted))
         return pairs
@@ -257,6 +280,26 @@ class AlbumPlacementRepository:
         return await self._shelved(
             DBAlbum.release_group_mbid.in_(mbids), user_id=user_id
         )
+
+    @db_operation("find_by_barcodes")
+    async def find_by_barcodes(
+        self, barcodes: Sequence[str], *, user_id: str
+    ) -> list[ShelvedAlbum]:
+        """The user's albums that are mapped to an edition with one of these barcodes."""
+        if not barcodes:
+            return []
+        on_one = (
+            select(DBAlbumMapping.album_id)
+            .join(
+                DBConnectorAlbum,
+                DBConnectorAlbum.id == DBAlbumMapping.connector_album_id,
+            )
+            .where(
+                DBAlbumMapping.user_id == user_id,
+                DBConnectorAlbum.barcode.in_(barcodes),
+            )
+        )
+        return await self._shelved(DBAlbum.id.in_(on_one), user_id=user_id)
 
     async def _shelved(
         self, condition: ColumnElement[bool], *, user_id: str
