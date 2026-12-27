@@ -30,6 +30,7 @@ from sqlalchemy import (
     null,
     or_,
     select,
+    true,
     union,
     union_all,
     update,
@@ -447,6 +448,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 DBTrack.album_id,
                 DBConnectorTrack.connector_album_id,
                 DBTrack.id,
+                false().label("is_mapped"),
                 false().label("is_primary"),
             )
             .join(DBTrackMapping, DBTrackMapping.track_id == DBTrack.id)
@@ -464,6 +466,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 DBAlbumMapping.album_id,
                 DBAlbumMapping.connector_album_id,
                 sa_cast(null(), PGUUID(as_uuid=True)),
+                true(),
                 DBAlbumMapping.is_primary,
             ).where(
                 DBAlbumMapping.album_id.in_(album_ids),
@@ -476,6 +479,7 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 select(
                     cast("ColumnElement[UUID]", held.c.album_id),
                     DBConnectorAlbum,
+                    func.bool_or(held.c.is_mapped, type_=Boolean()),
                     func.bool_or(held.c.is_primary, type_=Boolean()),
                 )
                 .join(
@@ -487,15 +491,15 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
                 .execution_options(populate_existing=True)
             )
         ).all()
-        credits = await self.connector_credits({record.id for _, record, _ in rows})
+        credits = await self.connector_credits({record.id for _, record, *_ in rows})
         mapper = ConnectorAlbumMapper()
         editions: dict[UUID, list[AlbumEdition]] = {}
-        for album_id, row, is_primary in rows:
+        for album_id, row, is_mapped, is_primary in rows:
             record = evolve(
                 await mapper.to_domain(row), artists=credits.get(row.id, ())
             )
             editions.setdefault(album_id, []).append(
-                AlbumEdition(record, is_primary=is_primary)
+                AlbumEdition(record, is_mapped=is_mapped, is_primary=is_primary)
             )
         return editions
 

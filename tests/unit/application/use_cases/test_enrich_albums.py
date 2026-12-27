@@ -72,6 +72,7 @@ def _edition(
     *,
     barcode: str | None = BARCODE,
     credit: str | None = None,
+    is_mapped: bool = True,
     is_primary: bool = True,
     **record,
 ) -> AlbumEdition:
@@ -85,7 +86,8 @@ def _edition(
             barcode=barcode,
             **record,
         ),
-        is_primary=is_primary,
+        is_mapped=is_mapped,
+        is_primary=is_mapped and is_primary,
     )
 
 
@@ -223,6 +225,30 @@ class TestByBarcode:
 
         assert batch.identities == [(album.id, "rg-swim")]
         batch.provider.get_release_groups.assert_not_awaited()
+
+    async def test_a_best_of_that_only_a_song_is_on_does_not_say_what_it_is(self):
+        """MusicBrainz knows the best-of's barcode, and its artist is the album's."""
+        album = _album()
+        best_of = _edition(
+            identifier="best-of",
+            is_mapped=False,
+            raw_metadata={"album_type": "compilation"},
+        )
+        own = _edition(barcode="1", raw_metadata={"album_type": "album"})
+        batch = _Batch(
+            album,
+            editions={album.id: [best_of, own]},
+            find_by_barcode=_by_barcode(_group("rg-best-of", "The Best Of")),
+            get_release_groups=BatchAnswers({"rg-best-of": _group("rg-best-of")}),
+            search_release_groups=_by_name(
+                _group(), _group("rg-single", album_type="single")
+            ),
+        )
+
+        _ = await batch.enrich()
+
+        batch.provider.find_by_barcode.assert_awaited_once_with(["1"])
+        assert batch.identities == [(album.id, "rg-swim")]
 
 
 class TestByName:

@@ -263,8 +263,11 @@ def _service_editions(editions: Sequence[AlbumEdition]) -> list[AlbumEdition]:
 
 
 def _question(album: Album, editions: Sequence[AlbumEdition]) -> _Question:
-    """The album with what its services call it, which tells an LP from its single."""
-    records = [edition.record for edition in _service_editions(editions)]
+    """The album with what its services call it, which tells an LP from its single.
+
+    Only the mapped editions count: one of an album's tracks can be on a best-of.
+    """
+    records = [e.record for e in _service_editions(editions) if e.is_mapped]
     return _Question(
         description=evolve(
             describe_album(album),

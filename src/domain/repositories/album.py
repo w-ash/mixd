@@ -85,11 +85,13 @@ class AlbumTrack:
 class AlbumEdition:
     """A service album that a canonical album is on.
 
-    ``is_primary`` is False for one that its tracks are on and that is not mapped.
+    ``is_mapped`` is False for one that only its tracks are on, such as a best-of
+    that a service has one of its songs on. It says nothing of what the album is.
     """
 
     record: ConnectorAlbum
-    is_primary: bool = False
+    is_mapped: bool
+    is_primary: bool
 
 
 @define(frozen=True, slots=True)

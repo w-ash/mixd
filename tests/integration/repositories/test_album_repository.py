@@ -983,14 +983,15 @@ class TestEditions:
         assert [
             (
                 edition.record.connector_album_identifier,
+                edition.is_mapped,
                 edition.is_primary,
                 edition.record.artists,
             )
             for edition in editions[album.id]
         ] == [
-            (release, False, ()),
-            (compilation, False, ()),
-            (mapped, True, (stated,)),
+            (release, False, False, ()),
+            (compilation, False, False, ()),
+            (mapped, True, True, (stated,)),
         ]
 
     @pytest.mark.owner_role(PREDICATE)
