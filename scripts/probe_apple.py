@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask Apple Music what its API tells about plays and hearts.
+"""Ask Apple Music what its API tells about plays, hearts and playlists.
 
 ``plays`` shows which kinds of play Apple lists as recently played. Play three
 songs to the end by hand first, in this order: one from search, one from the
@@ -14,26 +14,40 @@ then asks before it rates one song, and removes that rating again. With
 ``--favorite`` it asks before it adds one song to the favorites, which only the
 user can take back.
 
-Both read the stored token and write nothing to mixd's database. They never print
+``playlists`` shows what happens to a playlist that mixd makes: when it can be read,
+whether repeats and their order stay, what a song from another country does, and
+whether an added song lands in the library. It picks its songs itself. It asks
+before each of at most four writes, which only the user can take back, and sends
+each one once. All of them go into one playlist, "mixd test, please delete". The
+ids go to the file that ``--state`` names. With ``--look`` it only reads, which is
+for an hour later and for after the user deleted the playlist.
+
+All read the stored token and write nothing to mixd's database. They never print
 a title, a name, a link, an id or a token.
 
 Usage:
     uv run python scripts/probe_apple.py plays [--user <id>]
     uv run python scripts/probe_apple.py hearts [--read-only | --favorite] [--user <id>]
+    uv run python scripts/probe_apple.py playlists --state <file> [--yes] [--user <id>]
+    uv run python scripts/probe_apple.py playlists --look [--state <file>] [--user <id>]
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from http import HTTPStatus
-from itertools import pairwise
+from itertools import groupby, pairwise
 import logging
+from pathlib import Path
 import re
+from time import monotonic, sleep
 from typing import Annotated, Final, Literal, override
 
-from attrs import define
+from attrs import define, evolve
 import httpx2
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import BaseModel, Field, JsonValue, ValidationError
 import typer
 
 from src.config import setup_script_logger
@@ -45,6 +59,7 @@ from src.infrastructure.connectors._shared.connections import (
     load_required_access_token,
 )
 from src.infrastructure.connectors._shared.http_client import (
+    got_no_answer,
     make_apple_client,
     parse_json_response,
 )
@@ -56,6 +71,7 @@ from src.infrastructure.connectors.apple.auth import (
 )
 from src.infrastructure.connectors.apple.client import (
     APPLE_SERVICE,
+    PLAYLIST_TRACKS_LIMIT,
     RECENTLY_PLAYED_LIMIT,
 )
 from src.infrastructure.connectors.apple.models import (
@@ -302,8 +318,8 @@ NOT_GIVEN: Final = "not given"
 NO_ANSWER: Final = "no answer"
 UNRATED: Final = "none"
 
+LIBRARY_PLAYLISTS: Final = "/v1/me/library/playlists"
 PLAYLIST_FLAGS: Final = ("canEdit", "hasCatalog", "isPublic")
-TRACKS_LIMIT: Final = 100
 SONG_LINK: Final = re.compile(
     r"https://music\.apple\.com/[a-z]{2}/"
     r"(?:song/(?:[^/?#]+/)?(?P<song>[0-9]+)/?(?:[?#].*)?"
@@ -332,6 +348,18 @@ class Resource(AppleMusicBaseModel):
         return value if isinstance(value, dict) else {}
 
     @property
+    def catalogue_ids(self) -> dict[str, str]:
+        """Where a playlist entry names a catalogue song, by the song's id."""
+        linked = self.relationships.get("catalog")
+        ids = {
+            song.id: "catalogue id in the catalog relationship"
+            for song in (linked.data if linked else [])
+        }
+        if isinstance(own := self.play_params.get("catalogId"), str):
+            ids[own] = "catalogue id in playParams"
+        return ids
+
+    @property
     def copies(self) -> list[str]:
         """The library ids of a catalogue song."""
         linked = self.relationships.get("library")
@@ -358,6 +386,16 @@ class Listing(AppleMusicBaseModel):
     data: list[Resource] = Field(default_factory=list)
     next: str | None = None
     meta: dict[str, JsonValue] = Field(default_factory=dict)
+    pages: int = 1
+
+    def named(self, name: str) -> list[Resource]:
+        """The resources that have this name, in any case."""
+        wanted = name.strip().casefold()
+        return [
+            resource
+            for resource in self.data
+            if str(resource.attributes.get("name", "")).strip().casefold() == wanted
+        ]
 
 
 @define(frozen=True, slots=True)
@@ -392,6 +430,12 @@ class Apple:
         )
         return response.raise_for_status()
 
+    def page(self, path: str, params: Mapping[str, str | int]) -> Listing:
+        """One page of a list."""
+        return Listing.model_validate_json(
+            self.send("GET", path, params=params).content
+        )
+
     def read(
         self, path: str, params: Mapping[str, str | int], *, extend: str | None = None
     ) -> Listing:
@@ -405,12 +449,37 @@ class Apple:
                 print(f"  extend={extend}: {describe_failure(refusal)}")
 
         found: list[Resource] = []
+        pages = 0
         while True:
-            response = self.send("GET", path, params={**params, "offset": len(found)})
-            page = Listing.model_validate_json(response.content)
+            page = self.page(path, {**params, "offset": len(found)})
+            pages += 1
             found.extend(page.data)
             if page.next is None or not page.data:
-                return Listing(data=found, meta=page.meta)
+                return Listing(data=found, meta=page.meta, pages=pages)
+
+    def read_tracks(self, playlist_id: str, *, extend: str | None = None) -> Listing:
+        """All entries of a library playlist, with the catalogue song of each."""
+        return self.read(
+            f"{LIBRARY_PLAYLISTS}/{playlist_id}/tracks",
+            {"limit": PLAYLIST_TRACKS_LIMIT, "include": "catalog"},
+            extend=extend,
+        )
+
+
+@contextmanager
+def signed_in(user: str) -> Generator[Apple]:
+    """Apple Music with the user's stored sign-in. Ends the command without one."""
+    with asyncio.Runner() as runner:
+        opened = runner.run(_open(user))
+        if opened is None:
+            raise typer.Exit(1)
+        client, user_token = opened
+        # The shared hooks log the URL of a refused request, which holds a song's id.
+        client.event_hooks = {}
+        try:
+            yield Apple(runner, client, user_token)
+        finally:
+            runner.run(client.aclose())
 
 
 def ask[T](what: str, request: Callable[[], T]) -> T | None:
@@ -420,6 +489,15 @@ def ask[T](what: str, request: Callable[[], T]) -> T | None:
     except FAILURES as failure:
         print(f"  {what}: {describe_failure(failure)}")
         return None
+
+
+def read_storefront(apple: Apple) -> str | None:
+    """The country of the account. Prints why there is no answer."""
+    storefront = ask("storefront", lambda: apple.read("/v1/me/storefront", {}).data)
+    if storefront:
+        return storefront[0].id
+    print("Apple didn't name the country of the account, so nothing was asked.")
+    return None
 
 
 def song_id_of(link: str) -> str | None:
@@ -441,16 +519,6 @@ def _age(moment: JsonValue) -> str:
     return "less than a day old" if recent else "older than a day"
 
 
-def _id_source(track: Resource, song_id: str) -> str | None:
-    """Where a playlist entry names this catalogue id, if it does."""
-    if track.play_params.get("catalogId") == song_id:
-        return "catalogue id in playParams"
-    linked = track.relationships.get("catalog")
-    if linked and any(resource.id == song_id for resource in linked.data):
-        return "catalogue id in the catalog relationship"
-    return None
-
-
 def describe_entry(song_id: str, song: Resource | None, tracks: list[Resource]) -> str:
     """Where a playlist holds a song, and what the entry tells about it.
 
@@ -460,7 +528,7 @@ def describe_entry(song_id: str, song: Resource | None, tracks: list[Resource]) 
     entries = [
         (place, track, source)
         for place, track in enumerate(tracks, 1)
-        if (source := _id_source(track, song_id))
+        if (source := track.catalogue_ids.get(song_id))
     ] or [
         (place, track, "found by title, not by catalogue id")
         for place, track in enumerate(tracks, 1)
@@ -569,14 +637,12 @@ class HeartProbe:
         return signs
 
     def _tracks(self) -> Listing | None:
-        if self.playlist_id is None:
+        playlist_id = self.playlist_id
+        if playlist_id is None:
             return None
-        path = f"/v1/me/library/playlists/{self.playlist_id}/tracks"
         tracks = ask(
             "playlist tracks",
-            lambda: self.apple.read(
-                path, {"limit": TRACKS_LIMIT, "include": "catalog"}, extend="dateAdded"
-            ),
+            lambda: self.apple.read_tracks(playlist_id, extend="dateAdded"),
         )
         if tracks:
             total = YES if "total" in tracks.meta else NO
@@ -698,16 +764,11 @@ def find_playlist(apple: Apple, name: str) -> str | None:
     """Print what marks the playlist of this name, and return its id."""
     listing = ask(
         "playlists",
-        lambda: apple.read("/v1/me/library/playlists", {}, extend="trackTypes"),
+        lambda: apple.read(LIBRARY_PLAYLISTS, {}, extend="trackTypes"),
     )
     if listing is None:
         return None
-    wanted = name.strip().casefold()
-    named = [
-        playlist
-        for playlist in listing.data
-        if str(playlist.attributes.get("name", "")).strip().casefold() == wanted
-    ]
+    named = listing.named(name)
     print(f"Playlists: {len(listing.data)}, with that name: {len(named)}")
     if len(named) != 1:
         return None
@@ -732,12 +793,11 @@ def probe_hearts(
     apple: Apple, playlist: str, song_ids: Mapping[str, str], *, favorite: bool
 ) -> bool:
     """Read everything, then offer the write for song D or E when it is there."""
-    storefront = ask("storefront", lambda: apple.read("/v1/me/storefront", {}).data)
-    if not storefront:
-        print("Apple didn't name the country of the account, so nothing was asked.")
+    storefront = read_storefront(apple)
+    if storefront is None:
         return False
     hearts_probe = HeartProbe(
-        apple, storefront[0].id, find_playlist(apple, playlist), song_ids
+        apple, storefront, find_playlist(apple, playlist), song_ids
     )
     signs = hearts_probe.look("Now")
 
@@ -797,19 +857,641 @@ def hearts(
         raise typer.BadParameter("Give at least one song, and no song twice.")
 
     print("\nCopy from here on. It holds no title, name, link, id or token.")
-    with asyncio.Runner() as runner:
-        opened = runner.run(_open(user))
-        if opened is None:
-            raise typer.Exit(1)
-        client, user_token = opened
-        # The shared hooks log the URL of a refused request, which holds a song's id.
-        client.event_hooks = {}
-        try:
-            done = probe_hearts(
-                Apple(runner, client, user_token), playlist, song_ids, favorite=favorite
+    with signed_in(user) as apple:
+        done = probe_hearts(apple, playlist, song_ids, favorite=favorite)
+    if not done:
+        raise typer.Exit(1)
+
+
+# -------------------------------------------------------------------------
+# PLAYLISTS
+# -------------------------------------------------------------------------
+
+PROBE_PLAYLIST: Final = "mixd test, please delete"
+PROBE_DESCRIPTION: Final = "Made by mixd to see how Apple Music handles a playlist."
+FAVORITES: Final = "Favorite Songs"
+# Countries whose charts hold songs that other countries don't have.
+ABROAD: Final = ("jp", "in", "kr", "br", "tr", "id")
+# A guess: Apple documents no web address for a library playlist.
+WEB_ADDRESS: Final = "https://music.apple.com/library/playlist/{id}"
+# When to read again after a write, in seconds. The last one is the limit.
+MOMENTS: Final = (1, 2, 4, 8, 16, 32, 64, 128, 256, 300)
+MANY: Final = 100
+
+AS_BEFORE: Final = "as before"
+MOVED: Final = "moved"
+
+type Agrees = Callable[[str], bool]
+type Answer = Literal["taken", "refused", "unclear"]
+
+
+class Charts(AppleMusicBaseModel):
+    """The most played songs of a country."""
+
+    results: dict[str, list[Listing]] = Field(default_factory=dict)
+
+    @property
+    def songs(self) -> list[Resource]:
+        return [song for chart in self.results.get("songs", []) for song in chart.data]
+
+
+class ProbeState(BaseModel):
+    """What a later look needs. It holds ids, so it is a file and never printed."""
+
+    playlist: str = PROBE_PLAYLIST
+    storefront: str = ""
+    song_ids: dict[str, str] = Field(default_factory=dict)
+    playlist_id: str | None = None
+    address_to_try: str | None = None
+
+    def save(self, path: Path) -> None:
+        _ = path.write_text(self.model_dump_json(indent=2))
+
+
+@define(frozen=True, slots=True)
+class PlaylistLook:
+    """What Apple shows at one moment: in words, and what the next step goes by."""
+
+    facts: Mapping[str, str]
+    listed: int | None
+    readable: bool
+    letters: Sequence[str] | None
+    in_library: str
+    change: str
+    modified: JsonValue
+
+
+class RefusedError(Exception):
+    """Why the probe must not write."""
+
+
+def attempt[T](request: Callable[[], T]) -> T | str:
+    """The answer to a request, or why there is none."""
+    try:
+        return request()
+    except FAILURES as failure:
+        return describe_failure(failure)
+
+
+def catalogue_songs(
+    apple: Apple, storefront: str, params: Mapping[str, str]
+) -> list[Resource]:
+    """The songs that a country has. A 404 means that it has none of them."""
+    try:
+        return apple.page(f"/v1/catalog/{storefront}/songs", params).data
+    except httpx2.HTTPStatusError as refusal:
+        if refusal.response.status_code != HTTPStatus.NOT_FOUND:
+            raise
+        return []
+
+
+def with_library(
+    apple: Apple, storefront: str, song_ids: Sequence[str]
+) -> list[Resource]:
+    """Catalogue songs that say whether they are in the library."""
+    if not song_ids:
+        return []
+    return catalogue_songs(
+        apple, storefront, {"ids": ",".join(song_ids), "include": "library"}
+    )
+
+
+def read_chart(apple: Apple, country: str) -> list[Resource]:
+    """The most played songs of a country."""
+    response = apple.send(
+        "GET", f"/v1/catalog/{country}/charts", params={"types": "songs"}
+    )
+    return Charts.model_validate_json(response.content).songs
+
+
+def pick_songs(apple: Apple, storefront: str, favorites: str) -> dict[str, Resource]:
+    """Choose the four songs, by letter.
+
+    Raises:
+        RefusedError: If something says that the probe must not write, or if nothing
+            says that it may.
+    """
+    playlists = ask("playlists", lambda: apple.read(LIBRARY_PLAYLISTS, {}))
+    if playlists is None:
+        raise RefusedError("Apple doesn't say which playlists there are")
+    if playlists.named(PROBE_PLAYLIST):
+        raise RefusedError("a playlist with the probe's name exists")
+
+    first, second = _pick_owned(apple, storefront, playlists, favorites)
+    taken = {first.title_and_artist, second.title_and_artist}
+    new = _pick_new(apple, storefront, taken)
+    foreign = _pick_foreign(apple, storefront)
+    print("A: a song from the chart, not in the library")
+    print("B and C: favorites, in the library")
+    print("X: a song from another country's chart that yours doesn't have")
+    return {"A": new, "B": first, "C": second, "X": foreign}
+
+
+def _pick_owned(
+    apple: Apple, storefront: str, playlists: Listing, favorites: str
+) -> tuple[Resource, Resource]:
+    """Two favorites that are in the library, with different titles."""
+    named = [
+        playlist
+        for playlist in playlists.named(favorites)
+        if playlist.flag("canEdit") == NO and playlist.flag("hasCatalog") != YES
+    ]
+    if len(named) != 1:
+        raise RefusedError(
+            f"{len(named)} favorites playlists have the name that --favorites gives"
+        )
+
+    def read_favorites() -> list[Resource]:
+        entries = apple.page(
+            f"{LIBRARY_PLAYLISTS}/{named[0].id}/tracks",
+            {"limit": PLAYLIST_TRACKS_LIMIT},
+        ).data
+        ids = [song_id for entry in entries for song_id in entry.catalogue_ids]
+        return with_library(apple, storefront, ids)
+
+    hearted = ask("favorites", read_favorites)
+    by_title = {
+        song.title_and_artist: song
+        for song in hearted or []
+        if song.in_library == YES and song.play_params
+    }
+    match list(by_title.values()):
+        case [first, second, *_]:
+            return first, second
+        case _:
+            raise RefusedError(
+                "two favorites that are surely in the library weren't found"
             )
-        finally:
-            runner.run(client.aclose())
+
+
+def _pick_new(apple: Apple, storefront: str, taken: set[tuple[str, str]]) -> Resource:
+    """A song of the country's chart that is surely not in the library."""
+    songs = ask(
+        "chart",
+        lambda: with_library(
+            apple, storefront, [song.id for song in read_chart(apple, storefront)]
+        ),
+    )
+    if not songs or all(song.in_library == NOT_GIVEN for song in songs):
+        raise RefusedError("Apple doesn't say whether a song is in the library")
+    for song in songs:
+        if (
+            song.in_library == NO
+            and song.play_params
+            and song.title_and_artist not in taken
+        ):
+            return song
+    raise RefusedError("every song of the chart may be in the library already")
+
+
+def _pick_foreign(apple: Apple, storefront: str) -> Resource:
+    """A song that the country has neither itself nor under another id.
+
+    With another id Apple could put that one into the playlist, and so a second new
+    song into the library.
+    """
+
+    def missing_from(country: str) -> Resource | None:
+        chart = read_chart(apple, country)
+        if not chart:
+            return None
+        ids = ",".join(song.id for song in chart)
+        here = {song.id for song in catalogue_songs(apple, storefront, {"ids": ids})}
+        return next(
+            (
+                song
+                for song in chart
+                if song.id not in here
+                and not catalogue_songs(
+                    apple, storefront, {"filter[equivalents]": song.id}
+                )
+            ),
+            None,
+        )
+
+    for country in ABROAD:
+        if country != storefront and (
+            song := ask("chart of another country", partial(missing_from, country))
+        ):
+            return song
+    raise RefusedError("no song was found that your country surely doesn't have")
+
+
+@define(slots=True)
+class PlaylistProbe:
+    """One playlist at Apple, and the songs that go into it by letter."""
+
+    apple: Apple
+    songs: Mapping[str, Resource]
+    state: ProbeState
+    state_path: Path | None
+    # The songs that the playlist shows, and when Apple says that it changed.
+    letters: Sequence[str] = ()
+    modified: JsonValue = None
+
+    def adopt(self, playlist_id: str) -> None:
+        """Keep the playlist's id for this run and for a later look."""
+        self.state = self.state.model_copy(
+            update={
+                "playlist_id": playlist_id,
+                "address_to_try": WEB_ADDRESS.format(id=playlist_id),
+            }
+        )
+        if self.state_path is not None:
+            self.state.save(self.state_path)
+
+    # Reading
+
+    def look(self) -> PlaylistLook:
+        """Read the playlist in each way that Apple offers."""
+        facts: dict[str, str] = {}
+        listing = attempt(lambda: self.apple.read(LIBRARY_PLAYLISTS, {}))
+        if isinstance(listing, str):
+            named, listed = [], None
+            facts["in the list"] = listing
+        else:
+            named = listing.named(PROBE_PLAYLIST)
+            listed = len(named)
+            facts["in the list"] = {0: NO, 1: YES}.get(listed, f"{listed} times")
+        if self.state.playlist_id is None and listed == 1:
+            self.adopt(named[0].id)
+
+        letters = None
+        found: list[Resource] = []
+        playlist_id = self.state.playlist_id
+        if playlist_id is None:
+            facts["by its id"] = "not asked, the id is unknown"
+        else:
+            path = f"{LIBRARY_PLAYLISTS}/{playlist_id}"
+            by_id = attempt(lambda: self.apple.page(path, {}).data)
+            if isinstance(by_id, str):
+                facts["by its id"] = by_id
+            else:
+                found = by_id
+                facts["by its id"] = YES if found else "an empty answer"
+            tracks = attempt(lambda: self.apple.read_tracks(playlist_id))
+            if isinstance(tracks, str):
+                facts["songs"] = tracks
+            else:
+                entries = [self._name_entry(track) for track in tracks.data]
+                letters = [letter for letter, _ in entries]
+                facts["songs"] = _describe_entries(entries, tracks)
+
+        modified = None
+        change = NOT_GIVEN
+        for playlist in [*found, *named][:1]:
+            modified = playlist.attributes.get("lastModifiedDate")
+            change = self._describe_change(modified)
+            facts["canEdit"] = playlist.flag("canEdit")
+            facts["attributes"] = ", ".join(sorted(playlist.attributes))
+            facts["lastModifiedDate"] = change
+
+        in_library = NOT_GIVEN
+        if "A" in self.songs:
+            in_library = facts["A in the library"] = self._is_new_song_in_library()
+        return PlaylistLook(
+            facts=facts,
+            listed=listed,
+            readable=bool(found),
+            letters=letters,
+            in_library=in_library,
+            change=change,
+            modified=modified,
+        )
+
+    def _name_entry(self, track: Resource) -> tuple[str, str]:
+        """The letter of an entry, and what is odd about its id."""
+        for letter, song in self.songs.items():
+            if song.id in track.catalogue_ids:
+                return letter, ""
+        note = "another id" if track.catalogue_ids else "no catalogue id"
+        for letter, song in self.songs.items():
+            if song.attributes and song.title_and_artist == track.title_and_artist:
+                return letter, note
+        return "?", note
+
+    def _describe_change(self, modified: JsonValue) -> str:
+        if modified is None:
+            return NOT_GIVEN
+        if self.modified is None:
+            return "given"
+        return AS_BEFORE if modified == self.modified else MOVED
+
+    def _is_new_song_in_library(self) -> str:
+        song_ids = [self.songs["A"].id]
+        found = attempt(
+            lambda: with_library(self.apple, self.state.storefront, song_ids)
+        )
+        if isinstance(found, str):
+            return found
+        return found[0].in_library if found else NOT_GIVEN
+
+    def watch(self, done: Callable[[PlaylistLook], bool]) -> PlaylistLook:
+        """Read again and again until all is there, and print each change."""
+        start = monotonic()
+        moments = iter(MOMENTS)
+        shown: dict[str, str] = {}
+        letters: Sequence[str] | None = None
+        while True:
+            moment = next(moments)
+            sleep(max(0.0, start + moment - monotonic()))
+            look = self.look()
+            if look.letters is not None:
+                letters = look.letters
+            changes = {
+                name: fact
+                for name, fact in look.facts.items()
+                if shown.get(name) != fact
+            }
+            if changes:
+                print(f"  after {round(monotonic() - start)} s")
+                print_facts(changes)
+            shown |= changes
+            finished = done(look)
+            if finished or moment == MOMENTS[-1]:
+                break
+        if not finished:
+            print("  The time is up, and not everything has shown.")
+        self.modified = look.modified or self.modified
+        return evolve(look, letters=letters)
+
+    # Writing
+
+    def _post(self, path: str, body: Mapping[str, JsonValue]) -> tuple[Answer, bytes]:
+        """Send a write once. Without an answer it can have worked."""
+        try:
+            response = self.apple.send("POST", path, json=body)
+        except (httpx2.HTTPStatusError, httpx2.RequestError) as failure:
+            print(f"  {describe_failure(failure)}")
+            if not got_no_answer(failure):
+                return "refused", b""
+            print("  Apple can have done it. It isn't sent again. What is there:")
+            return "unclear", b""
+        body_words = "with a body" if response.content else "without a body"
+        print(f"  HTTP {response.status_code}, {body_words}")
+        return "taken", response.content
+
+    def create(self) -> Answer:
+        """W1: make the empty playlist."""
+        answer, content = self._post(
+            LIBRARY_PLAYLISTS,
+            {"attributes": {"name": PROBE_PLAYLIST, "description": PROBE_DESCRIPTION}},
+        )
+        if answer == "taken":
+            made = ask("answer", lambda: Listing.model_validate_json(content).data)
+            if made:
+                [playlist, *_] = made
+                print(f"  attributes: {', '.join(sorted(playlist.attributes))}")
+                self.adopt(playlist.id)
+            else:
+                print("  The answer names no playlist.")
+        return answer
+
+    def append(
+        self,
+        letters: Sequence[str],
+        done: Callable[[PlaylistLook], bool] = lambda _look: True,
+    ) -> Answer:
+        """Add songs, and watch until as many are there and ``done`` agrees."""
+        songs: list[JsonValue] = [
+            {"id": self.songs[letter].id, "type": "songs"} for letter in letters
+        ]
+        answer, _ = self._post(
+            f"{LIBRARY_PLAYLISTS}/{self.state.playlist_id}/tracks", {"data": songs}
+        )
+        before = len(self.letters)
+        look = self.watch(
+            lambda look: len(look.letters or ()) >= before + len(letters) and done(look)
+        )
+        if look.letters is None:
+            print("  Apple didn't say which songs the playlist has.")
+            return "unclear"
+        grown = len(look.letters) - before
+        self.letters = look.letters
+        if grown > 0:
+            print(f"  {grown} of {len(letters)} songs are there.")
+            return "taken"
+        print("  No new song is there.")
+        return "refused" if answer == "refused" else "unclear"
+
+
+def print_facts(facts: Mapping[str, str]) -> None:
+    """Each fact on its line."""
+    for name, fact in facts.items():
+        print(f"    {name}: {fact}")
+
+
+def _describe_entries(entries: Sequence[tuple[str, str]], tracks: Listing) -> str:
+    """The entries in order. The same one several times in a row is said once."""
+    if not entries:
+        return "an empty list"
+    runs = [(entry, len(list(run))) for entry, run in groupby(entries)]
+    names = [
+        f"{letter}{f' ({note})' if note else ''}{f' x{times}' if times > 1 else ''}"
+        for (letter, note), times in runs
+    ]
+    total = tracks.meta.get("total")
+    total_words = total if isinstance(total, int) else NOT_GIVEN
+    return (
+        f"{', '.join(names)}; entries: {len(entries)}, "
+        f"pages: {tracks.pages}, meta.total: {total_words}"
+    )
+
+
+def write_playlist(probe: PlaylistProbe, agrees: Agrees) -> bool:
+    """W2 to W4, after the playlist was made. True when all questions got an answer."""
+    look = probe.watch(
+        lambda look: look.listed == 1 and look.readable and look.in_library in {YES, NO}
+    )
+    if probe.state.playlist_id is None:
+        print("The playlist isn't there yet, so nothing goes into it.")
+        return False
+    if look.in_library != NO:
+        print("Nothing says any more that A isn't in the library, so W2 is left out.")
+        return False
+
+    if not agrees(
+        "W2: Add B, A and B again to that playlist? Apple may put A into your library."
+    ):
+        return True
+    if (
+        probe.append(
+            "BAB",
+            lambda look: look.in_library == YES and look.change in {NOT_GIVEN, MOVED},
+        )
+        != "taken"
+    ):
+        print("Without these songs the next write would answer nothing.")
+        return False
+    repeats_stay = probe.letters.count("B") == 2
+    first_count = probe.letters.count("A")
+
+    if not agrees("W3: Add A again, X and C to that playlist?"):
+        return True
+    answer = probe.append("AXC")
+    repeats_stay = repeats_stay and probe.letters.count("A") > first_count
+    if answer == "unclear":
+        print("Nobody knows what became of W3, so W4 is left out.")
+        return False
+    if answer == "refused":
+        if not agrees("W4: Add A again and C, without X, to that playlist?"):
+            return True
+        return probe.append("AC") == "taken"
+    if "?" in probe.letters:
+        print("Some entries name none of the songs, so W4 is left out.")
+        return False
+    if not repeats_stay:
+        print("Repeats don't stay, so there is no W4.")
+        return True
+    if not agrees(f"W4: Add A {MANY} times to that playlist? It brings no new song."):
+        return True
+    return probe.append("A" * MANY) == "taken"
+
+
+def probe_playlists(
+    apple: Apple, favorites: str, state_path: Path, agrees: Agrees
+) -> bool:
+    """Pick the songs, then write and watch as long as the user agrees."""
+    storefront = read_storefront(apple)
+    if storefront is None:
+        return False
+    try:
+        songs = pick_songs(apple, storefront, favorites)
+    except RefusedError as reason:
+        print(f"Nothing written: {reason}.")
+        return False
+    if not agrees("W1: Make an empty playlist in your Apple Music library?"):
+        return True
+
+    song_ids = {letter: song.id for letter, song in songs.items()}
+    state = ProbeState(storefront=storefront, song_ids=song_ids)
+    # The file is there before the playlist, so a second run can't make a second one.
+    state_path.touch(mode=0o600, exist_ok=False)
+    state.save(state_path)
+    probe = PlaylistProbe(apple, songs, state, state_path)
+    if probe.create() == "refused":
+        print("No playlist was made.")
+        state_path.unlink()
+        return False
+    try:
+        return write_playlist(probe, agrees)
+    finally:
+        if probe.state.playlist_id is None:
+            print(
+                "Apple can still show it later. Run this with --look and the same "
+                "--state in an hour. If it is there, delete it in the app."
+            )
+        else:
+            print_steps(probe.letters)
+
+
+def print_steps(letters: Sequence[str]) -> None:
+    """What only the user can do now."""
+    print(
+        "\nNow you, in this order:\n"
+        '1. Say how "Add songs to library when adding to playlists" is set in the '
+        "Music app.\n"
+        "2. Open the address_to_try of the state file, and say whether it opens the "
+        "playlist.\n"
+        "3. After an hour, run this with --look and the same --state. Only then does "
+        'a "no" for the library count.'
+    )
+    if "A" in letters:
+        print(
+            f"4. A is song {letters.index('A') + 1} of the playlist. Take it out of "
+            "your library if it is there."
+        )
+    print(
+        "Last, delete the playlist in the app. The state file has its name. Then run "
+        "this with --look once more."
+    )
+
+
+def look_again(apple: Apple, state_path: Path | None) -> bool:
+    """Read the playlist and the library once. True when Apple listed the playlists."""
+    state = read_state(state_path) if state_path else ProbeState()
+    ids = list(state.song_ids.values())
+    found = ask("songs", lambda: with_library(apple, state.storefront, ids)) or []
+    known = {song.id: song for song in found}
+    songs = {
+        letter: known.get(song_id, Resource(id=song_id))
+        for letter, song_id in state.song_ids.items()
+    }
+    look = PlaylistProbe(apple, songs, state, state_path).look()
+    print_facts(look.facts)
+    if state_path is None:
+        print(
+            "Whether A is in the library, which song is which, and what a deleted "
+            "playlist answers: that needs --state with the file of the first run."
+        )
+    return look.listed is not None
+
+
+def read_state(path: Path) -> ProbeState:
+    """The file that an earlier run wrote."""
+    try:
+        return ProbeState.model_validate_json(path.read_bytes())
+    except OSError, ValidationError:
+        raise typer.BadParameter("The state file can't be read.") from None
+
+
+def _agrees(question: str) -> bool:
+    """Ask before a write. No answer at all is a no."""
+    try:
+        agreed = typer.confirm(_with_warning(question))
+    except typer.Abort:
+        agreed = False
+        print()
+    if not agreed:
+        print("No more is written.")
+    return agreed
+
+
+def _agrees_to_all(question: str) -> bool:
+    print(f"{_with_warning(question)} yes, by --yes")
+    return True
+
+
+def _with_warning(question: str) -> str:
+    return f"\n{question} Only you can take that back, in the app."
+
+
+@app.command()
+def playlists(
+    *,
+    state: Annotated[
+        Path | None,
+        typer.Option(help="The file for the ids. A run makes it, --look reads it."),
+    ] = None,
+    look: Annotated[
+        bool, typer.Option("--look", help="Only read the playlist of an earlier run.")
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Answer yes to every question.")
+    ] = False,
+    favorites: Annotated[
+        str, typer.Option(help="The name of your favorites playlist.")
+    ] = FAVORITES,
+    user: UserOption = DEFAULT_USER,
+) -> None:
+    """Show what Apple Music does with a playlist that mixd makes."""
+    if look:
+        with signed_in(user) as apple:
+            done = look_again(apple, state)
+    else:
+        if state is None:
+            raise typer.BadParameter("--state has to name a file for the ids.")
+        if state.exists():
+            raise typer.BadParameter(
+                "The state file is there, so an earlier run may have made the "
+                "playlist. Use --look."
+            )
+        if not state.absolute().parent.is_dir():
+            raise typer.BadParameter("The folder of the state file isn't there.")
+        with signed_in(user) as apple:
+            done = probe_playlists(
+                apple, favorites, state, _agrees_to_all if yes else _agrees
+            )
     if not done:
         raise typer.Exit(1)
 
