@@ -59,6 +59,22 @@ class TestSetupLogging:
                 assert stream_handlers
                 assert stream_handlers[0].level == logging.DEBUG
 
+    def test_the_headers_of_an_answer_stay_out_of_the_log(self, tmp_path: Path):
+        """httpcore2 logs them at DEBUG, and they hold session cookies."""
+        log_file = tmp_path / "test.log"
+        with (
+            patch("src.config.logging.settings.logging.log_file", log_file),
+            patch("src.config.logging.settings.logging.file_level", "DEBUG"),
+        ):
+            setup_logging()
+
+        logging.getLogger("httpcore2.http11").debug("set-cookie: session")
+        logging.getLogger("anyone.else").debug("a line at DEBUG")
+
+        logged = log_file.read_text()
+        assert "a line at DEBUG" in logged
+        assert "set-cookie" not in logged
+
     def test_file_handler_produces_flat_json(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             test_log_file = Path(temp_dir) / "test.log"

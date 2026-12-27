@@ -128,9 +128,10 @@ def setup_logging(
     root.addHandler(console_handler)
     root.setLevel(logging.DEBUG)  # Let handlers filter by their own levels
 
-    # Suppress noisy third-party loggers
+    # Suppress noisy third-party loggers. At DEBUG, httpcore2 writes the headers
+    # of each answer, session cookies included.
     logging.getLogger("httpx2").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("httpcore2").setLevel(logging.WARNING)
     logging.getLogger("asyncio").setLevel(logging.WARNING)
 
     # --- File handler (flat JSON for agents/jq/Fly.io) ---
