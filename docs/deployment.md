@@ -269,6 +269,27 @@ fly secrets set KEY=value           # Set or update a secret
 fly secrets unset KEY               # Remove a secret
 ```
 
+#### Encrypt the stored sign-ins
+
+`TOKEN_ENCRYPTION_KEY` encrypts the sign-ins of the music services and the assistant's API keys in the database. Without it they are stored as plain text, and startup logs a warning.
+
+1. Make a key and keep it in a password manager first. **If the key is lost, every service has to be connected again.**
+   ```bash
+   uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+   ```
+2. Give it to the server. `--stage` waits for the next deploy. `fly secrets deploy` applies it now and restarts the app, so check that no import is running.
+   ```bash
+   fly secrets import --stage   # type TOKEN_ENCRYPTION_KEY=<key>, then Ctrl+D
+   ```
+3. mixd encrypts a sign-in when it next writes it. Encrypt the ones that are stored already once the key is live. The first command only counts. Both need the key and `MIGRATION_DATABASE_URL` in their environment.
+   ```bash
+   uv run python scripts/encrypt_stored_tokens.py
+   uv run python scripts/encrypt_stored_tokens.py --apply
+   ```
+4. Set the same key wherever you run `mixd` against this database. Without it, a command there can't read the sign-ins, and one that it saves is plain text again.
+
+Backups and Neon's history keep the old plain text until they expire. To make it worthless, disconnect the services and connect them again.
+
 ### Monitoring
 
 ```bash

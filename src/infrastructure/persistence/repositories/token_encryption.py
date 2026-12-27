@@ -50,6 +50,11 @@ def encrypt_field(value: str | None) -> str | None:
     return fernet.encrypt(value.encode()).decode()
 
 
+def is_encrypted(value: str) -> bool:
+    """Whether a stored value is ciphertext, with this key or another one."""
+    return value.startswith(_FERNET_PREFIX)
+
+
 def decrypt_field(value: str | None) -> str | None:
     """Decrypt a single field value. Returns None unchanged.
 
@@ -61,7 +66,7 @@ def decrypt_field(value: str | None) -> str | None:
     """
     if value is None:
         return None
-    if not value.startswith(_FERNET_PREFIX):
+    if not is_encrypted(value):
         return value  # Plaintext — not yet encrypted (migration path)
     fernet = _get_fernet()
     if fernet is None:
