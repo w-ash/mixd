@@ -22,13 +22,20 @@ _BATCH_SIZE: Final = 100
 
 
 class BatchOutcome(Protocol):
-    """What the services gave for one batch."""
+    """What the services gave for one batch.
+
+    ``is_outage`` says that MusicBrainz was asked about the batch and answered
+    nothing. One that is asked nothing, or that knows nothing, is no outage.
+    """
 
     @property
     def identified(self) -> int: ...
 
     @property
     def unanswered(self) -> frozenset[UUID]: ...
+
+    @property
+    def is_outage(self) -> bool: ...
 
 
 async def enrich_in_batches(
@@ -41,8 +48,9 @@ async def enrich_in_batches(
     """Fill in everything that is due, and count what came of it.
 
     A batch that fails is passed over, but not a second one in a row. The run
-    ends early when a batch gets no answer at all. What is left stays due, so
-    the next run continues.
+    ends early in an outage of MusicBrainz, which every batch asks. A service that
+    does not answer costs only its own. What is left stays due, so the next run
+    continues.
     """
     emitter = progress_emitter or NullProgressEmitter()
     looked_at = identified = unanswered = failed = 0
@@ -75,7 +83,7 @@ async def enrich_in_batches(
                     message=f"Identified {identified} of {looked_at} {kind}s",
                 )
             )
-            if not outcome.identified and len(outcome.unanswered) == len(batch):
+            if outcome.is_outage:
                 break
 
     noun = f"{kind.title()}s"

@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select, text
 
 from src.application.services.track_resolution import TrackResolutionService
+from src.application.use_cases._shared import due_batches
 from src.application.use_cases.enrich_albums import (
     EnrichAlbumsCommand,
     EnrichAlbumsResult,
@@ -88,6 +89,13 @@ class FakeService:
         return BatchAnswers({
             i: self.payloads[i] for i in identifiers if i in self.payloads
         })
+
+
+class SignedOut:
+    """A service that the user is not signed in to."""
+
+    async def get_album_payloads(self, identifiers: Sequence[str]) -> None:
+        raise RuntimeError("signed out")
 
 
 class Shelf:
@@ -169,7 +177,7 @@ class Shelf:
         spotify: FakeService,
         monkeypatch,
         *,
-        apple: FakeService | None = None,
+        apple: FakeService | SignedOut | None = None,
         only: Sequence[UUID] | None = None,
     ) -> EnrichAlbumsResult:
         """Fill in every album that is due, or ``only`` these, as one batch."""
@@ -383,6 +391,33 @@ async def test_an_unidentified_album_is_filled_and_no_longer_due(
     repo = get_unit_of_work(db_session).get_album_repository()
     assert await repo.get_cover_urls([album.id], user_id=shelf.user_id) != {}
     assert await shelf.due() == []
+
+
+async def test_a_service_that_is_signed_out_costs_the_others_nothing(
+    shelf, monkeypatch
+):
+    """The first batches hold only albums that it alone could read."""
+    shelf.musicbrainz.group = evolve(shelf.group, primary_credit="Nobody")
+    for n in range(4):
+        _ = await shelf.imports(
+            f"Song {n}", f"ap-{uuid7()}", f"On Apple {n}", connector_name="apple"
+        )
+    al = f"al-{uuid7()}"
+    spotify = shelf.states(al, await shelf.imports("Sun", al, "Swim"))
+    monkeypatch.setattr(due_batches, "_BATCH_SIZE", 2)
+
+    result = await due_batches.enrich_in_batches(
+        "album",
+        await shelf.due(),
+        lambda batch: shelf.enrich(
+            spotify, monkeypatch, apple=SignedOut(), only=list(batch)
+        ),
+    )
+
+    assert result.summary_metrics.get("unanswered") == 4
+    albums = {album.title: album.enriched_at for album in await shelf.albums()}
+    assert albums.pop("Swim") is not None
+    assert set(albums.values()) == {None}
 
 
 @pytest.mark.parametrize("knows_barcode", [True, False])

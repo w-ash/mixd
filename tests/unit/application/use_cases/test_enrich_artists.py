@@ -480,15 +480,18 @@ class TestOutage:
         assert result.unanswered == {artist.id}
 
     @pytest.mark.parametrize(
-        ("known", "pages"),
+        ("known", "pages", "is_outage"),
         [
-            (BatchAnswers(unanswered=frozenset({"mb-teed"})), []),
-            (BatchAnswers(), ["mb-teed"]),
+            (BatchAnswers(unanswered=frozenset({"mb-teed"})), [], True),
+            (BatchAnswers(), ["mb-teed"], False),
         ],
         ids=["no-answer", "not-in-the-search-yet"],
     )
     async def test_a_linked_artist_that_cannot_be_read_keeps_its_stored_aliases(
-        self, known: BatchAnswers[str, ArtistLookup], pages: list[str]
+        self,
+        known: BatchAnswers[str, ArtistLookup],
+        pages: list[str],
+        is_outage: bool,
     ):
         artist = make_artist("TEED")
         batch = _Batch(
@@ -504,7 +507,7 @@ class TestOutage:
         assert (batch.identities, batch.looked_at) == ([], set())
         # Without an answer the id can be an old one of a merged artist.
         assert list(batch.page_mbids.values()) == pages
-        assert result.unanswered == {artist.id}
+        assert (result.unanswered, result.is_outage) == ({artist.id}, is_outage)
 
     async def test_an_identified_artist_without_an_answer_stays_due(self):
         artist = make_artist("TEED", mbid="mb-teed")
@@ -529,7 +532,7 @@ class TestOutage:
 
         assert batch.identities == [(found.id, "mb-teed", "person")]
         assert batch.looked_at == {found.id}
-        assert result.unanswered == {lost.id}
+        assert (result.unanswered, result.is_outage) == ({lost.id}, False)
 
 
 async def test_what_the_pages_found_is_saved_before_the_names_are_asked():

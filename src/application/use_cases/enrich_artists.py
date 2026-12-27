@@ -72,11 +72,13 @@ class EnrichArtistsCommand:
 class EnrichArtistsResult:
     """What MusicBrainz gave for the artists of the command.
 
-    ``unanswered`` are the ones that it did not answer for.
+    ``unanswered`` are the ones that it did not answer for, and ``is_outage`` says
+    that it answered for none.
     """
 
     identified: int
     unanswered: frozenset[UUID]
+    is_outage: bool
 
 
 # What MusicBrainz says each artist is, and why they match.
@@ -138,13 +140,14 @@ class EnrichArtistsUseCase:
             await commit_batch(uow)
 
             # An artist whose page got no answer waits for that better evidence.
-            settled = by_id.found.keys() | by_id.unanswered
+            waiting = by_id.unanswered | by_id.unusable
+            settled = by_id.found.keys() | waiting
             by_name = await _identify_by_name(
                 [a for a in artists if a.mbid is None and a.id not in settled],
                 provider,
                 config,
             )
-            unanswered = by_id.unanswered | by_name.unanswered
+            unanswered = waiting | by_name.unanswered
             await _write(
                 uow,
                 [
@@ -160,6 +163,8 @@ class EnrichArtistsUseCase:
         return EnrichArtistsResult(
             identified=len(asked & (by_id.found.keys() | by_name.found.keys())),
             unanswered=asked & unanswered,
+            is_outage=bool(artists)
+            and {a.id for a in artists} <= by_id.unanswered | by_name.unanswered,
         )
 
 
@@ -186,7 +191,7 @@ async def _identify_by_id(
     """Read each artist by the MusicBrainz id it has, or that its pages lead to.
 
     An artist without an answer keeps the ones that it is shown with waiting too.
-    One that only the search lacks waits alone.
+    One that only the search lacks waits alone, and is ``unusable``.
     """
     own = {artist.id: artist.mbid for artist in artists if artist.mbid is not None}
     led_to, unanswered = await _follow_pages(service_pages, provider)
@@ -206,6 +211,7 @@ async def _identify_by_id(
     unanswered = {i for i, lead_id in lead_of.items() if lead_id in waiting}
 
     pages: dict[UUID, str | None] = {}
+    unusable: set[UUID] = set()
     found: dict[UUID, tuple[ArtistLookup, ArtistEvidence]] = {}
     for artist_id in [i for i in lead_of if i not in unanswered]:
         page = led_to.get(artist_id)
@@ -217,14 +223,16 @@ async def _identify_by_id(
         else:
             level, lookup = "connector_id", linked
             if page is not None and linked is None:
-                unanswered.add(artist_id)
+                unusable.add(artist_id)
         if lookup is not None:
             found[artist_id] = (
                 lookup,
                 calculate_artist_confidence(level, config=config),
             )
     return _ReadById(
-        pages, BatchAnswers(found, frozenset(unanswered)), known.found.values()
+        pages,
+        BatchAnswers(found, frozenset(unanswered), frozenset(unusable)),
+        known.found.values(),
     )
 
 

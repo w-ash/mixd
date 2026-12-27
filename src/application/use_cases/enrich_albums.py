@@ -87,11 +87,13 @@ class EnrichAlbumsCommand:
 class EnrichAlbumsResult:
     """What the services gave for one batch.
 
-    ``unanswered`` are the albums that one of them did not answer for.
+    ``unanswered`` are the albums that one of them did not answer for. ``is_outage``
+    says that MusicBrainz was asked and answered nothing.
     """
 
     identified: int
     unanswered: frozenset[UUID]
+    is_outage: bool
 
 
 @define(frozen=True, slots=True)
@@ -154,11 +156,12 @@ class EnrichAlbumsUseCase:
             await commit_batch(uow)
 
             # An album whose barcode got no answer waits for that better evidence.
-            settled = by_barcode.found.keys() | by_barcode.unanswered
+            waiting = by_barcode.unanswered | by_barcode.unusable
+            settled = by_barcode.found.keys() | waiting
             by_name = await _identify_by_name(
                 {i: q for i, q in questions.items() if i not in settled}, provider
             )
-            unanswered = unread | by_barcode.unanswered | by_name.unanswered
+            unanswered = unread | waiting | by_name.unanswered
             await _write(
                 uow,
                 [album.id for album in albums if album.id not in by_barcode.found],
@@ -170,7 +173,18 @@ class EnrichAlbumsUseCase:
         return EnrichAlbumsResult(
             identified=len(by_barcode.found) + len(by_name.found),
             unanswered=frozenset(unanswered),
+            is_outage=_is_outage(questions, by_barcode.unanswered | by_name.unanswered),
         )
+
+
+def _is_outage(
+    questions: Mapping[UUID, _Question], unanswered: AbstractSet[UUID]
+) -> bool:
+    """Whether MusicBrainz was asked about albums and answered for none of them."""
+    asked = {
+        i for i, question in questions.items() if question.barcodes or question.query
+    }
+    return bool(asked) and asked <= unanswered
 
 
 async def _load(
@@ -468,9 +482,13 @@ def _question(album: Album, editions: Sequence[AlbumEdition]) -> _Question:
 async def _identify_by_barcode(
     questions: Mapping[UUID, _Question], provider: AlbumEnrichmentProviderProtocol
 ) -> _Identities:
-    """Accept the one group that an album's barcodes lead to."""
+    """Accept the one group that an album's barcodes lead to.
+
+    An album whose group the search does not have yet is ``unusable``.
+    """
     found: dict[UUID, tuple[ReleaseGroup, AlbumEvidence]] = {}
     unanswered: set[UUID] = set()
+    unusable: set[UUID] = set()
     barcodes = {code for question in questions.values() for code in question.barcodes}
     if not barcodes:
         return BatchAnswers(found, frozenset(unanswered))
@@ -494,10 +512,11 @@ async def _identify_by_barcode(
     for album_id, group in led_to.items():
         if (full := groups.found.get(group.mbid)) is not None:
             found[album_id] = (full, calculate_album_confidence("barcode"))
-        else:
-            # Also when the search does not have the group yet: ask again later.
+        elif group.mbid in groups.unanswered:
             unanswered.add(album_id)
-    return BatchAnswers(found, frozenset(unanswered))
+        else:
+            unusable.add(album_id)
+    return BatchAnswers(found, frozenset(unanswered), frozenset(unusable))
 
 
 async def _identify_by_name(

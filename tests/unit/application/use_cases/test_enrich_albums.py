@@ -345,12 +345,15 @@ class TestOutage:
         assert result.unanswered == {album.id}
 
     @pytest.mark.parametrize(
-        "groups",
-        [BatchAnswers(unanswered=frozenset({"rg-swim"})), BatchAnswers()],
+        ("groups", "is_outage"),
+        [
+            (BatchAnswers(unanswered=frozenset({"rg-swim"})), True),
+            (BatchAnswers(), False),
+        ],
         ids=["no-answer", "not-in-the-search-yet"],
     )
     async def test_a_group_that_cannot_be_read_is_not_stored_without_a_date(
-        self, groups: BatchAnswers[str, ReleaseGroup]
+        self, groups: BatchAnswers[str, ReleaseGroup], is_outage: bool
     ):
         album = _album()
         batch = _Batch(
@@ -363,7 +366,7 @@ class TestOutage:
         result = await batch.enrich()
 
         assert (batch.identities, batch.looked_at) == ([], [])
-        assert result.unanswered == {album.id}
+        assert (result.unanswered, result.is_outage) == ({album.id}, is_outage)
 
     async def test_a_search_left_open_costs_only_its_own_albums(self):
         found, lost = _album(), _album("Lost")
@@ -379,7 +382,39 @@ class TestOutage:
 
         assert batch.identities == [(found.id, "rg-swim")]
         assert batch.looked_at == [found.id]
-        assert result.unanswered == {lost.id}
+        assert (result.unanswered, result.is_outage) == ({lost.id}, False)
+
+    async def test_it_is_an_outage_when_neither_barcode_nor_name_got_an_answer(self):
+        """An album that MusicBrainz isn't asked about says nothing of it."""
+        coded, named, various = _album(), _album("Lost"), _album("Now 45", None)
+        batch = _Batch(
+            coded,
+            named,
+            various,
+            editions={coded.id: [_edition()]},
+            find_by_barcode=BatchAnswers(unanswered=frozenset({BARCODE})),
+            search_release_groups=BatchAnswers(
+                unanswered=frozenset({AlbumQuery("Lost", "Caribou")})
+            ),
+        )
+
+        result = await batch.enrich()
+
+        assert (result.unanswered, result.is_outage) == ({coded.id, named.id}, True)
+
+    async def test_a_service_that_is_down_is_no_outage(self):
+        """Not either when MusicBrainz is asked nothing, or knows nothing."""
+        known, unknown = _album(release_group_mbid="rg-swim"), _album()
+        for album in (known, unknown):
+            batch = _Batch(
+                album,
+                editions={album.id: [_edition(barcode=None)]},
+                spotify=ConnectorQuotaExhaustedError("spotify"),
+            )
+
+            result = await batch.enrich()
+
+            assert (result.unanswered, result.is_outage) == ({album.id}, False)
 
     @pytest.mark.parametrize(
         "spotify",
