@@ -68,6 +68,7 @@ from tests.fixtures.service_likes import (
     RemoteLikes,
 )
 from tests.fixtures.service_playlists import (
+    OWN_FILE,
     SERVICE_PLAYLISTS,
     UNREADABLE,
     RemotePlaylists,
@@ -456,6 +457,17 @@ class TestPlaylists:
         assert playlist.track_count in (123, None)
 
     @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_a_file_of_the_users_own_keeps_its_place(self, name: str):
+        remote = RemotePlaylists({"p1": ["1", OWN_FILE, "2"]})
+
+        playlist = await SERVICE_PLAYLISTS[name](remote).get_playlist("p1")
+
+        places = {
+            item.connector_track_identifier: item.position for item in playlist.items
+        }
+        assert (places["1"], places["2"]) == (0, 2)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
     async def test_an_entry_says_as_much_of_a_song_as_a_play(self, name: str):
         """Else a pull stores a poorer copy, and matches it by the names."""
         connector = SERVICE_PLAYLISTS[name](RemotePlaylists({"p1": ["7"]}))
@@ -519,6 +531,17 @@ class TestPlaylists:
         assert remote.writes == ["add", "add"]
 
     @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_an_add_whose_answer_cant_be_read_may_have_worked(self, name: str):
+        """A service whose answer says nothing anyway goes on."""
+        remote = RemotePlaylists({"p1": []}, garbled=frozenset({2}))
+        songs = [str(n) for n in range(350)]
+
+        result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", songs)
+
+        assert remote.songs["p1"] == songs[: result.added + result.may_be_there]
+        assert (result.error is None) == (result.added == 350)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
     async def test_a_batch_that_is_refused_stops_the_rest(self, name: str):
         remote = RemotePlaylists({"p1": []}, refused=frozenset({2}))
         songs = [str(n) for n in range(350)]
@@ -544,19 +567,21 @@ class TestPlaylists:
     async def test_edits_end_in_the_target_order(self, name: str, seed: int):
         """With repeats, and with entries that mixd doesn't know."""
         pick = random.Random(seed)
-        before = pick.choices(["A", "B", "C", "D", "E", UNREADABLE], k=12)
+        unknown = (UNREADABLE, OWN_FILE)
+        before = pick.choices(["A", "B", "C", "D", "E", *unknown], k=12)
         target = pick.choices("ABCDEFG", k=12)
         remote = RemotePlaylists({"p1": [*before]})
 
         edits = plan_whole_song_edits(
-            [None if s == UNREADABLE else _slot(s) for s in before],
+            [None if s in unknown else _slot(s) for s in before],
             [_slot(song) for song in target],
         )
         outcome = await SERVICE_PLAYLISTS[name](remote).edit_playlist("p1", edits)
 
         assert (outcome.applied, outcome.error) == (len(edits), None)
-        assert [s for s in remote.songs["p1"] if s != UNREADABLE] == target
-        assert remote.songs["p1"].count(UNREADABLE) == before.count(UNREADABLE)
+        ended = remote.songs["p1"]
+        assert [s for s in ended if s not in unknown] == target
+        assert [s for s in ended if s in unknown] == [s for s in before if s in unknown]
 
     @pytest.mark.parametrize("name", _declaring("playlist_sync"))
     async def test_more_removals_than_one_request_takes(self, name: str):
@@ -574,7 +599,7 @@ class TestPlaylists:
         assert remote.writes == ["remove", "remove"]
 
     @pytest.mark.parametrize("name", _declaring("playlist_sync"))
-    @pytest.mark.parametrize("fate", ["unanswered", "refused"])
+    @pytest.mark.parametrize("fate", ["unanswered", "garbled", "refused"])
     async def test_no_edit_follows_one_that_failed(self, name: str, fate: str):
         """The positions of the rest count on it. Sent again, it moves another song."""
         remote = RemotePlaylists({"p1": [*"ABCDE"]}, **{fate: frozenset({2})})

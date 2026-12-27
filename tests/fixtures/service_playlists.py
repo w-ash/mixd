@@ -43,6 +43,9 @@ from tests.fixtures.factories import make_connector_track
 
 # An entry that the service shows without a song.
 UNREADABLE: Final = "?"
+# A file of the user's own, which is no song of the service's. So is every other id
+# that begins with "i.".
+OWN_FILE: Final = "i.mine"
 
 
 @define
@@ -108,6 +111,17 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
     def entry(song_id: str) -> dict[str, object]:
         if song_id == UNREADABLE:
             return {"item": None}
+        if song_id.startswith("i."):
+            # https://developer.spotify.com/documentation/web-api/concepts/playlists
+            file = {
+                "id": None,
+                "uri": "spotify:local:Me:Tapes:Demo:180",
+                "name": "Demo",
+                "artists": [{"id": None, "name": "Me"}],
+                "album": {"id": None, "name": "Tapes"},
+                "is_local": True,
+            }
+            return {"item": file, "is_local": True}
         song = {
             "id": song_id,
             "name": f"Song {song_id}",
@@ -208,7 +222,6 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
 
 
 def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
-    """An id that begins with "i." is a file of the user's own."""
     library = "/v1/me/library/playlists"
     # What it shows of each playlist, and for how many more reads.
     before: dict[str, tuple[list[str], int]] = {}

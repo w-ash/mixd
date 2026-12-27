@@ -31,7 +31,14 @@ Endpoint coverage:
 from datetime import datetime
 from typing import Annotated, ClassVar, cast
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
 
 
 def _none_to_empty_list(v: object) -> object:
@@ -204,6 +211,15 @@ class SpotifyPlaylistItem(SpotifyBaseModel):
     added_at: str | None = Field(default=None)
     added_by: SpotifyOwner = Field(default_factory=SpotifyOwner)
     is_local: bool = Field(default=False)
+
+    @field_validator("item", mode="before")
+    @classmethod
+    def _only_a_song_of_spotifys(cls, value: object) -> object:
+        """Read a file of the user's own as an entry without a song: it has no id."""
+        if isinstance(value, dict):
+            entry = cast("dict[str, object]", value)
+            return entry if entry.get("id") else None
+        return value
 
 
 class SpotifyPaginatedPlaylistItems(SpotifyPage):

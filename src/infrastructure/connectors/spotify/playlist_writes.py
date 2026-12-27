@@ -15,6 +15,7 @@ from src.domain.playlist.edits import (
     SongsAdded,
 )
 from src.infrastructure.connectors._shared.playlist_writes import (
+    UNREADABLE_ANSWER,
     add_in_batches,
     create_once,
     why_it_failed,
@@ -94,7 +95,7 @@ class SpotifyPlaylistWrites:
         for request in _as_requests(edits, self._most):
             try:
                 snapshot_id = await self._send(playlist_id, request, snapshot_id)
-            except httpx2.HTTPError as error:
+            except (httpx2.HTTPError, *UNREADABLE_ANSWER) as error:
                 logger.warning(
                     "A playlist edit failed",
                     playlist_id=playlist_id,

@@ -6,6 +6,7 @@ playlist, or adds the songs twice. The client sends these calls with ``repeat=Fa
 
 from collections.abc import Awaitable, Callable, Sequence
 from itertools import batched
+from typing import Final
 
 import httpx2
 
@@ -16,18 +17,23 @@ from src.infrastructure.connectors._shared.connections import service_label
 
 logger = get_logger(__name__).bind(service="playlist_writes")
 
+# The service said yes, in an answer that can't be read.
+UNREADABLE_ANSWER: Final = (ValueError, ConnectorSyncError)
 
-def may_have_arrived(error: httpx2.HTTPError) -> bool:
+
+def may_have_arrived(error: Exception) -> bool:
     """True when the service can have done what a request asked, although it failed."""
     if isinstance(error, httpx2.HTTPStatusError):
         return error.response.is_server_error
     return not isinstance(error, httpx2.ConnectError | httpx2.ConnectTimeout)
 
 
-def why_it_failed(error: httpx2.HTTPError) -> str:
+def why_it_failed(error: Exception) -> str:
     """The reason, for a person to read."""
     if isinstance(error, httpx2.HTTPStatusError):
         return f"it answered with an error ({error.response.status_code})"
+    if isinstance(error, UNREADABLE_ANSWER):
+        return "it gave an answer that mixd can't read"
     return "it gave no answer"
 
 
@@ -45,8 +51,7 @@ async def create_once(service: str, create: Awaitable[str]) -> str:
         if may_have_arrived(error):
             raise PlaylistMayExistError(service_label(service)) from error
         raise ConnectorSyncError(service, why_it_failed(error)) from error
-    except (ValueError, ConnectorSyncError) as error:
-        # It said yes, but not to which playlist.
+    except UNREADABLE_ANSWER as error:
         raise PlaylistMayExistError(service_label(service)) from error
 
 
@@ -60,7 +65,7 @@ async def add_in_batches(
     for batch in batched(song_ids, batch_size, strict=False):
         try:
             _ = await add(list(batch))
-        except httpx2.HTTPError as error:
+        except (httpx2.HTTPError, *UNREADABLE_ANSWER) as error:
             logger.warning(
                 "A batch of songs failed", added=added, batch=len(batch), exc_info=True
             )
