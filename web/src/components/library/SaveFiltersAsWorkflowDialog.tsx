@@ -3,7 +3,9 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
+import type { ConnectorMetadataSchema } from "#/api/generated/model";
 import { useCreateWorkflowApiV1WorkflowsPost } from "#/api/generated/workflows/workflows";
+import { ServiceMenu } from "#/components/shared/ServiceMenu";
 import { Button } from "#/components/ui/button";
 import {
   DialogDescription,
@@ -13,6 +15,7 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { useServicesWith } from "#/hooks/useConnectors";
 import type { LibraryFilterState } from "#/lib/filters-to-workflow";
 import {
   filtersToWorkflowDef,
@@ -60,14 +63,20 @@ export function SaveFiltersAsWorkflowDialog({
     mutation: { meta: { suppressErrorToast: true } },
   });
 
-  const trimmedName = name.trim();
-  const canSave = trimmedName.length > 0 && !mutation.isPending;
+  const targets = useServicesWith("playlist_export");
 
-  const handleSave = () => {
-    if (!canSave) return;
+  const trimmedName = name.trim();
+  const canSave =
+    trimmedName.length > 0 &&
+    !mutation.isPending &&
+    !targets.isLoading &&
+    !targets.isLoadingError;
+
+  const handleSave = (service: ConnectorMetadataSchema | null) => {
     const definition = filtersToWorkflowDef(filters, {
       name: trimmedName,
       description: description.trim() || undefined,
+      service: service?.name,
     });
     mutation.mutate(
       { data: { definition } },
@@ -140,13 +149,15 @@ export function SaveFiltersAsWorkflowDialog({
             : "Edit the graph in the workflow editor after saving to add a schedule, change the output destination, or adjust nodes."}
         </p>
 
-        {mutation.isError && (
+        {(mutation.isError || targets.isLoadingError) && (
           <p
             role="alert"
             className="text-xs text-destructive"
             aria-live="polite"
           >
-            Couldn't save workflow. Please try again.
+            {mutation.isError
+              ? "Couldn't save workflow. Please try again."
+              : "Couldn't load your services. Please reload the page."}
           </p>
         )}
       </div>
@@ -159,12 +170,18 @@ export function SaveFiltersAsWorkflowDialog({
         >
           Cancel
         </Button>
-        <Button onClick={handleSave} disabled={!canSave}>
-          {mutation.isPending && (
-            <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-          )}
-          Save & open editor
-        </Button>
+        <ServiceMenu
+          services={targets.services}
+          describe={(service) => `Make its playlists on ${service}`}
+          onPick={handleSave}
+        >
+          <Button disabled={!canSave}>
+            {mutation.isPending && (
+              <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+            )}
+            Save & open editor
+          </Button>
+        </ServiceMenu>
       </DialogFooter>
     </ResponsiveDialog>
   );

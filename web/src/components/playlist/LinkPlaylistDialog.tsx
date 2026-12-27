@@ -1,10 +1,9 @@
-import { Link2, ListMusic, Loader2 } from "lucide-react";
-import { useState } from "react";
-import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
+import { Link2, Loader2 } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { Link } from "react-router";
 import { useCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPost } from "#/api/generated/playlists/playlists";
-import { STALE } from "#/api/query-client";
-import { ConnectorPlaylistPickerDialog } from "#/components/shared/ConnectorPlaylistPickerDialog";
 import { DirectionChooser } from "#/components/shared/DirectionChooser";
+import { ServicePlaylistInput } from "#/components/shared/ServicePlaylistInput";
 import { Button } from "#/components/ui/button";
 import {
   DialogDescription,
@@ -12,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "#/components/ui/dialog";
-import { Input } from "#/components/ui/input";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import {
   Select,
@@ -21,48 +19,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#/components/ui/select";
-import { getConnectorLabel } from "#/lib/connector-brand";
+import { useServicesWith } from "#/hooks/useConnectors";
+import { canPushTo } from "#/lib/connectors";
 import type { SyncDirection } from "#/lib/sync-direction";
 import { toasts } from "#/lib/toasts";
 
 export function LinkPlaylistDialog({ playlistId }: { playlistId: string }) {
   const [open, setOpen] = useState(false);
   const [playlistInput, setPlaylistInput] = useState("");
-  // Friendly name of a playlist chosen via Browse — labels the browse button so
-  // the user sees "Selected: …" instead of only the raw identifier in the input.
-  const [pickedName, setPickedName] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [direction, setDirection] = useState<SyncDirection>("push");
-  // `null` until the user picks a service; the first linkable connector stands
-  // in until then, so no effect has to backfill it once the query lands.
-  const [pickedConnector, setPickedConnector] = useState<string | null>(null);
+  const [pickedDirection, setPickedDirection] = useState<SyncDirection>("push");
+  // `null` until the user picks a service; the first one stands in until then,
+  // so no effect has to backfill it once the query lands.
+  const [pickedService, setPickedService] = useState<string | null>(null);
 
-  const { data: connectorsData } = useGetConnectorsApiV1ConnectorsGet({
-    query: { staleTime: STALE.STATIC },
-  });
-
-  // Only connectors that advertise ``playlist_sync`` can accept a link —
-  // MusicBrainz and Apple Music (coming soon) are filtered out automatically.
-  const linkableConnectors =
-    connectorsData?.status === 200
-      ? connectorsData.data.filter((c) =>
-          c.capabilities.includes("playlist_sync"),
-        )
-      : [];
-
-  const connector = pickedConnector ?? linkableConnectors[0]?.name ?? "";
-
-  const selectedConnector = linkableConnectors.find(
-    (c) => c.name === connector,
-  );
-  // Browse-to-pick reuses the import browse list, which needs the
-  // ``playlist_import`` capability (GET /connectors/{service}/playlists). A
-  // sync-only connector without it falls back to paste-an-ID.
-  const canBrowse =
-    selectedConnector?.capabilities.includes("playlist_import") ?? false;
-  const placeholder = selectedConnector
-    ? `Paste ${selectedConnector.display_name} URL or playlist ID`
-    : "Paste playlist URL or ID";
+  const { services, isLoading, isLoadingError } =
+    useServicesWith("playlist_import");
+  const service =
+    services.find((s) => s.name === pickedService) ?? services.at(0);
+  const canPush = canPushTo(service);
+  const direction = canPush ? pickedDirection : "pull";
 
   const createLink = useCreatePlaylistLinkApiV1PlaylistsPlaylistIdLinksPost({
     mutation: {
@@ -75,13 +50,13 @@ export function LinkPlaylistDialog({ playlistId }: { playlistId: string }) {
     },
   });
 
-  function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!playlistInput.trim()) return;
+    if (!service || !playlistInput.trim()) return;
     createLink.mutate({
       playlistId,
       data: {
-        connector,
+        connector: service.name,
         connector_playlist_identifier: playlistInput.trim(),
         sync_direction: direction,
       },
@@ -89,34 +64,32 @@ export function LinkPlaylistDialog({ playlistId }: { playlistId: string }) {
   }
 
   return (
-    <>
-      <ResponsiveDialog
-        open={open}
-        onOpenChange={(isOpen) => {
-          setOpen(isOpen);
-          if (isOpen) {
-            setPlaylistInput("");
-            setPickedName(null);
-            setPickerOpen(false);
-            setPickedConnector(null);
-            setDirection("push");
-          }
-        }}
-        trigger={
-          <Button variant="outline" size="sm">
-            <Link2 className="mr-1.5 size-3.5" />
-            Link Playlist
-          </Button>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={(isOpen) => {
+        setOpen(isOpen);
+        if (isOpen) {
+          setPlaylistInput("");
+          setPickedService(null);
+          setPickedDirection("push");
         }
-      >
-        <form onSubmit={handleSubmit}>
-          <DialogHeader>
-            <DialogTitle>Link External Playlist</DialogTitle>
-            <DialogDescription>
-              Connect this playlist to an external service for syncing.
-            </DialogDescription>
-          </DialogHeader>
+      }}
+      trigger={
+        <Button variant="outline" size="sm">
+          <Link2 className="mr-1.5 size-3.5" />
+          Link Playlist
+        </Button>
+      }
+    >
+      <form onSubmit={handleSubmit}>
+        <DialogHeader>
+          <DialogTitle>Link External Playlist</DialogTitle>
+          <DialogDescription>
+            Connect this playlist to an external service for syncing.
+          </DialogDescription>
+        </DialogHeader>
 
+        {service ? (
           <div className="mt-4 space-y-4">
             <div className="space-y-2">
               <label
@@ -126,110 +99,97 @@ export function LinkPlaylistDialog({ playlistId }: { playlistId: string }) {
                 Service
               </label>
               <Select
-                value={connector}
+                value={service.name}
                 onValueChange={(next) => {
-                  setPickedConnector(next);
-                  // A picked/typed playlist belongs to the previous service —
-                  // drop it so a switch can't submit one service's identifier
-                  // against another.
+                  setPickedService(next);
+                  // The playlist belongs to the previous service.
                   setPlaylistInput("");
-                  setPickedName(null);
                 }}
               >
                 <SelectTrigger id="link-connector">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {linkableConnectors.map((c) => (
-                    <SelectItem key={c.name} value={c.name}>
-                      {c.display_name}
+                  {services.map((s) => (
+                    <SelectItem key={s.name} value={s.name}>
+                      {s.display_name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <span className="text-sm font-medium text-text">Playlist</span>
-              {canBrowse && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full justify-start"
-                  onClick={() => setPickerOpen(true)}
-                >
-                  <ListMusic className="mr-1.5 size-3.5" />
-                  {pickedName
-                    ? `Selected: ${pickedName}`
-                    : `Browse ${selectedConnector?.display_name ?? ""} playlists`}
-                </Button>
-              )}
-              <Input
+              <label
+                htmlFor="link-playlist-id"
+                className="text-sm font-medium text-text"
+              >
+                Playlist
+              </label>
+              <ServicePlaylistInput
                 id="link-playlist-id"
+                service={service}
                 value={playlistInput}
-                onChange={(e) => {
-                  setPlaylistInput(e.target.value);
-                  // Typing overrides a browsed pick — drop the stale name label.
-                  if (pickedName) setPickedName(null);
-                }}
-                placeholder={placeholder}
+                onChange={setPlaylistInput}
+                placeholder={`Paste ${service.display_name} URL or playlist ID`}
                 required
-                autoFocus={!canBrowse}
               />
               <p className="text-xs text-text-muted font-body">
-                {canBrowse
-                  ? "Or paste a playlist URL, URI, or raw ID."
-                  : "Accepts a playlist URL, URI, or raw ID."}{" "}
-                The playlist will be validated immediately.
+                Or paste a playlist URL, URI, or raw ID. The playlist will be
+                validated immediately.
               </p>
             </div>
             <DirectionChooser
               value={direction}
-              onChange={setDirection}
-              connectorLabel={getConnectorLabel(connector)}
+              onChange={setPickedDirection}
+              connectorLabel={service.display_name}
+              canPush={canPush}
               legend="Sync Direction"
             />
           </div>
+        ) : (
+          <p className="mt-4 font-body text-sm text-text-muted">
+            {isLoading ? (
+              "Loading your services…"
+            ) : isLoadingError ? (
+              "Couldn't load your services. Please reload the page."
+            ) : (
+              <>
+                No connected service has playlists. Connect one in{" "}
+                <Link
+                  to="/settings/integrations"
+                  className="underline underline-offset-2 hover:text-primary"
+                >
+                  Settings
+                </Link>
+                .
+              </>
+            )}
+          </p>
+        )}
 
-          <DialogFooter className="mt-6">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!playlistInput.trim() || createLink.isPending}
-            >
-              {createLink.isPending ? (
-                <>
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                  Validating...
-                </>
-              ) : (
-                "Link"
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
-      </ResponsiveDialog>
-      {selectedConnector && (
-        <ConnectorPlaylistPickerDialog
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          connector={selectedConnector}
-          mode="select"
-          onConfirm={(picked) => {
-            const first = picked[0];
-            if (first) {
-              setPlaylistInput(first.id);
-              setPickedName(first.name);
-            }
-            setPickerOpen(false);
-          }}
-        />
-      )}
-    </>
+        <DialogFooter className="mt-6">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            disabled={!service || !playlistInput.trim() || createLink.isPending}
+          >
+            {createLink.isPending ? (
+              <>
+                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                Validating...
+              </>
+            ) : (
+              "Link"
+            )}
+          </Button>
+        </DialogFooter>
+      </form>
+    </ResponsiveDialog>
   );
 }

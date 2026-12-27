@@ -19,4 +19,12 @@ describe("PlaylistMeta", () => {
     expect(screen.getByText(/Unknown/)).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
   });
+
+  it("says nothing about the tracks when the service doesn't count them", () => {
+    const { container } = renderWithProviders(
+      <PlaylistMeta owner="dj-ash" trackCount={null} />,
+    );
+
+    expect(container).toHaveTextContent(/^dj-ash$/);
+  });
 });

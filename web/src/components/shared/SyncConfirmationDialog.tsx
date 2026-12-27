@@ -13,7 +13,9 @@ import {
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { DirectionChooser } from "#/components/shared/DirectionChooser";
+import { useConnectors } from "#/hooks/useConnectors";
 import { getConnectorLabel } from "#/lib/connector-brand";
+import { canPushTo } from "#/lib/connectors";
 import { pluralize } from "#/lib/pluralize";
 import type { SyncDirection } from "#/lib/sync-direction";
 import { formatApiError, toasts } from "#/lib/toasts";
@@ -141,6 +143,7 @@ export function SyncConfirmationDialog({
 
   const effectiveDirection = directionOverride ?? currentDirection;
   const label = getConnectorLabel(connectorName);
+  const { connectors } = useConnectors();
 
   const {
     data: previewData,
@@ -276,6 +279,7 @@ export function SyncConfirmationDialog({
         value={effectiveDirection as SyncDirection}
         onChange={handleDirectionChange}
         connectorLabel={label}
+        canPush={canPushTo(connectors.find((c) => c.name === connectorName))}
       />
 
       {previewLoading && (

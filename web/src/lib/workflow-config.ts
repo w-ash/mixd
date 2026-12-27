@@ -140,17 +140,26 @@ export function formatNodeTypeName(nodeType: string): string {
 
 /** Lightweight track summary for playlist change evidence. */
 export interface PlaylistChangeTrack {
-  track_id: number;
+  track_id: string;
   title: string;
   artists: string;
 }
 
-/** Evidence of what changed in a playlist destination node. */
+/**
+ * What a destination node did to a playlist. A run from before mixd kept the
+ * songs that didn't get there has no `missing` and `unanswered` keys.
+ */
 export interface PlaylistChanges {
   tracks_added: PlaylistChangeTrack[];
   tracks_removed: PlaylistChangeTrack[];
   tracks_added_total?: number;
   tracks_removed_total?: number;
+  /** The service doesn't have them. */
+  tracks_missing?: PlaylistChangeTrack[];
+  tracks_missing_total?: number;
+  /** The search for them on the service got no answer. */
+  tracks_unanswered?: PlaylistChangeTrack[];
+  tracks_unanswered_total?: number;
   tracks_moved: number;
   playlist_id: string;
   connector?: string | null;

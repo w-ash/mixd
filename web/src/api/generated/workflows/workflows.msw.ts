@@ -52,6 +52,10 @@ import type {
 } from '../model/updateWorkflowRequest.ts';
 
 import type {
+  UseTemplateRequest
+} from '../model/useTemplateRequest.ts';
+
+import type {
   WorkflowDetailSchema
 } from '../model/workflowDetailSchema.ts';
 
@@ -142,8 +146,8 @@ export const getListWorkflowTemplatesApiV1WorkflowsTemplatesGetMockHandler = (ov
   }, options)
 }
 
-export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ templateId: string }>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
-  return http.post<{ templateId: string }>('*/api/v1/workflows/templates/:templateId/use', async (info: Parameters<HttpResponseResolver<{ templateId: string }>>[0]) => {
+export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMockHandler = (overrideResponse?: WorkflowDetailSchema | ((info: Parameters<HttpResponseResolver<{ templateId: string }, UseTemplateRequest>>[0]) => Promise<WorkflowDetailSchema> | WorkflowDetailSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ templateId: string }, UseTemplateRequest>('*/api/v1/workflows/templates/:templateId/use', async (info: Parameters<HttpResponseResolver<{ templateId: string }, UseTemplateRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

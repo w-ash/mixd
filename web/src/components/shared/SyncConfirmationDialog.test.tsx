@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -36,6 +37,8 @@ function renderDialog(overrides = {}) {
 }
 
 describe("SyncConfirmationDialog", () => {
+  beforeEach(() => serveConnectors(APPLE, SPOTIFY));
+
   it("shows the preview title while fetching", () => {
     renderDialog();
     expect(screen.getByText("Sync Preview")).toBeInTheDocument();
@@ -322,6 +325,26 @@ describe("SyncConfirmationDialog", () => {
     );
     expect(
       screen.queryByRole("button", { name: /Remove 147 tracks/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers no push to a service that mixd can't push to", async () => {
+    stubPreview({
+      tracks_to_add: 5,
+      tracks_to_remove: 0,
+      tracks_unchanged: 10,
+      direction: "pull",
+      connector_name: "apple",
+      playlist_name: "Test Playlist",
+      has_comparison_data: true,
+    });
+    renderDialog({ connectorName: "apple", currentDirection: "pull" });
+
+    expect(
+      await screen.findByText(/mixd can't keep a playlist there equal/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /Mixd → Apple Music/ }),
     ).not.toBeInTheDocument();
   });
 });

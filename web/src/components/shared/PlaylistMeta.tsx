@@ -3,7 +3,8 @@ import { formatCount } from "#/lib/format";
 interface PlaylistMetaProps {
   /** Connector-reported owner; "Unknown" when the connector omits it. */
   owner: string | null | undefined;
-  trackCount: number;
+  /** Null when the service doesn't say. */
+  trackCount: number | null;
 }
 
 /**
@@ -15,8 +16,13 @@ interface PlaylistMetaProps {
 export function PlaylistMeta({ owner, trackCount }: PlaylistMetaProps) {
   return (
     <span className="block truncate text-xs text-text-muted">
-      {owner ?? "Unknown"} ·{" "}
-      <span className="tabular-nums">{formatCount(trackCount)}</span> tracks
+      {owner ?? "Unknown"}
+      {trackCount !== null && (
+        <>
+          {" · "}
+          <span className="tabular-nums">{formatCount(trackCount)}</span> tracks
+        </>
+      )}
     </span>
   );
 }

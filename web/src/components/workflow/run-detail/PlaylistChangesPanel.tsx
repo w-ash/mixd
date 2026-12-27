@@ -1,4 +1,5 @@
 import type { WorkflowRunNodeSchema } from "#/api/generated/model";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { pluralize } from "#/lib/pluralize";
 import { cn } from "#/lib/utils";
 import type {
@@ -17,6 +18,9 @@ export function PlaylistChangesPanel({
     | undefined;
   if (!changes) return null;
 
+  const { tracks_missing = [], tracks_unanswered = [] } = changes;
+  const service = getConnectorLabel(changes.connector ?? "The service");
+
   return (
     <div className="mt-3 space-y-3">
       {changes.tracks_removed.length > 0 && (
@@ -33,6 +37,22 @@ export function PlaylistChangesPanel({
           tracks={changes.tracks_added}
           total={changes.tracks_added_total}
           className="text-status-connected"
+        />
+      )}
+      {tracks_missing.length > 0 && (
+        <TrackChangeGroup
+          label={`${service} doesn't have these`}
+          tracks={tracks_missing}
+          total={changes.tracks_missing_total}
+          className="text-status-warning"
+        />
+      )}
+      {tracks_unanswered.length > 0 && (
+        <TrackChangeGroup
+          label={`No answer from ${service}, so the next run asks again`}
+          tracks={tracks_unanswered}
+          total={changes.tracks_unanswered_total}
+          className="text-status-warning"
         />
       )}
       {changes.tracks_moved > 0 && (

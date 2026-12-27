@@ -279,10 +279,36 @@ const RUNS: WorkflowRunSummarySchema[] = (
 
 const PLAYLIST_CHANGES: PlaylistChanges = {
   tracks_added: [
-    { track_id: 1, title: "Saltmarsh", artists: "Halden Fjord" },
-    { track_id: 2, title: "Second Sleep", artists: "Odessa Vane" },
+    {
+      track_id: fixtureId("track", 1),
+      title: "Saltmarsh",
+      artists: "Halden Fjord",
+    },
+    {
+      track_id: fixtureId("track", 2),
+      title: "Second Sleep",
+      artists: "Odessa Vane",
+    },
   ],
-  tracks_removed: [{ track_id: 3, title: "Gravel", artists: "Cal Merrow" }],
+  tracks_removed: [
+    { track_id: fixtureId("track", 3), title: "Gravel", artists: "Cal Merrow" },
+  ],
+  tracks_missing: [
+    {
+      track_id: fixtureId("track", 4),
+      title: "Untitled Demo (rough mix)",
+      artists: "Halden Fjord",
+    },
+  ],
+  tracks_missing_total: 1,
+  tracks_unanswered: [
+    {
+      track_id: fixtureId("track", 5),
+      title: "Low Tide",
+      artists: "Mirela Costa",
+    },
+  ],
+  tracks_unanswered_total: 1,
   tracks_added_total: 6,
   tracks_removed_total: 1,
   tracks_moved: 9,

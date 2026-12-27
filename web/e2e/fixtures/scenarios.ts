@@ -141,8 +141,45 @@ const hoverRename = async (page: Page) => {
   await page.getByRole("tooltip").waitFor();
 };
 
+const openImportMenu = (page: Page) =>
+  page.getByRole("button", { name: /^Import from/ }).click();
+
+/** Two services can import, so the page asks which one. */
+export const openImport = async (page: Page) => {
+  await openImportMenu(page);
+  await page.getByRole("menuitem", { name: "Spotify" }).click();
+  await dialog(page).waitFor();
+};
+
+const openSaveAsWorkflow = async (page: Page) => {
+  // On a phone, a filter in the URL opens the sheet over the button.
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "hidden" });
+  await openDialog(/Save as Workflow/)(page);
+  await page.getByLabel("Name", { exact: true }).fill("Late Night, Starred");
+  await page.getByRole("button", { name: "Save & open editor" }).click();
+  await page.getByRole("menuitem").first().waitFor();
+};
+
+const useTemplate = async (page: Page) => {
+  await openDialog("From template")(page);
+  await page.getByRole("button", { name: /^Hidden Gems/ }).click();
+  await page.getByRole("menuitem").first().waitFor();
+};
+
+const linkApple = async (page: Page) => {
+  await openDialog("Link Playlist")(page);
+  await page.getByRole("combobox", { name: "Service" }).click();
+  await page.getByRole("option", { name: "Apple Music" }).click();
+};
+
+const openPlaylistChanges = async (page: Page) => {
+  await page.getByRole("button", { name: /save/ }).click();
+  await page.getByText(/^Spotify doesn't have these/).waitFor();
+};
+
 const openImportRowMenu = async (page: Page, name: string | RegExp) => {
-  await openDialog(/^Import from/)(page);
+  await openImport(page);
   await page.getByRole("button", { name }).first().click();
 };
 
@@ -153,7 +190,7 @@ const removeAssignedTag = async (page: Page) => {
 };
 
 const selectEveryImport = async (page: Page) => {
-  await openDialog(/^Import from/)(page);
+  await openImport(page);
   await page.getByLabel("Select all visible playlists").click();
   await page.getByText("3 of 3 selected").waitFor();
 };
@@ -481,6 +518,11 @@ export const SCENARIOS: Scenario[] = [
     region: dialog,
   },
   {
+    name: "library/save-as-workflow",
+    path: "/library?preference=star",
+    act: openSaveAsWorkflow,
+  },
+  {
     name: "library/two-tags",
     path: "/library?tag=mood:chill&tag=banger",
     act: (page) =>
@@ -714,13 +756,14 @@ export const SCENARIOS: Scenario[] = [
     name: "playlists/import-picker-artwork",
     path: "/playlists",
     mocks: importWithArtwork,
-    act: openDialog(/^Import from/),
+    act: openImport,
     region: dialog,
   },
+  { name: "playlists/import-service", path: "/playlists", act: openImportMenu },
   {
     name: "playlists/import-picker",
     path: "/playlists",
-    act: openDialog(/^Import from/),
+    act: openImport,
     region: dialog,
   },
   {
@@ -842,6 +885,12 @@ export const SCENARIOS: Scenario[] = [
     act: openDialog("Link Playlist"),
     region: dialog,
   },
+  {
+    name: "playlist-detail/dialog-link-pull-only",
+    path: PLAYLIST,
+    act: linkApple,
+    region: dialog,
+  },
   ...eachState("playlist-detail/sync-", syncDialogStates, {
     path: PLAYLIST,
     act: openDialog(/^sync/i),
@@ -857,6 +906,11 @@ export const SCENARIOS: Scenario[] = [
     act: openDialog("From template"),
     region: dialog,
   },
+  {
+    name: "workflows/template-service",
+    path: "/workflows",
+    act: useTemplate,
+  },
   ...readStates("workflow-detail", WORKFLOW, "GET /workflows/{workflow_id}"),
   { name: "workflow-editor/full", path: `${WORKFLOW}/edit` },
   ...readStates(
@@ -864,6 +918,11 @@ export const SCENARIOS: Scenario[] = [
     `${WORKFLOW}/runs/${RUN_ID}`,
     "GET /workflows/{workflow_id}/runs/{run_id}",
   ),
+  {
+    name: "workflow-run/playlist-changes",
+    path: `${WORKFLOW}/runs/${RUN_ID}`,
+    act: openPlaylistChanges,
+  },
   {
     name: "workflow-run/many-metrics",
     path: `${WORKFLOW}/runs/${RUN_ID}`,

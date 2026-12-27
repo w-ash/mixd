@@ -441,4 +441,14 @@ describe("ImportPlaylistsConfirmDialog", () => {
       expect(mockToastInfo).not.toHaveBeenCalled();
     });
   });
+
+  it("offers no push to a service that mixd can't push to", () => {
+    setup({
+      connector: makeConnectorMetadata({ name: "apple", status: "connected" }),
+    });
+
+    expect(
+      screen.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+    ).toEqual(["pull"]);
+  });
 });

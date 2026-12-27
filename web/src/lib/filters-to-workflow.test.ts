@@ -44,7 +44,7 @@ describe("filtersToWorkflowDef", () => {
   it("preference-only → source.preferred_tracks + limit + destination", () => {
     const wf = filtersToWorkflowDef(
       { preference: "star" },
-      { name: "Starred" },
+      { name: "Starred", service: "apple" },
     );
 
     expect(wf.id).toBe("starred");
@@ -67,7 +67,13 @@ describe("filtersToWorkflowDef", () => {
       type: "destination.create_playlist",
       upstream: ["limit"],
     });
-    expect(destination?.config?.connector).toBe("spotify");
+    expect(destination?.config?.connector).toBe("apple");
+  });
+
+  it("keeps the playlist in mixd without a service", () => {
+    const wf = filtersToWorkflowDef({}, { name: "Local" });
+
+    expect(tasksOf(wf).at(-1)?.config).not.toHaveProperty("connector");
   });
 
   it("no preference → source.liked_tracks with connector filter", () => {

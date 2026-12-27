@@ -1,9 +1,8 @@
 import { Bookmark, Music } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
 import { useListTracksApiV1TracksGet } from "#/api/generated/tracks/tracks";
-import { keepPreviousRows, STALE } from "#/api/query-client";
+import { keepPreviousRows } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { ActiveFilterChips } from "#/components/library/ActiveFilterChips";
 import {
@@ -24,6 +23,7 @@ import { TablePagination } from "#/components/shared/TablePagination";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Hint } from "#/components/ui/tooltip";
+import { useConnectors } from "#/hooks/useConnectors";
 import { useLibraryFilters } from "#/hooks/useLibraryFilters";
 import { useKeysetPagination, usePageInRange } from "#/hooks/usePagination";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
@@ -122,10 +122,7 @@ export function Library() {
   const { actions, dialogs } = useTrackDialogs();
 
   // Connectors list for filter dropdown
-  const { data: connectorsData } = useGetConnectorsApiV1ConnectorsGet({
-    query: { staleTime: STALE.STATIC },
-  });
-  const connectors = connectorsData?.status === 200 ? connectorsData.data : [];
+  const { connectors } = useConnectors();
 
   const hasFilters = activeCount > 0 || Boolean(filters.search);
 

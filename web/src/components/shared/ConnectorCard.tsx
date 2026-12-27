@@ -17,6 +17,7 @@ import {
   connectStrategyFor,
   humanizeAuthError,
   isConnectable,
+  isSignedIn,
 } from "#/lib/connectors";
 import { formatDate, formatRelativeTime } from "#/lib/format";
 import { cn } from "#/lib/utils";
@@ -339,7 +340,7 @@ export function ConnectorCard({ connector, authError }: ConnectorCardProps) {
 
   const brand = connectorBrand[connector.name];
   const label = connector.display_name;
-  const isActive = state === "connected" || state === "needs_reauth";
+  const isActive = isSignedIn(connector);
   const isMuted = state === "coming_soon";
   const hasSettings = connectable && isActive;
 

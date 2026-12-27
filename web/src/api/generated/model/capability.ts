@@ -11,6 +11,7 @@ export type Capability = typeof Capability[keyof typeof Capability];
 
 export const Capability = {
   playlist_import: 'playlist_import',
+  playlist_export: 'playlist_export',
   playlist_sync: 'playlist_sync',
   likes_import: 'likes_import',
   likes_export: 'likes_export',

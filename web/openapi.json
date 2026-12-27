@@ -3738,6 +3738,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseTemplateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -6973,6 +6983,7 @@
         "type": "string",
         "enum": [
           "playlist_import",
+          "playlist_export",
           "playlist_sync",
           "likes_import",
           "likes_export",
@@ -7801,7 +7812,14 @@
             "title": "Image Url"
           },
           "track_count": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Track Count"
           },
           "snapshot_id": {
@@ -12066,6 +12084,24 @@
           "definition"
         ],
         "title": "UpdateWorkflowRequest"
+      },
+      "UseTemplateRequest": {
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          }
+        },
+        "type": "object",
+        "title": "UseTemplateRequest",
+        "description": "Where a template's new playlists go: a service, or only mixd."
       },
       "UserSettingsPatch": {
         "properties": {

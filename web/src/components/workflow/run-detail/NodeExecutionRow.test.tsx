@@ -73,4 +73,46 @@ describe("NodeExecutionRow", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByText("Midnight City")).toBeInTheDocument();
   });
+
+  it("names the songs that didn't get to the service", () => {
+    const song = (title: string) => ({
+      track_id: title,
+      title,
+      artists: "M83",
+    });
+    render(
+      <NodeExecutionRow
+        node={makeNode({
+          node_id: "create",
+          node_type: "destination.create_playlist",
+          node_details: {
+            playlist_changes: {
+              tracks_added: [],
+              tracks_removed: [],
+              tracks_missing: [song("Splendor")],
+              tracks_missing_total: 101,
+              tracks_unanswered: [song("Wait")],
+              tracks_unanswered_total: 1,
+              tracks_moved: 0,
+              playlist_id: "test-playlist",
+              connector: "apple",
+            },
+          },
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button"));
+    expect(
+      screen.getByText("Apple Music doesn't have these (101)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Splendor")).toBeInTheDocument();
+    expect(screen.getByText("and 100 more")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "No answer from Apple Music, so the next run asks again (1)",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Wait")).toBeInTheDocument();
+  });
 });
