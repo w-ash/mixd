@@ -549,6 +549,69 @@ class TestOneBarcode:
             ("apple", "direct"),
         }
 
+    @pytest.mark.parametrize("shared", ["barcode", "release group"])
+    @pytest.mark.parametrize("on_it", ["the album", "only a song"])
+    async def test_an_unread_edition_of_an_album_outside_the_batch_is_read_later(
+        self, db_session, shelf, monkeypatch, shared, on_it
+    ):
+        """The user opens the older album, and the newer one becomes part of it."""
+        first, second, on_apple = (f"x-{uuid7()}" for _ in range(3))
+        song = await shelf.imports("Sun", first, "Swim")
+        other = await shelf.imports("Kaili", second, "Swim")
+        older, newer = [album.id for album in await shelf.albums()]
+        unread = await shelf.imports(
+            "Bowls", on_apple, "Swim", connector_name="apple", album_facts=AlbumFacts()
+        )
+        (alone,) = {album.id for album in await shelf.albums()} - {older, newer}
+        # A join by name leaves an album on two services like this.
+        moved = {"newer": newer, "alone": alone}
+        for statement in (
+            "UPDATE album_mappings SET album_id = :newer WHERE album_id = :alone"
+            if on_it == "the album"
+            else "DELETE FROM album_mappings WHERE album_id = :alone",
+            "UPDATE tracks SET album_id = :newer WHERE album_id = :alone",
+            "DELETE FROM album_artists WHERE album_id = :alone",
+            "DELETE FROM albums WHERE id = :alone",
+        ):
+            _ = await db_session.execute(
+                text(statement),
+                {k: v for k, v in moved.items() if f":{k}" in statement},
+            )
+        await db_session.commit()
+        # The newer one was looked up, but not at Apple.
+        states = shelf.states(second, other).payloads
+        if shared == "release group":
+            states = {
+                second: evolve(
+                    states[second], record=evolve(states[second].record, barcode="2")
+                )
+            }
+            _ = await db_session.execute(
+                text("UPDATE albums SET release_group_mbid = :mbid WHERE id = :id"),
+                {"mbid": shelf.group.mbid, "id": newer},
+            )
+        else:
+            shelf.musicbrainz.group = evolve(shelf.group, primary_credit="Nobody")
+        uow = get_unit_of_work(db_session)
+        _ = await uow.get_connector_repository().store_album_payloads(
+            "spotify", list(states.values())
+        )
+        await db_session.commit()
+        apple = shelf.states(on_apple, unread, service="apple", barcode="3")
+
+        _ = await shelf.enrich(
+            shelf.states(first, song), monkeypatch, apple=apple, only=[older]
+        )
+
+        assert [album.id for album in await shelf.albums()] == [older]
+        assert await shelf.due() == [older]
+        _ = await shelf.enrich(FakeService(), monkeypatch, apple=apple)
+        barcode = select(DBConnectorAlbum.barcode).where(
+            DBConnectorAlbum.connector_album_identifier == on_apple
+        )
+        assert await db_session.scalar(barcode) == "3"
+        assert await shelf.due() == []
+
     async def _also_on_apple(self, session, shelf: Shelf, on_apple: str) -> None:
         uow = get_unit_of_work(session)
         (track,) = (

@@ -673,6 +673,16 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             )
         )
 
+    @db_operation("mark_due")
+    async def mark_due(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
+        """Empty ``enriched_at`` on a batch."""
+        if not entity_ids:
+            return
+        locked = self._in_lock_order(entity_ids, user_id=user_id).cte("locked")
+        _ = await self.session.execute(
+            update(DBAlbum).where(DBAlbum.id == locked.c.id).values(enriched_at=None)
+        )
+
     @db_operation("link_credit_artists")
     async def link_credit_artists(
         self, album_ids: Sequence[UUID], *, user_id: str

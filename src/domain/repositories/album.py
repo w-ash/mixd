@@ -276,6 +276,10 @@ class AlbumRepositoryProtocol(Protocol):
         """Stamp ``enriched_at``: the services answered, whatever they found."""
         ...
 
+    def mark_due(self, entity_ids: Sequence[UUID], *, user_id: str) -> Awaitable[None]:
+        """Take the stamp off a batch, so that the next lookup asks about it."""
+        ...
+
 
 type AlbumConnectorRepositoryProtocol = ConnectorRecordRepositoryProtocol[
     ConnectorAlbum, Album

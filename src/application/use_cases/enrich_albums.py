@@ -25,10 +25,11 @@ rule.
 when they are one product or one work, and nothing speaks against it. Those with one
 barcode join before MusicBrainz is asked: see ``joined_by_barcode``. Those on one
 release group join after it: see ``joined_by_release_group``. Those that stay apart
-keep the identity, and only the first maps it.
+keep the identity, and only the first maps it. An album that takes over an unread
+edition is due again.
 """
 
-from collections.abc import Collection, Mapping, Sequence, Set as AbstractSet
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set as AbstractSet
 from functools import partial
 from uuid import UUID
 
@@ -112,6 +113,17 @@ class _Question:
         )
 
 
+@define(frozen=True, slots=True)
+class _Joined:
+    """What each album (key of ``into``) became part of.
+
+    ``due`` are the albums that took over an edition that nobody read.
+    """
+
+    into: Mapping[UUID, UUID] = field(factory=dict[UUID, UUID])
+    due: frozenset[UUID] = frozenset()
+
+
 # What MusicBrainz says each album is, and why they match.
 type _Identities = BatchAnswers[UUID, tuple[ReleaseGroup, AlbumEvidence]]
 
@@ -134,7 +146,11 @@ class EnrichAlbumsUseCase:
             albums = await _with_stated_credits(uow, albums, editions, user_id=user_id)
             await commit_batch(uow)
 
-            if await _join_by_barcode(uow, editions, unread=unread, user_id=user_id):
+            joined = await _join_by_barcode(
+                uow, editions, unread=unread, user_id=user_id
+            )
+            if joined.into:
+                unread |= joined.due
                 albums, editions = await _load(uow, command)
             await _map_by_barcode(uow, editions, user_id=user_id)
             await commit_batch(uow)
@@ -146,7 +162,7 @@ class EnrichAlbumsUseCase:
                 if album.release_group_mbid is None
             }
             by_barcode = await _identify_by_barcode(questions, provider)
-            await _write(
+            unread |= await _write(
                 uow,
                 list(by_barcode.found),
                 by_barcode.found,
@@ -162,7 +178,7 @@ class EnrichAlbumsUseCase:
                 {i: q for i, q in questions.items() if i not in settled}, provider
             )
             unanswered = unread | waiting | by_name.unanswered
-            await _write(
+            unanswered |= await _write(
                 uow,
                 [album.id for album in albums if album.id not in by_barcode.found],
                 by_name.found,
@@ -172,7 +188,7 @@ class EnrichAlbumsUseCase:
             await uow.commit()
         return EnrichAlbumsResult(
             identified=len(by_barcode.found) + len(by_name.found),
-            unanswered=frozenset(unanswered),
+            unanswered=frozenset(command.album_ids) & unanswered,
             is_outage=_is_outage(questions, by_barcode.unanswered | by_name.unanswered),
         )
 
@@ -310,7 +326,7 @@ async def _join_by_barcode(
     *,
     unread: AbstractSet[UUID],
     user_id: str,
-) -> bool:
+) -> _Joined:
     """Join the batch's albums with those that have one of their barcodes.
 
     What the services said is committed, so of two lookups that each read one half,
@@ -326,7 +342,7 @@ async def _join_by_barcode(
     }
     meeting = await _meeting(uow, barcodes, user_id=user_id)
     if not joined_by_barcode(meeting.values()):
-        return False
+        return _Joined()
     await uow.get_track_repository().acquire_ingest_lock(user_id)
     repository = uow.get_album_repository()
     locked = await repository.lock(list(meeting), user_id=user_id)
@@ -339,7 +355,7 @@ async def _join_by_barcode(
     }
     if not joined:
         await commit_batch(uow)
-        return False
+        return _Joined()
     identities: dict[UUID, AlbumIdentity] = {}
     for album_id, kept_id in joined.items():
         album = meeting[album_id].album
@@ -354,9 +370,10 @@ async def _join_by_barcode(
                 secondary_types=album.secondary_types,
                 release_date=album.release_date,
             )
-    await _merge(
+    result = await _merge(
         uow,
         joined,
+        [one.album for one in meeting.values()],
         {
             album_id: next(e for e in meeting[album_id].editions if e.barcode)
             for album_id in joined
@@ -369,7 +386,7 @@ async def _join_by_barcode(
     )
     await commit_batch(uow)
     logger.info("Albums joined by barcode", albums=len(joined))
-    return True
+    return result
 
 
 async def _meeting(
@@ -434,14 +451,28 @@ async def _map_by_barcode(
 async def _merge(
     uow: UnitOfWorkProtocol,
     joined: Mapping[UUID, UUID],
+    albums: Iterable[Album],
     evidence: Mapping[UUID, ConnectorAlbum],
     *,
     user_id: str,
-) -> None:
+) -> _Joined:
     """Join the albums (key) into others (value). ``evidence`` is what led to each.
 
     The event is what still finds the album at the address of one that is gone.
+    One that goes can have an edition that nobody read. The album that stays is due
+    then, also when it is outside the batch.
     """
+    repository = uow.get_album_repository()
+    unread = _unread_editions(
+        [album for album in albums if album.id in joined],
+        await repository.find_editions(list(joined), user_id=user_id),
+    )
+    due = {
+        joined[album_id]
+        for of_service in unread.values()
+        for album_ids in of_service.values()
+        for album_id in album_ids
+    }
     await uow.get_album_placement_repository().merge(joined, user_id=user_id)
     _ = await uow.get_resolution_recorder().record(
         [
@@ -457,6 +488,8 @@ async def _merge(
         ],
         user_id=user_id,
     )
+    await repository.mark_due(sorted(due), user_id=user_id)
+    return _Joined(joined, frozenset(due))
 
 
 # ---------------------------------------------------------------------------
@@ -569,16 +602,18 @@ async def _write(
     *,
     unanswered: AbstractSet[UUID],
     user_id: str,
-) -> None:
+) -> frozenset[UUID]:
     """Write the service records, then the albums, their mappings and joins.
 
     That is the order that an import takes them in. The albums are locked
     together before the first of them changes, so two batches of one user queue
     up. A join also writes tracks, which an import can hold before it asks for
     an album, so it takes the import's own lock before anything.
+
+    Returns the albums that a join left due.
     """
     if not album_ids:
-        return
+        return frozenset()
     repository = uow.get_album_repository()
     sharing = await _sharing_a_group(uow, found, user_id=user_id)
     if sharing:
@@ -604,8 +639,8 @@ async def _write(
         [i for i in album_ids if i in present and i not in unanswered],
         user_id=user_id,
     )
-    kept = await _join(uow, sharing & present, records, user_id=user_id)
-    now_on = {i: kept.get(i, i) for i in album_ids if i in present}
+    joined = await _join(uow, sharing & present, records, user_id=user_id)
+    now_on = {i: joined.into.get(i, i) for i in album_ids if i in present}
     _ = await repository.link_credit_artists(
         list(dict.fromkeys(now_on.values())), user_id=user_id
     )
@@ -627,6 +662,7 @@ async def _write(
         _ = await uow.get_album_connector_repository().claim_mappings(
             list(claims.values())
         )
+    return joined.due
 
 
 async def _sharing_a_group(
@@ -655,10 +691,10 @@ async def _join(
     groups: Mapping[str, ConnectorAlbum],
     *,
     user_id: str,
-) -> dict[UUID, UUID]:
-    """Join the locked albums that are one work; return what each became."""
+) -> _Joined:
+    """Join the locked albums that are one work."""
     if not locked:
-        return {}
+        return _Joined()
     placement = uow.get_album_placement_repository()
     shelved = [
         one
@@ -667,14 +703,15 @@ async def _join(
     ]
     joined = joined_by_release_group(shelved)
     if not joined:
-        return {}
+        return _Joined()
     evidence = {
         one.album.id: groups[one.album.release_group_mbid]
         for one in shelved
         if one.album.release_group_mbid
     }
-    await _merge(uow, joined, evidence, user_id=user_id)
-    return joined
+    return await _merge(
+        uow, joined, [one.album for one in shelved], evidence, user_id=user_id
+    )
 
 
 def _identity(album_id: UUID, group: ReleaseGroup) -> AlbumIdentity:
