@@ -1,6 +1,8 @@
 """A song's id on another service, looked up where mixd doesn't know it yet."""
 
 from collections.abc import Mapping, Sequence
+from itertools import batched
+from typing import Final
 from uuid import UUID
 
 from attrs import define
@@ -10,9 +12,14 @@ from src.application.use_cases.match_and_identify_tracks import (
     MatchAndIdentifyTracksCommand,
     MatchAndIdentifyTracksUseCase,
 )
+from src.config import settings
 from src.domain.entities import Track, TrackList
 from src.domain.exceptions import ConnectorActionRequiredError
+from src.domain.matching.types import MatchResultsById
 from src.domain.repositories.uow import UnitOfWorkProtocol
+
+# When so many batches in a row get no answer, the rest is not asked for.
+_GIVE_UP_AFTER: Final = 3
 
 
 @define(frozen=True, slots=True)
@@ -35,8 +42,9 @@ async def with_service_ids(
     *,
     user_id: str,
 ) -> SongsOnService:
-    """Give each song its id on a service, in the order given, and commit what it found.
+    """Give each song its id on a service, in the order given.
 
+    It commits after each batch, so a run that is stopped goes on there the next time.
     A song that the service didn't have is asked for again only when its clock is due.
 
     Raises:
@@ -48,26 +56,37 @@ async def with_service_ids(
             s.id: s for s in songs if service not in s.connector_track_identifiers
         }.values()
     )
-    if not unknown:
-        return SongsOnService(songs, {})
-    try:
-        answers = await MatchAndIdentifyTracksUseCase().execute(
-            MatchAndIdentifyTracksCommand(
-                user_id=user_id,
-                tracklist=TrackList(tracks=unknown),
-                connector=service,
-                connector_instance=connector,
-            ),
-            uow,
-        )
-    except ConnectorActionRequiredError:
+    found: MatchResultsById = {}
+    unanswered: dict[UUID, str] = {}
+    size = settings.api.for_connector(service).batch_size
+    silent_in_a_row = 0
+    for batch in batched(unknown, size, strict=False):
+        if silent_in_a_row == _GIVE_UP_AFTER:
+            unanswered |= dict.fromkeys(
+                (song.id for song in batch), "the service gave no answer"
+            )
+            continue
+        try:
+            answers = await MatchAndIdentifyTracksUseCase().execute(
+                MatchAndIdentifyTracksCommand(
+                    user_id=user_id,
+                    tracklist=TrackList(tracks=list(batch)),
+                    connector=service,
+                    connector_instance=connector,
+                ),
+                uow,
+            )
+        except ConnectorActionRequiredError:
+            await commit_batch(uow)
+            raise
         await commit_batch(uow)
-        raise
-    await commit_batch(uow)
-    found = answers.identity_mappings
+        found |= answers.identity_mappings
+        unanswered |= answers.unanswered
+        silent = len(answers.unanswered) == len(batch)
+        silent_in_a_row = silent_in_a_row + 1 if silent else 0
     return SongsOnService(
         [found[song.id].track if song.id in found else song for song in songs],
-        answers.unanswered,
+        unanswered,
     )
 
 
