@@ -8,6 +8,7 @@ the shapes of Apple's public reference; nobody has compared them with a real one
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import json
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -412,9 +413,11 @@ class FakeApple:
         return httpx2.Response(200, json={"data": data, "meta": {"total": len(data)}})
 
     @staticmethod
-    def page(request: httpx2.Request, data: list[Song], size: int) -> httpx2.Response:
+    def page(
+        request: httpx2.Request, data: list[Song], size: int, **meta: int
+    ) -> httpx2.Response:
         start = int(request.url.params["offset"])
-        page: dict[str, object] = {"data": data[start : start + size]}
+        page: dict[str, object] = {"data": data[start : start + size], "meta": meta}
         if start + size < len(data):
             page["next"] = f"{request.url.path}?offset={start + size}"
         return httpx2.Response(200, json=page)
@@ -465,10 +468,10 @@ class FakeApple:
         }
 
 
-@pytest.fixture
-def apple(monkeypatch) -> FakeApple:
+def put_behind_client(
+    monkeypatch, fake: Callable[[httpx2.Request], httpx2.Response]
+) -> None:
     """The fake behind the real client, so that its log hooks are there too."""
-    fake = FakeApple()
 
     def make(_auth: httpx2.Auth) -> httpx2.AsyncClient:
         client = make_apple_client(httpx2.Auth())
@@ -476,6 +479,12 @@ def apple(monkeypatch) -> FakeApple:
         return client
 
     monkeypatch.setattr(probe_apple, "make_apple_client", make)
+
+
+@pytest.fixture
+def apple(monkeypatch) -> FakeApple:
+    fake = FakeApple()
+    put_behind_client(monkeypatch, fake)
     return fake
 
 
@@ -785,3 +794,564 @@ class TestHeartsLinks:
 
         assert result.exit_code == 2
         assert apple.requests == []
+
+
+PROBE_NAME = "mixd test, please delete"
+SONG_A, SONG_B, SONG_C, SONG_X = "9002", "8001", "8003", "6003"
+
+
+class Clock:
+    """Time that passes only while the command waits."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class PlaylistApple:
+    """Apple Music in memory, with one account in the US and its library.
+
+    Of the chart only A isn't in the library. Of the Japanese chart one song is in
+    the US too, one has another id there, and X is in Japan only.
+    """
+
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self.posts: list[tuple[str, dict[str, object]]] = []
+        self.library = {"9001", SONG_B, SONG_C}
+        self.favorites = ["8000", SONG_B, "8002", SONG_C]
+        self.equivalents = {"6002": "6900"}
+        self.playlists: list[Song] = [self.playlist("p.loved", "Favorite Songs")]
+        self.entries: list[tuple[float, str]] = []
+        self.made_at = 0.0
+        self.changed_at = 0.0
+        self.delay = 0.0
+        self.tells_library = True
+        self.adds_to_library = True
+        self.keeps_repeats = True
+        self.keeps_repeats_of_a_request = True
+        self.date_moves_after = 0.0
+        self.foreign = "keep"
+        self.other_ids: dict[str, str] = {}
+        self.failures: dict[int, httpx2.Response | Exception] = {}
+        self.arrives_anyway = False
+        self.replies: dict[str, httpx2.Response] = {}
+
+    @staticmethod
+    def playlist(id_: str, name: str) -> Song:
+        return {
+            "id": id_,
+            "attributes": {"name": name, "canEdit": id_ != "p.loved"},
+        }
+
+    @property
+    def added(self) -> list[list[str]]:
+        """The song ids of each request that added songs."""
+        return [
+            [song["id"] for song in body["data"]]
+            for path, body in self.posts
+            if path.endswith("/tracks")
+        ]
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path.removeprefix("/v1/")
+        if request.method == "POST":
+            return self.write(path, json.loads(request.content))
+        assert request.method == "GET"
+        for part, reply in self.replies.items():
+            if part in path:
+                return reply
+        params = request.url.params
+        match path.split("/"):
+            case ["me", "storefront"]:
+                return FakeApple.listing([{"id": "us"}])
+            case ["me", "library", "playlists"]:
+                return FakeApple.page(request, self.shown_playlists(), 25)
+            case ["me", "library", "playlists", id_]:
+                found = [p for p in self.shown_playlists() if p["id"] == id_]
+                return FakeApple.listing(found) if found else refusal(404, "40403")
+            case ["me", "library", "playlists", "p.loved", "tracks"]:
+                return FakeApple.listing([self.entry(id_) for id_ in self.favorites])
+            case ["me", "library", "playlists", "p.probe", "tracks"]:
+                shown = [
+                    self.entry(id_)
+                    for since, id_ in self.entries
+                    if self.clock.now >= since + self.delay
+                ]
+                if not shown:
+                    return refusal(404, "40403")
+                return FakeApple.page(request, shown, 100, total=len(shown))
+            case ["catalog", country, "charts"]:
+                ids = {"us": ["9001", SONG_A], "jp": ["6001", "6002", SONG_X]}
+                chart = {"data": [self.song(id_) for id_ in ids[country]]}
+                return httpx2.Response(200, json={"results": {"songs": [chart]}})
+            case ["catalog", "us", "songs"] if "filter[equivalents]" in params:
+                other = self.equivalents.get(params["filter[equivalents]"])
+                return FakeApple.listing([self.song(other)] if other else [])
+            case ["catalog", "us", "songs"]:
+                return FakeApple.listing([
+                    self.song(id_)
+                    for id_ in params["ids"].split(",")
+                    if id_ not in {"6002", SONG_X}
+                ])
+            case _:
+                raise AssertionError(f"unexpected {path}")
+
+    def shown_playlists(self) -> list[Song]:
+        if self.changed_at and (
+            self.clock.now >= self.changed_at + self.date_moves_after
+        ):
+            changed = str(self.changed_at)
+            self.playlists[-1]["attributes"]["lastModifiedDate"] = changed
+        return [
+            playlist
+            for playlist in self.playlists
+            if playlist["id"] != "p.probe"
+            or self.clock.now >= self.made_at + self.delay
+        ]
+
+    def write(self, path: str, body: dict[str, object]) -> httpx2.Response:
+        self.posts.append((path, body))
+        failure = self.failures.get(len(self.posts))
+        if failure is None or self.arrives_anyway:
+            answer = self.apply(path, body)
+            if failure is None:
+                return answer
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    def apply(self, path: str, body: dict[str, object]) -> httpx2.Response:
+        if path == "me/library/playlists":
+            made = self.playlist("p.probe", body["attributes"]["name"])
+            made["attributes"]["lastModifiedDate"] = "2026-01-01T00:00:00Z"
+            self.playlists.append(made)
+            self.made_at = self.clock.now
+            return httpx2.Response(201, json={"data": [made]})
+        assert path == "me/library/playlists/p.probe/tracks"
+        ids = [song["id"] for song in body["data"]]
+        if SONG_X in ids and self.foreign == "refuse":
+            return refusal(400, "40007")
+        if not self.keeps_repeats_of_a_request:
+            ids = list(dict.fromkeys(ids))
+        for id_ in ids:
+            if id_ == SONG_X and self.foreign == "drop":
+                continue
+            if self.keeps_repeats or id_ not in {there for _, there in self.entries}:
+                self.entries.append((self.clock.now, id_))
+        if self.adds_to_library:
+            self.library.update(set(ids) - {SONG_X})
+        self.changed_at = self.clock.now
+        return httpx2.Response(204)
+
+    def entry(self, song_id: str) -> Song:
+        """An entry of a playlist. That of X names no catalogue song."""
+        catalog_id = self.other_ids.get(song_id, song_id)
+        return library_song(
+            int(song_id),
+            f"Secret {song_id}",
+            catalog_id=None if song_id == SONG_X else catalog_id,
+        )
+
+    def song(self, song_id: str) -> Song:
+        copies = [{"id": f"i.{song_id}"}] if song_id in self.library else []
+        library = {"library": {"data": copies}} if self.tells_library else {}
+        return catalog_song(int(song_id), f"Secret {song_id}") | {
+            "relationships": library
+        }
+
+
+@pytest.fixture
+def clock(monkeypatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(probe_apple, "sleep", clock.sleep)
+    monkeypatch.setattr(probe_apple, "monotonic", lambda: clock.now)
+    return clock
+
+
+@pytest.fixture
+def account(monkeypatch, clock) -> PlaylistApple:
+    fake = PlaylistApple(clock)
+    put_behind_client(monkeypatch, fake)
+    return fake
+
+
+@pytest.fixture
+def state_file(tmp_path) -> Path:
+    return tmp_path / "probe-state.json"
+
+
+@pytest.fixture
+def playlists(account, token_storage, state_file):
+    """Run the command with the state file, and with these answers typed."""
+
+    def run(*options: str, typed: str = "", state: bool = True) -> tuple[int, str]:
+        named = ["--state", str(state_file)] if state else []
+        result = CliRunner().invoke(
+            app,
+            ["playlists", "--user", "made-up-user", *named, *options],
+            input=typed,
+        )
+        return result.exit_code, result.output
+
+    return run
+
+
+class TestPlaylistWrites:
+    def test_the_writes_are_the_four_of_the_plan(self, account, playlists):
+        code, out = playlists("--yes")
+
+        assert code == 0
+        [(path, body), *_] = account.posts
+        assert path == "me/library/playlists"
+        assert body["attributes"]["name"] == PROBE_NAME
+        assert body["attributes"]["description"]
+        assert "relationships" not in body
+        assert account.added == [
+            [SONG_B, SONG_A, SONG_B],
+            [SONG_A, SONG_X, SONG_C],
+            [SONG_A] * 100,
+        ]
+        assert "    songs: B, A, B; entries: 3, pages: 1, meta.total: 3\n" in out
+        assert (
+            "    songs: B, A, B, A, X (no catalogue id), C, A x100; "
+            "entries: 106, pages: 2, meta.total: 106\n"
+        ) in out
+        assert "    A in the library: yes\n" in out
+        assert "    lastModifiedDate: moved\n" in out
+
+    @pytest.mark.parametrize(
+        ("agreed", "answer"),
+        [(0, "n\n"), (1, "n\n"), (2, "n\n"), (3, "n\n"), (0, "\n"), (0, "")],
+    )
+    def test_a_no_ends_the_writes_and_keeps_what_was_read(
+        self, account, playlists, agreed, answer
+    ):
+        code, out = playlists(typed="y\n" * agreed + answer)
+
+        assert code == 0
+        assert len(account.posts) == agreed
+        assert out.count("Only you can take that back, in the app.") == agreed + 1
+        assert "No more is written.\n" in out
+        assert "A: a song from the chart, not in the library\n" in out
+        assert ("    in the list: yes\n" in out) == (agreed > 0)
+        assert ("Last, delete the playlist in the app." in out) == (agreed > 0)
+
+    @pytest.mark.parametrize(
+        ("write", "failure"),
+        [
+            *[(write, httpx2.ReadTimeout("slow")) for write in (1, 2, 3, 4)],
+            (3, refusal(503, "50300")),
+        ],
+    )
+    def test_a_write_without_an_answer_is_sent_once_and_looked_for(
+        self, account, playlists, clock, write, failure
+    ):
+        account.failures[write] = failure
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert len(account.posts) == write
+        assert "Apple can have done it. It isn't sent again." in out
+        assert "The time is up, and not everything has shown.\n" in out
+        assert clock.now >= 1300
+
+    @pytest.mark.parametrize("write", [1, 2, 3, 4])
+    def test_a_write_that_arrived_without_an_answer_is_not_repeated(
+        self, account, playlists, write
+    ):
+        account.failures[write] = httpx2.ReadTimeout("slow")
+        account.arrives_anyway = True
+
+        code, _ = playlists("--yes")
+
+        assert code == 0
+        assert [len(ids) for ids in account.added] == [3, 3, 100]
+        assert len(account.playlists) == 2
+
+    def test_a_refused_playlist_leaves_room_for_another_run(
+        self, account, playlists, state_file
+    ):
+        account.failures[1] = refusal(400, "40005")
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert "  Apple refused, HTTP 400, code 40005\nNo playlist was made.\n" in out
+        assert len(account.posts) == 1
+        assert not state_file.exists()
+
+
+class TestPlaylistRefusals:
+    @pytest.mark.parametrize(
+        ("prepare", "reason"),
+        [
+            (
+                lambda fake: fake.library.add(SONG_A),
+                "every song of the chart may be in the library already",
+            ),
+            (
+                lambda fake: fake.replies.update({"/charts": refusal(500, "50000")}),
+                "Apple doesn't say whether a song is in the library",
+            ),
+            (
+                lambda fake: fake.playlists.append(fake.playlist("p.old", PROBE_NAME)),
+                "a playlist with the probe's name exists",
+            ),
+            (
+                lambda fake: fake.replies.update({
+                    "library/playlists": refusal(500, "50000")
+                }),
+                "Apple doesn't say which playlists there are",
+            ),
+            (
+                lambda fake: fake.library.remove(SONG_C),
+                "two favorites that are surely in the library weren't found",
+            ),
+            (
+                lambda fake: setattr(fake, "tells_library", False),
+                "two favorites that are surely in the library weren't found",
+            ),
+        ],
+        ids=[
+            "in-library",
+            "library-unknown",
+            "name-taken",
+            "names-unknown",
+            "one-favorite",
+            "no-library-relation",
+        ],
+    )
+    def test_nothing_is_written(self, account, playlists, state_file, prepare, reason):
+        prepare(account)
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert out.endswith(f"Nothing written: {reason}.\n")
+        assert account.posts == []
+        assert not state_file.exists()
+
+    def test_a_foreign_song_with_another_id_at_home_is_never_sent(
+        self, account, playlists
+    ):
+        """Apple could put that one into the library: a second new song."""
+        account.equivalents[SONG_X] = "6901"
+        account.replies |= {
+            f"catalog/{country}/charts": httpx2.Response(200, json={"results": {}})
+            for country in ("in", "kr", "br", "tr", "id")
+        }
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert "no song was found that your country surely doesn't have" in out
+        assert account.posts == []
+
+    def test_the_state_file_of_an_earlier_run_stops_a_second_one(
+        self, account, playlists, state_file
+    ):
+        """Apple can be late with showing the first playlist."""
+        state_file.write_text("{}")
+
+        code, _ = playlists("--yes")
+
+        assert code == 2
+        assert account.posts == []
+
+    def test_a_song_that_got_into_the_library_meanwhile_is_not_added(
+        self, account, playlists
+    ):
+        real = account.apply
+
+        def apply(path, body):
+            account.library.add(SONG_A)
+            return real(path, body)
+
+        account.apply = apply
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert "so W2 is left out.\n" in out
+        assert account.added == []
+
+
+class TestFourthWrite:
+    def test_after_a_refused_third_write_it_goes_without_the_foreign_song(
+        self, account, playlists
+    ):
+        account.foreign = "refuse"
+
+        code, out = playlists("--yes")
+
+        assert code == 0
+        assert account.added[2:] == [[SONG_A, SONG_C]]
+        assert "  Apple refused, HTTP 400, code 40007\n" in out
+        assert "    songs: B, A, B, A, C; entries: 5," in out
+
+    def test_a_foreign_song_that_is_left_out_changes_nothing(self, account, playlists):
+        account.foreign = "drop"
+
+        code, out = playlists("--yes")
+
+        assert code == 0
+        assert account.added[2:] == [[SONG_A] * 100]
+        assert "  2 of 3 songs are there.\n" in out
+
+    @pytest.mark.parametrize("kind", ["keeps_repeats", "keeps_repeats_of_a_request"])
+    def test_without_repeats_there_is_none(self, account, playlists, kind):
+        """A hundred times one song needs both kinds of repeat."""
+        setattr(account, kind, False)
+
+        code, out = playlists("--yes")
+
+        assert code == 0
+        assert len(account.added) == 2
+        assert "Repeats don't stay, so there is no W4.\n" in out
+
+    def test_with_an_entry_that_names_no_song_there_is_none(self, account, playlists):
+        real = account.entry
+
+        def entry(song_id):
+            return library_song(1, "Else") if song_id == SONG_X else real(song_id)
+
+        account.entry = entry
+
+        code, out = playlists("--yes")
+
+        assert code == 1
+        assert len(account.added) == 2
+        assert "    songs: B, A, B, A, ? (no catalogue id), C; entries: 6," in out
+        assert "Some entries name none of the songs, so W4 is left out.\n" in out
+
+
+class TestPlaylistWatch:
+    def test_it_reads_at_growing_distances_and_stops_when_all_is_there(
+        self, account, playlists, clock
+    ):
+        account.delay = 10
+
+        _, out = playlists(typed="y\nn\n")
+
+        assert clock.now == 1016
+        assert [line for line in out.splitlines() if line.startswith("  after ")] == [
+            "  after 1 s",
+            "  after 16 s",
+        ]
+        first, _, later = out.partition("  after 16 s\n")
+        assert "    by its id: Apple refused, HTTP 404, code 40403\n" in first
+        assert later.startswith("    in the list: yes\n    by its id: yes\n")
+
+    def test_a_song_that_stays_out_of_the_library_is_watched_for_five_minutes(
+        self, account, playlists, clock
+    ):
+        account.adds_to_library = False
+
+        _, out = playlists(typed="y\ny\nn\n")
+
+        assert clock.now == 1301
+        assert "    A in the library: yes\n" not in out
+        assert "  3 of 3 songs are there.\n" in out
+
+    def test_the_date_of_the_change_is_waited_for(self, account, playlists, clock):
+        account.date_moves_after = 3
+
+        _, out = playlists(typed="y\ny\nn\n")
+
+        assert clock.now == 1005
+        assert "  after 4 s\n    lastModifiedDate: moved\n" in out
+
+    def test_an_entry_under_another_id_says_so(self, account, playlists):
+        account.other_ids = {SONG_A: "9900"}
+
+        _, out = playlists(typed="y\ny\nn\n")
+
+        assert "    songs: B, A (another id), B; entries: 3," in out
+
+
+class TestPlaylistLook:
+    def test_it_reads_the_playlist_and_the_library(self, account, playlists):
+        account.adds_to_library = False
+        playlists(typed="y\ny\nn\n")
+        account.library.add(SONG_A)
+        written = len(account.posts)
+
+        code, out = playlists("--look")
+
+        assert code == 0
+        assert len(account.posts) == written
+        assert out.startswith("    in the list: yes\n    by its id: yes\n")
+        assert "    songs: B, A, B; entries: 3," in out
+        assert out.endswith("    A in the library: yes\n")
+
+    def test_a_deleted_playlist_shows_its_answer(self, account, playlists):
+        playlists(typed="y\nn\n")
+        account.playlists.pop()
+
+        code, out = playlists("--look")
+
+        assert code == 0
+        assert (
+            "    in the list: no\n    by its id: Apple refused, HTTP 404, code 40403\n"
+        ) in out
+
+    def test_a_playlist_that_came_late_is_found_by_its_name(
+        self, account, playlists, state_file
+    ):
+        account.failures[1] = httpx2.ReadTimeout("slow")
+        playlists("--yes")
+        account.playlists.append(account.playlist("p.probe", PROBE_NAME))
+
+        _, out = playlists("--look")
+
+        assert "    in the list: yes\n    by its id: yes\n" in out
+        assert json.loads(state_file.read_text())["playlist_id"] == "p.probe"
+
+    def test_without_the_state_file_it_says_what_it_needs(self, account, playlists):
+        playlists(typed="y\nn\n")
+
+        code, out = playlists("--look", state=False)
+
+        assert code == 0
+        assert "    by its id: yes\n" in out
+        assert "    A in the library" not in out
+        assert "that needs --state with the file of the first run.\n" in out
+
+
+class TestPlaylistPrivacy:
+    @pytest.mark.parametrize("status", [None, 400, 500])
+    def test_nothing_private_is_printed_or_logged(
+        self, account, playlists, state_file, caplog, capfd, status
+    ):
+        if status:
+            account.failures[3] = httpx2.Response(
+                status, json={"errors": [{"code": "1", "detail": "Secret 9002"}]}
+            )
+
+        with caplog.at_level("INFO"):
+            _, out = playlists("--yes")
+            _, looked = playlists("--look")
+
+        warnings = [r.getMessage() for r in caplog.records if r.name != "httpx2"]
+        shown = "".join([out, looked, *warnings, *capfd.readouterr()]).lower()
+        assert "songs: b, a, b" in shown
+        for private in (
+            "secret", "hidden", "favorite songs", "mixd test", "p.probe", "p.loved",
+            "i.", "http:", "https:", "music.apple", "900", "800", "600",
+            USER_TOKEN, str(state_file).lower(),
+        ):  # fmt: skip
+            assert private not in shown
+
+    def test_the_state_file_holds_the_address_for_its_owner_only(
+        self, playlists, state_file
+    ):
+        playlists("--yes")
+
+        assert json.loads(state_file.read_text())["address_to_try"] == (
+            "https://music.apple.com/library/playlist/p.probe"
+        )
+        assert state_file.stat().st_mode & 0o777 == 0o600
