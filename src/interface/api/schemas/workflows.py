@@ -92,6 +92,12 @@ class WorkflowTemplateSchema(BaseModel):
 # --- Request schemas ---
 
 
+class UseTemplateRequest(BaseModel):
+    """Where a template's new playlists go: a service, or only mixd."""
+
+    connector: str | None = None
+
+
 class CreateWorkflowRequest(BaseModel):
     definition: WorkflowDefSchema
 

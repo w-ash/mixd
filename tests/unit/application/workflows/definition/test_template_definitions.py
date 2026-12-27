@@ -57,6 +57,14 @@ class TestProductionTemplate:
             f"'workflow_name' instead of 'name'?"
         )
 
+    def test_names_no_service(self, template_path: Path) -> None:
+        """The user picks it. A name here would send their playlist to a service that
+        they don't have."""
+        named = {"connector", "connector_filter", "service"}
+
+        for task in load_workflow_def(template_path).tasks:
+            assert not named & task.config.keys(), task.id
+
 
 @pytest.mark.parametrize(
     "definition_path",

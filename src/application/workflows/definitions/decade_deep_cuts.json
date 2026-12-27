@@ -7,9 +7,7 @@
     {
       "id": "source_liked",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -60,8 +58,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Decade Deep Cuts",
-        "description": "2010s tracks you liked but rarely played",
-        "connector": "spotify"
+        "description": "2010s tracks you liked but rarely played"
       },
       "upstream": ["limit_selection"]
     }

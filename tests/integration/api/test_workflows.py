@@ -84,12 +84,17 @@ class TestWorkflowTemplates:
     async def test_use_template_creates_editable_user_workflow(
         self, client: httpx2.AsyncClient
     ) -> None:
-        response = await client.post("/api/v1/workflows/templates/hidden_gems/use")
+        response = await client.post(
+            "/api/v1/workflows/templates/hidden_gems/use", json={"connector": "spotify"}
+        )
 
         assert response.status_code == 201
         body = response.json()
         assert body["name"] == "Hidden Gems Discovery"
         assert body["task_count"] == 6
+        created = body["definition"]["tasks"][-1]
+        assert created["type"] == "destination.create_playlist"
+        assert created["config"]["connector"] == "spotify"
         wf_id = body["id"]
 
         # The instantiated workflow is a real, editable user workflow (not read-only).
@@ -99,7 +104,9 @@ class TestWorkflowTemplates:
         assert update.status_code == 200
 
     async def test_use_unknown_template_404(self, client: httpx2.AsyncClient) -> None:
-        response = await client.post("/api/v1/workflows/templates/does-not-exist/use")
+        response = await client.post(
+            "/api/v1/workflows/templates/does-not-exist/use", json={}
+        )
 
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "NOT_FOUND"

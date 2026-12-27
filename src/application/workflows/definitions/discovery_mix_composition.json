@@ -5,11 +5,10 @@
   "description": "Ultra-DRY composition: Blend liked tracks and play history for discovery - demonstrates composition flexibility",
   "tasks": [
     {
-      "id": "get_spotify_likes",
+      "id": "get_likes",
       "type": "source.liked_tracks",
       "config": {
-        "limit": 2000,
-        "connector_filter": "spotify"
+        "limit": 2000
       }
     },
     {
@@ -23,7 +22,7 @@
     {
       "id": "filter_liked_gems",
       "type": "filter.by_play_history",
-      "upstream": ["get_spotify_likes"],
+      "upstream": ["get_likes"],
       "config": {
         "min_plays": 2,
         "max_plays": 10,
@@ -80,8 +79,7 @@
       "upstream": ["select_mix"],
       "config": {
         "name": "Discovery Mix {date}",
-        "description": "Curated blend of liked tracks and recent plays ({track_count} tracks)",
-        "connector": "spotify"
+        "description": "Curated blend of liked tracks and recent plays ({track_count} tracks)"
       }
     }
   ]

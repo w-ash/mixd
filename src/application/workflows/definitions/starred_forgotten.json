@@ -52,8 +52,7 @@
       "upstream": ["limit_selection"],
       "config": {
         "name": "Starred & Forgotten {date}",
-        "description": "Starred tracks I haven't played in 6+ months ({track_count} tracks)",
-        "connector": "spotify"
+        "description": "Starred tracks I haven't played in 6+ months ({track_count} tracks)"
       }
     }
   ]

@@ -50,8 +50,7 @@
       "upstream": ["limit_top"],
       "config": {
         "name": "Current Obsessions {date}",
-        "description": "My most played tracks this month ({track_count} tracks, 8+ plays)",
-        "connector": "spotify"
+        "description": "My most played tracks this month ({track_count} tracks, 8+ plays)"
       }
     }
   ]

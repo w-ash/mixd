@@ -7,9 +7,7 @@
     {
       "id": "source_liked_songs",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -52,8 +50,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Current Obsessions",
-        "description": "Heavy rotation: tracks with 8+ plays in the last 30 days",
-        "connector": "spotify"
+        "description": "Heavy rotation: tracks with 8+ plays in the last 30 days"
       },
       "upstream": ["limit_selection"]
     }

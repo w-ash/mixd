@@ -71,6 +71,7 @@ from src.interface.api.schemas.workflows import (
     NodeTypeInfoSchema,
     PreviewStartedResponse,
     UpdateWorkflowRequest,
+    UseTemplateRequest,
     WorkflowDetailSchema,
     WorkflowRunDetailSchema,
     WorkflowRunStartedResponse,
@@ -211,6 +212,7 @@ async def list_workflow_templates() -> list[WorkflowTemplateSchema]:
 @router.post("/templates/{template_id}/use", status_code=201)
 async def use_workflow_template(
     template_id: str,
+    body: UseTemplateRequest,
     user_id: str = Depends(get_current_user_id),
 ) -> WorkflowDetailSchema:
     """Instantiate a built-in template as a new user-owned, editable workflow."""
@@ -219,7 +221,10 @@ async def use_workflow_template(
         raise NotFoundError(f"Template '{template_id}' not found")
     result = await execute_use_case(
         lambda uow: InstantiateWorkflowUseCase().execute(
-            InstantiateWorkflowCommand(user_id=user_id, definition=wf_def), uow
+            InstantiateWorkflowCommand(
+                user_id=user_id, definition=wf_def, connector=body.connector
+            ),
+            uow,
         ),
         user_id=user_id,
     )
