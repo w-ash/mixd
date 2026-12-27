@@ -4,8 +4,8 @@ Modular Spotify API integration with clear separation of concerns.
 
 Components:
 - SpotifyAPIClient: Pure API wrapper with OAuth authentication
-- SpotifyOperations: Business logic with delegated playlist sync operations
-- SpotifyPlaylistSyncOperations: Differential playlist synchronization
+- SpotifyOperations: Reads of more than one page
+- SpotifyPlaylistWrites: Creates, fills and edits playlists
 - SpotifyConversions: Data transformation utilities
 - SpotifyConnector: Main facade implementing connector protocols
 - SpotifyProvider: Track matching provider for identity resolution
@@ -23,7 +23,6 @@ from src.infrastructure.connectors.spotify.connector import (
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_playlist_to_connector,
     convert_spotify_track_to_connector,
-    extract_spotify_track_uris,
 )
 from src.infrastructure.connectors.spotify.matching_provider import SpotifyProvider
 
@@ -32,6 +31,5 @@ __all__ = [
     "SpotifyProvider",
     "convert_spotify_playlist_to_connector",
     "convert_spotify_track_to_connector",
-    "extract_spotify_track_uris",
     "get_connector_config",
 ]

@@ -353,6 +353,30 @@ class ConnectorSyncError(DomainError):
         self.reason = reason
 
 
+class PlaylistNotEditableError(DomainError):
+    """A service takes new songs, but has no way to remove, move or rename."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} can take new songs, but mixd can't keep a playlist there equal "
+            "to this one."
+        )
+
+
+class PlaylistMayExistError(DomainError):
+    """A service gave no answer to the request to create a playlist.
+
+    It can have worked. mixd doesn't ask again, because a second playlist is worse
+    than an error.
+    """
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} gave no answer. The playlist may be there, so look before you "
+            "run this again."
+        )
+
+
 class TokenRefreshContendedError(Exception):
     """Timed out waiting for another process's in-flight token refresh.
 

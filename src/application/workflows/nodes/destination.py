@@ -7,6 +7,7 @@ use cases. Supports both local canonical playlists and external platform playlis
 
 from collections.abc import Mapping
 
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.use_cases.create_canonical_playlist import (
     CreateCanonicalPlaylistCommand,
 )
@@ -50,6 +51,23 @@ def _prepare_destination(
     config = render_playlist_config_templates(config, len(tracklist.tracks))
     workflow_context = ctx.extract_workflow_context()
     return ctx, tracklist, config, workflow_context
+
+
+def _with_changes(
+    tracklist: TrackList,
+    changes: PlaylistChanges,
+    playlist_id: str,
+    connector: str | None = None,
+) -> NodeResult:
+    """The node's result, with what the run's history shows of the write."""
+    if changes == PlaylistChanges():
+        return {"tracklist": tracklist}
+    return {
+        "tracklist": tracklist,
+        "node_details": {
+            "playlist_changes": changes.to_node_details(playlist_id, connector)
+        },
+    }
 
 
 async def create_playlist(
@@ -104,7 +122,6 @@ async def create_playlist(
             playlist_name=playlist_name,
             connector=connector,
             playlist_description=cfg_str(config, "description"),
-            create_internal_playlist=True,
         )
         result = await workflow_context.execute_use_case(
             workflow_context.use_cases.get_create_connector_playlist_use_case, command
@@ -122,9 +139,12 @@ async def create_playlist(
             playlist_id=result.playlist.id,
             playlist_name=result.playlist.name,
             external_playlist_id=result.external_playlist_id,
-            track_count=track_count,
+            tracks_added=len(result.changes.added),
+            tracks_missing=[song.title for song in result.changes.missing],
         )
-        return {"tracklist": tracklist}
+        return _with_changes(
+            tracklist, result.changes, result.external_playlist_id, connector
+        )
 
     # Canonical-only path — no connector roundtrip, just a DB insert.
     await ctx.emit_phase_progress(
@@ -223,41 +243,36 @@ async def update_playlist(
             connector_playlist_identifier=result.connector_playlist_identifier,
             append_mode=append,
             track_count=len(tracklist.tracks),
-            operations_performed=result.operations_performed,
-            tracks_added=result.tracks_added,
-            tracks_removed=result.tracks_removed,
-            tracks_moved=result.tracks_moved,
+            tracks_added=len(result.changes.added),
+            tracks_removed=len(result.changes.removed),
+            tracks_moved=result.changes.moved,
+            tracks_missing=[song.title for song in result.changes.missing],
+            tracks_unanswered=[song.title for song in result.changes.unanswered],
         )
-        playlist_changes = result.playlist_changes
-    else:
-        playlist_id = require_canonical_playlist_uuid(
-            config, node="destination.update_playlist"
+        return _with_changes(
+            tracklist, result.changes, result.connector_playlist_identifier, connector
         )
+    playlist_id = require_canonical_playlist_uuid(
+        config, node="destination.update_playlist"
+    )
 
-        command = UpdateCanonicalPlaylistCommand(
-            user_id=workflow_context.user_id,
-            playlist_id=playlist_id,
-            new_tracklist=tracklist,
-            append_mode=append,
-            playlist_name=cfg_str_or_none(config, "name"),
-            playlist_description=cfg_str_or_none(config, "description"),
-        )
-        result = await workflow_context.execute_use_case(
-            workflow_context.use_cases.get_update_canonical_playlist_use_case, command
-        )
+    command = UpdateCanonicalPlaylistCommand(
+        user_id=workflow_context.user_id,
+        playlist_id=playlist_id,
+        new_tracklist=tracklist,
+        append_mode=append,
+        playlist_name=cfg_str_or_none(config, "name"),
+        playlist_description=cfg_str_or_none(config, "description"),
+    )
+    result = await workflow_context.execute_use_case(
+        workflow_context.use_cases.get_update_canonical_playlist_use_case, command
+    )
 
-        logger.info(
-            "update_playlist complete",
-            playlist_id=result.playlist.id,
-            playlist_name=result.playlist.name,
-            append_mode=append,
-            track_count=len(tracklist.tracks),
-        )
-        playlist_changes = result.playlist_changes
-
-    if playlist_changes:
-        return {
-            "tracklist": tracklist,
-            "node_details": {"playlist_changes": playlist_changes},
-        }
-    return {"tracklist": tracklist}
+    logger.info(
+        "update_playlist complete",
+        playlist_id=result.playlist.id,
+        playlist_name=result.playlist.name,
+        append_mode=append,
+        track_count=len(tracklist.tracks),
+    )
+    return _with_changes(tracklist, result.changes, playlist_id)

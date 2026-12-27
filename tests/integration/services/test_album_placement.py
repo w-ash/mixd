@@ -290,7 +290,11 @@ class TestAnImportPlacesTheTracks:
             playlist = (
                 await ConnectorPlaylistProcessingService().process_connector_playlist(
                     make_connector_playlist(
-                        items=[make_connector_playlist_item(known)]
+                        items=[
+                            make_connector_playlist_item(
+                                known, extras={"full_track_data": {"id": known}}
+                            )
+                        ]
                     ),
                     real_unit_of_work,
                     user_id=TEST_USER_ID,

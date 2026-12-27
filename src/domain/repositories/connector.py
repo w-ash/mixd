@@ -634,6 +634,16 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """
         ...
 
+    def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[None]:
+        """Wait until no other run of the user writes to the service's playlist.
+
+        Hold it from the read to the last write: the next commit gives it back. A
+        run that waits too long fails, and has written nothing.
+        """
+        ...
+
     def list_summaries_by_connector(
         self, connector: str, *, user_id: str
     ) -> Awaitable[list[ConnectorPlaylistSummary]]:

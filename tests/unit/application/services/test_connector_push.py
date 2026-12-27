@@ -1,231 +1,280 @@
-"""Unit tests for the shared connector_push primitives.
+"""The write path of a service's playlist, against a service that keeps its songs.
 
-These pin the fail-loud contract that used to live (untested for ~1k lines) in
-update_connector_playlist: a failed/partial push RAISES ConnectorSyncError so the
-caller routes it to ERROR — never a silent SYNCED — while a fully-applied push
-with no snapshot id is a success.
+The songs' ids and the service's state are in memory. What each real adapter does with
+the writes is in ``tests/integration/test_connector_contracts.py``.
 """
 
+from collections.abc import Mapping, Sequence
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.application.services.connector_push import (
-    _append_new_tracks,
-    _update_metadata,
-    execute_connector_operations,
-    external_as_playlist,
-    overwrite_external_playlist,
-    push_tracklist_to_connector,
-)
-from src.domain.entities.playlist import Playlist, PlaylistEntry
+from src.application.services.connector_push import push_tracklist_to_connector
+from src.application.use_cases._shared.service_ids import SongsOnService
+from src.domain.entities.connector import Capability
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
-from src.domain.entities.track import TrackList
-from src.domain.exceptions import ConnectorSyncError
-from src.domain.playlist.diff_engine import PlaylistOpsOutcome
-from tests.fixtures import (
-    TEST_USER_ID,
-    make_connector_playlist,
-    make_connector_playlist_item,
-    make_mock_uow,
-    make_track,
+from src.domain.entities.track import Track, TrackList
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorSyncError,
+    PlaylistNotEditableError,
+)
+from tests.fixtures import make_mock_connector_provider, make_mock_uow, make_track
+from tests.fixtures.service_playlists import (
+    UNREADABLE,
+    FakePlaylistService,
+    RemotePlaylists,
 )
 
-_PUSH_MOD = "src.application.services.connector_push"
-_ID = ConnectorPlaylistIdentifier("sp-1")
+_LOOKUP = "src.application.services.connector_push.with_service_ids"
+_EDITABLE: frozenset[Capability] = frozenset({
+    "playlist_import",
+    "playlist_export",
+    "playlist_sync",
+})
+_ADD_ONLY: frozenset[Capability] = frozenset({"playlist_import", "playlist_export"})
 
 
-def _uow_with_connector(connector) -> MagicMock:
-    uow = MagicMock()
-    uow.get_track_repository = MagicMock(return_value=MagicMock())
-    return uow
+def _song(song_id: str, *, isrc: str | None = None, has_id: bool = True) -> Track:
+    return make_track(
+        title=f"Song {song_id}",
+        isrc=isrc,
+        connector_track_identifiers={"newfm": song_id} if has_id else {},
+    )
 
 
-class TestExecuteConnectorOperations:
-    async def test_partial_push_raises(self):
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id="s", requested=2, failed=1)
+def _songs(ids: str) -> dict[str, Track]:
+    return {song_id: _song(song_id) for song_id in ids}
+
+
+def _uow(
+    service: FakePlaylistService,
+    known: Mapping[str, Track],
+    capabilities: frozenset[Capability] = _EDITABLE,
+) -> MagicMock:
+    """mixd knows the songs in ``known`` by the service's id."""
+    uow = make_mock_uow(
+        connector_provider=make_mock_connector_provider(
+            service, name="newfm", capabilities=capabilities
         )
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            with pytest.raises(ConnectorSyncError):
-                await execute_connector_operations(
-                    "spotify",
-                    _ID,
-                    [MagicMock(), MagicMock()],
-                    _uow_with_connector(connector),
-                )
+    )
 
-    async def test_fully_applied_without_snapshot_is_success(self):
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id=None, requested=2, failed=0)
-        )
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            outcome = await execute_connector_operations(
-                "spotify",
-                _ID,
-                [MagicMock(), MagicMock()],
-                _uow_with_connector(connector),
-            )
-        assert outcome.fully_applied is True
-        assert outcome.snapshot_id is None
+    async def find(tuples: Sequence[tuple[str, str]], *, user_id: str):
+        return {pair: known[pair[1]] for pair in tuples if pair[1] in known}
 
-
-class TestOverwriteExternalPlaylist:
-    async def test_no_changes_is_noop_without_connector_call(self):
-        track = make_track(title="A")
-        same = Playlist(
-            name="P", entries=[PlaylistEntry(track=track)], user_id=TEST_USER_ID
-        )
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock()
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            result = await overwrite_external_playlist(
-                "spotify", _ID, same, same, _uow_with_connector(connector)
-            )
-        assert result.tracks_added == 0
-        assert result.tracks_removed == 0
-        connector.execute_playlist_operations.assert_not_called()
-
-    async def test_overwrite_executes_and_reports_counts(self):
-        current = Playlist(
-            name="P",
-            entries=[PlaylistEntry(track=make_track(title="A"))],
-            user_id=TEST_USER_ID,
-        )
-        target = Playlist(
-            name="P",
-            entries=[
-                *current.entries,
-                PlaylistEntry(track=make_track(title="B")),
-            ],
-            user_id=TEST_USER_ID,
-        )
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id="new", requested=1, failed=0)
-        )
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            result = await overwrite_external_playlist(
-                "spotify", _ID, current, target, _uow_with_connector(connector)
-            )
-        connector.execute_playlist_operations.assert_awaited_once()
-        assert result.tracks_added == 1
-        assert result.snapshot_id == "new"
-
-
-def _uow_resolving(resolve_map: dict) -> MagicMock:
-    uow = make_mock_uow()
     uow.get_connector_repository().find_tracks_by_connectors = AsyncMock(
-        return_value=resolve_map
+        side_effect=find
     )
     return uow
 
 
-class TestExternalAsPlaylist:
-    """Resolving a fetched remote read-only: matched tracks become resolved entries,
-    unmatched become unresolved refs that .tracks excludes (so the diff never touches
-    a track that isn't in the canonical) — the safety invariant for partial overwrite.
-    """
-
-    async def test_resolved_and_unresolved_split(self):
-        track = make_track(title="A", connector_track_identifiers={"spotify": "sA"})
-        remote = make_connector_playlist(
-            items=[
-                make_connector_playlist_item("sA", 0),
-                make_connector_playlist_item("sUNKNOWN", 1),
-            ]
-        )
-        playlist = await external_as_playlist(
-            remote, _uow_resolving({("spotify", "sA"): track}), user_id="u"
-        )
-        assert len(playlist.entries) == 2  # every source position preserved
-        assert playlist.tracks == [track]  # only the resolved one
-        assert playlist.unresolved_count == 1
-        assert (
-            playlist.unresolved_entries[
-                0
-            ].connector_track_ref.connector_track_identifier
-            == "sUNKNOWN"
+async def _push(
+    remote: RemotePlaylists | FakePlaylistService,
+    songs: Sequence[Track],
+    known: Mapping[str, Track],
+    *,
+    capabilities: frozenset[Capability] = _EDITABLE,
+    unanswered: Sequence[Track] = (),
+    **options,
+):
+    """Push to playlist ``p1``. The lookup finds no id that a song doesn't have."""
+    service = (
+        FakePlaylistService(remote) if isinstance(remote, RemotePlaylists) else remote
+    )
+    found = SongsOnService(songs, {song.id: "timed out" for song in unanswered})
+    with patch(_LOOKUP, AsyncMock(return_value=found)):
+        return await push_tracklist_to_connector(
+            "newfm",
+            ConnectorPlaylistIdentifier("p1"),
+            TrackList(tracks=list(songs)),
+            _uow(service, known, capabilities),
+            user_id="u1",
+            **options,
         )
 
 
-class TestAppendNewTracks:
-    async def test_appends_only_tracks_not_already_present(self):
-        existing = make_track(title="A")
-        current = Playlist(
-            name="P", entries=[PlaylistEntry(track=existing)], user_id=TEST_USER_ID
-        )
-        new = make_track(title="B")
-        connector = MagicMock()
-        connector.append_tracks_to_playlist = AsyncMock()
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            result = await _append_new_tracks(
-                "spotify",
-                _ID,
-                current,
-                TrackList(tracks=[existing, new]),
-                make_mock_uow(),
-            )
-        assert result.tracks_added == 1
-        assert connector.append_tracks_to_playlist.await_args.args[1] == [new]
-
-    async def test_dedups_by_connector_identifier(self):
-        # Same spotify track surfacing as a different canonical-id instance.
-        existing = make_track(title="A", connector_track_identifiers={"spotify": "sA"})
-        dup = make_track(title="A again", connector_track_identifiers={"spotify": "sA"})
-        current = Playlist(
-            name="P", entries=[PlaylistEntry(track=existing)], user_id=TEST_USER_ID
-        )
-        connector = MagicMock()
-        connector.append_tracks_to_playlist = AsyncMock()
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            result = await _append_new_tracks(
-                "spotify", _ID, current, TrackList(tracks=[dup]), make_mock_uow()
-            )
-        assert result.tracks_added == 0
-        connector.append_tracks_to_playlist.assert_not_called()
+def _titles(songs: Sequence[Track]) -> list[str]:
+    return [song.title for song in songs]
 
 
-class TestUpdateMetadata:
-    async def test_no_updates_skips_connector(self):
-        connector = MagicMock()
-        connector.update_playlist_metadata = AsyncMock()
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            await _update_metadata("spotify", _ID, None, None, make_mock_uow())
-        connector.update_playlist_metadata.assert_not_called()
+class TestReplace:
+    async def test_entries_that_mixd_doesnt_know_stay_and_count(self):
+        """A song behind one of them would else be aimed at one place too early."""
+        remote = RemotePlaylists({"p1": [UNREADABLE, "x", *"ABC"]})
+        songs = _songs("ABCD")
 
-    async def test_name_only_update(self):
-        connector = MagicMock()
-        connector.update_playlist_metadata = AsyncMock()
-        with patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector):
-            await _update_metadata("spotify", _ID, "New Name", None, make_mock_uow())
-        connector.update_playlist_metadata.assert_awaited_once_with(
-            _ID, {"name": "New Name"}
+        result = await _push(remote, [songs[s] for s in "CAD"], songs)
+
+        ended = remote.songs["p1"]
+        assert [song for song in ended if song in songs] == [*"CAD"]
+        assert sorted(ended) == sorted([UNREADABLE, "x", *"CAD"])
+        assert _titles(result.changes.added) == ["Song D"]
+        assert _titles(result.changes.removed) == ["Song B"]
+        assert result.changes.moved == 1
+        assert result.snapshot_id == "after"
+
+    async def test_an_equal_playlist_gets_no_write(self):
+        remote = RemotePlaylists({"p1": [*"AB"]})
+        songs = _songs("AB")
+
+        result = await _push(remote, [*songs.values()], songs)
+
+        assert remote.writes == []
+        assert result.changes.total == 0
+
+    async def test_a_song_that_is_there_under_another_id_stays(self):
+        remote = RemotePlaylists({"p1": ["old A", "B"]})
+        songs = _songs("AB")
+
+        await _push(
+            remote, [songs["B"], songs["A"]], {"old A": songs["A"], "B": songs["B"]}
         )
 
+        assert remote.songs["p1"] == ["B", "old A"]
 
-class TestPushTracklistToConnector:
-    async def test_overwrite_fetches_fresh_remote_then_diffs(self):
-        # The workflow-destination no-op fix: fetch the REAL remote ([A]), diff the
-        # target ([A, B]) against it, push the single add — not a canonical self-diff.
-        track_a = make_track(title="A", connector_track_identifiers={"spotify": "sA"})
-        track_b = make_track(title="B", connector_track_identifiers={"spotify": "sB"})
-        remote = make_connector_playlist(items=[make_connector_playlist_item("sA", 0)])
-        uow = _uow_resolving({("spotify", "sA"): track_a})
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id="new", requested=1, failed=0)
+    async def test_a_song_without_an_id_is_named(self):
+        remote = RemotePlaylists({"p1": ["A"]})
+        songs = _songs("AB")
+        missing, unanswered = _song("M", has_id=False), _song("U", has_id=False)
+
+        result = await _push(
+            remote,
+            [missing, songs["B"], unanswered, songs["A"]],
+            songs,
+            unanswered=[unanswered],
         )
-        with (
-            patch(
-                f"{_PUSH_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-            ),
-            patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector),
+
+        assert remote.songs["p1"] == [*"BA"]
+        assert _titles(result.changes.missing) == ["Song M"]
+        assert _titles(result.changes.unanswered) == ["Song U"]
+
+    async def test_an_edit_that_fails_ends_the_push(self):
+        remote = RemotePlaylists({"p1": [*"ABC"]}, refused=frozenset({2}))
+        songs = _songs("ABC")
+
+        with pytest.raises(ConnectorSyncError, match="1 of 3 changes were made"):
+            await _push(remote, [], songs)
+
+        assert remote.songs["p1"] == [*"AB"]
+
+
+class TestAppend:
+    async def test_only_what_is_not_there_is_added_once(self):
+        """It can be there by its id, as the same song in mixd, or by its ISRC."""
+        remote = RemotePlaylists({"p1": ["A", "old B", "other C"]})
+        service = FakePlaylistService(remote)
+        service.isrcs = {"other C": "GBAYE9300003"}
+        songs = _songs("ABDE") | {"C": _song("C", isrc="GBAYE9300003")}
+        twin = _song("E2", isrc="GBAYE9300005")
+        first = _song("E1", isrc="GBAYE9300005")
+
+        result = await _push(
+            service,
+            [songs["A"], songs["B"], songs["C"], songs["D"], songs["D"], first, twin],
+            {"old B": songs["B"]},
+            append_mode=True,
+        )
+
+        assert remote.songs["p1"] == ["A", "old B", "other C", "D", "E1"]
+        assert _titles(result.changes.added) == ["Song D", "Song E1"]
+
+    async def test_a_song_without_an_id_is_named_and_the_rest_is_added(self):
+        remote = RemotePlaylists({"p1": []})
+        songs = _songs("A")
+        missing, unanswered = _song("M", has_id=False), _song("U", has_id=False)
+
+        result = await _push(
+            remote,
+            [missing, unanswered, songs["A"]],
+            songs,
+            unanswered=[unanswered],
+            append_mode=True,
+        )
+
+        assert remote.songs["p1"] == ["A"]
+        assert _titles(result.changes.missing) == ["Song M"]
+        assert _titles(result.changes.unanswered) == ["Song U"]
+
+    async def test_a_batch_that_got_no_answer_but_arrived_isnt_sent_again(self):
+        remote = RemotePlaylists({"p1": ["A"]}, unanswered=frozenset({2}))
+        service = FakePlaylistService(remote)
+        service.batch_size = 2
+        songs = _songs("ABCDEFG")
+
+        await _push(service, [*songs.values()], songs, append_mode=True)
+
+        assert remote.songs["p1"] == [*"ABCDEFG"]
+        assert remote.writes == ["add", "add", "add"]
+
+    async def test_it_stops_when_nobody_can_tell_whether_a_batch_arrived(self):
+        remote = RemotePlaylists({"p1": []}, unanswered=frozenset({2}))
+        service = FakePlaylistService(remote)
+        service.batch_size = 2
+        songs = _songs("ABCDEF")
+        read = service.get_playlist
+
+        async def reads_late(playlist_id: str, *, on_page: object = None):
+            """The service shows the songs of the first batch only."""
+            if len(remote.writes) == 2:
+                remote.songs[playlist_id] = remote.songs[playlist_id][:2]
+            return await read(playlist_id)
+
+        service.get_playlist = reads_late
+
+        with pytest.raises(
+            ConnectorSyncError,
+            match=r"2 of 6 songs were added, then it gave no answer\. Up to 2 more",
         ):
-            result = await push_tracklist_to_connector(
-                "spotify", _ID, TrackList(tracks=[track_a, track_b]), uow, user_id="u"
-            )
-        connector.execute_playlist_operations.assert_awaited_once()
-        assert result.tracks_added == 1
+            await _push(service, [*songs.values()], songs, append_mode=True)
+
+        assert remote.writes == ["add", "add"]
+
+
+class TestWhatAServiceCantDo:
+    @pytest.mark.parametrize(
+        "options",
+        [
+            pytest.param({}, id="replace"),
+            pytest.param({"append_mode": True, "name": "New"}, id="rename"),
+            pytest.param({"append_mode": True, "description": "x"}, id="describe"),
+        ],
+    )
+    async def test_it_is_refused_before_any_request(self, options: dict):
+        service = FakePlaylistService(RemotePlaylists({"p1": ["A"]}))
+
+        with pytest.raises(PlaylistNotEditableError, match="Newfm can take new songs"):
+            await _push(service, [_song("B")], {}, capabilities=_ADD_ONLY, **options)
+
+        assert service.asked == []
+
+    async def test_it_still_takes_new_songs(self):
+        remote = RemotePlaylists({"p1": ["A"]})
+        songs = _songs("AB")
+
+        await _push(
+            remote,
+            [songs["B"]],
+            songs,
+            capabilities=_ADD_ONLY,
+            append_mode=True,
+        )
+
+        assert remote.songs["p1"] == [*"AB"]
+
+
+async def test_a_refused_sign_in_says_so():
+    service = FakePlaylistService(RemotePlaylists({"p1": ["A"]}))
+    service.error = ConnectorAuthRequiredError("newfm", label="New FM")
+
+    with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
+        await _push(service, [_song("B")], {})
+
+
+async def test_a_name_goes_out_after_the_songs():
+    remote = RemotePlaylists({"p1": ["A"]})
+    songs = _songs("AB")
+
+    await _push(remote, [*songs.values()], songs, name="Fresh")
+
+    assert remote.writes == ["add", "rename"]
+    assert remote.names["p1"] == "Fresh"

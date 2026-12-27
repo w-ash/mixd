@@ -10,6 +10,9 @@ from uuid import uuid7
 
 import pytest
 
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from tests.fixtures import make_track
+
 _PLAYLIST_ID = str(uuid7())
 
 
@@ -95,6 +98,7 @@ class TestCreatePlaylist:
         result_mock.playlist.id = "pl-2"
         result_mock.playlist.name = "Spotify Playlist"
         result_mock.external_playlist_id = "sp-123"
+        result_mock.changes = PlaylistChanges(missing=[make_track(title="Lull")])
         mock_context["workflow_context"].execute_use_case = AsyncMock(
             return_value=result_mock
         )
@@ -106,7 +110,11 @@ class TestCreatePlaylist:
         }
         result = await create_playlist(mock_context, config)
 
-        assert result == {"tracklist": sample_tracklist}
+        assert result["tracklist"] is sample_tracklist
+        # The run's page names the song that didn't get there.
+        history = result["node_details"]["playlist_changes"]
+        assert [song["title"] for song in history["tracks_missing"]] == ["Lull"]
+        assert (history["playlist_id"], history["connector"]) == ("sp-123", "spotify")
         wf = mock_context["workflow_context"]
         getter, command = wf.execute_use_case.call_args.args
         assert getter is wf.use_cases.get_create_connector_playlist_use_case
@@ -114,7 +122,6 @@ class TestCreatePlaylist:
         assert command.connector == "spotify"
         assert command.playlist_name == "My Playlist"
         assert command.playlist_description == "Test"
-        assert command.create_internal_playlist is True
         assert command.tracklist is sample_tracklist
 
     async def test_missing_name_raises(self, mock_context):
@@ -163,16 +170,17 @@ class TestUpdatePlaylist:
         from src.application.workflows.nodes.destination import update_playlist
 
         wf = mock_context["workflow_context"]
-        changes = {"tracks_added": [{"title": "Track A"}], "tracks_removed": []}
-        wf.execute_use_case.return_value.playlist_changes = changes
+        wf.execute_use_case.return_value.changes = PlaylistChanges(
+            removed=[make_track(title="Track A")]
+        )
 
         config = {"playlist_id": _PLAYLIST_ID}
         result = await update_playlist(mock_context, config)
 
-        assert result == {
-            "tracklist": sample_tracklist,
-            "node_details": {"playlist_changes": changes},
-        }
+        assert result["tracklist"] is sample_tracklist
+        history = result["node_details"]["playlist_changes"]
+        assert [song["title"] for song in history["tracks_removed"]] == ["Track A"]
+        assert (history["playlist_id"], history["connector"]) == (_PLAYLIST_ID, None)
         getter, command = wf.execute_use_case.call_args.args
         assert getter is wf.use_cases.get_update_canonical_playlist_use_case
         assert isinstance(command, UpdateCanonicalPlaylistCommand)
@@ -189,11 +197,7 @@ class TestUpdatePlaylist:
 
         result_mock = MagicMock()
         result_mock.connector_playlist_identifier = "sp-123"
-        result_mock.operations_performed = 1
-        result_mock.tracks_added = 2
-        result_mock.tracks_removed = 0
-        result_mock.tracks_moved = 0
-        result_mock.playlist_changes = None
+        result_mock.changes = PlaylistChanges(missing=[make_track(title="Lull")])
         mock_context["workflow_context"].execute_use_case = AsyncMock(
             return_value=result_mock
         )
@@ -204,7 +208,11 @@ class TestUpdatePlaylist:
         }
         result = await update_playlist(mock_context, config)
 
-        assert result == {"tracklist": sample_tracklist}
+        assert result["tracklist"] is sample_tracklist
+        # The run's page names the song that didn't get there.
+        history = result["node_details"]["playlist_changes"]
+        assert [song["title"] for song in history["tracks_missing"]] == ["Lull"]
+        assert (history["playlist_id"], history["connector"]) == ("sp-123", "spotify")
         wf = mock_context["workflow_context"]
         getter, command = wf.execute_use_case.call_args.args
         assert getter is wf.use_cases.get_update_connector_playlist_use_case

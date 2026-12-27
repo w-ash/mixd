@@ -1,13 +1,10 @@
 """MusicBrainz connector facade.
 
-Provides the main MusicBrainzConnector class that implements the BaseAPIConnector
-protocol while delegating to modular components. The facade pattern keeps a
-single public interface while the internal implementation is split across
-MusicBrainzAPIClient and conversion utilities.
+MusicBrainz has no capability that a user picks: it finds recordings for matching.
 """
 
 from collections.abc import Mapping
-from typing import cast, override
+from typing import cast
 
 from attrs import define, field
 
@@ -15,7 +12,6 @@ from src.config import get_logger
 from src.domain.entities import ConnectorAlbum, ConnectorTrack
 from src.domain.entities.shared import JsonValue
 from src.infrastructure.connectors._shared.isrc import normalize_isrc
-from src.infrastructure.connectors.base import BaseAPIConnector
 from src.infrastructure.connectors.musicbrainz.client import MusicBrainzAPIClient
 from src.infrastructure.connectors.musicbrainz.models import MusicBrainzRecording
 from src.infrastructure.connectors.protocols import ConnectorConfig
@@ -25,7 +21,7 @@ logger = get_logger(__name__).bind(service="musicbrainz")
 
 
 @define(slots=True)
-class MusicBrainzConnector(BaseAPIConnector):
+class MusicBrainzConnector:
     """MusicBrainz API connector with batch ISRC resolution."""
 
     # Modular components (initialized in __attrs_post_init__)
@@ -36,7 +32,6 @@ class MusicBrainzConnector(BaseAPIConnector):
         self._client = MusicBrainzAPIClient()
 
     @property
-    @override
     def connector_name(self) -> str:
         """Service identifier for this connector."""
         return "musicbrainz"
@@ -91,7 +86,6 @@ class MusicBrainzConnector(BaseAPIConnector):
 
         return results
 
-    @override
     def convert_track_to_connector(
         self, track_data: Mapping[str, JsonValue]
     ) -> ConnectorTrack:

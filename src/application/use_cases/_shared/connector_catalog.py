@@ -44,14 +44,6 @@ class ConnectorCatalog(Protocol):
         """
         ...
 
-    def playlist_url(self, name: str, playlist_id: str) -> str | None:
-        """Return the connector's own web page for one of its playlists.
-
-        Returns None when the connector is unregistered or declares no playlist
-        link, so callers store nothing rather than a guessed URL.
-        """
-        ...
-
     def artist_url(self, name: str, artist_id: str) -> str | None:
         """Return the connector's own web page for one of its artists.
 
@@ -94,13 +86,6 @@ class _DiscoveryConnectorCatalog:
             raise ValueError(f"Unknown connector: {name}")
         with user_context(user_id):
             return config["factory"]()
-
-    def playlist_url(self, name: str, playlist_id: str) -> str | None:
-        from src.infrastructure.connectors._shared.external_urls import (
-            connector_playlist_url,
-        )
-
-        return connector_playlist_url(name, playlist_id)
 
     def artist_url(self, name: str, artist_id: str) -> str | None:
         from src.infrastructure.connectors._shared.external_urls import (

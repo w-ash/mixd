@@ -127,7 +127,7 @@ class ConnectorConfig(TypedDict):
 
     ``sign_in`` says what is particular about the users' sign-ins.
 
-    ``track_url``, ``playlist_url``, ``artist_url`` and ``album_url`` turn a
+    ``track_url``, ``artist_url`` and ``album_url`` turn a
     stored identifier into the connector's own web page for that entity, so
     every surface that offers an "open on <service>" link reads one
     declaration instead of a switch of its own. ``validate_token`` is the live validator for a BYO credential: it
@@ -155,7 +155,6 @@ class ConnectorConfig(TypedDict):
     scrobbles_for_others: NotRequired[bool]
     sign_in: NotRequired[SignInRules]
     track_url: NotRequired[ExternalUrlFn]
-    playlist_url: NotRequired[ExternalUrlFn]
     artist_url: NotRequired[ExternalUrlFn]
     album_url: NotRequired[AlbumUrlFn]
     validate_token: NotRequired[Callable[[str], Awaitable[StoredToken]]]

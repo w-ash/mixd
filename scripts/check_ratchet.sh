@@ -72,7 +72,8 @@ cd "$(dirname "$0")/.."
 # (migration 059 — identity lives only in mappings).
 # 114 → 103 at v0.13.0: 12 entries that vulture no longer flags, found by running it
 # without the whitelist, and one added (matching_provider_factory, a ConnectorConfig key).
-BASE_WHITELIST=103
+# 103 → 102 at v0.13.2: ``error_classifier`` went with ``BaseAPIConnector``.
+BASE_WHITELIST=102
 # 13 → 0, 2026-09-05: every inline suppression in src/ resolved at the source — the
 # nested playlist-link routes now scope their commands by playlist_id, the reuse
 # metadata hook is abstract, `mixd-api` binds loopback by default, the weighted

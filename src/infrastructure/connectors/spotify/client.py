@@ -640,129 +640,102 @@ class SpotifyAPIClient(BaseAPIClient):
     # Playlist Write Methods
     # -------------------------------------------------------------------------
 
-    async def create_playlist(
-        self, name: str, description: str = "", public: bool = False
-    ) -> SpotifyPlaylist | None:
-        """Create a new empty Spotify playlist for the current user.
+    async def _write_json(
+        self, operation: str, method: str, path: str, body: JsonDict
+    ) -> JsonDict:
+        """Send one change of a playlist, once.
+
+        Raises:
+            httpx2.HTTPError: If it failed. It can have worked all the same.
+        """
+        try:
+            data = await self._api_call(
+                operation,
+                self._request_json,
+                method,
+                path,
+                None,
+                body,
+                suppress=(),
+                repeat=False,
+            )
+        except httpx2.HTTPStatusError as exc:
+            surfaced = self._surface_suppressed_error(exc)
+            if surfaced is not None:
+                raise surfaced from exc
+            raise
+        return data or {}
+
+    async def create_playlist(self, name: str, description: str) -> SpotifyPlaylist:
+        """Create a new empty, private playlist for the current user.
 
         Uses POST /me/playlists — no user ID prefetch required.
         """
-        data = await self._json(
+        data = await self._write_json(
             "create_spotify_playlist",
             "POST",
             "/me/playlists",
-            json={"name": name, "public": public, "description": description},
+            {"name": name, "public": False, "description": description},
         )
-        return _validated(SpotifyPlaylist, data, "a playlist") if data else None
+        return _validated(SpotifyPlaylist, data, "a playlist")
+
+    async def _change_items(
+        self, operation: str, method: str, playlist_id: str, body: JsonDict
+    ) -> str:
+        """Change what is in a playlist. Gives the playlist's new snapshot id."""
+        data = await self._write_json(
+            operation, method, f"/playlists/{playlist_id}/items", body
+        )
+        return _validated(SpotifySnapshotResponse, data, "a snapshot").snapshot_id
 
     async def playlist_add_items(
-        self, playlist_id: str, items: list[str], position: int | None = None
-    ) -> SpotifySnapshotResponse | None:
-        """Add items to a Spotify playlist.
-
-        Args:
-            playlist_id: Spotify playlist ID
-            items: List of track URIs to add
-            position: Optional position to insert at
-
-        Returns:
-            Validated snapshot response, None if error
-        """
-        body: JsonDict = {"uris": items}
+        self, playlist_id: str, uris: Sequence[str], position: int | None = None
+    ) -> str:
+        """Add up to 100 items in the order given, at a position or at the end."""
+        body: JsonDict = {"uris": list(uris)}
         if position is not None:
             body["position"] = position
-
-        data = await self._json(
-            "add_spotify_playlist_items",
-            "POST",
-            f"/playlists/{playlist_id}/items",
-            json=body,
+        return await self._change_items(
+            "add_spotify_playlist_items", "POST", playlist_id, body
         )
-        return _validated(SpotifySnapshotResponse, data, "a snapshot") if data else None
 
-    async def playlist_remove_specific_occurrences_of_items(
+    async def playlist_remove_items(
         self,
         playlist_id: str,
-        items: list[JsonDict],
-        snapshot_id: str | None = None,
-    ) -> SpotifySnapshotResponse | None:
-        """Remove specific occurrences of items from a Spotify playlist.
-
-        Args:
-            playlist_id: Spotify playlist ID
-            items: List of items with URIs and optional positions to remove
-            snapshot_id: Optional snapshot ID for conflict detection
-
-        Returns:
-            Validated snapshot response, None if error
-        """
-        body: JsonDict = {"items": items}
+        positions_by_uri: Mapping[str, Sequence[int]],
+        snapshot_id: str | None,
+    ) -> str:
+        """Remove the copies at these positions, all counted before the request."""
+        body: JsonDict = {
+            "items": [
+                {"uri": uri, "positions": list(positions)}
+                for uri, positions in positions_by_uri.items()
+            ]
+        }
         if snapshot_id is not None:
             body["snapshot_id"] = snapshot_id
-
-        data = await self._json(
-            "remove_specific_spotify_playlist_items",
-            "DELETE",
-            f"/playlists/{playlist_id}/items",
-            json=body,
+        return await self._change_items(
+            "remove_spotify_playlist_items", "DELETE", playlist_id, body
         )
-        return _validated(SpotifySnapshotResponse, data, "a snapshot") if data else None
 
-    async def playlist_reorder_items(
+    async def playlist_reorder_item(
         self,
         playlist_id: str,
         range_start: int,
         insert_before: int,
-        range_length: int = 1,
-        snapshot_id: str | None = None,
-    ) -> SpotifySnapshotResponse | None:
-        """Reorder items in a Spotify playlist.
-
-        Args:
-            playlist_id: Spotify playlist ID
-            range_start: Start position of items to move
-            insert_before: Position to insert items before
-            range_length: Number of items to move (default 1)
-            snapshot_id: Optional snapshot ID for conflict detection
-
-        Returns:
-            Validated snapshot response, None if error
-        """
+        snapshot_id: str | None,
+    ) -> str:
+        """Move one item in front of another. Both positions count before the move."""
         body: JsonDict = {
             "range_start": range_start,
             "insert_before": insert_before,
-            "range_length": range_length,
+            "range_length": 1,
         }
         if snapshot_id is not None:
             body["snapshot_id"] = snapshot_id
-
-        data = await self._json(
-            "reorder_spotify_playlist_items",
-            "PUT",
-            f"/playlists/{playlist_id}/items",
-            json=body,
+        return await self._change_items(
+            "reorder_spotify_playlist_items", "PUT", playlist_id, body
         )
-        return _validated(SpotifySnapshotResponse, data, "a snapshot") if data else None
-
-    async def playlist_replace_items(
-        self, playlist_id: str, items: list[str]
-    ) -> SpotifySnapshotResponse | None:
-        """Replace all items in a Spotify playlist.
-
-        Args:
-            playlist_id: Spotify playlist ID
-            items: List of track URIs to set as playlist contents
-
-        Returns:
-            Validated snapshot response, None if error
-        """
-        data = await self._json(
-            "replace_spotify_playlist_items",
-            "PUT",
-            f"/playlists/{playlist_id}/items",
-            json={"uris": items},
-        )
-        return _validated(SpotifySnapshotResponse, data, "a snapshot") if data else None
 
     async def playlist_change_details(
         self, playlist_id: str, name: str | None = None, description: str | None = None

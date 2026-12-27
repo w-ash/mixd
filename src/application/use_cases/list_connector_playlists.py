@@ -10,10 +10,7 @@ assignments on it, and then only by its identifier, so that they can be removed.
 Import-status resolution is done here — UI doesn't compute it from two
 repos — by set-membership against the user's existing ``PlaylistLink`` rows.
 
-Parameterized on ``connector_name`` so the same pipeline works for any
-connector that implements ``UserPlaylistsConnector``. Non-supporting
-connectors surface as a ``TypeError`` from the connector resolver, which
-the API route translates to 501.
+It works for every connector that declares ``playlist_import``.
 """
 
 from collections.abc import Sequence
@@ -23,7 +20,9 @@ from uuid import UUID
 
 from attrs import define, field
 
-from src.application.use_cases._shared import resolve_user_playlists_connector
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
 from src.config import get_logger
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -107,9 +106,7 @@ class ListConnectorPlaylistsUseCase:
                 command.connector_name, user_id=command.user_id
             )
             if not from_cache:
-                connector = resolve_user_playlists_connector(
-                    command.connector_name, uow
-                )
+                connector = resolve_playlist_reader(command.connector_name, uow)
                 await cp_repo.replace_user_listing(
                     command.connector_name,
                     await connector.fetch_user_playlists(),

@@ -28,8 +28,13 @@ from src.application.services.connector_playlist_sync_service import (
     sync_connector_playlist,
 )
 from src.application.services.connector_push import (
-    external_as_playlist,
-    overwrite_external_playlist,
+    RemotePlaylist,
+    SongsToPush,
+    hold_and_read,
+    look_up_songs,
+    read_remote_playlist,
+    replace_songs,
+    songs_to_push,
 )
 from src.application.services.playlist_upsert import upsert_canonical_playlist
 from src.application.use_cases._shared.metric_config import MetricConfigProvider
@@ -121,8 +126,10 @@ class PlaylistReconciliationEngine:
         )
         remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
         if direction == SyncDirection.PUSH:
-            external = await external_as_playlist(remote_cp, uow, user_id=user_id)
-            plan = self._push_plan(canonical, external, remote_cp.connector_name)
+            remote = await read_remote_playlist(remote_cp, uow, user_id=user_id)
+            plan = self._push_plan(
+                songs_to_push(canonical.tracks, remote, link.connector_name), remote
+            )
         else:
             plan = self._pull_plan(canonical, remote_cp)
         token = compute_confirm_token(
@@ -151,27 +158,29 @@ class PlaylistReconciliationEngine:
         canonical = await uow.get_playlist_repository().get_playlist_by_id(
             link.playlist_id, user_id=user_id
         )
-        remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
         base_repo = uow.get_playlist_sync_base_repository()
 
         # Each path plans and applies against its own inputs, then returns the
         # post-apply base snapshot (the external state the link now agrees with):
         # the fresh remote for a pull, the post-write snapshot for a push.
         if direction == SyncDirection.PUSH:
-            # Resolve the remote to a canonical-shaped Playlist ONCE — the plan
-            # and the executor diff the same resolved sets, and resolving costs a
-            # lookup per remote track.
-            external = await external_as_playlist(remote_cp, uow, user_id=user_id)
-            plan = self._push_plan(canonical, external, remote_cp.connector_name)
-            self._gate(plan, confirmed=confirmed)
-            if plan.is_noop:
-                return await self._skip(
-                    link, base_repo, remote_cp, direction, user_id=user_id
-                )
-            result, base_snapshot = await self._apply_push(
-                link, canonical, external, uow
+            found = await look_up_songs(
+                canonical.tracks, link.connector_name, uow, user_id=user_id
             )
+            remote = await hold_and_read(
+                link.connector_name,
+                ConnectorPlaylistIdentifier(link.connector_playlist_identifier),
+                uow,
+                user_id=user_id,
+            )
+            target = songs_to_push(
+                found.songs, remote, link.connector_name, unanswered=found.unanswered
+            )
+            plan = self._push_plan(target, remote)
+            self._gate(plan, confirmed=confirmed)
+            result, base_snapshot = await self._apply_push(target, remote, uow)
         else:
+            remote_cp = await self._fetch_remote(link, uow, user_id=user_id)
             plan = self._pull_plan(canonical, remote_cp)
             self._gate(plan, confirmed=confirmed)
             if plan.is_noop:
@@ -226,26 +235,16 @@ class PlaylistReconciliationEngine:
         )
 
     @staticmethod
-    def _push_plan(
-        canonical: Playlist, external: Playlist, connector_name: str
-    ) -> SyncPlan:
-        """Diff the SAME sets the executor does — resolved-only, both sides.
+    def _push_plan(target: SongsToPush, remote: RemotePlaylist) -> SyncPlan:
+        """Compare the same songs that the push does.
 
-        ``overwrite_external_playlist`` diffs the RESOLVED remote
-        (``external_as_playlist`` drops unmatched remote tracks from ``.tracks``,
-        so the push never touches them) against the resolved canonical. Counting
-        raw remote ids on the current side would report phantom removals for
-        local/unavailable remote tracks the push leaves in place — inflating the
-        count and tripping the destructive gate.
+        An entry that mixd doesn't know stays, so it is no removal. A song that the
+        service has no id for can't go there, so it is no addition.
         """
-        current_ids: Sequence[Hashable] = _resolved_connector_ids(
-            external, connector_name
-        )
-        target_ids: Sequence[Hashable] = _resolved_connector_ids(
-            canonical, connector_name
-        )
         return build_sync_plan(
-            direction=SyncDirection.PUSH, current_ids=current_ids, target_ids=target_ids
+            direction=SyncDirection.PUSH,
+            current_ids=[slot.song for slot in remote.slots if slot is not None],
+            target_ids=[slot.song for slot in target.slots],
         )
 
     @staticmethod
@@ -306,30 +305,21 @@ class PlaylistReconciliationEngine:
 
     @staticmethod
     async def _apply_push(
-        link: PlaylistLink,
-        canonical: Playlist,
-        external: Playlist,
-        uow: UnitOfWorkProtocol,
+        target: SongsToPush, remote: RemotePlaylist, uow: UnitOfWorkProtocol
     ) -> tuple[ReconcileResult, str | None]:
-        """Push canonical to the external via the shared overwrite primitive.
+        """Make the service's playlist equal, by the one push that workflows use too.
 
-        Takes the resolved ``external`` the plan was built from, so one apply
-        resolves the remote once. New base snapshot = the post-write snapshot
-        (the external now matches canonical).
+        New base snapshot = the one after the write.
         """
-        push = await overwrite_external_playlist(
-            link.connector_name,
-            ConnectorPlaylistIdentifier(link.connector_playlist_identifier),
-            external,
-            canonical,
-            uow,
-        )
+        push = await replace_songs(remote, target, uow)
+        changes = push.changes
         result = ReconcileResult(
             direction=SyncDirection.PUSH,
-            tracks_added=push.tracks_added,
-            tracks_removed=push.tracks_removed,
-            tracks_moved=push.tracks_moved,
-            tracks_dropped=push.tracks_dropped,
+            tracks_added=len(changes.added),
+            tracks_removed=len(changes.removed),
+            tracks_moved=changes.moved,
+            tracks_dropped=len(changes.missing) + len(changes.unanswered),
+            skipped=changes.total == 0,
         )
         return result, push.snapshot_id
 
@@ -356,23 +346,6 @@ class PlaylistReconciliationEngine:
                 base_snapshot_id=base_snapshot_id,
             )
         )
-
-
-def _resolved_connector_ids(playlist: Playlist, connector_name: str) -> list[str]:
-    """Ordered connector ids of the playlist's RESOLVED tracks for this connector.
-
-    Only resolved tracks carry a connector id and only they can be pushed, so both
-    sides of a PUSH diff use this — matching the executor, which ignores unresolved
-    positions. A resolved track with no id for this connector can't be pushed and
-    is omitted.
-    """
-    ids: list[str] = []
-    for entry in playlist.entries:
-        if entry.track is not None:
-            cid = entry.track.connector_track_identifiers.get(connector_name)
-            if cid:
-                ids.append(cid)
-    return ids
 
 
 def _canonical_pull_ids(canonical: Playlist, connector_name: str) -> list[Hashable]:

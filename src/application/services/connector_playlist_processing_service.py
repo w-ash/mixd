@@ -5,6 +5,7 @@ with PlaylistEntry objects (tracks + position metadata), handling bulk operation
 duplicate preservation, and performance optimization across create and update use cases.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from attrs import Factory, define
@@ -19,11 +20,25 @@ from src.domain.entities.playlist import (
     Playlist,
     PlaylistEntry,
 )
-from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import ConnectorTrack, Track
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
+
+
+def convert_songs(
+    items: Sequence[ConnectorPlaylistItem], connector: TrackConversionConnector
+) -> dict[str, ConnectorTrack]:
+    """The service's songs in a playlist, each once, by the item's id for it.
+
+    An item without a payload is left out: its adapter has only a title to show.
+    """
+    songs: dict[str, ConnectorTrack] = {}
+    for item in items:
+        identifier = item.connector_track_identifier
+        if item.payload is not None and identifier not in songs:
+            songs[identifier] = connector.convert_track_to_connector(item.payload)
+    return songs
 
 
 @define(slots=True)
@@ -105,19 +120,25 @@ class ConnectorPlaylistProcessingService:
 
         connector_instance = resolve_track_conversion_connector(connector_name, uow)
 
-        unique_connector_tracks, connector_track_by_id = (
-            self._extract_unique_connector_tracks(playlist_items, connector_instance)
-        )
-
+        songs = convert_songs(playlist_items, connector_instance)
         track_id_to_domain_track = await self._resolve_and_ingest_tracks(
-            unique_connector_tracks, connector_name, uow, user_id=user_id
+            list(songs.values()), connector_name, uow, user_id=user_id
         )
+        # Without a payload there is no song to store, but mixd can know it already.
+        bare = {i.connector_track_identifier for i in playlist_items} - songs.keys()
+        if bare:
+            known = await uow.get_connector_repository().find_tracks_by_connectors(
+                [(connector_name, identifier) for identifier in sorted(bare)],
+                user_id=user_id,
+            )
+            track_id_to_domain_track |= {
+                identifier: track for (_, identifier), track in known.items()
+            }
 
         playlist_entries, unresolved_count = self._build_playlist_entries(
             playlist_items,
             connector_name,
             track_id_to_domain_track,
-            connector_track_by_id,
         )
 
         logger.info(
@@ -147,60 +168,6 @@ class ConnectorPlaylistProcessingService:
             },
         )
 
-    @staticmethod
-    def _extract_unique_connector_tracks(
-        playlist_items: list[ConnectorPlaylistItem],
-        connector_instance: TrackConversionConnector,
-    ) -> tuple[list[ConnectorTrack], dict[str, ConnectorTrack]]:
-        """Collect one ConnectorTrack per unique source track, preserving order.
-
-        Uses the full track data already carried in each item's extras — no extra
-        API calls, so Spotify order is preserved — falling back to minimal
-        metadata. ``connector_track_by_id`` keeps each source track's display data
-        so an unmatched position can still be rendered ("Couldn't match: …").
-        """
-        seen_track_ids: set[str] = set()
-        unique_connector_tracks: list[ConnectorTrack] = []
-        connector_track_by_id: dict[str, ConnectorTrack] = {}
-
-        for item in playlist_items:
-            if item.connector_track_identifier not in seen_track_ids:
-                seen_track_ids.add(item.connector_track_identifier)
-
-                # Use track data from extras which contains the full Spotify track data
-                full_data = item.extras.get("full_track_data")
-                if isinstance(full_data, dict):
-                    # Use the complete track data that we stored during playlist fetch
-                    track_data = full_data
-                else:
-                    # Fallback: reconstruct from minimal metadata in extras
-                    artist_names = item.extras.get("artist_names", [])
-                    track_data: dict[str, JsonValue] = {
-                        "id": item.connector_track_identifier,
-                        "name": item.extras.get("track_name"),
-                        "artists": [
-                            {"name": name}
-                            for name in (
-                                artist_names if isinstance(artist_names, list) else []
-                            )
-                        ],
-                    }
-
-                # Convert to ConnectorTrack using existing track data
-                connector_track = connector_instance.convert_track_to_connector(
-                    track_data
-                )
-                unique_connector_tracks.append(connector_track)
-                connector_track_by_id[connector_track.connector_track_identifier] = (
-                    connector_track
-                )
-
-        logger.debug(
-            f"Retrieved {len(unique_connector_tracks)} unique tracks from playlist items (no API calls needed)"
-        )
-
-        return unique_connector_tracks, connector_track_by_id
-
     async def _resolve_and_ingest_tracks(
         self,
         unique_connector_tracks: list[ConnectorTrack],
@@ -218,6 +185,8 @@ class ConnectorPlaylistProcessingService:
         the contention-fails-the-run rule. Returns the connector-track-id →
         domain ``Track`` map.
         """
+        if not unique_connector_tracks:
+            return {}
         connector_repo = uow.get_connector_repository()
 
         # Bulk lookup existing tracks
@@ -271,7 +240,6 @@ class ConnectorPlaylistProcessingService:
         playlist_items: list[ConnectorPlaylistItem],
         connector_name: str,
         track_id_to_domain_track: dict[str, Track],
-        connector_track_by_id: dict[str, ConnectorTrack],
     ) -> tuple[list[PlaylistEntry], int]:
         """Build one PlaylistEntry per source position — resolved or unresolved.
 
@@ -302,8 +270,11 @@ class ConnectorPlaylistProcessingService:
                         track=None,
                         added_at=added_at,
                         added_by=playlist_item.added_by_id,
-                        connector_track_ref=self._connector_ref(
-                            connector_name, cid, connector_track_by_id.get(cid)
+                        connector_track_ref=ConnectorTrackRef(
+                            connector_name=connector_name,
+                            connector_track_identifier=cid,
+                            title=playlist_item.title,
+                            artists=playlist_item.artists,
                         ),
                     )
                 )
@@ -323,17 +294,3 @@ class ConnectorPlaylistProcessingService:
                 error=str(e),
             )
             return None
-
-    @staticmethod
-    def _connector_ref(
-        connector_name: str, identifier: str, source: ConnectorTrack | None
-    ) -> ConnectorTrackRef:
-        """Build the display/re-resolution ref for an unresolved position."""
-        return ConnectorTrackRef(
-            connector_name=connector_name,
-            connector_track_identifier=identifier,
-            title=source.title if source is not None else None,
-            artists=tuple(a.credited_name for a in source.artists)
-            if source is not None
-            else (),
-        )

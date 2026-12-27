@@ -5,11 +5,13 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases.match_and_identify_tracks import (
     MatchAndIdentifyTracksCommand,
     MatchAndIdentifyTracksUseCase,
 )
 from src.domain.entities import Track, TrackList
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -33,27 +35,35 @@ async def with_service_ids(
     *,
     user_id: str,
 ) -> SongsOnService:
-    """Give each song its id on a service, in the order given. The caller commits.
+    """Give each song its id on a service, in the order given, and commit what it found.
 
     A song that the service didn't have is asked for again only when its clock is due.
 
     Raises:
         ConnectorActionRequiredError: If the user has to act first, for example to
-            sign in to the service again. The ids that were found before are stored,
-            so the caller commits then too.
+            sign in to the service again. The ids that were found before stay.
     """
-    unknown = [s for s in songs if service not in s.connector_track_identifiers]
+    unknown = list(
+        {
+            s.id: s for s in songs if service not in s.connector_track_identifiers
+        }.values()
+    )
     if not unknown:
         return SongsOnService(songs, {})
-    answers = await MatchAndIdentifyTracksUseCase().execute(
-        MatchAndIdentifyTracksCommand(
-            user_id=user_id,
-            tracklist=TrackList(tracks=unknown),
-            connector=service,
-            connector_instance=connector,
-        ),
-        uow,
-    )
+    try:
+        answers = await MatchAndIdentifyTracksUseCase().execute(
+            MatchAndIdentifyTracksCommand(
+                user_id=user_id,
+                tracklist=TrackList(tracks=unknown),
+                connector=service,
+                connector_instance=connector,
+            ),
+            uow,
+        )
+    except ConnectorActionRequiredError:
+        await commit_batch(uow)
+        raise
+    await commit_batch(uow)
     found = answers.identity_mappings
     return SongsOnService(
         [found[song.id].track if song.id in found else song for song in songs],

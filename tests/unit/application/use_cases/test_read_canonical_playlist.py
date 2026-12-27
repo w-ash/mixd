@@ -102,22 +102,17 @@ class TestReadCanonicalPlaylistUseCase:
         assert result.playlist is None
         assert not result.errors
 
-    async def test_defaults_to_spotify_connector(self, mock_uow):
-        """Test that connector defaults to 'spotify' when not specified."""
+    async def test_an_id_that_isnt_mixds_belongs_to_no_service(self, mock_uow):
+        """Only a caller that names the service gets its playlist."""
         playlist_repo = mock_uow.get_playlist_repository()
-        playlist_repo.get_playlist_by_id.side_effect = ValueError("not an int")
-        playlist_repo.get_playlist_by_connector.return_value = None
 
-        command = ReadCanonicalPlaylistCommand(
-            user_id="test-user", playlist_id="some_external_id"
+        result = await ReadCanonicalPlaylistUseCase().execute(
+            ReadCanonicalPlaylistCommand(user_id="test-user", playlist_id="some_id"),
+            mock_uow,
         )
-        use_case = ReadCanonicalPlaylistUseCase()
 
-        await use_case.execute(command, mock_uow)
-
-        playlist_repo.get_playlist_by_connector.assert_called_once_with(
-            "spotify", "some_external_id", user_id="test-user", raise_if_not_found=False
-        )
+        assert result.playlist is None
+        playlist_repo.get_playlist_by_connector.assert_not_called()
 
     async def test_result_reports_the_measured_read_time(self, mock_uow, monkeypatch):
         """The read's duration reaches the result, measured by the timer's clock."""

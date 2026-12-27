@@ -1,64 +1,51 @@
-"""Unit tests for the shared playlist-results helpers."""
+"""The evidence of a playlist write in a run's history."""
 
 import json
 
-from src.application.use_cases._shared.playlist_results import build_playlist_changes
-from src.domain.entities.track import ArtistCredit, Track
-from src.domain.playlist import (
-    PlaylistDiff,
-    PlaylistOperation,
-    PlaylistOperationType,
-)
-from tests.fixtures import TEST_USER_ID
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
+from tests.fixtures import make_track, make_tracks
 
 
-class TestBuildPlaylistChanges:
-    """build_playlist_changes() summarizes a PlaylistDiff for node_details JSONB."""
+def test_the_history_names_the_songs_in_plain_json() -> None:
+    """``node_details`` is a JSONB column, whose adapter knows no ``UUID``."""
+    stays, goes, comes, missing, unanswered = (
+        make_track(title=title, artist="Radiohead")
+        for title in ("Airbag", "Creep", "Lucky", "Lull", "Lift")
+    )
+    songs = {song.id: song for song in (stays, goes, comes)}
+    slot = {song.id: PlaylistSlot(song.id, song.title) for song in songs.values()}
+    edits = plan_playlist_edits(
+        [slot[goes.id], slot[stays.id]], [slot[stays.id], slot[comes.id]]
+    )
+    made = PlaylistChanges.from_edits(edits, songs)
+    changes = PlaylistChanges(
+        made.added, made.removed, made.moved, [missing], [unanswered]
+    )
 
-    def test_result_is_strict_json_serializable(self) -> None:
-        """Values in the returned dict must be strict-JSON types so the dict
-        can land in the ``workflow_run_nodes.node_details`` JSONB column
-        without crashing psycopg's default JSON adapter — which has no
-        encoder for ``UUID``.
-        """
-        added_track = Track(
-            title="Added",
-            artists=[ArtistCredit(credited_name="A")],
-            user_id=TEST_USER_ID,
-        )
-        removed_track = Track(
-            title="Removed",
-            artists=[ArtistCredit(credited_name="R")],
-            user_id=TEST_USER_ID,
-        )
-        diff = PlaylistDiff(
-            operations=[
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.ADD,
-                    track=added_track,
-                    position=0,
-                ),
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.REMOVE,
-                    track=removed_track,
-                    position=1,
-                ),
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.MOVE,
-                    track=added_track,
-                    position=2,
-                ),
-            ]
-        )
+    details = json.loads(json.dumps(changes.to_node_details("p1", "spotify")))
 
-        result = build_playlist_changes(
-            diff, playlist_id="local-playlist-123", connector="spotify"
-        )
+    def named(song) -> dict[str, str]:
+        return {"track_id": str(song.id), "title": song.title, "artists": "Radiohead"}
 
-        json.dumps(result)  # raises if any UUID leaked through
+    assert details == {
+        "playlist_id": "p1",
+        "connector": "spotify",
+        "tracks_added": [named(comes)],
+        "tracks_added_total": 1,
+        "tracks_removed": [named(goes)],
+        "tracks_removed_total": 1,
+        "tracks_moved": 0,
+        "tracks_missing": [named(missing)],
+        "tracks_missing_total": 1,
+        "tracks_unanswered": [named(unanswered)],
+        "tracks_unanswered_total": 1,
+    }
 
-        assert result["tracks_added"][0]["track_id"] == str(added_track.id)
-        assert result["tracks_removed"][0]["track_id"] == str(removed_track.id)
-        assert result["tracks_added_total"] == 1
-        assert result["tracks_removed_total"] == 1
-        assert result["tracks_moved"] == 1
+
+def test_a_long_list_is_cut_and_keeps_its_total() -> None:
+    """The history is a JSON column, and a playlist can hold 10,000 songs."""
+    details = PlaylistChanges(added=make_tracks(count=101)).to_node_details("p1")
+
+    assert len(details["tracks_added"]) == 100
+    assert details["tracks_added_total"] == 101

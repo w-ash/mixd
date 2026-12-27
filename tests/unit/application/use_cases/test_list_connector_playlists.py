@@ -19,7 +19,7 @@ from uuid import uuid7
 
 import pytest
 
-from src.application.connector_protocols import UserPlaylistsConnector
+from src.application.connector_protocols import PlaylistReader
 from src.application.use_cases.list_connector_playlists import (
     ListConnectorPlaylistsCommand,
     ListConnectorPlaylistsUseCase,
@@ -76,7 +76,7 @@ def _link(identifier: str, *, user_id: str = "default"):
 
 def _uow_with_connector(fetch_result=None):
     """UoW whose service connector provider returns a mock Spotify connector."""
-    connector = AsyncMock(spec=UserPlaylistsConnector)
+    connector = AsyncMock(spec=PlaylistReader)
     connector.fetch_user_playlists.return_value = fetch_result or []
     # The real `get_playlist_with_all_tracks` must NEVER be called during browse.
     # Attach it as an AsyncMock so the negative assertion in tests is meaningful.

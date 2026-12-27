@@ -60,11 +60,13 @@ def _item(identifier: str, position: int, name: str, artist: str):
         identifier,
         position,
         extras={
+            "track_name": name,
+            "artist_names": [artist],
             "full_track_data": {
                 "id": identifier,
                 "name": name,
                 "artists": [{"name": artist}],
-            }
+            },
         },
     )
 
@@ -106,3 +108,31 @@ class TestUnresolvedEmission:
 
         # Resolved-only view excludes the hole.
         assert len(result.tracks) == 2
+
+    async def test_an_entry_without_a_payload_keeps_its_place(self):
+        """It is looked up, but there is nothing to store a new song from."""
+        cp = make_connector_playlist(
+            items=[
+                make_connector_playlist_item(
+                    identifier, position, extras={"track_name": identifier}
+                )
+                for position, identifier in enumerate(["own file", "known"])
+            ]
+        )
+        known = make_track(title="Known")
+        uow = make_mock_uow()
+        uow.get_connector_repository().find_tracks_by_connectors = AsyncMock(
+            return_value={("spotify", "known"): known}
+        )
+        service = _service([])
+        connector = _fake_connector()
+
+        with patch(_PROCESS, return_value=connector):
+            result = await service.process_connector_playlist(cp, uow, user_id="u")
+
+        assert [entry.display_title for entry in result.entries] == [
+            "own file",
+            "Known",
+        ]
+        connector.convert_track_to_connector.assert_not_called()
+        service.resolution.ingest_isolating.assert_not_awaited()

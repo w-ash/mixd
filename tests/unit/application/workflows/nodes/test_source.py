@@ -30,6 +30,7 @@ from tests.fixtures import (
     TEST_USER_ID,
     make_connector_playlist,
     make_connector_playlist_item,
+    make_mock_uow_with_connector,
 )
 
 _PLAYLIST_ID = str(uuid7())
@@ -236,7 +237,10 @@ class TestPlaylistSourceConnector:
     @pytest.fixture
     def connector_context(self):
         """Build mock context where execute_service calls the closure with a mock UoW."""
-        mockuow = MagicMock()
+        mockuow, connector = make_mock_uow_with_connector()
+        connector.parse_playlist_identifier.side_effect = lambda raw: raw.rpartition(
+            "/"
+        )[2]
         wf_ctx = AsyncMock()
         wf_ctx.use_cases = MagicMock()
         wf_ctx.user_id = "workflow-owner"
@@ -304,7 +308,10 @@ class TestPlaylistSourceConnector:
         ):
             result = await playlist_source(
                 context,
-                {"playlist_id": "sp-abc", "connector": "spotify"},
+                {
+                    "playlist_id": "https://open.example/playlist/sp-abc",
+                    "connector": "spotify",
+                },
             )
 
         mock_sync.assert_awaited_once_with(

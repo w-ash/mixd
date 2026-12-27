@@ -1,0 +1,69 @@
+"""Playlist writes that every service sends in one way: once.
+
+A create or an add that gets no answer can have worked. Sent again, it makes a second
+playlist, or adds the songs twice. The client sends these calls with ``repeat=False``.
+"""
+
+from collections.abc import Awaitable, Callable, Sequence
+from itertools import batched
+
+import httpx2
+
+from src.config import get_logger
+from src.domain.exceptions import ConnectorSyncError, PlaylistMayExistError
+from src.domain.playlist.edits import SongsAdded
+from src.infrastructure.connectors._shared.connections import service_label
+
+logger = get_logger(__name__).bind(service="playlist_writes")
+
+
+def may_have_arrived(error: httpx2.HTTPError) -> bool:
+    """True when the service can have done what a request asked, although it failed."""
+    if isinstance(error, httpx2.HTTPStatusError):
+        return error.response.is_server_error
+    return not isinstance(error, httpx2.ConnectError | httpx2.ConnectTimeout)
+
+
+def why_it_failed(error: httpx2.HTTPError) -> str:
+    """The reason, for a person to read."""
+    if isinstance(error, httpx2.HTTPStatusError):
+        return f"it answered with an error ({error.response.status_code})"
+    return "it gave no answer"
+
+
+async def create_once(service: str, create: Awaitable[str]) -> str:
+    """Create a playlist and give its id.
+
+    Raises:
+        PlaylistMayExistError: If the service gave no answer.
+        ConnectorSyncError: If it refused.
+    """
+    try:
+        return await create
+    except httpx2.HTTPError as error:
+        if may_have_arrived(error):
+            raise PlaylistMayExistError(service_label(service)) from error
+        raise ConnectorSyncError(service, why_it_failed(error)) from error
+
+
+async def add_in_batches(
+    song_ids: Sequence[str],
+    batch_size: int,
+    add: Callable[[list[str]], Awaitable[object]],
+) -> SongsAdded:
+    """Add songs at the end, in order. The first batch that fails is the last one."""
+    added = 0
+    for batch in batched(song_ids, batch_size, strict=False):
+        try:
+            _ = await add(list(batch))
+        except httpx2.HTTPError as error:
+            logger.warning(
+                "A batch of songs failed", added=added, batch=len(batch), exc_info=True
+            )
+            return SongsAdded(
+                added,
+                may_be_there=len(batch) if may_have_arrived(error) else 0,
+                error=why_it_failed(error),
+            )
+        added += len(batch)
+    return SongsAdded(added)

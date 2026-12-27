@@ -19,7 +19,7 @@ import uuid
 import httpx2
 import pytest
 
-from src.application.connector_protocols import UserPlaylistsConnector
+from src.application.connector_protocols import PlaylistReader
 from src.domain.entities.connector import Connection, ConnectorStatus
 from src.domain.entities.operations import SyncCheckpoint
 from src.domain.exceptions import InvalidConnectorTokenError
@@ -216,7 +216,7 @@ class TestSpotifyPlaylistBrowse:
         ``Exception`` subclasses don't surface cleanly through httpx2's
         ASGITransport in test mode.
         """
-        spotify = AsyncMock(spec=UserPlaylistsConnector)
+        spotify = AsyncMock(spec=PlaylistReader)
         spotify.fetch_user_playlists = AsyncMock(
             side_effect=ValueError("connector temporarily unavailable")
         )

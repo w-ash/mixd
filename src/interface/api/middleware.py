@@ -42,6 +42,7 @@ from src.domain.exceptions import (
     InvalidConnectorTokenError,
     NotFoundError,
     OptimisticLockError,
+    PlaylistNotEditableError,
     PlaylistTracksUnavailableError,
     ScheduleAlreadyExistsError,
     ScheduleInvariantError,
@@ -332,6 +333,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         TrackStillReferencedError,
         _simple_handler(TrackStillReferencedError, 409, "TRACK_STILL_REFERENCED"),
+    )
+    app.add_exception_handler(
+        PlaylistNotEditableError,
+        _simple_handler(PlaylistNotEditableError, 422, "PLAYLIST_NOT_EDITABLE"),
     )
     app.add_exception_handler(
         PlaylistTracksUnavailableError,

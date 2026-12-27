@@ -30,8 +30,10 @@ from operator import itemgetter
 from attrs import define
 
 from src.application.connector_protocols import PlaylistFetchProgress
-from src.application.use_cases._shared import resolve_playlist_connector
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
 from src.config import get_logger
 from src.config.settings import settings
 from src.domain.entities.playlist import ConnectorPlaylist
@@ -49,7 +51,7 @@ OnPageFactory = Callable[[str], PlaylistFetchProgress | None]
 
 Returning ``None`` opts that specific playlist out of progress emission,
 e.g. for cache-only reads where pagination doesn't happen. The callback
-type itself lives on ``PlaylistConnector`` in connector_protocols."""
+type itself lives on ``PlaylistReader`` in connector_protocols."""
 
 
 @define(frozen=True, slots=True)
@@ -131,7 +133,7 @@ async def sync_connector_playlist(
     read that as an empty playlist. Does NOT commit — caller owns the
     transaction boundary.
     """
-    connector_instance = resolve_playlist_connector(connector_name, uow)
+    connector_instance = resolve_playlist_reader(connector_name, uow)
     try:
         connector_playlist = await connector_instance.get_playlist(
             connector_playlist_identifier
@@ -307,8 +309,10 @@ async def _fetch_and_upsert_batch(
     if not ids_to_fetch:
         return {}, []
 
-    connector = resolve_playlist_connector(connector_name, uow)
-    semaphore = asyncio.Semaphore(settings.api.spotify.concurrency)
+    connector = resolve_playlist_reader(connector_name, uow)
+    semaphore = asyncio.Semaphore(
+        settings.api.for_connector(connector_name).concurrency
+    )
 
     async def _fetch_one(
         cid: ConnectorPlaylistIdentifier,
@@ -316,8 +320,6 @@ async def _fetch_and_upsert_batch(
         async with semaphore:
             try:
                 on_page = on_page_factory(cid) if on_page_factory else None
-                # The PlaylistConnector protocol guarantees the on_page kwarg,
-                # so pass it unconditionally (None opts out of progress).
                 cp = await connector.get_playlist(cid, on_page=on_page)
             except Exception as exc:
                 logger.warning(

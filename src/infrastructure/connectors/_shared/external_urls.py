@@ -1,7 +1,7 @@
 """Registry-declared links out to a connector's own web pages.
 
-Each connector declares ``track_url``, ``playlist_url``, ``artist_url`` and
-``album_url`` in its config; this module is the single reader, so no surface
+Each connector declares ``track_url``, ``artist_url`` and ``album_url``
+in its config; this module is the single reader, so no surface
 grows a URL switch of its own.
 
 An unknown service, or a connector with no hook for that entity, yields None
@@ -24,13 +24,6 @@ def connector_track_url(service: str, connector_track_id: str) -> str | None:
     config = _config_for(service)
     hook = config.get("track_url") if config else None
     return hook(connector_track_id) if hook else None
-
-
-def connector_playlist_url(service: str, connector_playlist_id: str) -> str | None:
-    """Public page for a connector playlist, or None when the connector has none."""
-    config = _config_for(service)
-    hook = config.get("playlist_url") if config else None
-    return hook(connector_playlist_id) if hook else None
 
 
 def connector_artist_url(service: str, connector_artist_id: str) -> str | None:

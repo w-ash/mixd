@@ -1,181 +1,273 @@
-"""Shared connector-side playlist push primitives.
+"""The one way in which mixd writes songs to a service's playlist.
 
-The single place playlist changes reach an external connector. Both the
-link-sync engine and the workflow destination push through here, so there is one
-push implementation — and one fix for the old bug where "the external playlist's
-current state" was sourced from the canonical playlist itself (a self-join that
-made every push a no-op and the destructive guard dead).
-
-- ``external_as_playlist`` — resolve a freshly-fetched ConnectorPlaylist to a
-  domain Playlist, read-only (unmatched tracks become unresolved entries).
-- ``execute_connector_operations`` — apply sequenced ops; fail loud on a
-  partial/failed push (ConnectorSyncError → never a silent SYNCED).
-- ``overwrite_external_playlist`` — diff a target against the current external
-  and execute the minimal ops. Used by the engine (push) and the workflow
-  overwrite path.
-- ``push_tracklist_to_connector`` — the workflow-destination push: fetch fresh
-  external, then overwrite or append, then apply metadata.
+A workflow and a link go through here, in the same steps: look up the ids that are
+missing and store them, hold the playlist, read it as it is now, then write. The
+adapters get the service's own ids, in the order in which the songs go out.
 """
 
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
-from attrs import define, field
+from attrs import define, evolve, field
 
+from src.application.services.connector_playlist_processing_service import convert_songs
 from src.application.services.connector_playlist_sync_service import (
     sync_connector_playlist,
 )
-from src.application.use_cases._shared import (
-    build_playlist_changes,
-    count_operation_types,
-)
 from src.application.use_cases._shared.connector_resolver import (
-    resolve_playlist_connector,
+    resolve_playlist_editor,
+    resolve_playlist_reader,
+    resolve_playlist_writer,
+    resolve_track_conversion_connector,
+)
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_ids import (
+    SongsOnService,
+    with_service_ids,
 )
 from src.config import get_logger
-from src.domain.entities.playlist import (
-    ConnectorPlaylist,
-    ConnectorTrackRef,
-    Playlist,
-    PlaylistEntry,
-)
-from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonValue
+from src.domain.entities.playlist import ConnectorPlaylist
+from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import ConnectorSyncError
-from src.domain.playlist.diff_engine import (
-    PlaylistOperation,
-    PlaylistOpsOutcome,
-    calculate_playlist_diff,
-)
-from src.domain.playlist.execution_strategies import plan_api_operations
+from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
 
 
 @define(frozen=True, slots=True)
+class RemotePlaylist:
+    """A playlist as a service has it now, with mixd's songs for the entries it knows."""
+
+    found: ConnectorPlaylist
+    # By the id that the service has for them.
+    songs: Mapping[str, Track]
+
+    @property
+    def slots(self) -> list[PlaylistSlot | None]:
+        """Each entry in its place. ``None`` is one that mixd doesn't know."""
+        slots: list[PlaylistSlot | None] = []
+        for item in self.found.items:
+            # The adapter couldn't read what stands in between.
+            slots.extend([None] * (item.position - len(slots)))
+            song = self.songs.get(item.connector_track_identifier)
+            slots.append(
+                None
+                if song is None
+                else PlaylistSlot(song.id, item.connector_track_identifier)
+            )
+        return slots
+
+
+@define(frozen=True, slots=True)
+class SongsToPush:
+    """The songs that can go to a playlist, and those that can't."""
+
+    slots: Sequence[PlaylistSlot]
+    songs: Mapping[UUID, Track]
+    missing: Sequence[Track]
+    unanswered: Sequence[Track]
+
+
+@define(frozen=True, slots=True)
 class PushResult:
-    """Outcome of pushing a target to an external playlist."""
+    """What a push did."""
 
-    tracks_added: int = 0
-    tracks_removed: int = 0
-    tracks_moved: int = 0
-    tracks_dropped: int = field(default=0)  # tracks with no connector match
+    changes: PlaylistChanges = field(factory=PlaylistChanges)
+    # The service's version of the playlist after the push, if it says one.
     snapshot_id: str | None = None
-    # Lightweight per-track change evidence for workflow run history.
-    playlist_changes: dict[str, object] = field(factory=dict)
 
 
-async def external_as_playlist(
-    remote_cp: ConnectorPlaylist,
+async def read_remote_playlist(
+    playlist: ConnectorPlaylist, uow: UnitOfWorkProtocol, *, user_id: str
+) -> RemotePlaylist:
+    """Find mixd's songs for a fetched playlist. It stores none."""
+    name = playlist.connector_name
+    known = (
+        await uow.get_connector_repository().find_tracks_by_connectors(
+            [(name, song_id) for song_id in dict.fromkeys(playlist.track_ids)],
+            user_id=user_id,
+        )
+        if playlist.items
+        else {}
+    )
+    return RemotePlaylist(
+        playlist, {song_id: song for (_, song_id), song in known.items()}
+    )
+
+
+def songs_to_push(
+    songs: Sequence[Track],
+    remote: RemotePlaylist | None,
+    service: str,
+    *,
+    unanswered: Mapping[UUID, str] | None = None,
+) -> SongsToPush:
+    """Give each song the id to send it by. One that is there already has its own."""
+    there = (
+        {song.id: song_id for song_id, song in remote.songs.items()} if remote else {}
+    )
+    slots: list[PlaylistSlot] = []
+    without_id: list[Track] = []
+    for song in songs:
+        song_id = song.connector_track_identifiers.get(service) or there.get(song.id)
+        if song_id:
+            slots.append(PlaylistSlot(song.id, song_id))
+        else:
+            without_id.append(song)
+    asked_in_vain = unanswered or {}
+    return SongsToPush(
+        slots,
+        {song.id: song for song in songs},
+        missing=[song for song in without_id if song.id not in asked_in_vain],
+        unanswered=[song for song in without_id if song.id in asked_in_vain],
+    )
+
+
+async def look_up_songs(
+    songs: Sequence[Track], service: str, uow: UnitOfWorkProtocol, *, user_id: str
+) -> SongsOnService:
+    """Find and store the ids that a service has for the songs. It commits."""
+    return await with_service_ids(
+        songs, service, resolve_playlist_writer(service, uow), uow, user_id=user_id
+    )
+
+
+async def hold_and_read(
+    service: str,
+    identifier: ConnectorPlaylistIdentifier,
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
-) -> Playlist:
-    """A fetched ConnectorPlaylist as a domain Playlist, resolved read-only.
-
-    Resolves each remote track to an EXISTING canonical track (no ingest);
-    unmatched remote tracks become unresolved entries (excluded from ``.tracks``,
-    so they are never touched by a diff). Shared by preview, push, and the
-    workflow destination so the diff always reflects the real external state.
-    """
-    name = remote_cp.connector_name
-    connector_repo = uow.get_connector_repository()
-    tuples = [(name, item.connector_track_identifier) for item in remote_cp.items]
-    resolved = (
-        await connector_repo.find_tracks_by_connectors(tuples, user_id=user_id)
-        if tuples
-        else {}
+) -> RemotePlaylist:
+    """Read a playlist that no other run can write to before the next commit."""
+    await uow.get_connector_playlist_repository().lock_for_write(
+        service, identifier, user_id=user_id
     )
-    entries: list[PlaylistEntry] = []
-    for item in remote_cp.items:
-        track = resolved.get((name, item.connector_track_identifier))
-        if track is not None:
-            entries.append(PlaylistEntry(track=track))
-        else:
-            entries.append(
-                PlaylistEntry(
-                    track=None,
-                    connector_track_ref=ConnectorTrackRef(
-                        connector_name=name,
-                        connector_track_identifier=item.connector_track_identifier,
-                        title=_item_title(item.extras),
-                    ),
-                )
-            )
-    return Playlist(name=remote_cp.name, entries=entries, user_id=user_id)
+    playlist = await sync_connector_playlist(service, identifier, uow, user_id=user_id)
+    return await read_remote_playlist(playlist, uow, user_id=user_id)
 
 
-async def execute_connector_operations(
-    connector_name: str,
-    connector_playlist_identifier: ConnectorPlaylistIdentifier,
-    operations: Sequence[PlaylistOperation],
-    uow: UnitOfWorkProtocol,
-) -> PlaylistOpsOutcome:
-    """Apply sequenced add/remove/move ops to the external playlist.
+async def replace_songs(
+    remote: RemotePlaylist, target: SongsToPush, uow: UnitOfWorkProtocol
+) -> PushResult:
+    """Make the songs of a playlist those of ``target``, in its order.
 
-    Raises ``ConnectorSyncError`` on a partial/failed push so callers route it to
-    ERROR — never a silent SYNCED. The snapshot id is optimistic-concurrency
-    metadata (legitimately None on no-op paths), so success keys on
-    ``fully_applied``, not the snapshot.
+    Entries that mixd doesn't know stay.
+
+    Raises:
+        ConnectorSyncError: If an edit failed. The ones after it were not sent.
     """
-    connector = resolve_playlist_connector(connector_name, uow)
-    outcome = await connector.execute_playlist_operations(
-        connector_playlist_identifier,
-        list(operations),
-        track_repo=uow.get_track_repository(),
+    service = remote.found.connector_name
+    edits = plan_playlist_edits(remote.slots, target.slots)
+    changes = evolve(
+        PlaylistChanges.from_edits(
+            edits,
+            {song.id: song for song in remote.songs.values()} | dict(target.songs),
+        ),
+        missing=target.missing,
+        unanswered=target.unanswered,
     )
-    if not outcome.fully_applied:
+    if not edits:
+        return PushResult(changes, remote.found.snapshot_id)
+    outcome = await resolve_playlist_editor(service, uow).edit_playlist(
+        remote.found.connector_playlist_identifier, edits
+    )
+    if outcome.error is not None:
         raise ConnectorSyncError(
-            connector_name,
-            f"push only partially applied: {outcome.failed} of "
-            f"{outcome.requested} operations failed",
+            service,
+            f"{outcome.applied} of {len(edits)} changes were made, then {outcome.error}",
         )
-    return outcome
+    return PushResult(changes, outcome.snapshot_id)
 
 
-async def overwrite_external_playlist(
-    connector_name: str,
-    connector_playlist_identifier: ConnectorPlaylistIdentifier,
-    current: Playlist,
-    target: Playlist | TrackList,
+async def add_in_order(
+    service: str,
+    identifier: str,
+    slots: Sequence[PlaylistSlot],
     uow: UnitOfWorkProtocol,
     *,
-    include_changes: bool = False,
-) -> PushResult:
-    """Execute the minimal ops to make the external playlist match ``target``.
+    there_before: int,
+) -> None:
+    """Add songs at the end of a playlist that held ``there_before`` entries.
 
-    Diffs ``target`` against ``current`` (the real, freshly-fetched external
-    state) — the single overwrite-push implementation behind both the link-sync
-    engine and the workflow destination. ``include_changes`` builds the
-    per-track ``playlist_changes`` evidence (only the workflow run-history path
-    reads it); the link-sync engine leaves it off to skip the wasted dict.
+    A batch that got no answer isn't sent again. The playlist says whether it arrived.
+
+    Raises:
+        ConnectorSyncError: If not all songs are there, or nobody can tell.
     """
-    diff = calculate_playlist_diff(current, target)
-    if not diff.has_changes:
-        return PushResult()
-    operations = plan_api_operations(diff)
-    outcome = await execute_connector_operations(
-        connector_name, connector_playlist_identifier, operations, uow
-    )
-    counts = count_operation_types(operations)
-    return PushResult(
-        tracks_added=counts.added,
-        tracks_removed=counts.removed,
-        tracks_moved=counts.moved,
-        tracks_dropped=outcome.dropped,
-        snapshot_id=outcome.snapshot_id,
-        playlist_changes=build_playlist_changes(
-            diff, connector_playlist_identifier, connector_name
+    writer = resolve_playlist_writer(service, uow)
+    song_ids = [slot.song_id for slot in slots]
+    added = 0
+    while added < len(song_ids):
+        outcome = await writer.add_songs(identifier, song_ids[added:])
+        added += outcome.added
+        if outcome.error is None:
+            return
+        in_doubt = outcome.may_be_there
+        if in_doubt and await _holds(
+            service, identifier, there_before + added + in_doubt, uow
+        ):
+            added += in_doubt
+            continue
+        doubt = f" Up to {in_doubt} more may be there." if in_doubt else ""
+        raise ConnectorSyncError(
+            service,
+            f"{added} of {len(song_ids)} songs were added, then {outcome.error}.{doubt}",
         )
-        if include_changes
-        else {},
+
+
+async def _holds(
+    service: str, identifier: str, entries: int, uow: UnitOfWorkProtocol
+) -> bool:
+    """True when the service shows exactly so many entries in the playlist."""
+    try:
+        playlist = await resolve_playlist_reader(service, uow).get_playlist(identifier)
+    except Exception:
+        logger.warning("Can't tell whether the songs arrived", exc_info=True)
+        return False
+    return playlist.tracks_known and _entries(playlist) == entries
+
+
+def _entries(playlist: ConnectorPlaylist) -> int:
+    """How many entries a playlist has, with those that its adapter couldn't read."""
+    if playlist.track_count is not None:
+        return playlist.track_count
+    return max((item.position + 1 for item in playlist.items), default=0)
+
+
+def _new_songs(
+    remote: RemotePlaylist, target: SongsToPush, uow: UnitOfWorkProtocol
+) -> list[PlaylistSlot]:
+    """The songs that the playlist doesn't have, each once.
+
+    It has a song under the same id, as the same song in mixd, or by its ISRC: a
+    service can show a song under another id than the one it was added by.
+    """
+    service = remote.found.connector_name
+    entries = convert_songs(
+        remote.found.items, resolve_track_conversion_connector(service, uow)
     )
+    seen: set[UUID | str] = {
+        *remote.found.track_ids,
+        *(song.id for song in remote.songs.values()),
+        *(song.isrc for song in remote.songs.values() if song.isrc),
+        *(entry.isrc for entry in entries.values() if entry.isrc),
+    }
+    new: list[PlaylistSlot] = []
+    for slot in target.slots:
+        names = {slot.song_id, slot.song, target.songs[slot.song].isrc} - {None}
+        if seen.isdisjoint(names):
+            new.append(slot)
+        seen.update(name for name in names if name)
+    return new
 
 
 async def push_tracklist_to_connector(
-    connector_name: str,
-    connector_playlist_identifier: ConnectorPlaylistIdentifier,
-    target: TrackList,
+    service: str,
+    identifier: ConnectorPlaylistIdentifier,
+    tracklist: TrackList,
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
@@ -183,96 +275,40 @@ async def push_tracklist_to_connector(
     name: str | None = None,
     description: str | None = None,
 ) -> PushResult:
-    """Make an external playlist reflect ``target`` (the workflow-destination push).
+    """Replace the songs of a playlist, or add the ones that it doesn't have.
 
-    Fetches the REAL current external state, then overwrites (diff) or appends,
-    then applies optional name/description. Replaces the old path that diffed the
-    canonical against itself and never actually pushed.
+    Raises:
+        PlaylistNotEditableError: If the service only takes new songs, and this is
+            more. Nothing was asked of the service then.
+        ConnectorSyncError: If not everything was written.
     """
-    remote_cp = await sync_connector_playlist(
-        connector_name, connector_playlist_identifier, uow, user_id=user_id
-    )
-    current = await external_as_playlist(remote_cp, uow, user_id=user_id)
+    updates = {
+        key: value
+        for key, value in (("name", name), ("description", description))
+        if value
+    }
+    if updates or not append_mode:
+        _ = resolve_playlist_editor(service, uow)
 
+    found = await look_up_songs(tracklist.tracks, service, uow, user_id=user_id)
+    remote = await hold_and_read(service, identifier, uow, user_id=user_id)
+    target = songs_to_push(found.songs, remote, service, unanswered=found.unanswered)
     if append_mode:
-        result = await _append_new_tracks(
-            connector_name, connector_playlist_identifier, current, target, uow
+        new = _new_songs(remote, target, uow)
+        await add_in_order(
+            service, identifier, new, uow, there_before=_entries(remote.found)
+        )
+        result = PushResult(
+            PlaylistChanges(
+                added=[target.songs[slot.song] for slot in new],
+                missing=target.missing,
+                unanswered=target.unanswered,
+            )
         )
     else:
-        result = await overwrite_external_playlist(
-            connector_name,
-            connector_playlist_identifier,
-            current,
-            target,
-            uow,
-            include_changes=True,
+        result = await replace_songs(remote, target, uow)
+    if updates:
+        await resolve_playlist_editor(service, uow).update_playlist_metadata(
+            identifier, updates
         )
-
-    await _update_metadata(
-        connector_name, connector_playlist_identifier, name, description, uow
-    )
     return result
-
-
-async def _append_new_tracks(
-    connector_name: str,
-    connector_playlist_identifier: ConnectorPlaylistIdentifier,
-    current: Playlist,
-    target: TrackList,
-    uow: UnitOfWorkProtocol,
-) -> PushResult:
-    """Append target tracks not already present — preserves existing content.
-
-    Presence is matched by canonical id, falling back to the connector's own track
-    identifier — so the same connector track surfacing as a different canonical-id
-    instance (e.g. after re-resolution) isn't double-added on a repeated append.
-    """
-    existing_ids = {track.id for track in current.tracks}
-    existing_cids = {
-        cid
-        for track in current.tracks
-        if (cid := track.connector_track_identifiers.get(connector_name))
-    }
-
-    def _present(track: Track) -> bool:
-        if track.id in existing_ids:
-            return True
-        cid = track.connector_track_identifiers.get(connector_name)
-        return cid is not None and cid in existing_cids
-
-    new_tracks = [track for track in target.tracks if not _present(track)]
-    if not new_tracks:
-        return PushResult()
-    connector = resolve_playlist_connector(connector_name, uow)
-    await connector.append_tracks_to_playlist(connector_playlist_identifier, new_tracks)
-    return PushResult(tracks_added=len(new_tracks))
-
-
-async def _update_metadata(
-    connector_name: str,
-    connector_playlist_identifier: ConnectorPlaylistIdentifier,
-    name: str | None,
-    description: str | None,
-    uow: UnitOfWorkProtocol,
-) -> None:
-    """Update the external playlist's name/description if requested."""
-    updates: dict[str, str] = {}
-    if name:
-        updates["name"] = name
-    if description:
-        updates["description"] = description
-    if not updates:
-        return
-    connector = resolve_playlist_connector(connector_name, uow)
-    await connector.update_playlist_metadata(connector_playlist_identifier, updates)
-
-
-def _item_title(extras: Mapping[str, JsonValue]) -> str | None:
-    """Best-effort display title from a connector item's extras."""
-    full = extras.get("full_track_data")
-    if isinstance(full, dict):
-        name = full.get("name")
-        if isinstance(name, str):
-            return name
-    track_name = extras.get("track_name")
-    return track_name if isinstance(track_name, str) else None

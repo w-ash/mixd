@@ -137,8 +137,27 @@ class ConnectorPlaylistItem:
     added_at: str | None = None
     added_by_id: str | None = None
 
-    # Any service-specific data
+    # The adapter fills ``full_track_data`` with the service's song object, and
+    # ``track_name`` and ``artist_names`` for an entry to be shown by.
     extras: Mapping[str, JsonValue] = field(factory=empty_json_map)
+
+    @property
+    def payload(self) -> Mapping[str, JsonValue] | None:
+        """The service's own song object, for its adapter to convert."""
+        full = self.extras.get("full_track_data")
+        return full if isinstance(full, dict) else None
+
+    @property
+    def title(self) -> str | None:
+        name = self.extras.get("track_name")
+        return name if isinstance(name, str) else None
+
+    @property
+    def artists(self) -> tuple[str, ...]:
+        names = self.extras.get("artist_names")
+        if not isinstance(names, list):
+            return ()
+        return tuple(name for name in names if isinstance(name, str))
 
 
 @define(frozen=True, slots=True)

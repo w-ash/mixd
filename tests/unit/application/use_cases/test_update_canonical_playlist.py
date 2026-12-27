@@ -9,10 +9,12 @@ from uuid import uuid7
 
 import pytest
 
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.use_cases.update_canonical_playlist import (
     UpdateCanonicalPlaylistCommand,
     UpdateCanonicalPlaylistUseCase,
 )
+from src.domain.entities.playlist import Playlist
 from src.domain.entities.track import TrackList
 from tests.fixtures import (
     TEST_USER_ID,
@@ -90,7 +92,7 @@ class TestUpdateCanonicalPlaylistUseCase:
             new_tracks[0].id,
             new_tracks[1].id,
         ]
-        assert result.tracks_added == 2
+        assert len(result.changes.added) == 2
         mock_uow.commit.assert_called_once()
 
     async def test_append_mode_deduplicates_existing_tracks(self, mock_uow):
@@ -119,7 +121,7 @@ class TestUpdateCanonicalPlaylistUseCase:
             tid2,
             new_tracks[1].id,
         ]
-        assert result.tracks_added == 1
+        assert len(result.changes.added) == 1
 
     async def test_append_mode_no_new_entries(self, mock_uow):
         """Test append mode with all duplicate tracks does nothing."""
@@ -141,7 +143,7 @@ class TestUpdateCanonicalPlaylistUseCase:
 
         result = await use_case.execute(command, mock_uow)
 
-        assert result.operations_performed == 0
+        assert result.changes.total == 0
 
     async def test_dry_run_does_not_commit(self, mock_uow):
         """Test that dry_run=True calculates changes without committing."""
@@ -166,7 +168,7 @@ class TestUpdateCanonicalPlaylistUseCase:
         # Should NOT commit
         mock_uow.commit.assert_not_called()
         # But should still show what would change
-        assert result.tracks_added == 1
+        assert len(result.changes.added) == 1
 
     async def test_metadata_update_name(self, mock_uow):
         """Test updating playlist name."""
@@ -255,24 +257,26 @@ class TestUpdateCanonicalPlaylistUseCase:
 
         assert [e.track.id for e in result.playlist.entries] == [tid3]
 
-    async def test_result_confidence_score_for_append(self, mock_uow):
-        """Test that append mode always has 1.0 confidence."""
-        tid1 = uuid7()
-        current = make_playlist_with_entries(track_ids=[tid1])
+    async def test_a_replacement_says_what_changed(self, mock_uow):
+        """The run's history and the import's summary read it."""
+        stays, goes, comes = (make_track(title=t) for t in ("Airbag", "Creep", "Lucky"))
+        current = Playlist.from_tracklist(
+            name="P", tracklist=[goes, stays], user_id=TEST_USER_ID
+        )
         mock_uow.get_playlist_repository().get_playlist_by_id.return_value = current
 
-        tracklist = TrackList(tracks=[make_track()])
-        command = UpdateCanonicalPlaylistCommand(
-            user_id="test-user",
-            playlist_id=str(current.id),
-            new_tracklist=tracklist,
-            append_mode=True,
+        result = await UpdateCanonicalPlaylistUseCase(
+            metric_config=_MOCK_METRIC_CONFIG
+        ).execute(
+            UpdateCanonicalPlaylistCommand(
+                user_id="test-user",
+                playlist_id=str(current.id),
+                new_tracklist=TrackList(tracks=[comes, stays]),
+            ),
+            mock_uow,
         )
-        use_case = UpdateCanonicalPlaylistUseCase(metric_config=_MOCK_METRIC_CONFIG)
 
-        result = await use_case.execute(command, mock_uow)
-
-        assert result.confidence_score == 1.0
+        assert result.changes == PlaylistChanges(added=[comes], removed=[goes])
 
     async def test_metadata_only_update_with_no_tracks(self, mock_uow):
         """Test metadata-only update (no tracks) takes the short-circuit path."""
@@ -290,7 +294,7 @@ class TestUpdateCanonicalPlaylistUseCase:
         result = await use_case.execute(command, mock_uow)
 
         assert result.playlist.name == "New Name"
-        assert result.operations_performed == 0
+        assert result.changes.total == 0
         # Saving the entries would undo an edit made since they were loaded.
         mock_uow.get_playlist_repository().save_playlist.assert_not_called()
 

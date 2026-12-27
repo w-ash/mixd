@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.playlist import (
     ConnectorPlaylistLabel,
@@ -27,6 +28,10 @@ from src.domain.entities.playlist import (
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBUserConnectorPlaylist,
+)
+from src.infrastructure.persistence.repositories._shared.advisory_lock import (
+    advisory_lock_keys,
+    take_advisory_lock,
 )
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.playlist.mapper import (
@@ -252,6 +257,19 @@ class ConnectorPlaylistRepository(
             )
         )
         return bool(await self.session.scalar(stmt))
+
+    @db_operation("lock_for_write")
+    async def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> None:
+        """Hold one of the user's playlists at a service until the transaction ends."""
+        await take_advisory_lock(
+            self.session,
+            advisory_lock_keys(
+                PlaylistConstants.WRITE_LOCK_CLASS,
+                f"{user_id}|{connector}|{identifier}",
+            ),
+        )
 
     @db_operation("list_summaries_by_connector")
     async def list_summaries_by_connector(

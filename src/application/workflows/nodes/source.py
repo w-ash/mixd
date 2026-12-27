@@ -15,6 +15,9 @@ from src.application.services.connector_playlist_sync_service import (
     sync_connector_playlist,
 )
 from src.application.services.playlist_upsert import upsert_canonical_playlist
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
 from src.application.use_cases.create_canonical_playlist import (
     CreateCanonicalPlaylistResult,
 )
@@ -29,7 +32,7 @@ from src.config import get_logger
 from src.config.constants import BusinessLimits
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.preference import PreferenceState
-from src.domain.entities.shared import JsonValue
+from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonValue
 from src.domain.entities.track import Track, TrackList
 from src.domain.repositories.play import PlaySortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -166,9 +169,14 @@ async def playlist_source(
     # id from their own sessions, so previews must commit canonical rows too
     # (idempotent). See workflow_preview.py.
     async def _sync_and_upsert(uow: UnitOfWorkProtocol):
+        identifier = ConnectorPlaylistIdentifier(
+            resolve_playlist_reader(connector_, uow).parse_playlist_identifier(
+                connector_playlist_identifier
+            )
+        )
         connector_playlist: ConnectorPlaylist = await sync_connector_playlist(
             connector_,
-            connector_playlist_identifier,
+            identifier,
             uow,
             user_id=workflow_context.user_id,
         )
@@ -178,7 +186,7 @@ async def playlist_source(
         result = await upsert_canonical_playlist(
             connector_playlist,
             connector_,
-            connector_playlist_identifier,
+            identifier,
             uow,
             metric_config=workflow_context.metric_config,
             user_id=workflow_context.user_id,
@@ -188,7 +196,7 @@ async def playlist_source(
             if isinstance(result, CreateCanonicalPlaylistResult)
             else "updated"
         )
-        return result, action
+        return result, action, identifier
 
     try:
         outcome = await workflow_context.execute_service(_sync_and_upsert)
@@ -207,13 +215,13 @@ async def playlist_source(
         logger.warning(f"Playlist empty or not found: {connector_playlist_identifier}")
         return {"tracklist": TrackList()}
 
-    result, action = outcome
+    result, action, identifier = outcome
     playlist = result.playlist
     tracklist_with_source = _build_source_tracklist(
         playlist.tracks,
         playlist.name,
         connector_,
-        connector_playlist_identifier,
+        identifier,
     )
 
     logger.info(

@@ -1,90 +1,214 @@
-"""Contract tests for CreateConnectorPlaylistUseCase.
+"""Creating a playlist on a service, with its twin and its link in mixd."""
 
-Pins two behaviours: a failed external playlist create must RAISE
-ConnectorSyncError rather than return a success-shaped result — so a workflow's
-``destination.create`` node fails the run loudly instead of recording a
-COMPLETED run with no playlist created (mirroring the sibling
-``update_connector_playlist`` contract) — and the stored ``external_url`` comes
-from the connector catalog, so a connector that publishes no playlist page
-records None instead of an invented link.
-"""
-
+from collections.abc import Sequence
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from attrs import evolve
 import pytest
 
+from src.application.use_cases._shared.service_ids import SongsOnService
 from src.application.use_cases.create_connector_playlist import (
     CreateConnectorPlaylistCommand,
     CreateConnectorPlaylistUseCase,
 )
-from src.domain.entities.track import TrackList
-from src.domain.exceptions import ConnectorSyncError
-from tests.fixtures import make_mock_uow, make_tracks
-
-_RESOLVE = (
-    "src.application.use_cases.create_connector_playlist.resolve_playlist_connector"
+from src.domain.entities.connector import Capability
+from src.domain.entities.playlist import ConnectorPlaylist, Playlist
+from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
+from src.domain.entities.track import Track, TrackList
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorSyncError,
+    PlaylistMayExistError,
 )
+from tests.fixtures import make_mock_connector_provider, make_mock_uow, make_track
+from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
+
+_LOOKUP = "src.application.services.connector_push.with_service_ids"
+_ADD_ONLY: frozenset[Capability] = frozenset({"playlist_import", "playlist_export"})
 
 
-def _command(connector: str = "spotify") -> CreateConnectorPlaylistCommand:
-    return CreateConnectorPlaylistCommand(
-        user_id="u1",
-        tracklist=TrackList(tracks=make_tracks(count=2)),
-        playlist_name="My Playlist",
-        connector=connector,
-        create_internal_playlist=False,
+def _song(title: str, *, has_id: bool = True) -> Track:
+    return make_track(
+        title=title, connector_track_identifiers={"newfm": title} if has_id else {}
     )
 
 
-def _connector_returning(playlist_id: str) -> MagicMock:
-    connector = MagicMock()
-    connector.create_playlist = AsyncMock(return_value=playlist_id)
-    return connector
+class _Library:
+    """What mixd has stored, and in which state each commit found the service."""
 
+    def __init__(
+        self, service: FakePlaylistService, capabilities: frozenset[Capability]
+    ) -> None:
+        self.playlists: list[Playlist] = []
+        self.cached: list[ConnectorPlaylist] = []
+        self.link: PlaylistLink | None = None
+        self.writes_at_commit: list[list[str]] = []
+        self.uow = self._wire(service, capabilities)
 
-class TestCreateConnectorFailureSurfacing:
-    """A failed external create raises instead of being swallowed."""
-
-    async def test_external_failure_raises_connector_sync_error(self):
-        connector = MagicMock()
-        connector.create_playlist = AsyncMock(side_effect=RuntimeError("403 forbidden"))
-        with (
-            patch(_RESOLVE, return_value=connector),
-            pytest.raises(ConnectorSyncError, match="spotify playlist sync failed"),
-        ):
-            await CreateConnectorPlaylistUseCase().execute(_command(), make_mock_uow())
-
-    async def test_connector_sync_error_preserves_cause(self):
-        cause = RuntimeError("connection reset")
-        connector = MagicMock()
-        connector.create_playlist = AsyncMock(side_effect=cause)
-        with patch(_RESOLVE, return_value=connector):
-            with pytest.raises(ConnectorSyncError) as exc_info:
-                await CreateConnectorPlaylistUseCase().execute(
-                    _command(), make_mock_uow()
-                )
-        assert exc_info.value.__cause__ is cause
-        assert exc_info.value.connector == "spotify"
-
-
-class TestExternalUrl:
-    """The stored link is registry-declared, never built from the connector name."""
-
-    async def test_declared_connector_stores_its_own_playlist_page(self):
-        with patch(_RESOLVE, return_value=_connector_returning("pl123")):
-            result = await CreateConnectorPlaylistUseCase().execute(
-                _command(), make_mock_uow()
+    def _wire(
+        self, service: FakePlaylistService, capabilities: frozenset[Capability]
+    ) -> MagicMock:
+        uow = make_mock_uow(
+            connector_provider=make_mock_connector_provider(
+                service, name="newfm", capabilities=capabilities
             )
-
-        assert (
-            result.external_metadata["external_url"]
-            == "https://open.spotify.com/playlist/pl123"
         )
 
-    async def test_connector_without_a_playlist_page_stores_none(self):
-        with patch(_RESOLVE, return_value=_connector_returning("p.abc")):
-            result = await CreateConnectorPlaylistUseCase().execute(
-                _command("apple"), make_mock_uow()
+        async def save(playlist: Playlist) -> Playlist:
+            self.playlists.append(playlist)
+            self.link = PlaylistLink(
+                playlist_id=playlist.id,
+                connector_name="newfm",
+                connector_playlist_identifier=playlist.connector_playlist_identifiers[
+                    "newfm"
+                ],
+                sync_direction=SyncDirection.PUSH,
             )
+            return playlist
 
-        assert result.external_metadata["external_url"] is None
+        async def turn(link_id, direction: SyncDirection) -> PlaylistLink:
+            assert self.link is not None
+            assert self.link.id == link_id
+            self.link = evolve(self.link, sync_direction=direction)
+            return self.link
+
+        async def cache(playlist: ConnectorPlaylist, *, user_id: str):
+            self.cached.append(playlist)
+            return playlist
+
+        uow.get_playlist_repository().save_playlist = AsyncMock(side_effect=save)
+        links = uow.get_playlist_link_repository()
+        links.get_links_for_playlist = AsyncMock(side_effect=lambda _: [self.link])
+        links.update_link_direction = AsyncMock(side_effect=turn)
+        uow.get_connector_playlist_repository().upsert_model = AsyncMock(
+            side_effect=cache
+        )
+        uow.commit = AsyncMock(
+            side_effect=lambda: self.writes_at_commit.append([*service.remote.writes])
+        )
+        return uow
+
+
+async def _create(
+    service: FakePlaylistService,
+    songs: Sequence[Track],
+    *,
+    unanswered: Sequence[Track] = (),
+    capabilities: frozenset[Capability] = _ADD_ONLY | {"playlist_sync"},
+):
+    library = _Library(service, capabilities)
+    found = SongsOnService(songs, {song.id: "timed out" for song in unanswered})
+    with patch(_LOOKUP, AsyncMock(return_value=found)):
+        try:
+            result = await CreateConnectorPlaylistUseCase().execute(
+                CreateConnectorPlaylistCommand(
+                    user_id="u1",
+                    tracklist=TrackList(tracks=list(songs)),
+                    playlist_name="Mix",
+                    connector="newfm",
+                ),
+                library.uow,
+            )
+        except Exception as error:
+            return error, library
+    return result, library
+
+
+async def test_the_songs_go_out_in_order_and_the_missing_ones_are_named():
+    service = FakePlaylistService(RemotePlaylists())
+    missing = _song("Lull", has_id=False)
+
+    result, library = await _create(
+        service, [_song("Airbag"), missing, _song("Creep"), _song("Airbag")]
+    )
+
+    assert service.remote.songs == {"new1": ["Airbag", "Creep", "Airbag"]}
+    assert [song.title for song in result.changes.added] == [
+        "Airbag",
+        "Creep",
+        "Airbag",
+    ]
+    assert [song.title for song in result.changes.missing] == ["Lull"]
+    # mixd's own playlist keeps the song that the service lacks.
+    [playlist] = library.playlists
+    assert [song.title for song in playlist.tracks] == [
+        "Airbag",
+        "Lull",
+        "Creep",
+        "Airbag",
+    ]
+    assert library.cached[-1].track_count == 3
+
+
+async def test_mixd_knows_the_playlist_before_the_songs_go_out():
+    """A run that dies half-way leaves a playlist that the user can find in mixd."""
+    service = FakePlaylistService(RemotePlaylists(refused=frozenset({2})))
+
+    error, library = await _create(service, [_song("Airbag")])
+
+    assert isinstance(error, ConnectorSyncError)
+    assert "0 of 1 songs were added" in str(error)
+    assert "The playlist 'Mix' is there. Running this again makes a second one" in str(
+        error
+    )
+    assert library.writes_at_commit == [["create"]]
+    assert library.link is not None
+    assert library.link.connector_playlist_identifier == "new1"
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "direction"),
+    [
+        (_ADD_ONLY, SyncDirection.PULL),
+        (_ADD_ONLY | {"playlist_sync"}, SyncDirection.PUSH),
+    ],
+)
+async def test_the_link_pushes_only_where_that_can_work(capabilities, direction):
+    _, library = await _create(
+        FakePlaylistService(RemotePlaylists()),
+        [_song("Airbag")],
+        capabilities=capabilities,
+    )
+
+    assert library.link is not None
+    assert library.link.sync_direction is direction
+
+
+async def test_nothing_is_created_when_the_service_has_no_song():
+    service = FakePlaylistService(RemotePlaylists())
+
+    error, library = await _create(service, [_song("Lull", has_id=False)])
+
+    assert isinstance(error, ConnectorSyncError)
+    assert "it has none of the 1 songs" in str(error)
+    assert (service.asked, library.playlists) == ([], [])
+
+
+async def test_nothing_is_created_while_a_lookup_has_no_answer():
+    """The song could only be added at the end later, out of its place."""
+    service = FakePlaylistService(RemotePlaylists())
+    late = _song("Lift", has_id=False)
+
+    error, library = await _create(service, [_song("Airbag"), late], unanswered=[late])
+
+    assert isinstance(error, ConnectorSyncError)
+    assert "1 of 2 songs got no answer" in str(error)
+    assert (service.asked, library.playlists) == ([], [])
+
+
+async def test_a_create_without_an_answer_says_to_look():
+    service = FakePlaylistService(RemotePlaylists(unanswered=frozenset({1})))
+
+    error, library = await _create(service, [_song("Airbag")])
+
+    assert isinstance(error, PlaylistMayExistError)
+    assert library.playlists == []
+
+
+async def test_a_refused_sign_in_stays_one():
+    service = FakePlaylistService(RemotePlaylists())
+    service.error = ConnectorAuthRequiredError("newfm", label="New FM")
+
+    error, _ = await _create(service, [_song("Airbag")])
+
+    assert isinstance(error, ConnectorAuthRequiredError)

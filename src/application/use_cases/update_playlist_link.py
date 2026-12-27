@@ -4,8 +4,12 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_editor,
+)
 from src.application.use_cases._shared.playlist_resolver import mutate_owned_link
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
+from src.domain.repositories.playlist import PlaylistLinkRepositoryProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -39,13 +43,26 @@ class UpdatePlaylistLinkUseCase:
     async def execute(
         self, command: UpdatePlaylistLinkCommand, uow: UnitOfWorkProtocol
     ) -> UpdatePlaylistLinkResult:
+        """Change the direction.
+
+        Raises:
+            PlaylistNotEditableError: If the link is to push to a service that only
+                takes new songs.
+        """
+
+        async def _turn(links: PlaylistLinkRepositoryProtocol) -> PlaylistLink | None:
+            link = await links.get_link(command.link_id)
+            if link is not None and command.sync_direction is SyncDirection.PUSH:
+                _ = resolve_playlist_editor(link.connector_name, uow)
+            return await links.update_link_direction(
+                command.link_id, command.sync_direction
+            )
+
         link = await mutate_owned_link(
             command.link_id,
             uow,
             user_id=command.user_id,
             playlist_id=command.playlist_id,
-            mutate=lambda repo: repo.update_link_direction(
-                command.link_id, command.sync_direction
-            ),
+            mutate=_turn,
         )
         return UpdatePlaylistLinkResult(link=link)

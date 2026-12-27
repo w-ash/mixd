@@ -12,13 +12,15 @@ from src.application.connector_protocols import (
     DiscogsCollectionConnector,
     LikesReader,
     LikesWriter,
-    PlaylistConnector,
+    PlaylistEditor,
+    PlaylistReader,
+    PlaylistWriter,
     TidalFavoritesConnector,
     TrackConversionConnector,
     TrackPayloadConnector,
-    UserPlaylistsConnector,
     resolve_connector_capability,
 )
+from src.domain.exceptions import PlaylistNotEditableError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -40,18 +42,29 @@ def resolve_capability[ConnectorT](
     )
 
 
-def resolve_playlist_connector(
-    service: str, uow: UnitOfWorkProtocol
-) -> PlaylistConnector:
-    """Resolve a connector typed for playlist fetch and CRUD."""
-    return resolve_capability(service, uow, PlaylistConnector)
+def resolve_playlist_reader(service: str, uow: UnitOfWorkProtocol) -> PlaylistReader:
+    """Resolve a connector typed for listing and reading playlists."""
+    return resolve_capability(service, uow, PlaylistReader)
 
 
-def resolve_user_playlists_connector(
-    service: str, uow: UnitOfWorkProtocol
-) -> UserPlaylistsConnector:
-    """Resolve a connector typed for listing the user's own playlists."""
-    return resolve_capability(service, uow, UserPlaylistsConnector)
+def resolve_playlist_writer(service: str, uow: UnitOfWorkProtocol) -> PlaylistWriter:
+    """Resolve a connector typed for creating playlists and adding songs."""
+    return resolve_capability(service, uow, PlaylistWriter)
+
+
+def resolve_playlist_editor(service: str, uow: UnitOfWorkProtocol) -> PlaylistEditor:
+    """Resolve a connector typed for changing playlists.
+
+    The gate of everything that would make a playlist equal to another: a push, a
+    replacement, a new name. Ask before the first request.
+
+    Raises:
+        PlaylistNotEditableError: If the service has no such calls.
+    """
+    descriptor = uow.get_service_connector_provider().describe(service)
+    if "playlist_sync" not in descriptor.capabilities:
+        raise PlaylistNotEditableError(descriptor.display_name)
+    return resolve_capability(service, uow, PlaylistEditor)
 
 
 def resolve_likes_reader(service: str, uow: UnitOfWorkProtocol) -> LikesReader:

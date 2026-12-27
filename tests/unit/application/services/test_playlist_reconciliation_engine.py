@@ -4,16 +4,14 @@ Locks in the behaviours the old push/pull/preview paths got wrong:
 - safety + diff are computed against the FRESHLY FETCHED remote (not the
   canonical-self the old code diffed, which made the guard dead and push a no-op),
 - an unchanged remote is a no-op (idempotent re-runs),
-- a connector failure fails loud (ConnectorSyncError → never a silent SYNCED),
 - pull overwrites the canonical; push sends ops to the connector.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid7
 
 import pytest
 
-from src.application.services.connector_push import external_as_playlist
 from src.application.services.playlist_reconciliation_engine import (
     PlaylistReconciliationEngine,
     compute_confirm_token,
@@ -25,20 +23,19 @@ from src.domain.entities.playlist import (
     PlaylistEntry,
 )
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
-from src.domain.exceptions import ConfirmationRequiredError, ConnectorSyncError
-from src.domain.playlist.diff_engine import PlaylistOpsOutcome
+from src.domain.exceptions import ConfirmationRequiredError
 from src.domain.playlist.reconciliation import SyncPlan
 from tests.fixtures import (
     TEST_USER_ID,
     make_connector_playlist,
     make_connector_playlist_item,
     make_mock_metric_config,
-    make_mock_uow,
+    make_mock_uow_with_connector,
     make_track,
 )
+from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
 
 _ENGINE_MOD = "src.application.services.playlist_reconciliation_engine"
-_PUSH_MOD = "src.application.services.connector_push"
 
 
 def _link(direction: SyncDirection) -> PlaylistLink:
@@ -81,7 +78,7 @@ def _engine() -> PlaylistReconciliationEngine:
 
 
 def _uow_with(canonical: Playlist, resolve_map: dict | None = None, *, base=None):
-    uow = make_mock_uow()
+    uow, _ = make_mock_uow_with_connector()
     uow.get_playlist_repository().get_playlist_by_id = AsyncMock(return_value=canonical)
     uow.get_connector_repository().find_tracks_by_connectors = AsyncMock(
         return_value=resolve_map or {}
@@ -90,126 +87,82 @@ def _uow_with(canonical: Playlist, resolve_map: dict | None = None, *, base=None
     return uow
 
 
+async def _push(
+    canonical: Playlist, resolve_map: dict, remote_ids: list[str], **options
+):
+    """Push to a service that keeps its songs. Gives the result and those songs."""
+    remote = RemotePlaylists({"ext1": remote_ids})
+    uow = _uow_with(canonical, resolve_map)
+    uow.get_service_connector_provider().get_connector.return_value = (
+        FakePlaylistService(remote, "spotify")
+    )
+    link = _link(SyncDirection.PUSH)
+    result = await _engine().apply(
+        link, SyncDirection.PUSH, uow, user_id="u", **options
+    )
+    return result, remote.songs["ext1"], link, uow
+
+
+def _known(tracks) -> dict:
+    return {("spotify", t.connector_track_identifiers["spotify"]): t for t in tracks}
+
+
 class TestSafetyAgainstFreshRemote:
     async def test_destructive_push_flags_against_fetched_remote(self):
-        # Canonical has 5 tracks; the FRESH remote has 150 — all resolvable, so
-        # the executor (which diffs the RESOLVED remote against canonical) would
-        # remove 145. The gate must count those same 145 (not raw remote ids,
-        # which would over-count tracks the executor can't place).
+        # Canonical has 5 tracks; the FRESH remote has 150, all known to mixd, so
+        # the push would remove 145. The gate must count those same 145.
         all_tracks = _tracks(150)
-        canonical = _canonical(all_tracks[:5])
-        remote = _remote([t.connector_track_identifiers["spotify"] for t in all_tracks])
-        resolve_map = {
-            ("spotify", t.connector_track_identifiers["spotify"]): t for t in all_tracks
-        }
-        uow = _uow_with(canonical, resolve_map)
 
-        with patch(
-            f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-        ):
-            with pytest.raises(ConfirmationRequiredError) as exc:
-                await _engine().apply(
-                    _link(SyncDirection.PUSH),
-                    SyncDirection.PUSH,
-                    uow,
-                    user_id="u",
-                    confirmed=False,
-                )
+        with pytest.raises(ConfirmationRequiredError) as exc:
+            await _push(
+                _canonical(all_tracks[:5]),
+                _known(all_tracks),
+                [f"s{i}" for i in range(150)],
+            )
+
         assert exc.value.removals == 145
 
     async def test_confirmed_destructive_push_proceeds(self):
         all_tracks = _tracks(150)
-        canonical = _canonical(all_tracks[:5])
-        remote = _remote([t.connector_track_identifiers["spotify"] for t in all_tracks])
-        resolve_map = {
-            ("spotify", t.connector_track_identifiers["spotify"]): t for t in all_tracks
-        }
-        uow = _uow_with(canonical, resolve_map)
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id="new", requested=145, failed=0)
+
+        result, songs, link, uow = await _push(
+            _canonical(all_tracks[:5]),
+            _known(all_tracks),
+            [f"s{i}" for i in range(150)],
+            confirmed=True,
         )
 
-        link = _link(SyncDirection.PUSH)
-
-        with (
-            patch(
-                f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-            ),
-            patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector),
-        ):
-            result = await _engine().apply(
-                link,
-                SyncDirection.PUSH,
-                uow,
-                user_id="u",
-                confirmed=True,
-            )
         assert result.skipped is False
         assert result.tracks_removed == 145
-        connector.execute_playlist_operations.assert_awaited_once()
+        assert songs == [f"s{i}" for i in range(5)]
         # The link now agrees with the post-write remote snapshot.
         base = uow.get_playlist_sync_base_repository().upsert.await_args.args[0]
         assert (base.link_id, base.user_id, base.base_snapshot_id) == (
             link.id,
             "u",
-            "new",
+            "after",
         )
 
+    async def test_an_entry_that_mixd_doesnt_know_is_no_removal(self):
+        tracks = _tracks(2)
 
-class TestRemoteResolvedOncePerPush:
-    """Planning and applying a push share ONE resolved remote.
-
-    ``external_as_playlist`` is a lookup per remote track; resolving it again
-    inside the executor doubled that cost on every push.
-    """
-
-    async def test_push_apply_resolves_external_once(self):
-        tracks = _tracks(3)
-        canonical = _canonical(tracks)
-        remote = _remote(["s0"])  # 2 adds, 0 removals — a real, non-destructive push
-        resolve_map = {
-            ("spotify", t.connector_track_identifiers["spotify"]): t for t in tracks
-        }
-        uow = _uow_with(canonical, resolve_map)
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id="new", requested=2, failed=0)
+        result, songs, _, _ = await _push(
+            _canonical(tracks), _known(tracks), ["local", "s1", "s0"]
         )
-        spy = AsyncMock(side_effect=external_as_playlist)
 
-        with (
-            patch(
-                f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-            ),
-            patch(f"{_ENGINE_MOD}.external_as_playlist", spy),
-            patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector),
-        ):
-            result = await _engine().apply(
-                _link(SyncDirection.PUSH), SyncDirection.PUSH, uow, user_id="u"
-            )
+        assert (result.tracks_moved, result.tracks_removed) == (1, 0)
+        assert "local" in songs
+        assert [song for song in songs if song != "local"] == ["s0", "s1"]
 
-        assert result.tracks_added == 2
-        spy.assert_awaited_once()
+    async def test_an_equal_playlist_is_left_alone(self):
+        tracks = _tracks(2)
 
-    async def test_pull_never_resolves_external(self):
-        canonical = _canonical(_tracks(1))
-        remote = _remote(["s0", "s1"])
-        uow = _uow_with(canonical)
-        spy = AsyncMock(side_effect=external_as_playlist)
+        result, songs, _, _ = await _push(
+            _canonical(tracks), _known(tracks), ["s0", "s1"]
+        )
 
-        with (
-            patch(
-                f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-            ),
-            patch(f"{_ENGINE_MOD}.external_as_playlist", spy),
-            patch(f"{_ENGINE_MOD}.upsert_canonical_playlist", AsyncMock()),
-        ):
-            await _engine().apply(
-                _link(SyncDirection.PULL), SyncDirection.PULL, uow, user_id="u"
-            )
-
-        spy.assert_not_awaited()
+        assert result.skipped is True
+        assert songs == ["s0", "s1"]
 
 
 class TestPushTargetResolvedOnly:
@@ -243,23 +196,12 @@ class TestPushTargetResolvedOnly:
             entries=[PlaylistEntry(track=resolved), *unresolved],
             user_id=TEST_USER_ID,
         )
-        remote = _remote(["s0", *(f"x{i}" for i in range(12))])
         resolve_map = {("spotify", "s0"): resolved} | {
             ("spotify", f"x{i}"): now_resolvable[i] for i in range(12)
         }
-        uow = _uow_with(canonical, resolve_map)
 
-        with patch(
-            f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-        ):
-            with pytest.raises(ConfirmationRequiredError) as exc:
-                await _engine().apply(
-                    _link(SyncDirection.PUSH),
-                    SyncDirection.PUSH,
-                    uow,
-                    user_id="u",
-                    confirmed=False,
-                )
+        with pytest.raises(ConfirmationRequiredError) as exc:
+            await _push(canonical, resolve_map, ["s0", *(f"x{i}" for i in range(12))])
         assert exc.value.removals == 12
 
 
@@ -314,32 +256,6 @@ class TestIdempotency:
                 _link(SyncDirection.PULL), SyncDirection.PULL, uow, user_id="u"
             )
         assert result.skipped is True
-
-
-class TestFailLoud:
-    async def test_partial_push_raises_connector_sync_error(self):
-        canonical = _canonical(_tracks(3))
-        remote = _remote([])  # remote empty → push would add 3
-        uow = _uow_with(canonical)
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(snapshot_id=None, requested=3, failed=2)
-        )
-
-        with (
-            patch(
-                f"{_ENGINE_MOD}.sync_connector_playlist", AsyncMock(return_value=remote)
-            ),
-            patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector),
-        ):
-            with pytest.raises(ConnectorSyncError):
-                await _engine().apply(
-                    _link(SyncDirection.PUSH),
-                    SyncDirection.PUSH,
-                    uow,
-                    user_id="u",
-                    confirmed=True,
-                )
 
 
 class TestPullApply:
