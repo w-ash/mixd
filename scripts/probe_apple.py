@@ -17,10 +17,11 @@ user can take back.
 ``playlists`` shows what happens to a playlist that mixd makes: when it can be read,
 whether repeats and their order stay, what a song from another country does, and
 whether an added song lands in the library. It picks its songs itself. It asks
-before each of at most four writes, which only the user can take back, and sends
-each one once. All of them go into one playlist, "mixd test, please delete". The
-ids go to the file that ``--state`` names. With ``--look`` it only reads, which is
-for an hour later and for after the user deleted the playlist.
+before each write, which only the user can take back. There are at most four, and
+one is sent a second time only if Apple refused it right after the first. All of
+them go into one playlist, "mixd test, please delete". The ids go to the file that
+``--state`` names. With ``--look`` it only reads, which is for an hour later and for
+after the user deleted the playlist.
 
 These three read the stored token. They never print a title, a name, a link, an id
 or a token.
@@ -907,6 +908,7 @@ MOMENTS: Final = (1, 2, 4, 8, 16, 32, 64, 128, 256, 300)
 MANY: Final = 100
 
 AS_BEFORE: Final = "as before"
+GIVEN: Final = "given"
 MOVED: Final = "moved"
 
 type Agrees = Callable[[str], bool]
@@ -1202,7 +1204,7 @@ class PlaylistProbe:
         if modified is None:
             return NOT_GIVEN
         if self.modified is None:
-            return "given"
+            return GIVEN
         return AS_BEFORE if modified == self.modified else MOVED
 
     def _is_new_song_in_library(self) -> str:
@@ -1293,7 +1295,7 @@ class PlaylistProbe:
         )
         if look.letters is None:
             print("  Apple didn't say which songs the playlist has.")
-            return "unclear"
+            return "refused" if answer == "refused" else "unclear"
         grown = len(look.letters) - before
         self.letters = look.letters
         if grown > 0:
@@ -1328,9 +1330,13 @@ def _describe_entries(entries: Sequence[tuple[str, str]], tracks: Listing) -> st
 
 def write_playlist(probe: PlaylistProbe, agrees: Agrees) -> bool:
     """W2 to W4, after the playlist was made. True when all questions got an answer."""
-    look = probe.watch(
-        lambda look: look.listed == 1 and look.readable and look.in_library in {YES, NO}
-    )
+    if probe.state.playlist_id is None:
+        look = probe.watch(
+            lambda look: look.listed == 1 and look.in_library in {YES, NO}
+        )
+    else:
+        # mixd adds songs right after a create, so W2 follows after one look.
+        look = probe.watch(lambda _look: True)
     if probe.state.playlist_id is None:
         print("The playlist isn't there yet, so nothing goes into it.")
         return False
@@ -1342,13 +1348,17 @@ def write_playlist(probe: PlaylistProbe, agrees: Agrees) -> bool:
         "W2: Add B, A and B again to that playlist? Apple may put A into your library."
     ):
         return True
-    if (
-        probe.append(
-            "BAB",
-            lambda look: look.in_library == YES and look.change in {NOT_GIVEN, MOVED},
-        )
-        != "taken"
-    ):
+    add_first = partial(
+        probe.append,
+        "BAB",
+        lambda look: look.in_library == YES and look.change != AS_BEFORE,
+    )
+    answer = add_first()
+    if answer == "refused":
+        if not agrees("W2 again: Apple took none of them so soon. Add B, A and B now?"):
+            return True
+        answer = add_first()
+    if answer != "taken":
         print("Without these songs the next write would answer nothing.")
         return False
     repeats_stay = probe.letters.count("B") == 2

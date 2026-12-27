@@ -838,6 +838,7 @@ class PlaylistApple:
         self.other_ids: dict[str, str] = {}
         self.failures: dict[int, httpx2.Response | Exception] = {}
         self.arrives_anyway = False
+        self.takes_songs_at_once = True
         self.replies: dict[str, httpx2.Response] = {}
 
     @staticmethod
@@ -932,6 +933,8 @@ class PlaylistApple:
             self.made_at = self.clock.now
             return httpx2.Response(201, json={"data": [made]})
         assert path == "me/library/playlists/p.probe/tracks"
+        if not self.takes_songs_at_once and len(self.shown_playlists()) == 1:
+            return refusal(404, "40403")
         ids = [song["id"] for song in body["data"]]
         if SONG_X in ids and self.foreign == "refuse":
             return refusal(400, "40007")
@@ -1072,6 +1075,29 @@ class TestPlaylistWrites:
         assert code == 0
         assert [len(ids) for ids in account.added] == [3, 3, 100]
         assert len(account.playlists) == 2
+
+    def test_songs_go_out_right_after_the_playlist_was_made(
+        self, account, playlists, clock
+    ):
+        account.delay = 100
+
+        _, out = playlists(typed="y\nn\n")
+
+        assert clock.now == 1001
+        assert "    by its id: Apple refused, HTTP 404, code 40403\n" in out
+        assert "\nW2: Add B, A and B again" in out
+
+    def test_songs_that_were_refused_so_soon_are_added_later(self, account, playlists):
+        account.delay = 10
+        account.takes_songs_at_once = False
+
+        code, out = playlists("--yes")
+
+        assert code == 0
+        first = [SONG_B, SONG_A, SONG_B]
+        assert account.added[:2] == [first, first]
+        assert len(account.added) == 4
+        assert "    songs: B, A, B; entries: 3," in out
 
     def test_a_refused_playlist_leaves_room_for_another_run(
         self, account, playlists, state_file
@@ -1236,10 +1262,11 @@ class TestPlaylistWatch:
     ):
         account.delay = 10
 
-        _, out = playlists(typed="y\nn\n")
+        _, out = playlists(typed="y\ny\nn\n")
 
-        assert clock.now == 1016
+        assert clock.now == 1017
         assert [line for line in out.splitlines() if line.startswith("  after ")] == [
+            "  after 1 s",
             "  after 1 s",
             "  after 16 s",
         ]
