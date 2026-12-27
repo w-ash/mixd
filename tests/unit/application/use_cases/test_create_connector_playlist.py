@@ -1,12 +1,11 @@
 """Creating a playlist on a service, with its twin and its link in mixd."""
 
 from collections.abc import Sequence
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from attrs import evolve
 import pytest
 
-from src.application.use_cases._shared.service_ids import SongsOnService
 from src.application.use_cases.create_connector_playlist import (
     CreateConnectorPlaylistCommand,
     CreateConnectorPlaylistUseCase,
@@ -22,9 +21,12 @@ from src.domain.exceptions import (
     TooManyNewSongsError,
 )
 from tests.fixtures import make_mock_connector_provider, make_mock_uow, make_track
-from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
+from tests.fixtures.service_playlists import (
+    FakePlaylistService,
+    RemotePlaylists,
+    SongSearch,
+)
 
-_LOOKUP = "src.application.services.connector_push.with_service_ids"
 _ADD_ONLY: frozenset[Capability] = frozenset({"playlist_import", "playlist_export"})
 
 
@@ -94,24 +96,23 @@ async def _create(
     service: FakePlaylistService,
     songs: Sequence[Track],
     *,
-    unanswered: Sequence[Track] = (),
+    search: SongSearch | None = None,
     capabilities: frozenset[Capability] = _ADD_ONLY | {"playlist_sync"},
 ):
     library = _Library(service, capabilities)
-    found = SongsOnService(songs, {song.id: "timed out" for song in unanswered})
-    with patch(_LOOKUP, AsyncMock(return_value=found)):
-        try:
-            result = await CreateConnectorPlaylistUseCase().execute(
-                CreateConnectorPlaylistCommand(
-                    user_id="u1",
-                    tracklist=TrackList(tracks=list(songs)),
-                    playlist_name="Mix",
-                    connector="newfm",
-                ),
-                library.uow,
-            )
-        except Exception as error:
-            return error, library
+    (search or SongSearch()).answer_for(library.uow)
+    try:
+        result = await CreateConnectorPlaylistUseCase().execute(
+            CreateConnectorPlaylistCommand(
+                user_id="u1",
+                tracklist=TrackList(tracks=list(songs)),
+                playlist_name="Mix",
+                connector="newfm",
+            ),
+            library.uow,
+        )
+    except Exception as error:
+        return error, library
     return result, library
 
 
@@ -190,11 +191,26 @@ async def test_nothing_is_created_while_a_lookup_has_no_answer():
     service = FakePlaylistService(RemotePlaylists())
     late = _song("Lift", has_id=False)
 
-    error, library = await _create(service, [_song("Airbag"), late], unanswered=[late])
+    error, library = await _create(
+        service, [_song("Airbag"), late], search=SongSearch(down=True)
+    )
 
     assert isinstance(error, ConnectorSyncError)
     assert "1 of 2 songs got no answer" in str(error)
     assert (service.asked, library.playlists) == ([], [])
+
+
+async def test_a_song_that_never_gets_an_answer_doesnt_hold_the_rest_back():
+    service = FakePlaylistService(RemotePlaylists())
+
+    result, _ = await _create(
+        service,
+        [_song("Airbag"), _song("Lift", has_id=False)],
+        search=SongSearch(silent=frozenset({"Lift"})),
+    )
+
+    assert service.remote.songs == {"new1": ["Airbag"]}
+    assert [song.title for song in result.changes.missing] == ["Lift"]
 
 
 async def test_nothing_is_created_when_no_song_is_there_any_more():

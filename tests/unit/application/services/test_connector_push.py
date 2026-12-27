@@ -5,12 +5,11 @@ the writes is in ``tests/integration/test_connector_contracts.py``.
 """
 
 from collections.abc import Mapping, Sequence
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from src.application.services.connector_push import push_tracklist_to_connector
-from src.application.use_cases._shared.service_ids import SongsOnService
 from src.domain.entities.connector import Capability
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
@@ -25,9 +24,9 @@ from tests.fixtures.service_playlists import (
     UNREADABLE,
     FakePlaylistService,
     RemotePlaylists,
+    SongSearch,
 )
 
-_LOOKUP = "src.application.services.connector_push.with_service_ids"
 _EDITABLE: frozenset[Capability] = frozenset({
     "playlist_import",
     "playlist_export",
@@ -75,23 +74,23 @@ async def _push(
     known: Mapping[str, Track],
     *,
     capabilities: frozenset[Capability] = _EDITABLE,
-    unanswered: Sequence[Track] = (),
+    search: SongSearch | None = None,
     **options,
 ):
-    """Push to playlist ``p1``. The lookup finds no id that a song doesn't have."""
+    """Push to playlist ``p1``. By default a search there finds nothing."""
     service = (
         FakePlaylistService(remote) if isinstance(remote, RemotePlaylists) else remote
     )
-    found = SongsOnService(songs, {song.id: "timed out" for song in unanswered})
-    with patch(_LOOKUP, AsyncMock(return_value=found)):
-        return await push_tracklist_to_connector(
-            "newfm",
-            ConnectorPlaylistIdentifier("p1"),
-            TrackList(tracks=list(songs)),
-            _uow(service, known, capabilities),
-            user_id="u1",
-            **options,
-        )
+    uow = _uow(service, known, capabilities)
+    (search or SongSearch()).answer_for(uow)
+    return await push_tracklist_to_connector(
+        "newfm",
+        ConnectorPlaylistIdentifier("p1"),
+        TrackList(tracks=list(songs)),
+        uow,
+        user_id="u1",
+        **options,
+    )
 
 
 def _titles(songs: Sequence[Track]) -> list[str]:
@@ -133,21 +132,72 @@ class TestReplace:
 
         assert remote.songs["p1"] == ["B", "old A"]
 
-    async def test_a_song_without_an_id_is_named(self):
+    async def test_a_song_that_the_service_doesnt_have_is_named(self):
         remote = RemotePlaylists({"p1": ["A"]})
         songs = _songs("AB")
-        missing, unanswered = _song("M", has_id=False), _song("U", has_id=False)
 
         result = await _push(
-            remote,
-            [missing, songs["B"], unanswered, songs["A"]],
-            songs,
-            unanswered=[unanswered],
+            remote, [_song("M", has_id=False), songs["B"], songs["A"]], songs
         )
 
         assert remote.songs["p1"] == [*"BA"]
         assert _titles(result.changes.missing) == ["Song M"]
-        assert _titles(result.changes.unanswered) == ["Song U"]
+
+    async def test_a_search_without_an_answer_leaves_the_playlist_as_it_is(self):
+        """The songs that stay would else be taken for all that there are."""
+        remote = RemotePlaylists({"p1": [*"ABC"]})
+        songs = _songs("ABC")
+
+        with pytest.raises(ConnectorSyncError, match=r"1 of 2 songs got no answer"):
+            await _push(
+                remote,
+                [songs["A"], _song("U", has_id=False)],
+                songs,
+                search=SongSearch(down=True),
+            )
+
+        assert remote.writes == []
+
+    async def test_it_isnt_emptied_when_the_service_has_none_of_the_songs(self):
+        remote = RemotePlaylists({"p1": [*"ABC"]})
+
+        with pytest.raises(ConnectorSyncError, match="it has none of the 2 songs"):
+            await _push(
+                remote,
+                [_song("M", has_id=False), _song("N", has_id=False)],
+                _songs("ABC"),
+            )
+
+        assert remote.writes == []
+
+    async def test_a_song_that_never_gets_an_answer_doesnt_hold_the_rest_back(self):
+        """The service answers for a song that it has, so it is not down."""
+        remote = RemotePlaylists({"p1": ["A"]})
+        songs = _songs("AB")
+        search = SongSearch(silent=frozenset({"Song U"}))
+
+        result = await _push(
+            remote,
+            [_song("U", has_id=False), songs["B"], songs["A"]],
+            songs,
+            search=search,
+        )
+
+        assert remote.songs["p1"] == [*"BA"]
+        assert _titles(result.changes.missing) == ["Song U"]
+        assert search.asked == [["Song U"], ["Song B"], ["Song U"]]
+
+    async def test_a_song_that_is_there_needs_no_answer(self):
+        """The playlist says which id it has."""
+        remote = RemotePlaylists({"p1": [*"AB"]})
+        songs = _songs("AB")
+        without_id = make_track(id=songs["B"].id, title="Song B")
+
+        await _push(
+            remote, [without_id, songs["A"]], songs, search=SongSearch(down=True)
+        )
+
+        assert remote.songs["p1"] == [*"BA"]
 
     async def test_an_edit_that_fails_ends_the_push(self):
         remote = RemotePlaylists({"p1": [*"ABC"]}, refused=frozenset({2}))
@@ -188,7 +238,8 @@ class TestAppend:
             remote,
             [missing, unanswered, songs["A"]],
             songs,
-            unanswered=[unanswered],
+            # The service is down now and then: a song that it has got no answer too.
+            search=SongSearch(silent=frozenset({"Song U", "Song A"})),
             append_mode=True,
         )
 

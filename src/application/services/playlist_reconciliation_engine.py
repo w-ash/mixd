@@ -30,8 +30,7 @@ from src.application.services.connector_playlist_sync_service import (
 from src.application.services.connector_push import (
     RemotePlaylist,
     SongsToPush,
-    hold_and_read,
-    look_up_songs,
+    hold_for_replace,
     read_remote_playlist,
     replace_songs,
     songs_to_push,
@@ -152,7 +151,8 @@ class PlaylistReconciliationEngine:
         """Fetch fresh remote, gate safety, apply atomically, record the base.
 
         Connector failures propagate as ``ConnectorSyncError`` (the caller routes
-        them to ``SyncStatus.ERROR`` — never a silent SYNCED). A destructive diff
+        them to ``SyncStatus.ERROR`` — never a silent SYNCED). So does a push whose
+        songs are in doubt, which writes nothing. A destructive diff
         raises ``ConfirmationRequiredError`` unless ``confirmed``.
         """
         canonical = await uow.get_playlist_repository().get_playlist_by_id(
@@ -164,17 +164,12 @@ class PlaylistReconciliationEngine:
         # post-apply base snapshot (the external state the link now agrees with):
         # the fresh remote for a pull, the post-write snapshot for a push.
         if direction == SyncDirection.PUSH:
-            found = await look_up_songs(
-                canonical.tracks, link.connector_name, uow, user_id=user_id
-            )
-            remote = await hold_and_read(
+            remote, target = await hold_for_replace(
+                canonical.tracks,
                 link.connector_name,
                 ConnectorPlaylistIdentifier(link.connector_playlist_identifier),
                 uow,
                 user_id=user_id,
-            )
-            target = songs_to_push(
-                found.songs, remote, link.connector_name, unanswered=found.unanswered
             )
             plan = self._push_plan(target, remote)
             self._gate(plan, confirmed=confirmed)
@@ -318,7 +313,7 @@ class PlaylistReconciliationEngine:
             tracks_added=len(changes.added),
             tracks_removed=len(changes.removed),
             tracks_moved=changes.moved,
-            tracks_dropped=len(changes.missing) + len(changes.unanswered),
+            tracks_dropped=len(changes.missing),
             skipped=changes.total == 0,
         )
         return result, push.snapshot_id

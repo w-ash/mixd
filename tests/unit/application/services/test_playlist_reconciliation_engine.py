@@ -23,7 +23,7 @@ from src.domain.entities.playlist import (
     PlaylistEntry,
 )
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
-from src.domain.exceptions import ConfirmationRequiredError
+from src.domain.exceptions import ConfirmationRequiredError, ConnectorSyncError
 from src.domain.playlist.reconciliation import SyncPlan
 from tests.fixtures import (
     TEST_USER_ID,
@@ -33,7 +33,11 @@ from tests.fixtures import (
     make_mock_uow_with_connector,
     make_track,
 )
-from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
+from tests.fixtures.service_playlists import (
+    FakePlaylistService,
+    RemotePlaylists,
+    SongSearch,
+)
 
 _ENGINE_MOD = "src.application.services.playlist_reconciliation_engine"
 
@@ -342,3 +346,22 @@ class TestConfirmToken:
             plan=self._plan(remove=41),
         )
         assert a != b
+
+
+class TestSongsInDoubt:
+    async def test_a_push_without_an_answer_asks_for_no_yes_and_writes_nothing(self):
+        """Every song would go, and a yes to that would empty the playlist."""
+        there = _tracks(3)
+        remote = RemotePlaylists({"ext1": ["s0", "s1", "s2"]})
+        uow = _uow_with(_canonical([make_track(title="New")]), _known(there))
+        uow.get_service_connector_provider().get_connector.return_value = (
+            FakePlaylistService(remote, "spotify")
+        )
+        SongSearch(down=True).answer_for(uow)
+
+        with pytest.raises(ConnectorSyncError, match="1 of 1 songs got no answer"):
+            await _engine().apply(
+                _link(SyncDirection.PUSH), SyncDirection.PUSH, uow, user_id="u"
+            )
+
+        assert remote.writes == []

@@ -69,3 +69,44 @@ async def with_service_ids(
         [found[song.id].track if song.id in found else song for song in songs],
         answers.unanswered,
     )
+
+
+async def settle_unanswered(
+    found: SongsOnService,
+    service: str,
+    connector: object,
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> SongsOnService:
+    """Tell a song that never gets an answer from a service that is down.
+
+    If the service answers for a song that it has, it is asked for each unanswered
+    song once more, one by one. A song without an answer then counts as not there.
+    """
+    if not found.unanswered or not await _answers_searches(
+        found.songs, service, connector, uow
+    ):
+        return found
+    by_id = {song.id: song for song in found.songs}
+    for song_id in found.unanswered:
+        again = await with_service_ids(
+            [by_id[song_id]], service, connector, uow, user_id=user_id
+        )
+        by_id[song_id] = again.songs[0]
+    return SongsOnService([by_id[song.id] for song in found.songs], {})
+
+
+async def _answers_searches(
+    songs: Sequence[Track], service: str, connector: object, uow: UnitOfWorkProtocol
+) -> bool:
+    """Ask a service for a song that it is known to have. False without such a song."""
+    known = [song for song in songs if service in song.connector_track_identifiers]
+    # Some services are asked by ISRC only.
+    asked = next((song for song in known if song.isrc), known[0] if known else None)
+    if asked is None:
+        return False
+    answer = await uow.get_track_identity_service().get_raw_external_matches(
+        [asked], service, connector
+    )
+    return asked.id not in answer.unanswered.keys() | answer.not_asked

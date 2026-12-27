@@ -23,6 +23,7 @@ from src.application.use_cases._shared.connector_resolver import (
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.use_cases._shared.service_ids import (
     SongsOnService,
+    settle_unanswered,
     with_service_ids,
 )
 from src.config import get_logger
@@ -173,9 +174,27 @@ async def look_up_songs(
     songs: Sequence[Track], service: str, uow: UnitOfWorkProtocol, *, user_id: str
 ) -> SongsOnService:
     """Find and store the ids that a service has for the songs. It commits."""
-    return await with_service_ids(
-        songs, service, resolve_playlist_writer(service, uow), uow, user_id=user_id
-    )
+    writer = resolve_playlist_writer(service, uow)
+    found = await with_service_ids(songs, service, writer, uow, user_id=user_id)
+    return await settle_unanswered(found, service, writer, uow, user_id=user_id)
+
+
+def refuse_incomplete(target: SongsToPush, service: str, *, so: str) -> None:
+    """Stop a write that needs all songs at once, while some of them are in doubt.
+
+    Raises:
+        ConnectorSyncError: If a song got no answer, or none of the songs can go.
+            ``so`` says what that means for the playlist.
+    """
+    songs = len(target.songs)
+    if target.unanswered:
+        raise ConnectorSyncError(
+            service,
+            f"the search for {len(target.unanswered)} of {songs} songs got no answer,"
+            f" so {so}. Run it again",
+        )
+    if songs and not target.slots:
+        raise ConnectorSyncError(service, f"it has none of the {songs} songs, so {so}")
 
 
 async def hold_and_read(
@@ -191,6 +210,27 @@ async def hold_and_read(
     )
     playlist = await sync_connector_playlist(service, identifier, uow, user_id=user_id)
     return await read_remote_playlist(playlist, uow, user_id=user_id)
+
+
+async def hold_for_replace(
+    songs: Sequence[Track],
+    service: str,
+    identifier: ConnectorPlaylistIdentifier,
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> tuple[RemotePlaylist, SongsToPush]:
+    """Look up the songs, hold the playlist, and give both sides of a replacement.
+
+    Raises:
+        ConnectorSyncError: If a song got no answer, or none of the songs can go. The
+            playlist would lose songs that nobody took out.
+    """
+    found = await look_up_songs(songs, service, uow, user_id=user_id)
+    remote = await hold_and_read(service, identifier, uow, user_id=user_id)
+    target = songs_to_push(found.songs, remote, service, unanswered=found.unanswered)
+    refuse_incomplete(target, service, so="the playlist stays as it was")
+    return remote, target
 
 
 async def replace_songs(
@@ -211,7 +251,6 @@ async def replace_songs(
             {song.id: song for song in remote.songs.values()} | dict(target.songs),
         ),
         missing=target.missing,
-        unanswered=target.unanswered,
     )
     if not edits:
         return PushResult(changes, remote.found.snapshot_id)
@@ -329,7 +368,8 @@ async def push_tracklist_to_connector(
             more. Nothing was asked of the service then.
         TooManyNewSongsError: If these are more songs than ``max_new_songs`` to a
             service that can't remove them. Nothing was written.
-        ConnectorSyncError: If not everything was written.
+        ConnectorSyncError: If not everything was written, or if a replacement would
+            leave out songs that got no answer. Nothing was written then.
     """
     updates = {
         key: value
@@ -339,10 +379,12 @@ async def push_tracklist_to_connector(
     if updates or not append_mode:
         _ = resolve_playlist_editor(service, uow)
 
-    found = await look_up_songs(tracklist.tracks, service, uow, user_id=user_id)
-    remote = await hold_and_read(service, identifier, uow, user_id=user_id)
-    target = songs_to_push(found.songs, remote, service, unanswered=found.unanswered)
     if append_mode:
+        found = await look_up_songs(tracklist.tracks, service, uow, user_id=user_id)
+        remote = await hold_and_read(service, identifier, uow, user_id=user_id)
+        target = songs_to_push(
+            found.songs, remote, service, unanswered=found.unanswered
+        )
         if not remote.found.can_add:
             raise ConnectorSyncError(
                 service, f"songs can't be added to '{remote.found.name}' there"
@@ -362,6 +404,9 @@ async def push_tracklist_to_connector(
             )
         )
     else:
+        remote, target = await hold_for_replace(
+            tracklist.tracks, service, identifier, uow, user_id=user_id
+        )
         result = await replace_songs(remote, target, uow)
     if updates:
         await resolve_playlist_editor(service, uow).update_playlist_metadata(

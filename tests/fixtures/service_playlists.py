@@ -9,16 +9,25 @@ the tests of the application.
 from collections.abc import Callable, Mapping, Sequence
 import json
 from typing import Final
+from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
 from zlib import crc32
 
-from attrs import define, field
+from attrs import define, evolve, field
 import httpx2
 from tenacity import wait_none
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack
 from src.domain.entities.connector import Capability
 from src.domain.entities.playlist import ConnectorPlaylistItem
+from src.domain.entities.track import Track
 from src.domain.exceptions import PlaylistMayExistError
+from src.domain.matching.types import (
+    MatchFailure,
+    MatchFailureReason,
+    MatchResult,
+    ProviderMatchResult,
+)
 from src.domain.playlist.edits import (
     PlaylistEdit,
     PlaylistEditType,
@@ -444,6 +453,79 @@ class FakePlaylistService:
     ) -> None:
         _ = self._write("rename")
         self.remote.names[playlist_id] = metadata_updates["name"]
+
+
+@define
+class SongSearch:
+    """What a service answers when mixd looks for songs there, by their titles."""
+
+    # The songs that it has, each with its id there.
+    has: dict[str, str] = field(factory=dict)
+    # The songs whose search always fails.
+    silent: frozenset[str] = frozenset()
+    # It answers no search at all.
+    down: bool = False
+    # The titles of each request, in order.
+    asked: list[list[str]] = field(factory=list)
+
+    def answer_for(self, uow: MagicMock) -> None:
+        """Let the lookups of this unit of work ask here."""
+        identities = AsyncMock()
+        identities.get_existing_identity_mappings.return_value = {}
+        identities.get_raw_external_matches.side_effect = self._answer
+        identities.persist_identity_mappings.side_effect = self._store
+        uow.get_track_identity_service = MagicMock(return_value=identities)
+
+    async def _answer(
+        self, songs: Sequence[Track], connector: str, *_: object, **__: object
+    ) -> ProviderMatchResult:
+        self.asked.append([song.title for song in songs])
+
+        def failure(song: Track) -> MatchFailure:
+            silent = self.down or song.title in self.silent
+            reason = (
+                MatchFailureReason.API_ERROR
+                if silent
+                else MatchFailureReason.NO_RESULTS
+            )
+            return MatchFailure(song.id, reason, connector, "isrc", "timed out")
+
+        found = [] if self.down else [s for s in songs if s.title in self.has]
+        return ProviderMatchResult(
+            {
+                song.id: {
+                    "connector_id": self.has[song.title],
+                    "match_method": "isrc",
+                    "service_data": {
+                        "title": song.title,
+                        "artist": song.artists_display,
+                        "artists": [a.credited_name for a in song.artists],
+                        "duration_ms": song.duration_ms,
+                        "isrc": song.isrc,
+                    },
+                }
+                for song in found
+            },
+            [failure(song) for song in songs if song not in found],
+        )
+
+    @staticmethod
+    async def _store(
+        matches: Mapping[UUID, MatchResult], connector: str
+    ) -> dict[UUID, MatchResult]:
+        return {
+            song_id: evolve(
+                match,
+                track=evolve(
+                    match.track,
+                    connector_track_identifiers={
+                        **match.track.connector_track_identifiers,
+                        connector: match.connector_id,
+                    },
+                ),
+            )
+            for song_id, match in matches.items()
+        }
 
 
 def fake_playlists_config(

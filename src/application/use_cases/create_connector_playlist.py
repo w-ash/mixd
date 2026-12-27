@@ -12,6 +12,7 @@ from attrs import define, evolve, field
 from src.application.services.connector_push import (
     add_in_order,
     look_up_songs,
+    refuse_incomplete,
     refuse_too_many,
     songs_to_push,
     without_gone_songs,
@@ -83,19 +84,8 @@ class CreateConnectorPlaylistUseCase:
                 found.songs, None, service, unanswered=found.unanswered
             )
             target = await without_gone_songs(target, service, uow)
-            if target.unanswered:
-                # They can't be added later: the order would be another one.
-                raise ConnectorSyncError(
-                    service,
-                    f"the search for {len(target.unanswered)} of {len(songs)} songs got"
-                    " no answer, so no playlist was created. Run it again",
-                )
-            if not target.slots:
-                raise ConnectorSyncError(
-                    service,
-                    f"it has none of the {len(songs)} songs, so no playlist was created",
-                )
-
+            # A song can't be added later: the order would be another one.
+            refuse_incomplete(target, service, so="no playlist was created")
             refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
             identifier = await writer.create_playlist(
