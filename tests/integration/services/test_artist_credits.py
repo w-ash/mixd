@@ -307,23 +307,30 @@ async def test_only_an_id_that_spotify_does_not_know_looks_dead(
     assert [one.connector_track_identifier for one in dead] == listed
 
 
+@pytest.mark.parametrize("fault", ["signed out", "database error"])
 async def test_a_service_that_fails_does_not_stop_the_others(
-    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
+    db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol, fault: str
 ):
-    """Apple comes first by name, and the user is signed out of it."""
+    """Apple comes first by name. A database error ends the transaction too."""
     await _song(real_unit_of_work, "Airbag", AIRBAG, connector="apple")
     await _song(real_unit_of_work, "Lucky", LUCKY)
-    signed_out = AsyncMock(side_effect=ConnectorAuthRequiredError("apple"))
+
+    async def fail(_identifiers: object) -> None:
+        if fault == "database error":
+            _ = await db_session.execute(sa.text("SELECT 1 / 0"))
+        raise ConnectorAuthRequiredError("apple")
+
+    failing = AsyncMock(side_effect=fail)
     spotify = _Spotify()
     spotify.tracks[LUCKY] = _answer("Lucky")
 
     with (
-        patch.object(AppleMusicConnector, "get_track_payloads", signed_out),
+        patch.object(AppleMusicConnector, "get_track_payloads", failing),
         patch.object(SpotifyConnector, "get_tracks_by_ids", spotify.get_tracks_by_ids),
     ):
         await complete_after_import(real_unit_of_work, user_id=TEST_USER_ID)
 
-    signed_out.assert_awaited_once_with((AIRBAG,))
+    failing.assert_awaited_once_with((AIRBAG,))
     assert await _linked(db_session) == [("Airbag", None), ("Lucky", "Radiohead")]
 
 

@@ -728,6 +728,24 @@ class TestOneBarcode:
         assert result.unanswered == {older}
         assert batch.looked_at == [other]
 
+    async def test_an_album_that_came_after_the_locks_waits(self):
+        """The second read shows it, but nothing keeps others from changing it."""
+        batch = self._pair()
+        older, other = batch.ids
+        both = batch.placement.find_by_barcodes.return_value
+        third = _album()
+        shelved = [
+            *both,
+            _shelve(third, _edition("apple", "ap-9", credit="Caribou"), day=3),
+        ]
+        batch.placement.find_by_barcodes.side_effect = [both, shelved]
+
+        _ = await batch.enrich()
+
+        batch.placement.merge.assert_awaited_once_with(
+            {other: older}, user_id=TEST_USER_ID
+        )
+
     async def test_an_edition_that_only_a_song_is_on_is_mapped(self):
         album = _album()
         own = _edition(credit="Caribou")

@@ -584,6 +584,29 @@ class TestOneBarcode:
         _ = await shelf.imports("Bowls", on_apple, "Swim", connector_name="apple")
         assert [album.id for album in await shelf.albums()] == [older]
 
+    async def test_the_older_one_is_linked_to_its_artist_outside_the_batch(
+        self, db_session, shelf, monkeypatch
+    ):
+        """An older library's album has a credit that is only a name."""
+        (older, newer), spotify, apple = await self._two(shelf)
+        _ = await shelf.enrich(spotify, monkeypatch, only=[older])
+        _ = await db_session.execute(
+            text("UPDATE album_artists SET artist_id = NULL WHERE album_id = :id"),
+            {"id": older},
+        )
+        await db_session.commit()
+
+        _ = await shelf.enrich(spotify, monkeypatch, apple=apple, only=[newer])
+
+        linked = await db_session.execute(
+            text(
+                "SELECT c.album_id, a.name FROM album_artists c"
+                " LEFT JOIN artists a ON a.id = c.artist_id WHERE c.user_id = :user"
+            ),
+            {"user": shelf.user_id},
+        )
+        assert [tuple(row) for row in linked] == [(older, "Caribou")]
+
     async def test_the_older_one_takes_the_identity(
         self, db_session, shelf, monkeypatch
     ):
