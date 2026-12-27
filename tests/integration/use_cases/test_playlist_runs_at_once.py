@@ -7,10 +7,16 @@ import pytest
 from sqlalchemy import text
 
 from src.application.runner import execute_use_case
+from src.application.services.connector_playlist_sync_service import (
+    sync_connector_playlist,
+)
 from src.application.use_cases.create_connector_playlist import (
     CreateConnectorPlaylistCommand,
     CreateConnectorPlaylistResult,
     CreateConnectorPlaylistUseCase,
+)
+from src.application.use_cases.list_connector_playlists import (
+    run_list_connector_playlists,
 )
 from src.application.use_cases.sync_playlist_link import (
     SyncPlaylistLinkCommand,
@@ -18,7 +24,9 @@ from src.application.use_cases.sync_playlist_link import (
 )
 from src.application.workflows.context import create_workflow_context
 from src.application.workflows.nodes.source import playlist_source
+from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
+from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import PlaylistBusyError
 from src.domain.playlist.edits import (
@@ -51,10 +59,12 @@ class _HalfWay(FakePlaylistService):
     def __init__(self) -> None:
         super().__init__(RemotePlaylists())
         self.half_done = asyncio.Event()
+        # What the write waits for. By default it goes on after a while.
+        self.go_on: asyncio.Event | None = None
 
     async def _pause(self) -> None:
         self.half_done.set()
-        await asyncio.sleep(0.5)
+        await (self.go_on.wait() if self.go_on else asyncio.sleep(0.5))
 
     async def edit_playlist(
         self, playlist_id: str, edits: Sequence[PlaylistEdit]
@@ -183,6 +193,37 @@ async def test_a_sync_waits_for_a_create(new_fm: _HalfWay):
     await create
 
     assert new_fm.remote.songs["new1"] == [*"ABC"]
+
+
+async def test_a_push_holds_up_no_other_user(new_fm: _HalfWay):
+    """The cached playlist is one row for all users."""
+    songs = await _songs("ABCD")
+    _ = await _create(songs)
+    new_fm.remote.songs["new1"] = [*"DBCA"]
+    new_fm.half_done.clear()
+    new_fm.go_on = asyncio.Event()
+    other = "someone else"
+
+    async def sync(uow: UnitOfWorkProtocol) -> ConnectorPlaylist:
+        async with uow:
+            return await sync_connector_playlist(
+                "newfm", ConnectorPlaylistIdentifier("new1"), uow, user_id=other
+            )
+
+    push = asyncio.create_task(_sync(SyncDirection.PUSH))
+    await new_fm.half_done.wait()
+    try:
+        read = await execute_use_case(sync, user_id=other)
+        listed = await run_list_connector_playlists(
+            user_id=other, connector_name="newfm", force_refresh=True
+        )
+    finally:
+        new_fm.go_on.set()
+    await push
+
+    assert read.track_ids == [*"DBCA"]
+    assert [p.connector_playlist_identifier for p in listed.playlists] == ["new1"]
+    assert new_fm.remote.songs["new1"] == [*"ABCD"]
 
 
 _P1 = ("newfm", "p1")

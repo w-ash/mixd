@@ -119,19 +119,19 @@ async def _withdraw_access(
     await commit_batch(uow)
 
 
-async def sync_connector_playlist(
+async def fetch_connector_playlist(
     connector_name: str,
     connector_playlist_identifier: ConnectorPlaylistIdentifier,
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
 ) -> ConnectorPlaylist:
-    """Fetch one external playlist and upsert it into ``DBConnectorPlaylist``.
+    """Read one playlist from its service, and store nothing of it.
 
-    Raises ``ValueError`` if the connector returns no playlist, and
-    ``PlaylistTracksUnavailableError`` if it withholds the tracks: a sync would
-    read that as an empty playlist. Does NOT commit — caller owns the
-    transaction boundary.
+    Raises:
+        ValueError: If the connector returns no playlist.
+        PlaylistAccessRefusedError: If the service refuses it to the user. That is
+            recorded.
     """
     connector_instance = resolve_playlist_reader(connector_name, uow)
     try:
@@ -148,6 +148,28 @@ async def sync_connector_playlist(
         raise ValueError(
             f"Playlist not found on {connector_name}: {connector_playlist_identifier}"
         )
+    return connector_playlist
+
+
+async def sync_connector_playlist(
+    connector_name: str,
+    connector_playlist_identifier: ConnectorPlaylistIdentifier,
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> ConnectorPlaylist:
+    """Fetch one external playlist and upsert it into ``DBConnectorPlaylist``.
+
+    All users share that row, and it is locked until the caller commits.
+
+    Raises:
+        ValueError: If the connector returns no playlist.
+        PlaylistTracksUnavailableError: If the service withholds the tracks: a sync
+            would read that as an empty playlist.
+    """
+    connector_playlist = await fetch_connector_playlist(
+        connector_name, connector_playlist_identifier, uow, user_id=user_id
+    )
     if not connector_playlist.tracks_known:
         raise PlaylistTracksUnavailableError(connector_name, connector_playlist.name)
 

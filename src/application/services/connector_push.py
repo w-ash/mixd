@@ -12,7 +12,7 @@ from attrs import define, evolve, field
 
 from src.application.services.connector_playlist_processing_service import convert_songs
 from src.application.services.connector_playlist_sync_service import (
-    sync_connector_playlist,
+    fetch_connector_playlist,
 )
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_editor,
@@ -31,7 +31,11 @@ from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
-from src.domain.exceptions import ConnectorSyncError, TooManyNewSongsError
+from src.domain.exceptions import (
+    ConnectorSyncError,
+    PlaylistTracksUnavailableError,
+    TooManyNewSongsError,
+)
 from src.domain.playlist.edits import (
     PlaylistSlot,
     plan_playlist_edits,
@@ -208,11 +212,16 @@ async def hold_and_read(
     *,
     user_id: str,
 ) -> RemotePlaylist:
-    """Read a playlist that no other run can write to before the next commit."""
+    """Read a playlist that no other run can write to before the next commit.
+
+    It stores nothing: other users would wait for the cached row until the push ends.
+    """
     await uow.get_connector_playlist_repository().lock_for_write(
         service, identifier, user_id=user_id
     )
-    playlist = await sync_connector_playlist(service, identifier, uow, user_id=user_id)
+    playlist = await fetch_connector_playlist(service, identifier, uow, user_id=user_id)
+    if not playlist.tracks_known:
+        raise PlaylistTracksUnavailableError(service, playlist.name)
     return await read_remote_playlist(playlist, uow, user_id=user_id)
 
 
