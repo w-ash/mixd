@@ -333,6 +333,7 @@ NO_ANSWER: Final = "no answer"
 UNRATED: Final = "none"
 
 LIBRARY_PLAYLISTS: Final = "/v1/me/library/playlists"
+LIBRARY_SONGS: Final = "/v1/me/library/songs"
 PLAYLIST_FLAGS: Final = ("canEdit", "hasCatalog", "isPublic")
 SONG_LINK: Final = re.compile(
     r"https://music\.apple\.com/[a-z]{2}/"
@@ -686,7 +687,7 @@ class HeartProbe:
         found = ask(
             "library songs",
             lambda: self.apple.read(
-                "/v1/me/library/songs", {"ids": ",".join(copies)}, extend="inFavorites"
+                LIBRARY_SONGS, {"ids": ",".join(copies)}, extend="inFavorites"
             ),
         )
         return {song.id: song for song in found.data} if found else {}
@@ -898,7 +899,6 @@ def hearts(
 
 PROBE_PLAYLIST: Final = "mixd test, please delete"
 PROBE_DESCRIPTION: Final = "Made by mixd to see how Apple Music handles a playlist."
-FAVORITES: Final = "Favorite Songs"
 # Countries whose charts hold songs that other countries don't have.
 ABROAD: Final = ("jp", "in", "kr", "br", "tr", "id")
 # A guess: Apple documents no web address for a library playlist.
@@ -994,7 +994,7 @@ def read_chart(apple: Apple, country: str) -> list[Resource]:
     return Charts.model_validate_json(response.content).songs
 
 
-def pick_songs(apple: Apple, storefront: str, favorites: str) -> dict[str, Resource]:
+def pick_songs(apple: Apple, storefront: str) -> dict[str, Resource]:
     """Choose the four songs, by letter.
 
     Raises:
@@ -1007,51 +1007,35 @@ def pick_songs(apple: Apple, storefront: str, favorites: str) -> dict[str, Resou
     if playlists.named(PROBE_PLAYLIST):
         raise RefusedError("a playlist with the probe's name exists")
 
-    first, second = _pick_owned(apple, storefront, playlists, favorites)
+    first, second = _pick_owned(apple, storefront)
     taken = {first.title_and_artist, second.title_and_artist}
     new = _pick_new(apple, storefront, taken)
     foreign = _pick_foreign(apple, storefront)
     print("A: a song from the chart, not in the library")
-    print("B and C: favorites, in the library")
+    print("B and C: songs that are in the library")
     print("X: a song from another country's chart that yours doesn't have")
     return {"A": new, "B": first, "C": second, "X": foreign}
 
 
-def _pick_owned(
-    apple: Apple, storefront: str, playlists: Listing, favorites: str
-) -> tuple[Resource, Resource]:
-    """Two favorites that are in the library, with different titles."""
-    named = [
-        playlist
-        for playlist in playlists.named(favorites)
-        if playlist.flag("canEdit") == NO and playlist.flag("hasCatalog") != YES
-    ]
-    if len(named) != 1:
-        raise RefusedError(
-            f"{len(named)} favorites playlists have the name that --favorites gives"
-        )
+def _pick_owned(apple: Apple, storefront: str) -> tuple[Resource, Resource]:
+    """Two songs that are in the library, with different titles."""
 
-    def read_favorites() -> list[Resource]:
-        entries = apple.page(
-            f"{LIBRARY_PLAYLISTS}/{named[0].id}/tracks",
-            {"limit": PLAYLIST_TRACKS_LIMIT},
-        ).data
+    def read_library() -> list[Resource]:
+        entries = apple.page(LIBRARY_SONGS, {"limit": PLAYLIST_TRACKS_LIMIT}).data
         ids = [song_id for entry in entries for song_id in entry.catalogue_ids]
         return with_library(apple, storefront, ids)
 
-    hearted = ask("favorites", read_favorites)
+    owned = ask("library songs", read_library)
     by_title = {
         song.title_and_artist: song
-        for song in hearted or []
+        for song in owned or []
         if song.in_library == YES and song.play_params
     }
     match list(by_title.values()):
         case [first, second, *_]:
             return first, second
         case _:
-            raise RefusedError(
-                "two favorites that are surely in the library weren't found"
-            )
+            raise RefusedError("two songs that are surely in the library weren't found")
 
 
 def _pick_new(apple: Apple, storefront: str, taken: set[tuple[str, str]]) -> Resource:
@@ -1386,15 +1370,13 @@ def write_playlist(probe: PlaylistProbe, agrees: Agrees) -> bool:
     return probe.append("A" * MANY) == "taken"
 
 
-def probe_playlists(
-    apple: Apple, favorites: str, state_path: Path, agrees: Agrees
-) -> bool:
+def probe_playlists(apple: Apple, state_path: Path, agrees: Agrees) -> bool:
     """Pick the songs, then write and watch as long as the user agrees."""
     storefront = read_storefront(apple)
     if storefront is None:
         return False
     try:
-        songs = pick_songs(apple, storefront, favorites)
+        songs = pick_songs(apple, storefront)
     except RefusedError as reason:
         print(f"Nothing written: {reason}.")
         return False
@@ -1507,9 +1489,6 @@ def playlists(
     yes: Annotated[
         bool, typer.Option("--yes", help="Answer yes to every question.")
     ] = False,
-    favorites: Annotated[
-        str, typer.Option(help="The name of your favorites playlist.")
-    ] = FAVORITES,
     user: UserOption = DEFAULT_USER,
 ) -> None:
     """Show what Apple Music does with a playlist that mixd makes."""
@@ -1527,9 +1506,7 @@ def playlists(
         if not state.absolute().parent.is_dir():
             raise typer.BadParameter("The folder of the state file isn't there.")
         with apple_music(user) as apple:
-            done = probe_playlists(
-                apple, favorites, state, _agrees_to_all if yes else _agrees
-            )
+            done = probe_playlists(apple, state, _agrees_to_all if yes else _agrees)
     if not done:
         raise typer.Exit(1)
 

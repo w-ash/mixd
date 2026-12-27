@@ -822,7 +822,8 @@ class PlaylistApple:
         self.clock = clock
         self.posts: list[tuple[str, dict[str, object]]] = []
         self.library = {"9001", SONG_B, SONG_C}
-        self.favorites = ["8000", SONG_B, "8002", SONG_C]
+        # Of two entries the catalogue doesn't say that they are in the library.
+        self.library_songs = ["8000", SONG_B, "8002", SONG_C]
         self.equivalents = {"6002": "6900"}
         self.playlists: list[Song] = [self.playlist("p.loved", "Favorite Songs")]
         self.entries: list[tuple[float, str]] = []
@@ -874,8 +875,10 @@ class PlaylistApple:
             case ["me", "library", "playlists", id_]:
                 found = [p for p in self.shown_playlists() if p["id"] == id_]
                 return FakeApple.listing(found) if found else refusal(404, "40403")
-            case ["me", "library", "playlists", "p.loved", "tracks"]:
-                return FakeApple.listing([self.entry(id_) for id_ in self.favorites])
+            case ["me", "library", "songs"]:
+                return FakeApple.listing([
+                    self.entry(id_) for id_ in self.library_songs
+                ])
             case ["me", "library", "playlists", "p.probe", "tracks"]:
                 shown = [
                     self.entry(id_)
@@ -1136,11 +1139,11 @@ class TestPlaylistRefusals:
             ),
             (
                 lambda fake: fake.library.remove(SONG_C),
-                "two favorites that are surely in the library weren't found",
+                "two songs that are surely in the library weren't found",
             ),
             (
                 lambda fake: setattr(fake, "tells_library", False),
-                "two favorites that are surely in the library weren't found",
+                "two songs that are surely in the library weren't found",
             ),
         ],
         ids=[
