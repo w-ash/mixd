@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Mixd
  * Personal music metadata hub
- * OpenAPI spec version: 0.13.1.1
+ * OpenAPI spec version: 0.13.2
  */
 import type { ImportQueueSchema } from './importQueueSchema.ts';
 

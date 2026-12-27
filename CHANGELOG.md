@@ -11,7 +11,7 @@ SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.
 **A workflow can write its playlist to Apple Music, and you can bring your Apple Music playlists into mixd.** Pick Apple Music in the workflow's last step, or under Playlists → Import from. An album that only Apple Music has now shows its cover, type and year.
 
 - **mixd only adds to Apple Music playlists.** Apple lets an app create a playlist and add songs, and never remove, reorder or rename anything. So "Create playlist" makes a new playlist each time, and "Update playlist" with Append adds the songs that aren't there yet. A link to an Apple Music playlist only pulls.
-- **At most 100 new songs for each step**, because only you can take them out again. Above that the step adds none and says so. "Most new songs" in the step raises it.
+- **At most 100 new songs for each step**, because only you can take them out again. Above that the step adds none and says so. "Most new songs" in the step raises it. When we tried it, the songs went into the playlist only, not into the library as with a heart.
 - **A workflow says what didn't arrive.** The run names the songs that the service doesn't have, on Spotify too. If a write breaks off, it says how many songs are there and whether running it again makes a second playlist.
 - **Spotify playlists end in the right order.** Reordering often left the right songs in the wrong places.
 - **A replace no longer empties a playlist** when Spotify doesn't answer the search for the new songs. The playlist stays as it was.

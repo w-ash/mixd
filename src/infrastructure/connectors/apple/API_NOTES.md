@@ -145,7 +145,7 @@ Probe date: 2026-12-26, one account, one playlist (`scripts/probe_apple.py playl
 - **A song that the country's catalog doesn't have is left out without a word.** The answer is 204 and the other songs of the request are added. mixd asks the catalog for each id before it writes.
 - One request took 100 songs. Whether it takes more: not tried. mixd sends 100 (`_SONGS_PER_REQUEST`).
 - `lastModifiedDate` moves with each add. `meta.total` counts the entries.
-- An added song was not in the user's library five minutes later. The Music app has a setting for that; whether it applies here: not found.
+- An added song was not in the user's library, five minutes and an hour later. The Music app has a setting for that; whether it applies here: not found.
 - There is [no call](https://developer.apple.com/documentation/applemusicapi/playlists-api) to remove, reorder or rename.
 - Documented: a library playlist has a cover and a description, and no number of songs.
 - An address that opens a library playlist: not found. mixd accepts `https://music.apple.com/library/playlist/p.…`, from memory.
