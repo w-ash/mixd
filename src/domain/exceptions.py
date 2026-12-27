@@ -13,6 +13,9 @@ from uuid import UUID
 class DomainError(Exception):
     """Base class for domain-level errors."""
 
+    # The name under which a run's history has this error, where a reader acts on it.
+    code: str | None = None
+
 
 class NotFoundError(Exception):
     """Raised when a requested entity does not exist."""
@@ -205,6 +208,25 @@ class SyncAlreadyRunningError(DomainError):
         )
 
 
+class SongsNotShownYetError(DomainError):
+    """A service shows fewer songs than mixd put into the playlist a moment ago."""
+
+    def __init__(self, label: str, playlist: str, *, shown: int, sent: int) -> None:
+        super().__init__(
+            f"{label} doesn't show all songs of '{playlist}' yet: {shown} of {sent}. "
+            "mixd keeps its own copy as it is. Try again in a few minutes."
+        )
+
+
+class PlaylistBusyError(DomainError):
+    """Another run holds a service's playlist, and didn't give it back in time."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Another run is writing to this playlist. Try again when it is done."
+        )
+
+
 class ScheduleAlreadyExistsError(DomainError):
     """Raised when a user already has a schedule for the same target.
 
@@ -351,6 +373,46 @@ class ConnectorSyncError(DomainError):
         super().__init__(f"{connector} playlist sync failed: {reason}")
         self.connector = connector
         self.reason = reason
+
+
+class PlaylistNotEditableError(DomainError):
+    """A service takes new songs, but has no way to remove, move or rename."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} can take new songs, but mixd can't keep a playlist there equal "
+            "to this one."
+        )
+
+
+class TooManyNewSongsError(DomainError):
+    """A workflow step would add more songs than it may to a service that keeps them.
+
+    Nothing was written. Only the user could take the songs out again, by hand.
+    """
+
+    code: str | None = "TOO_MANY_NEW_SONGS"
+
+    def __init__(self, label: str, songs: int, most: int) -> None:
+        super().__init__(
+            f"This step would add {songs} new songs to {label}, and mixd can't remove "
+            f"them there again. It may add {most}, so nothing was added. To allow "
+            "more, raise “Most new songs” in the step."
+        )
+
+
+class PlaylistMayExistError(DomainError):
+    """A service gave no answer to the request to create a playlist.
+
+    It can have worked. mixd doesn't ask again, because a second playlist is worse
+    than an error.
+    """
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} gave no answer. The playlist may be there, so look before you "
+            "run this again."
+        )
 
 
 class TokenRefreshContendedError(Exception):

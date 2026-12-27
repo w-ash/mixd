@@ -1,17 +1,22 @@
 """Connector playlist repository implementation."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from uuid import UUID
 
 from attrs import evolve
 from sqlalchemy import (
     ColumnElement,
     Select,
+    and_,
     case,
     delete,
     exists,
     func,
+    or_,
     select,
+    text,
     tuple_,
     update,
 )
@@ -19,14 +24,21 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities import ConnectorPlaylist
 from src.domain.entities.playlist import (
     ConnectorPlaylistLabel,
     ConnectorPlaylistSummary,
 )
+from src.domain.exceptions import PlaylistBusyError
+from src.domain.repositories.errors import LOCK_NOT_AVAILABLE, postgres_sqlstate
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBUserConnectorPlaylist,
+)
+from src.infrastructure.persistence.repositories._shared.advisory_lock import (
+    advisory_lock_keys,
+    take_advisory_lock,
 )
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.playlist.mapper import (
@@ -37,6 +49,17 @@ from src.infrastructure.persistence.repositories.repo_decorator import db_operat
 
 # Create module logger
 logger = get_logger(__name__)
+
+
+@contextmanager
+def _busy_if_locked() -> Generator[None]:
+    """Say that another run writes, where the database says that a wait was too long."""
+    try:
+        yield
+    except Exception as error:
+        if postgres_sqlstate(error) == LOCK_NOT_AVAILABLE:
+            raise PlaylistBusyError from error
+        raise
 
 
 def _seen_by(user_id: str, *conditions: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -101,25 +124,30 @@ class ConnectorPlaylistRepository(
                 "is_public",
                 "collaborative",
                 "follower_count",
+                "cover_url",
+                "track_count",
+                "can_add",
                 "raw_metadata",
                 "last_updated",
                 *(("items", "snapshot_id") if connector_playlist.tracks_known else ()),
             ]
         }
 
-        stored = await self.upsert(
-            lookup_attrs=lookup_attrs,
-            create_attrs=create_attrs,
-        )
-        await self._record_seen(
-            [stored.id],
-            user_id=user_id,
-            set_={
-                "tracks_snapshot_id": connector_playlist.snapshot_id
-                if connector_playlist.tracks_known
-                else None
-            },
-        )
+        # Another run can be storing the same playlist.
+        with _busy_if_locked():
+            stored = await self.upsert(
+                lookup_attrs=lookup_attrs,
+                create_attrs=create_attrs,
+            )
+            await self._record_seen(
+                [stored.id],
+                user_id=user_id,
+                set_={
+                    "tracks_snapshot_id": connector_playlist.snapshot_id
+                    if connector_playlist.tracks_known
+                    else None
+                },
+            )
         return evolve(connector_playlist, id=stored.id)
 
     async def _record_seen(
@@ -177,11 +205,12 @@ class ConnectorPlaylistRepository(
         ]
         for entity in entities:
             del entity["items"], entity["snapshot_id"]
-        await self.bulk_upsert(
-            entities,
-            lookup_keys=["connector_name", "connector_playlist_identifier"],
-            return_models=False,
-        )
+        with _busy_if_locked():
+            await self.bulk_upsert(
+                entities,
+                lookup_keys=["connector_name", "connector_playlist_identifier"],
+                return_models=False,
+            )
         versions = [
             (cp.connector_playlist_identifier, cp.snapshot_id)
             for cp in connector_playlists
@@ -251,13 +280,105 @@ class ConnectorPlaylistRepository(
         )
         return bool(await self.session.scalar(stmt))
 
+    @db_operation("record_write")
+    async def record_write(
+        self,
+        connector_playlist: ConnectorPlaylist,
+        entries: int | None,
+        *,
+        user_id: str,
+    ) -> None:
+        """Store how many entries a playlist has after a write of mixd's."""
+        stored = await self.upsert_model(
+            evolve(
+                connector_playlist, items=[], tracks_known=False, track_count=entries
+            ),
+            user_id=user_id,
+        )
+        await self._record_seen(
+            [stored.id],
+            user_id=user_id,
+            set_={"written_count": entries, "written_at": datetime.now(UTC)},
+        )
+
+    @db_operation("entries_written")
+    async def entries_written(
+        self, connector: str, identifier: str, *, since: datetime, user_id: str
+    ) -> int | None:
+        """How many entries a playlist had after mixd's last write, if one is so new."""
+        return await self.session.scalar(
+            select(DBUserConnectorPlaylist.written_count).where(
+                self._is(connector, identifier, user_id),
+                DBUserConnectorPlaylist.written_at >= since,
+            )
+        )
+
+    @db_operation("has_stored_songs")
+    async def has_stored_songs(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> bool:
+        """Whether mixd has read songs of a playlist, or put some there."""
+        return bool(
+            await self.session.scalar(
+                select(
+                    exists().where(
+                        self._is(connector, identifier, user_id),
+                        or_(
+                            DBUserConnectorPlaylist.written_count > 0,
+                            func.jsonb_array_length(DBConnectorPlaylist.items) > 0,
+                        ),
+                    )
+                )
+            )
+        )
+
+    @staticmethod
+    def _is(connector: str, identifier: str, user_id: str) -> ColumnElement[bool]:
+        """Match one playlist, joined with what is recorded of it for the user."""
+        return and_(
+            DBUserConnectorPlaylist.user_id == user_id,
+            DBUserConnectorPlaylist.connector_playlist_id == DBConnectorPlaylist.id,
+            DBConnectorPlaylist.connector_name == connector,
+            DBConnectorPlaylist.connector_playlist_identifier == identifier,
+        )
+
+    @db_operation("lock_for_write")
+    async def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> None:
+        """Hold a service's playlist alone until the transaction ends."""
+        await self._hold(f"{user_id}|{connector}|{identifier}")
+
+    @db_operation("lock_for_read")
+    async def lock_for_read(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> None:
+        """Hold a service's playlist, with other readers, until the transaction ends."""
+        await self._hold(f"{user_id}|{connector}|{identifier}", shared=True)
+
+    async def _hold(self, playlist: str, *, shared: bool = False) -> None:
+        with _busy_if_locked():
+            await take_advisory_lock(
+                self.session,
+                advisory_lock_keys(PlaylistConstants.WRITE_LOCK_CLASS, playlist),
+                shared=shared,
+            )
+        # The service can take longer than the database lets a transaction idle, and
+        # the lock would go with the connection. The setting ends with the transaction.
+        _ = await self.session.execute(
+            text(
+                "SELECT set_config('idle_in_transaction_session_timeout', :most, true)"
+            ),
+            {"most": PlaylistConstants.LONGEST_WRITE},
+        )
+
     @db_operation("list_summaries_by_connector")
     async def list_summaries_by_connector(
         self, connector: str, *, user_id: str
     ) -> list[ConnectorPlaylistSummary]:
         """List the connector's cached playlists that the user has seen.
 
-        An explicit column projection: every metadata column plus
+        An explicit column projection: the columns that a list shows plus
         ``jsonb_array_length(items)``, so the items array is counted in
         PostgreSQL and never transferred. ``items`` defaults to ``[]`` and is
         NOT NULL, so the length is always defined.
@@ -279,7 +400,9 @@ class ConnectorPlaylistRepository(
                 DBConnectorPlaylist.is_public,
                 DBConnectorPlaylist.collaborative,
                 DBConnectorPlaylist.follower_count,
-                DBConnectorPlaylist.raw_metadata,
+                DBConnectorPlaylist.cover_url,
+                DBConnectorPlaylist.track_count,
+                DBConnectorPlaylist.can_add,
                 DBConnectorPlaylist.snapshot_id,
                 DBConnectorPlaylist.last_updated,
                 item_count.label("item_count"),

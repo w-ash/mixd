@@ -37,7 +37,11 @@ from tenacity import AsyncRetrying
 
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import ConnectorInstanceError, ServiceUnavailableError
+from src.domain.exceptions import (
+    ConnectorInstanceError,
+    PlaylistAccessRefusedError,
+    ServiceUnavailableError,
+)
 from src.infrastructure.connectors._shared.connections import (
     load_required_access_token,
     service_label,
@@ -65,7 +69,9 @@ from src.infrastructure.connectors.apple.error_classifier import (
     is_music_user_token_request,
 )
 from src.infrastructure.connectors.apple.models import (
+    AppleMusicCreatedPlaylistResponse,
     AppleMusicLibraryPlaylist,
+    AppleMusicLibraryPlaylistResponse,
     AppleMusicLibraryPlaylistsResponse,
     AppleMusicPlaylistTracksResponse,
     AppleMusicRatingsResponse,
@@ -115,6 +121,7 @@ PLAYLIST_TRACKS_LIMIT: Final = 100
 RATINGS_CHUNK_SIZE: Final = 25
 
 _STOREFRONT_PATH: Final = "/v1/me/storefront"
+_PLAYLISTS_PATH: Final = "/v1/me/library/playlists"
 # Stands for a 404 where that is an answer.
 _NOT_FOUND: Final[JsonDict] = {"data": []}
 
@@ -436,7 +443,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         return AppleMusicRecentlyPlayedResponse.model_validate(data) if data else None
 
     # -------------------------------------------------------------------------
-    # Favorites
+    # Library playlists
     # -------------------------------------------------------------------------
 
     async def get_library_playlists(
@@ -449,7 +456,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         """
         in_language = {} if language is None else {"l": language}
         playlists: list[AppleMusicLibraryPlaylist] = []
-        path: str | None = "/v1/me/library/playlists"
+        path: str | None = _PLAYLISTS_PATH
         while path is not None:
             data = await self._api_call(
                 "get_apple_library_playlists",
@@ -469,6 +476,87 @@ class AppleMusicAPIClient(BaseAPIClient):
             path = page.next
         return playlists
 
+    async def get_library_playlist(
+        self, playlist_id: str
+    ) -> AppleMusicLibraryPlaylist | None:
+        """Fetch one playlist of the user's library, without its songs.
+
+        ``None``: Apple gave no answer.
+
+        Raises:
+            PlaylistAccessRefusedError: If the library has no such playlist.
+        """
+        data = await self._api_call(
+            "get_apple_library_playlist",
+            self._get_library_playlist_impl,
+            playlist_id,
+        )
+        if data is None:
+            return None
+        found = AppleMusicLibraryPlaylistResponse.model_validate(data).data
+        if not found:
+            raise PlaylistAccessRefusedError(service_label(APPLE_SERVICE), playlist_id)
+        return found[0]
+
+    async def _get_library_playlist_impl(self, playlist_id: str) -> JsonDict:
+        """Pure implementation without retry logic."""
+        return await self._get_as_user(
+            f"{_PLAYLISTS_PATH}/{playlist_id}", absent=_NOT_FOUND
+        )
+
+    async def create_library_playlist(self, name: str, description: str) -> str:
+        """Create an empty playlist in the user's library, and give its id.
+
+        Raises:
+            httpx2.HTTPError: If Apple refused it or gave no answer.
+            ValueError: If Apple made one and its answer can't be read.
+        """
+        attributes = {"name": name}
+        if description:
+            attributes["description"] = description
+        response = await self._api_call(
+            "create_apple_playlist",
+            self._post_as_user,
+            _PLAYLISTS_PATH,
+            {"attributes": attributes},
+            suppress=(),
+            repeat=False,
+        )
+        made = AppleMusicCreatedPlaylistResponse.model_validate(
+            response and parse_json_response(response)
+        )
+        return made.data[0].id
+
+    async def add_to_library_playlist(
+        self, playlist_id: str, song_ids: Sequence[str]
+    ) -> None:
+        """Add catalog songs at the end of a playlist, in the order given.
+
+        Raises:
+            httpx2.HTTPError: If Apple refused them or gave no answer.
+        """
+        _ = await self._api_call(
+            "add_to_apple_playlist",
+            self._post_as_user,
+            f"{_PLAYLISTS_PATH}/{playlist_id}/tracks",
+            {"data": [{"id": song_id, "type": "songs"} for song_id in song_ids]},
+            suppress=(),
+            repeat=False,
+        )
+
+    async def _post_as_user(
+        self, path: str, body: Mapping[str, object]
+    ) -> httpx2.Response:
+        """Pure implementation without retry logic."""
+        response = await self._client.post(
+            path, json=body, headers=await self._music_user_headers()
+        )
+        # It can fail to find out why Apple refused. It is a refusal all the same,
+        # so nothing was written.
+        with contextlib.suppress(ServiceUnavailableError):
+            await self._raise_if_auth_rejected(response)
+        return response.raise_for_status()
+
     async def get_playlist_tracks(
         self, playlist_id: str, cursor: str | None = None
     ) -> AppleMusicPlaylistTracksResponse | None:
@@ -477,7 +565,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         A playlist without a song can answer 404 instead of an empty page.
         ``None``: Apple gave no answer.
         """
-        path = cursor or f"/v1/me/library/playlists/{playlist_id}/tracks"
+        path = cursor or f"{_PLAYLISTS_PATH}/{playlist_id}/tracks"
         data = await self._api_call(
             "get_apple_playlist_tracks",
             self._get_playlist_tracks_impl,
@@ -493,6 +581,10 @@ class AppleMusicAPIClient(BaseAPIClient):
     ) -> JsonDict:
         """Pure implementation without retry logic."""
         return await self._get_as_user(url, absent=_NOT_FOUND if is_first else None)
+
+    # -------------------------------------------------------------------------
+    # Ratings
+    # -------------------------------------------------------------------------
 
     async def get_song_ratings(self, ids: Sequence[str]) -> dict[str, int | None]:
         """What the user said about catalog songs, by id: 1 likes, -1 dislikes.

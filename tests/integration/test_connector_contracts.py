@@ -9,10 +9,11 @@ from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 import inspect
 from pathlib import Path
+import random
 import time
 from typing import get_args
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 from attrs import evolve
 import httpx2
@@ -21,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application import runner
-from src.application.connector_protocols import CAPABILITY_BACKING
+from src.application.connector_protocols import CAPABILITY_BACKING, PlaylistReader
 from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.operation_groups import (
     SYNC_GROUPS,
@@ -42,7 +43,12 @@ from src.domain.entities.connector import (
     Capability,
     ConnectionState,
 )
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorSyncError,
+    PlaylistMayExistError,
+)
+from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_edits
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections, http_client
 from src.infrastructure.connectors._shared.connector_status import get_connector_status
@@ -64,6 +70,12 @@ from tests.fixtures.service_likes import (
     FakeLikesService,
     FakeSearch,
     RemoteLikes,
+)
+from tests.fixtures.service_playlists import (
+    OWN_FILE,
+    SERVICE_PLAYLISTS,
+    UNREADABLE,
+    RemotePlaylists,
 )
 from tests.fixtures.service_plays import SERVICE_PLAYS
 from tests.fixtures.service_search import SERVICE_SEARCH
@@ -413,6 +425,219 @@ class TestLikes:
         connector = SERVICE_LIKES[name](RemoteLikes(down=True))
 
         assert await connector.check_likes(_songs(name, "Airbag")) == {}
+
+
+_PLAYLISTS: frozenset[Capability] = frozenset({
+    "playlist_import",
+    "playlist_export",
+    "playlist_sync",
+})
+
+
+async def _song_ids(connector: PlaylistReader, playlist_id: str) -> list[str]:
+    return (await connector.get_playlist(playlist_id)).track_ids
+
+
+class TestPlaylists:
+    def test_every_service_with_playlists_joins_these_cases(self):
+        with_playlists = {
+            name
+            for name, config in discover_connectors().items()
+            if config["capabilities"] & _PLAYLISTS
+        }
+
+        assert with_playlists == set(SERVICE_PLAYLISTS)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_a_read_keeps_the_order_the_repeats_and_the_gaps(self, name: str):
+        songs = [str(n) for n in range(120)]
+        remote = RemotePlaylists({"p1": ["0", UNREADABLE, *songs, "7"]})
+
+        playlist = await SERVICE_PLAYLISTS[name](remote).get_playlist("p1")
+
+        assert playlist.track_ids == ["0", *songs, "7"]
+        assert [item.position for item in playlist.items] == [0, *range(2, 123)]
+        assert {item.title for item in playlist.items[:2]} == {"Song 0"}
+        assert playlist.track_count in (123, None)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_a_file_of_the_users_own_keeps_its_place(self, name: str):
+        remote = RemotePlaylists({"p1": ["1", OWN_FILE, "2"]})
+
+        playlist = await SERVICE_PLAYLISTS[name](remote).get_playlist("p1")
+
+        places = {
+            item.connector_track_identifier: item.position for item in playlist.items
+        }
+        assert (places["1"], places["2"]) == (0, 2)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_an_entry_says_as_much_of_a_song_as_a_play(self, name: str):
+        """Else a pull stores a poorer copy, and matches it by the names."""
+        connector = SERVICE_PLAYLISTS[name](RemotePlaylists({"p1": ["7"]}))
+
+        [item] = (await connector.get_playlist("p1")).items
+        song = connector.convert_track_to_connector(item.payload)
+
+        assert song.connector_track_identifier == item.connector_track_identifier == "7"
+        assert (song.title, song.isrc) == ("Song 7", RemotePlaylists().isrc("7"))
+        assert [credit.credited_name for credit in song.artists] == ["Radiohead"]
+        assert (song.album, song.album_identifier) == ("Pablo Honey", "al1")
+        assert (song.disc_number, song.track_number) == (1, 7)
+        assert song.duration_ms == 200_000
+
+    @pytest.mark.parametrize("name", _declaring("playlist_import"))
+    async def test_a_listing_is_not_a_playlist_without_songs(self, name: str):
+        remote = RemotePlaylists({"p1": ["1", "2"]}, names={"p1": "Mix"})
+
+        [listed] = await SERVICE_PLAYLISTS[name](remote).fetch_user_playlists()
+
+        assert (listed.connector_playlist_identifier, listed.name) == ("p1", "Mix")
+        assert listed.tracks_known is False
+        assert listed.track_count in (2, None)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_songs_go_into_a_new_playlist_in_order(self, name: str):
+        songs = [str(n % 200) for n in range(250)]
+        connector = SERVICE_PLAYLISTS[name](RemotePlaylists())
+
+        playlist_id = await connector.create_playlist("Mix", "of the week")
+        assert await _song_ids(connector, playlist_id) == []
+        result = await connector.add_songs(playlist_id, songs)
+
+        assert result == SongsAdded(250)
+        assert await _song_ids(connector, playlist_id) == songs
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    @pytest.mark.parametrize("fate", ["unanswered", "broken", "garbled"])
+    async def test_a_create_without_an_answer_is_sent_once(self, name: str, fate: str):
+        remote = RemotePlaylists(**{fate: frozenset({1})})
+
+        with pytest.raises(PlaylistMayExistError, match="The playlist may be there"):
+            await SERVICE_PLAYLISTS[name](remote).create_playlist("Mix", "")
+
+        assert len(remote.songs) == 1
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    @pytest.mark.parametrize(
+        ("fate", "reason"),
+        [
+            ("unanswered", "it gave no answer"),
+            ("broken", "it answered with an error (502)"),
+        ],
+    )
+    async def test_an_add_without_an_answer_is_sent_once_and_is_the_last(
+        self, name: str, fate: str, reason: str
+    ):
+        remote = RemotePlaylists({"p1": []}, **{fate: frozenset({2})})
+        songs = [str(n) for n in range(350)]
+
+        result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", songs)
+
+        assert result.error == reason
+        assert result.added > 0
+        assert result.may_be_there > 0
+        # The songs that it says are there, and those that may be.
+        assert remote.songs["p1"] == songs[: result.added + result.may_be_there]
+        assert remote.writes == ["add", "add"]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_an_add_whose_answer_cant_be_read_may_have_worked(self, name: str):
+        """A service whose answer says nothing anyway goes on."""
+        remote = RemotePlaylists({"p1": []}, garbled=frozenset({2}))
+        songs = [str(n) for n in range(350)]
+
+        result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", songs)
+
+        assert remote.songs["p1"] == songs[: result.added + result.may_be_there]
+        assert (result.error is None) == (result.added == 350)
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_a_batch_that_is_refused_stops_the_rest(self, name: str):
+        remote = RemotePlaylists({"p1": []}, refused=frozenset({2}))
+        songs = [str(n) for n in range(350)]
+
+        result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", songs)
+
+        assert result.error is not None
+        assert result.may_be_there == 0
+        assert remote.songs["p1"] == songs[: result.added] != []
+        assert remote.writes == ["add", "refused"]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_a_write_that_was_turned_away_goes_out_again(self, name: str):
+        remote = RemotePlaylists({"p1": []}, throttled=frozenset({1}))
+
+        result = await SERVICE_PLAYLISTS[name](remote).add_songs("p1", ["1"])
+
+        assert result == SongsAdded(1)
+        assert remote.songs["p1"] == ["1"]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    @pytest.mark.parametrize("seed", range(25))
+    async def test_edits_end_in_the_target_order(self, name: str, seed: int):
+        """With repeats, and with entries that mixd doesn't know."""
+        pick = random.Random(seed)
+        unknown = (UNREADABLE, OWN_FILE)
+        before = pick.choices(["A", "B", "C", "D", "E", *unknown], k=12)
+        target = pick.choices("ABCDEFG", k=12)
+        remote = RemotePlaylists({"p1": [*before]})
+
+        edits = plan_whole_song_edits(
+            [None if s in unknown else _slot(s) for s in before],
+            [_slot(song) for song in target],
+        )
+        outcome = await SERVICE_PLAYLISTS[name](remote).edit_playlist("p1", edits)
+
+        assert (outcome.applied, outcome.error) == (len(edits), None)
+        ended = remote.songs["p1"]
+        assert [s for s in ended if s not in unknown] == target
+        assert [s for s in ended if s in unknown] == [s for s in before if s in unknown]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    async def test_more_removals_than_one_request_takes(self, name: str):
+        """Each song has a copy at the other end, so its removals lie far apart."""
+        songs = [str(n) for n in range(150)]
+        remote = RemotePlaylists({"p1": [*songs, "stays", *songs]})
+        edits = plan_whole_song_edits(
+            [_slot(song) for song in remote.songs["p1"]], [_slot("stays")]
+        )
+
+        outcome = await SERVICE_PLAYLISTS[name](remote).edit_playlist("p1", edits)
+
+        assert (outcome.applied, outcome.error) == (300, None)
+        assert remote.songs["p1"] == ["stays"]
+        assert remote.writes == ["remove", "remove"]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    @pytest.mark.parametrize("fate", ["unanswered", "broken", "garbled", "refused"])
+    async def test_no_edit_follows_one_that_failed(self, name: str, fate: str):
+        """The positions of the rest count on it. Sent again, it moves another song."""
+        remote = RemotePlaylists({"p1": [*"ABCDE"]}, **{fate: frozenset({2})})
+        edits = plan_whole_song_edits(
+            [_slot(song) for song in "ABCDE"], [_slot(song) for song in "EDCBA"]
+        )
+
+        outcome = await SERVICE_PLAYLISTS[name](remote).edit_playlist("p1", edits)
+
+        assert outcome.applied == 1
+        assert outcome.error is not None
+        assert len(remote.writes) == 2
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    async def test_a_rename_that_fails_says_so_in_words(self, name: str):
+        remote = RemotePlaylists({"p1": []}, refused=frozenset({1}))
+
+        with pytest.raises(
+            ConnectorSyncError, match=r"it answered with an error \(400"
+        ):
+            await SERVICE_PLAYLISTS[name](remote).update_playlist_metadata(
+                "p1", {"name": "Fresh"}
+            )
+
+
+def _slot(song: str) -> PlaylistSlot:
+    return PlaylistSlot(uuid5(NAMESPACE_OID, song), song)
 
 
 class TestSearch:

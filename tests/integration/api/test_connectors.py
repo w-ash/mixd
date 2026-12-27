@@ -19,7 +19,7 @@ import uuid
 import httpx2
 import pytest
 
-from src.application.connector_protocols import UserPlaylistsConnector
+from src.application.connector_protocols import PlaylistReader
 from src.domain.entities.connector import Connection, ConnectorStatus
 from src.domain.entities.operations import SyncCheckpoint
 from src.domain.exceptions import InvalidConnectorTokenError
@@ -97,6 +97,8 @@ class TestGetConnectors:
             "likes_import",
             "likes_export",
             "likes_check",
+            "playlist_import",
+            "playlist_export",
         }
 
     async def test_apple_card_shows_the_time_of_its_last_sync(
@@ -182,7 +184,7 @@ class TestSpotifyPlaylistBrowse:
                 session,
                 name="Cached Playlist",
                 is_public=True,
-                raw_metadata={"total_tracks": 42},
+                track_count=42,
             )
             session.add(
                 DBUserConnectorPlaylist(
@@ -216,7 +218,7 @@ class TestSpotifyPlaylistBrowse:
         ``Exception`` subclasses don't surface cleanly through httpx2's
         ASGITransport in test mode.
         """
-        spotify = AsyncMock(spec=UserPlaylistsConnector)
+        spotify = AsyncMock(spec=PlaylistReader)
         spotify.fetch_user_playlists = AsyncMock(
             side_effect=ValueError("connector temporarily unavailable")
         )

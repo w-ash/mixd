@@ -6,9 +6,7 @@
     {
       "id": "liked_tracks",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -56,8 +54,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Forgotten Favorites {date}",
-        "description": "Tracks you played 5+ times but haven't touched in 6 months, sorted by when you first heard them",
-        "connector": "spotify"
+        "description": "Tracks you played 5+ times but haven't touched in 6 months, sorted by when you first heard them"
       },
       "upstream": ["select_top"]
     }

@@ -7,9 +7,10 @@ fix: the old code skipped on snapshot presence; the engine actually compares).
 """
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.services.playlist_reconciliation_engine import (
@@ -19,7 +20,8 @@ from src.domain.entities import ConnectorArtistCredit
 from src.domain.entities.playlist import ConnectorPlaylist, ConnectorPlaylistItem
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.entities.track import ConnectorTrack
-from src.domain.playlist.diff_engine import PlaylistOpsOutcome
+from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBPlaylist,
@@ -27,9 +29,9 @@ from src.infrastructure.persistence.database.models import (
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures import TEST_USER_ID, make_mock_metric_config
+from tests.fixtures.service_playlists import FakePlaylistService, RemotePlaylists
 
 _ENGINE_MOD = "src.application.services.playlist_reconciliation_engine"
-_PUSH_MOD = "src.application.services.connector_push"
 _RESOLVER_MOD = "src.application.use_cases._shared.connector_resolver"
 
 
@@ -189,51 +191,43 @@ class TestPullRoundTrip:
 
 
 class TestPushRoundTrip:
-    async def test_push_executes_and_records_post_push_base(self, db_session):
-        # Pull first to populate the canonical + connector_tracks (so the remote
-        # items resolve on a real DB), then push against a remote MISSING one track
-        # → the push adds it, and the base is recorded from the POST-push snapshot.
+    async def test_push_executes_and_records_post_push_base(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ):
+        # Pull first, so that mixd has the songs, then push after the service lost
+        # one and changed the order.
         link = await _make_link(db_session, "ext-push-1")
-        connector = MagicMock()
-        connector.execute_playlist_operations = AsyncMock(
-            return_value=PlaylistOpsOutcome(
-                snapshot_id="after-push", requested=1, failed=0
-            )
+        remote = RemotePlaylists({"ext-push-1": ["t1", "t2", "t3"]})
+        service = FakePlaylistService(remote, "spotify")
+        registry = discover_connectors()
+        monkeypatch.setattr(
+            discovery,
+            "_connectors_cache",
+            registry | {"spotify": registry["spotify"] | {"factory": lambda: service}},
         )
         engine = PlaylistReconciliationEngine(metric_config=make_mock_metric_config())
 
-        with (
-            patch(
-                f"{_RESOLVER_MOD}.resolve_track_conversion_connector",
-                return_value=_fake_conversion_connector(),
-            ),
-            patch(f"{_PUSH_MOD}.resolve_playlist_connector", return_value=connector),
-        ):
-            full = _remote("ext-push-1", ["t1", "t2", "t3"], snapshot="snap1")
-            with patch(f"{_ENGINE_MOD}.sync_connector_playlist", return_value=full):
-                await engine.apply(
-                    link,
-                    SyncDirection.PULL,
-                    get_unit_of_work(db_session),
-                    user_id=TEST_USER_ID,
-                )
-            # Remote is missing t3 → push diff adds it.
-            partial = _remote("ext-push-1", ["t1", "t2"], snapshot="snap2")
-            with patch(f"{_ENGINE_MOD}.sync_connector_playlist", return_value=partial):
-                result = await engine.apply(
-                    link,
-                    SyncDirection.PUSH,
-                    get_unit_of_work(db_session),
-                    user_id=TEST_USER_ID,
-                )
+        await engine.apply(
+            link,
+            SyncDirection.PULL,
+            get_unit_of_work(db_session),
+            user_id=TEST_USER_ID,
+        )
+        remote.songs["ext-push-1"] = ["t2", "t1"]
+        result = await engine.apply(
+            link,
+            SyncDirection.PUSH,
+            get_unit_of_work(db_session),
+            user_id=TEST_USER_ID,
+        )
 
         assert result.skipped is False
         assert result.direction == SyncDirection.PUSH
-        connector.execute_playlist_operations.assert_awaited_once()
+        assert remote.songs["ext-push-1"] == ["t1", "t2", "t3"]
         base = (
             await get_unit_of_work(db_session)
             .get_playlist_sync_base_repository()
             .get_for_link(link.id)
         )
         assert base is not None
-        assert base.base_snapshot_id == "after-push"
+        assert base.base_snapshot_id == "after"

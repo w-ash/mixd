@@ -3,18 +3,15 @@ import { HelpCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { invalidateTags } from "#/api/cache-tags";
-import {
-  getGetConnectorsApiV1ConnectorsGetQueryOptions,
-  useGetConnectorsApiV1ConnectorsGet,
-} from "#/api/generated/connectors/connectors";
+import { getGetConnectorsApiV1ConnectorsGetQueryOptions } from "#/api/generated/connectors/connectors";
 import type { ConnectorMetadataSchema } from "#/api/generated/model";
-import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { ConnectorCard } from "#/components/shared/ConnectorCard";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { Skeleton } from "#/components/ui/skeleton";
+import { useConnectors } from "#/hooks/useConnectors";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { humanizeAuthError } from "#/lib/connectors";
 import { toasts } from "#/lib/toasts";
@@ -174,12 +171,7 @@ export function Integrations() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { data, isLoading, isLoadingError, error } =
-    useGetConnectorsApiV1ConnectorsGet({
-      query: { staleTime: STALE.STATIC },
-    });
-
-  const connectors = data?.status === 200 ? data.data : [];
+  const { connectors, isLoading, isLoadingError, error } = useConnectors();
 
   // Group connectors by their backend-declared category, preserving the
   // display ordering above. New categories silently fall through as no-ops

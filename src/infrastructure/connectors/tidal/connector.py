@@ -135,7 +135,4 @@ def get_connector_config() -> ConnectorConfig:
         "album_url": lambda album: (
             f"https://tidal.com/browse/album/{album.connector_album_identifier}"
         ),
-        "playlist_url": lambda playlist_id: (
-            f"https://tidal.com/browse/playlist/{playlist_id}"
-        ),
     }

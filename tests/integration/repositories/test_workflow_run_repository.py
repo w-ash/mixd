@@ -642,18 +642,11 @@ class TestWorkflowRunJsonbWrites:
     async def test_node_details_round_trips_realistic_playlist_changes(
         self, db_session
     ) -> None:
-        """``build_playlist_changes`` output persists and reads back intact
+        """``PlaylistChanges.to_node_details`` persists and reads back intact
         through ``update_node_status`` — the path destination nodes use.
         """
-        from src.application.use_cases._shared.playlist_results import (
-            build_playlist_changes,
-        )
+        from src.application.use_cases._shared.playlist_results import PlaylistChanges
         from src.domain.entities.track import ArtistCredit, Track
-        from src.domain.playlist import (
-            PlaylistDiff,
-            PlaylistOperation,
-            PlaylistOperationType,
-        )
 
         workflow = await _create_workflow(db_session)
         repo = WorkflowRunRepository(db_session)
@@ -669,29 +662,12 @@ class TestWorkflowRunJsonbWrites:
             artists=[ArtistCredit(credited_name="ArtistR")],
             user_id=TEST_USER_ID,
         )
-        diff = PlaylistDiff(
-            operations=[
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.ADD,
-                    track=added_track,
-                    position=0,
-                ),
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.REMOVE,
-                    track=removed_track,
-                    position=1,
-                ),
-                PlaylistOperation(
-                    operation_type=PlaylistOperationType.MOVE,
-                    track=added_track,
-                    position=2,
-                ),
-            ]
-        )
-        playlist_changes = build_playlist_changes(
-            diff, playlist_id="pl-local-1", connector="spotify"
-        )
-        node_details: dict[str, object] = {"playlist_changes": playlist_changes}
+        playlist_changes = PlaylistChanges([added_track], [removed_track], moved=1)
+        node_details: dict[str, object] = {
+            "playlist_changes": playlist_changes.to_node_details(
+                "pl-local-1", "spotify"
+            )
+        }
 
         await repo.update_node_status(
             saved.id,

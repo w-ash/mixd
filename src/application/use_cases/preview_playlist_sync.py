@@ -13,6 +13,9 @@ from attrs import define, field
 from src.application.services.playlist_reconciliation_engine import (
     PlaylistReconciliationEngine,
 )
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_editor,
+)
 from src.application.use_cases._shared.metric_config import (
     default_metric_config,
 )
@@ -82,6 +85,8 @@ class PreviewPlaylistSyncUseCase:
                 playlist_id=command.playlist_id,
             )
             direction = command.direction_override or link.sync_direction
+            if direction is SyncDirection.PUSH:
+                _ = resolve_playlist_editor(link.connector_name, uow)
             canonical = await uow.get_playlist_repository().get_playlist_by_id(
                 link.playlist_id, user_id=command.user_id
             )

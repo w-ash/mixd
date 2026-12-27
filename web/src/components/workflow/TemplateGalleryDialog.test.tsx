@@ -1,9 +1,11 @@
 import { HttpResponse, http } from "msw";
 import { Route, Routes, useParams } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Button } from "#/components/ui/button";
-import { Toaster } from "#/components/ui/sonner";
+import { toasts } from "#/lib/toasts";
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
+import { makeConnectorMetadata } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -68,43 +70,66 @@ describe("TemplateGalleryDialog", () => {
     expect(screen.getByText("Fresh Finds")).toBeInTheDocument();
   });
 
-  it("instantiates the chosen template, toasts, and opens the new workflow in the editor", async () => {
-    const user = userEvent.setup();
-    let usedTemplateId: string | null = null;
-
-    server.use(
-      http.get("*/api/v1/workflows/templates", () =>
-        HttpResponse.json(templates, { status: 200 }),
-      ),
-      http.post(
-        "*/api/v1/workflows/templates/:templateId/use",
-        ({ params }) => {
-          usedTemplateId = params.templateId as string;
-          return HttpResponse.json(
-            {
-              id: NEW_ID,
-              name: "Current Obsessions",
-              description: null,
-              definition_version: 1,
-              task_count: 4,
-              node_types: ["source.liked_tracks"],
-              updated_at: "2026-05-30T00:00:00Z",
-              definition: {
+  it.each([
+    {
+      case: "no service is signed in",
+      connectors: [makeConnectorMetadata({ name: "spotify" })],
+      pick: null,
+      connector: null,
+    },
+    {
+      case: "one service is",
+      connectors: [SPOTIFY],
+      pick: null,
+      connector: "spotify",
+    },
+    {
+      case: "several are, so it asks",
+      connectors: [APPLE, SPOTIFY],
+      pick: "Make its playlists on Apple Music",
+      connector: "apple",
+    },
+  ])(
+    "opens a template in the editor: $case",
+    async ({ connectors, pick, connector }) => {
+      const user = userEvent.setup();
+      const toastSuccess = vi
+        .spyOn(toasts, "success")
+        .mockImplementation(() => {});
+      const requests: unknown[] = [];
+      serveConnectors(...connectors);
+      server.use(
+        http.get("*/api/v1/workflows/templates", () =>
+          HttpResponse.json(templates),
+        ),
+        http.post(
+          "*/api/v1/workflows/templates/:templateId/use",
+          async ({ params, request }) => {
+            requests.push([params.templateId, await request.json()]);
+            return HttpResponse.json(
+              {
                 id: NEW_ID,
                 name: "Current Obsessions",
-                description: "",
-                version: "1.0",
-                tasks: [],
+                description: null,
+                definition_version: 1,
+                task_count: 4,
+                node_types: ["source.liked_tracks"],
+                updated_at: "2026-05-30T00:00:00Z",
+                definition: {
+                  id: NEW_ID,
+                  name: "Current Obsessions",
+                  description: "",
+                  version: "1.0",
+                  tasks: [],
+                },
               },
-            },
-            { status: 201 },
-          );
-        },
-      ),
-    );
+              { status: 201 },
+            );
+          },
+        ),
+      );
 
-    renderWithProviders(
-      <>
+      renderWithProviders(
         <Routes>
           <Route
             path="/workflows"
@@ -113,21 +138,26 @@ describe("TemplateGalleryDialog", () => {
             }
           />
           <Route path="/workflows/:id/edit" element={<EditorRouteProbe />} />
-        </Routes>
-        <Toaster />
-      </>,
-      { routerProps: { initialEntries: ["/workflows"] } },
-    );
+        </Routes>,
+        { routerProps: { initialEntries: ["/workflows"] } },
+      );
 
-    await user.click(screen.getByRole("button", { name: "From template" }));
-    await user.click(await screen.findByText("Current Obsessions"));
+      await user.click(screen.getByRole("button", { name: "From template" }));
+      await user.click(await screen.findByText("Current Obsessions"));
+      if (pick) {
+        await user.click(await screen.findByRole("menuitem", { name: pick }));
+      }
 
-    expect(await screen.findByText(`Editor for ${NEW_ID}`)).toBeInTheDocument();
-    expect(usedTemplateId).toBe("current_obsessions");
-    expect(
-      await screen.findByText("Workflow created from template"),
-    ).toBeInTheDocument();
-  });
+      expect(
+        await screen.findByText(`Editor for ${NEW_ID}`),
+      ).toBeInTheDocument();
+      expect(requests).toEqual([["current_obsessions", { connector }]]);
+      expect(toastSuccess).toHaveBeenCalledWith(
+        "Workflow created from template",
+      );
+      toastSuccess.mockRestore();
+    },
+  );
 
   it("shows an empty state when the gallery has no templates", async () => {
     const user = userEvent.setup();

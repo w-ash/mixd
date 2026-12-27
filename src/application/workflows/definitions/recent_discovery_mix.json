@@ -7,9 +7,7 @@
     {
       "id": "source_liked",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -59,8 +57,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Recent Discovery Mix",
-        "description": "New finds from the last 30 days you've already played 3+ times",
-        "connector": "spotify"
+        "description": "New finds from the last 30 days you've already played 3+ times"
       },
       "upstream": ["limit_selection"]
     }

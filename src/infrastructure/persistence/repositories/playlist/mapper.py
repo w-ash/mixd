@@ -20,7 +20,6 @@ from src.domain.entities import (
     ensure_utc,
 )
 from src.domain.entities.playlist import ConnectorPlaylistSummary
-from src.domain.entities.shared import JsonDict
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBConnectorTrack,
@@ -52,7 +51,9 @@ type ConnectorPlaylistSummaryRow = tuple[
     bool,
     bool,
     int | None,
-    JsonDict,
+    str | None,
+    int | None,
+    bool,
     str | None,
     datetime,
     int,
@@ -248,10 +249,13 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             is_public=db_model.is_public,
             collaborative=db_model.collaborative,
             follower_count=db_model.follower_count,
+            cover_url=db_model.cover_url,
+            track_count=db_model.track_count,
+            can_add=db_model.can_add,
             raw_metadata=db_model.raw_metadata,
             snapshot_id=db_model.snapshot_id,
             items=items,
-            tracks_known=bool(items) or db_model.raw_metadata.get("total_tracks") == 0,
+            tracks_known=bool(items) or db_model.track_count == 0,
             last_updated=db_model.last_updated,
         )
 
@@ -273,7 +277,9 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             is_public,
             collaborative,
             follower_count,
-            raw_metadata,
+            cover_url,
+            track_count,
+            can_add,
             snapshot_id,
             last_updated,
             item_count,
@@ -289,7 +295,9 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             is_public=is_public,
             collaborative=collaborative,
             follower_count=follower_count,
-            raw_metadata=raw_metadata,
+            cover_url=cover_url,
+            track_count=track_count,
+            can_add=can_add,
             snapshot_id=snapshot_id,
             last_updated=last_updated,
             item_count=item_count,
@@ -314,6 +322,9 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             "is_public": domain_model.is_public,
             "collaborative": domain_model.collaborative,
             "follower_count": domain_model.follower_count,
+            "cover_url": domain_model.cover_url,
+            "track_count": domain_model.track_count,
+            "can_add": domain_model.can_add,
             "raw_metadata": domain_model.raw_metadata,
             "snapshot_id": domain_model.snapshot_id,
             "items": [

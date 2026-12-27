@@ -18,6 +18,7 @@ from src.application.use_cases._shared.metric_config import (
     MetricConfigProvider,
     default_metric_config,
 )
+from src.application.use_cases._shared.playlist_links import pull_where_mixd_cant_push
 from src.application.use_cases._shared.timed_execution import timed_query
 from src.application.utilities.timing import ExecutionTimer
 from src.config import get_logger
@@ -222,6 +223,10 @@ class CreateCanonicalPlaylistUseCase:
         # Step 3: Persist playlist
         playlist_repo = uow.get_playlist_repository()
         saved_playlist = await playlist_repo.save_playlist(playlist)
+        if command.connector_name is not None:
+            await pull_where_mixd_cant_push(
+                saved_playlist.id, command.connector_name, uow
+            )
 
         # Step 4: Extract metrics from connector metadata (extract tracks from playlist)
         await self.metrics_service.extract_track_metrics(

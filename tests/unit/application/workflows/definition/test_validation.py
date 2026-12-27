@@ -12,12 +12,22 @@ from src.application.workflows.definition.validation import (
     _enricher_emitted_metrics,
     compute_parallel_levels,
     extract_required_connectors,
+    is_validation_error,
     validate_connector_availability,
     validate_workflow_def,
     validate_workflow_def_detailed,
 )
 import src.application.workflows.nodes.catalog as _catalog
+from src.application.workflows.nodes.config_fields import get_node_config_fields
+from src.domain.entities.shared import JsonValue
 from src.domain.entities.workflow import WorkflowDef, WorkflowTaskDef
+from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors.discovery import discover_connectors
+from tests.fixtures.service_playlists import (
+    FakePlaylistService,
+    RemotePlaylists,
+    fake_playlists_config,
+)
 
 # Importing the node catalog above triggers @node() registration as a side effect.
 # This reference keeps F401 from flagging the import as unused under ruff
@@ -377,6 +387,64 @@ class TestTaskRefValidation:
 
     def test_exclusion_source_in_upstream_passes(self):
         assert validate_workflow_def_detailed(self._exclusion("already_heard")) == []
+
+
+class TestAServiceThatOnlyTakesSongs:
+    """It can't remove, reorder or rename, so a step that would is not saved."""
+
+    @pytest.fixture(autouse=True)
+    def _new_fm(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Adds the service "newfm", which has no ``playlist_sync``."""
+        # The step's options are cached for the process, so read them first.
+        _ = get_node_config_fields()
+        service = FakePlaylistService(RemotePlaylists())
+        registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
+        monkeypatch.setattr(discovery, "_connectors_cache", registry)
+
+    @staticmethod
+    def _problems(**config: JsonValue) -> dict[str, str]:
+        wf = WorkflowDef(
+            id="wf",
+            name="wf",
+            tasks=[
+                WorkflowTaskDef(id="src", type="source.liked_tracks"),
+                WorkflowTaskDef(
+                    id="write",
+                    type="destination.update_playlist",
+                    config={"playlist_id": "p1", **config},
+                    upstream=["src"],
+                ),
+            ],
+        )
+        return {
+            item["field"]: item["message"]
+            for item in validate_workflow_def_detailed(wf)
+            if is_validation_error(item)
+        }
+
+    def test_append_has_to_be_on(self):
+        assert self._problems(connector="newfm") == {
+            "config.append": "Task 'write' can only add songs to a playlist on "
+            "New FM. Turn on Append Mode"
+        }
+
+    def test_name_and_description_have_to_be_empty(self):
+        problems = self._problems(
+            connector="newfm", append=True, name="New", description="Of the week"
+        )
+
+        assert problems.keys() == {"config.name", "config.description"}
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"connector": "newfm", "append": True, "name": ""},
+            {"connector": "spotify", "name": "New"},
+            {"name": "New"},
+        ],
+    )
+    def test_what_can_work_is_saved(self, config: dict[str, JsonValue]):
+        assert self._problems(**config) == {}
 
 
 class TestConstraintWarnings:

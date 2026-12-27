@@ -224,31 +224,64 @@ Typed narrow interfaces for specific connector operations, gated by declared cap
 # application/connector_protocols.py — @runtime_checkable capability protocols
 class LikesReader(Protocol):
     """Connector that can list the songs that the user likes on its service."""
+
     async def get_likes(self, cursor: str | None = None) -> LikesPage: ...
+
 
 class LikesWriter(Protocol):
     """Connector that can like songs on its service, with one result for each."""
+
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]: ...
+
 
 class LikesChecker(Protocol):
     """Connector that can say whether the user likes a song on its service."""
+
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]: ...
 
-class PlaylistConnector(Protocol):
-    """Connector that supports playlist CRUD."""
+
+class PlaylistReader(Protocol):
+    """Connector that can list and read the user's playlists on its service."""
+
+    async def fetch_user_playlists(self) -> list[ConnectorPlaylist]: ...
+    async def get_playlist(
+        self, playlist_id: str, *, on_page=None
+    ) -> ConnectorPlaylist: ...
     def parse_playlist_identifier(self, raw_input: str) -> str: ...
-    async def get_playlist_details(self, playlist_id: str) -> ...: ...
-    async def execute_playlist_operations(self, ...) -> str | None: ...
-    async def create_playlist(self, name: str, tracks: list[Track], ...) -> str: ...
+
+
+class PlaylistWriter(Protocol):
+    """Connector that can create a playlist and add songs at the end of one."""
+
+    async def create_playlist(self, name: str, description: str) -> str: ...
+    async def add_songs(
+        self, playlist_id: str, song_ids: Sequence[str]
+    ) -> SongsAdded: ...
+
+
+class PlaylistEditor(Protocol):
+    """Connector that can change what is in a playlist, and what it is called."""
+
+    async def edit_playlist(
+        self, playlist_id: str, edits: Sequence[PlaylistEdit]
+    ) -> PlaylistOpsOutcome: ...
+    async def update_playlist_metadata(
+        self, playlist_id: str, metadata_updates: dict[str, str]
+    ) -> None: ...
+
 
 # application/use_cases/_shared/connector_resolver.py — capability-gated resolvers
 def resolve_capability[T](service, uow, port: type[T]) -> T: ...
-def resolve_likes_reader(service, uow) -> LikesReader: ...              # "likes_import"
-def resolve_likes_writer(service, uow) -> LikesWriter: ...              # "likes_export"
-def resolve_playlist_connector(service, uow) -> PlaylistConnector: ...  # "playlist_sync"
+def resolve_likes_reader(service, uow) -> LikesReader: ...  # "likes_import"
+def resolve_likes_writer(service, uow) -> LikesWriter: ...  # "likes_export"
+def resolve_playlist_reader(service, uow) -> PlaylistReader: ...  # "playlist_import"
+def resolve_playlist_writer(service, uow) -> PlaylistWriter: ...  # "playlist_export"
+def resolve_playlist_editor(service, uow) -> PlaylistEditor: ...  # "playlist_sync"
 ```
 
-A service that does not declare the capability raises `ValueError` (caller error); one that declares it but does not implement the protocol raises `TypeError` (adapter bug).
+A service that does not declare the capability raises `ValueError` (caller error); one that declares it but does not implement the protocol raises `TypeError` (adapter bug). A push, a replacement or a new name on a service without `playlist_sync` raises `PlaylistNotEditableError` before any request, with a sentence for the user.
+
+**Writing to a service's playlist** goes through `application/services/connector_push.py`, for workflows and links alike: look up the ids that are missing, take the playlist's advisory lock, read it, write. `domain/playlist/edits.py` plans the edits, and each one is right at the moment it runs. No create, add or edit is sent twice, because one without an answer can have worked. A replacement writes nothing while a song's search has no answer, or when no song is left. Every write runs inside `tell_what_is_there` (`application/services/playlist_write.py`): whatever ends it, the message says what is at the service. A pull and a workflow's source take the same lock, shared, so that they don't store a playlist that is half written. A push stores nothing until its last write, because all users share the cached row.
 
 **Benefits**: Call sites get type-checked method access instead of `Any`, each use case depends only on the capability it needs (Interface Segregation), the connector registry — not string literals in use cases — decides which services support what, and per-UoW connector caching ensures one httpx2 pool per transaction scope with deterministic `aclose()` cleanup.
 

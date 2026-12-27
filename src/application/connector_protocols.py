@@ -26,16 +26,20 @@ from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
-from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
-from src.domain.repositories.track import TrackRepositoryProtocol
+from src.domain.playlist.edits import (
+    PlaylistEdit,
+    PlaylistOpsOutcome,
+    SentReport,
+    SongsAdded,
+    nobody_asked,
+)
 
 
 @runtime_checkable
 class TrackConversionConnector(Protocol):
     """Connector that can convert raw track data dicts to ConnectorTrack entities.
 
-    Used when processing playlist items that carry full track data in extras
-    (e.g., Spotify playlist tracks with embedded track JSON).
+    Used for the entries of a playlist that carry the service's own song object.
     """
 
     def convert_track_to_connector(
@@ -215,25 +219,10 @@ class TrackPayloadConnector(Protocol):
         ...
 
 
-@runtime_checkable
-class UserPlaylistsConnector(Protocol):
-    """Connector that can enumerate the authenticated user's own playlists.
-
-    Distinct from ``PlaylistConnector`` because listing every playlist the
-    user has access to is a materially different capability than fetching
-    or mutating a single known-ID playlist — some connectors may only
-    support the latter.
-    """
-
-    async def fetch_user_playlists(self) -> list[ConnectorPlaylist]:
-        """Return every playlist the authenticated user owns or follows."""
-        ...
-
-
 PlaylistFetchProgress = Callable[[int, int], Awaitable[None]]
 """Narrow pagination-progress callback: ``(fetched_so_far, total)``.
 
-Passed into ``PlaylistConnector.get_playlist`` when the caller wants
+Passed into ``PlaylistReader.get_playlist`` when the caller wants
 per-page progress signals during track pagination. The connector invokes
 it once per page (not per track). Designed so infrastructure takes no
 dependency on the application's ``ProgressEmitter`` — the caller wraps
@@ -242,56 +231,94 @@ the emitter in a closure and passes it here.
 
 
 @runtime_checkable
-class PlaylistConnector(Protocol):
-    """Connector that supports playlist fetch and CRUD operations."""
+class PlaylistReader(Protocol):
+    """Connector that can list and read the user's playlists on its service."""
+
+    async def fetch_user_playlists(self) -> list[ConnectorPlaylist]:
+        """List every playlist that the account owns or follows, without songs."""
+        ...
 
     async def get_playlist(
-        self,
-        playlist_id: str,
-        *,
-        on_page: PlaylistFetchProgress | None = None,
+        self, playlist_id: str, *, on_page: PlaylistFetchProgress | None = None
     ) -> ConnectorPlaylist:
-        """Fetch complete playlist data from the external service.
+        """Read one playlist with all its songs, in order, repeats included.
 
-        When ``on_page`` is provided, the connector invokes it once per
-        paginated page of tracks with ``(fetched_so_far, total)`` so the
-        caller can emit progress events for long fetches.
+        An item's ``position`` is its place at the service, so an entry that can't
+        be read leaves a gap.
         """
         ...
 
-    async def get_playlist_details(self, playlist_id: str) -> dict[str, JsonValue]: ...
-    async def execute_playlist_operations(
-        self,
-        playlist_id: str,
-        operations: list[PlaylistOperation],
-        snapshot_id: str | None = None,
-        track_repo: TrackRepositoryProtocol | None = None,
-    ) -> PlaylistOpsOutcome: ...
-    async def append_tracks_to_playlist(
-        self,
-        playlist_id: str,
-        tracks: list[Track],
-    ) -> dict[str, JsonValue]: ...
-    async def update_playlist_metadata(
-        self,
-        playlist_id: str,
-        metadata_updates: dict[str, str],
-    ) -> None: ...
-    async def create_playlist(
-        self,
-        name: str,
-        tracks: list[Track],
-        description: str | None = None,
-    ) -> str: ...
-
     def parse_playlist_identifier(self, raw_input: str) -> str:
-        """Normalize a user-supplied playlist identifier to a raw service id.
-
-        Accepts whatever forms the service publishes (URL, URI, bare id).
+        """The service's id in what a user pasted: a link, a URI or the id.
 
         Raises:
-            ValueError: If the input is empty or cannot be parsed.
+            ValueError: If the input is empty or has no id in it.
         """
+        ...
+
+
+@runtime_checkable
+class PlaylistWriter(Protocol):
+    """Connector that can create a playlist and add songs at the end of one."""
+
+    async def create_playlist(self, name: str, description: str) -> str:
+        """Create an empty playlist, private to the user, and give its id.
+
+        It asks once: a request without an answer can have worked.
+
+        Raises:
+            PlaylistMayExistError: If the service gave no answer.
+        """
+        ...
+
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        """Whether the service would take each song, by its own id for it.
+
+        Asked before a write, because an id can outlive its song. One that the
+        service gave no answer about is left out.
+        """
+        ...
+
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
+        """Add songs at the end, in the order given, by the service's own ids.
+
+        ``report`` hears before and after each request how many songs are there. No request goes out twice, and none after one that failed. A service that
+        shows new songs late says in ``error`` when it doesn't show them in time. A
+        sign-in that is refused raises.
+        """
+        ...
+
+
+@runtime_checkable
+class PlaylistEditor(Protocol):
+    """Connector that can change what is in a playlist, and what it is called."""
+
+    async def edit_playlist(
+        self,
+        playlist_id: str,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
+    ) -> PlaylistOpsOutcome:
+        """Make the edits in the order given, until one fails.
+
+        ``report`` hears before and after each request how many edits are made.
+
+        The copies of a song are removed together: where one goes, the edits have a
+        removal for each. An adapter can remove the song by its id.
+
+        No request goes out twice. A sign-in that is refused raises.
+        """
+        ...
+
+    async def update_playlist_metadata(
+        self, playlist_id: str, metadata_updates: dict[str, str]
+    ) -> None:
+        """Change the ``name`` or the ``description``."""
         ...
 
 
@@ -303,8 +330,9 @@ CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
     "likes_check": LikesChecker,
     "likes_export": LikesWriter,
     "likes_import": LikesReader,
-    "playlist_import": UserPlaylistsConnector,
-    "playlist_sync": PlaylistConnector,
+    "playlist_export": PlaylistWriter,
+    "playlist_import": PlaylistReader,
+    "playlist_sync": PlaylistEditor,
     "track_enrichment": TrackMetadataConnector,
 }
 """What a connector must have for each capability that it declares.

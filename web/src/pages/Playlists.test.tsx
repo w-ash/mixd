@@ -4,7 +4,12 @@ import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { BackLink } from "#/components/shared/BackLink";
-import { makePlaylistSummary } from "#/test/factories";
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
+import {
+  makeConnectorMetadata,
+  makeConnectorPlaylistBrowse,
+  makePlaylistSummary,
+} from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   createTestQueryClient,
@@ -454,5 +459,52 @@ describe("Playlists", () => {
 
     // No pagination controls
     expect(screen.queryByLabelText("Go to next page")).not.toBeInTheDocument();
+  });
+});
+
+describe("Import on the Playlists page", () => {
+  /** Give each service a playlist named after it. */
+  function serveImportable() {
+    server.use(
+      http.get("*/api/v1/connectors/:service/playlists", ({ params }) =>
+        HttpResponse.json({
+          data: [makeConnectorPlaylistBrowse({ name: `On ${params.service}` })],
+          from_cache: true,
+          fetched_at: "2026-12-01T10:00:00Z",
+        }),
+      ),
+    );
+  }
+
+  it("asks for the service where two can import", async () => {
+    servePlaylists();
+    serveImportable();
+    serveConnectors(APPLE, SPOTIFY);
+    renderAt("/playlists");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import from…" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Apple Music", "Spotify"]);
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Spotify" }));
+    expect(
+      await screen.findByRole("heading", { name: "Import from Spotify" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("On spotify")).toBeInTheDocument();
+  });
+
+  it("takes the only signed-in service without a question", async () => {
+    servePlaylists();
+    serveImportable();
+    serveConnectors(makeConnectorMetadata({ name: "apple" }), SPOTIFY);
+    renderAt("/playlists");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import from Spotify" }),
+    );
+    expect(await screen.findByText("On spotify")).toBeInTheDocument();
   });
 });

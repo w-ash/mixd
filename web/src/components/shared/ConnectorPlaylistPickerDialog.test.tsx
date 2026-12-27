@@ -405,7 +405,7 @@ describe("ConnectorPlaylistPickerDialog", () => {
 
       // Wait for the list, then confirm the title reflects link/select intent.
       expect(await screen.findByText("Chill Vibes")).toBeVisible();
-      expect(screen.getByText(/^Select a .* playlist$/)).toBeInTheDocument();
+      expect(screen.getByText(/^Pick a playlist on /)).toBeInTheDocument();
 
       // No multi-select Import action button (the "Import N playlists" footer —
       // distinct from the "Imported" status filter chip), no select-all, no

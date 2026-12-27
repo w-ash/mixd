@@ -99,8 +99,7 @@ class ReadCanonicalPlaylistUseCase:
                 command.playlist_id,
                 uow,
                 user_id=command.user_id,
-                connector=command.connector or "spotify",
-                raise_if_not_found=False,
+                connector=command.connector,
             )
 
             result = ReadCanonicalPlaylistResult(
@@ -164,7 +163,7 @@ class ReadPlaylistTracksPageUseCase:
                 command.playlist_id,
                 uow,
                 user_id=command.user_id,
-                connector=command.connector or "spotify",
+                connector=command.connector,
             )
             entries = playlist.entries
             page = entries[command.offset : command.offset + command.limit]

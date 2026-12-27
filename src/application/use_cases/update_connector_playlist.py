@@ -1,10 +1,6 @@
-"""Push a track collection to an external playlist (Spotify/Apple Music).
+"""Replace the songs of a playlist on a service, or add to them.
 
-A thin wrapper over the shared ``push_tracklist_to_connector`` primitive (fetch
-the real external state → diff/append → execute → metadata). Kept as a use case
-so the workflow destination node's DI wiring and Command/Result contract stay
-stable; all the diff/execute/persist logic — and the fix for the old bug that
-diffed the canonical against itself — lives in ``connector_push``.
+The write itself is ``push_tracklist_to_connector``, which links use too.
 """
 
 from attrs import define, field
@@ -15,7 +11,12 @@ from src.application.use_cases._shared.command_validators import (
     non_empty_string,
     validate_tracklist_has_tracks,
 )
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import TrackList
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -32,23 +33,21 @@ class UpdateConnectorPlaylistCommand:
         validator=min_len(1)
     )
     new_tracklist: TrackList = field(validator=validate_tracklist_has_tracks)
-    connector: str = field(validator=non_empty_string)  # "spotify", "apple", …
+    connector: str = field(validator=non_empty_string)
     append_mode: bool = False  # True=append new tracks, False=overwrite to match
     playlist_name: str | None = None  # optional name update
     playlist_description: str | None = None  # optional description update
+    # Counts only for a service that can't remove songs.
+    max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS
 
 
 @define(frozen=True, slots=True)
 class UpdateConnectorPlaylistResult:
-    """Push outcome with operation counts + per-track change evidence."""
+    """What the push did, song by song."""
 
     connector_playlist_identifier: ConnectorPlaylistIdentifier
     connector: str
-    operations_performed: int = 0
-    tracks_added: int = 0
-    tracks_removed: int = 0
-    tracks_moved: int = 0
-    playlist_changes: dict[str, object] = field(factory=dict)
+    changes: PlaylistChanges
 
 
 @define(slots=True)
@@ -58,36 +57,41 @@ class UpdateConnectorPlaylistUseCase:
     async def execute(
         self, command: UpdateConnectorPlaylistCommand, uow: UnitOfWorkProtocol
     ) -> UpdateConnectorPlaylistResult:
+        """Write the songs.
+
+        The playlist can be named by its link as well as by its id.
+        """
         async with uow:
+            identifier = ConnectorPlaylistIdentifier(
+                resolve_playlist_reader(
+                    command.connector, uow
+                ).parse_playlist_identifier(command.connector_playlist_identifier)
+            )
             push = await push_tracklist_to_connector(
                 command.connector,
-                command.connector_playlist_identifier,
+                identifier,
                 command.new_tracklist,
                 uow,
                 user_id=command.user_id,
                 append_mode=command.append_mode,
                 name=command.playlist_name,
                 description=command.playlist_description,
+                max_new_songs=command.max_new_songs,
             )
-            await uow.commit()
 
         logger.info(
             "Connector playlist update completed",
             connector=command.connector,
-            connector_playlist_identifier=command.connector_playlist_identifier,
+            connector_playlist_identifier=identifier,
             append_mode=command.append_mode,
-            tracks_added=push.tracks_added,
-            tracks_removed=push.tracks_removed,
-            tracks_moved=push.tracks_moved,
+            tracks_added=len(push.changes.added),
+            tracks_removed=len(push.changes.removed),
+            tracks_moved=push.changes.moved,
+            tracks_missing=len(push.changes.missing),
+            tracks_unanswered=len(push.changes.unanswered),
         )
         return UpdateConnectorPlaylistResult(
-            connector_playlist_identifier=command.connector_playlist_identifier,
+            connector_playlist_identifier=identifier,
             connector=command.connector,
-            operations_performed=push.tracks_added
-            + push.tracks_removed
-            + push.tracks_moved,
-            tracks_added=push.tracks_added,
-            tracks_removed=push.tracks_removed,
-            tracks_moved=push.tracks_moved,
-            playlist_changes=push.playlist_changes,
+            changes=push.changes,
         )

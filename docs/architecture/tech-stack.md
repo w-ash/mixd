@@ -70,7 +70,7 @@ src/infrastructure/connectors/spotify/
 ├── play_resolver.py       # Play record resolution
 ├── inward_resolver.py     # Spotify ID → canonical track resolution (handles relinking)
 ├── personal_data.py       # GDPR export parsing
-├── playlist_sync_operations.py # Playlist sync logic
+├── playlist_writes.py          # Creates, fills and edits playlists
 └── utilities.py           # Spotify-specific helpers
 
 src/infrastructure/connectors/_shared/

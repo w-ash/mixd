@@ -148,7 +148,9 @@ class ExportLikesUseCase:
             there = SongsOnService(list(stored.values()), {})
             songs = there.songs
             if by_id:
-                there = await _look_up(songs, service, writer, uow, user_id=user_id)
+                there = await with_service_ids(
+                    songs, service, writer, uow, user_id=user_id
+                )
                 songs, over = _within(room, there, service)
                 # They have their id now, and take the place of a like that fails.
                 waiting[tried:tried] = over
@@ -217,24 +219,6 @@ async def count_likes_to_send(
         needs_isrc={t.name for t in takers if t.needs_isrc},
         user_id=user_id,
     )
-
-
-async def _look_up(
-    songs: Sequence[Track],
-    service: str,
-    writer: LikesWriter,
-    uow: UnitOfWorkProtocol,
-    *,
-    user_id: str,
-) -> SongsOnService:
-    """Give the songs their id at the service. What was found stays, also on a refusal."""
-    try:
-        found = await with_service_ids(songs, service, writer, uow, user_id=user_id)
-    except ConnectorActionRequiredError:
-        await commit_batch(uow)
-        raise
-    await commit_batch(uow)
-    return found
 
 
 def _within(

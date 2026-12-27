@@ -2,7 +2,6 @@
 
 from src.infrastructure.connectors._shared.external_urls import (
     connector_artist_url,
-    connector_playlist_url,
     connector_track_url,
 )
 
@@ -20,26 +19,6 @@ class TestConnectorTrackUrl:
 
     def test_unknown_service_yields_none(self):
         assert connector_track_url("myspace", "123") is None
-
-
-class TestConnectorPlaylistUrl:
-    def test_declared_hook_builds_the_connectors_own_page(self):
-        assert (
-            connector_playlist_url("spotify", "37i9dQZF1DXcBWIGoYBM5M")
-            == "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
-        )
-
-    def test_connector_without_a_playlist_hook_yields_none(self):
-        # MusicBrainz declares a track page but has no playlists.
-        assert connector_playlist_url("musicbrainz", "abc") is None
-
-    def test_unknown_service_yields_none(self):
-        assert connector_playlist_url("myspace", "123") is None
-
-    def test_apple_declares_no_playlist_page(self):
-        # Library playlists are private to the signed-in member, so no public
-        # page exists to link to.
-        assert connector_playlist_url("apple", "p.abc") is None
 
 
 class TestConnectorArtistUrl:

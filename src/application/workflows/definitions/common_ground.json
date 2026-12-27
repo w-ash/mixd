@@ -45,8 +45,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Common Ground {date}",
-        "description": "Tracks shared between both playlists, excluding interludes and epics",
-        "connector": "spotify"
+        "description": "Tracks shared between both playlists, excluding interludes and epics"
       },
       "upstream": ["reverse_order"]
     }

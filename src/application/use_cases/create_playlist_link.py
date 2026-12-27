@@ -10,13 +10,13 @@ from uuid import UUID
 from attrs import define, field
 from attrs.validators import min_len
 
-from src.application.connector_protocols import PlaylistConnector
 from src.application.services.connector_playlist_sync_service import (
     sync_connector_playlist,
 )
 from src.application.use_cases._shared.command_validators import non_empty_string
 from src.application.use_cases._shared.connector_resolver import (
-    resolve_playlist_connector,
+    resolve_playlist_editor,
+    resolve_playlist_reader,
 )
 from src.application.use_cases._shared.playlist_resolver import (
     require_owned_playlist,
@@ -72,10 +72,10 @@ class CreatePlaylistLinkUseCase:
                 command.playlist_id, uow, user_id=command.user_id
             )
 
-            # 2. Resolve connector (raises if unavailable)
-            connector: PlaylistConnector = resolve_playlist_connector(
-                command.connector, uow
-            )
+            # 2. Resolve connector (raises if it can't do what the link is for)
+            if command.sync_direction is SyncDirection.PUSH:
+                _ = resolve_playlist_editor(command.connector, uow)
+            connector = resolve_playlist_reader(command.connector, uow)
 
             # 3. Parse identifier (URL/URI/raw → raw ID)
             raw_id = connector.parse_playlist_identifier(

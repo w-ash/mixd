@@ -14,6 +14,7 @@ assignments are skipped: what they wrote earlier stays, and the result reports
 them.
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
@@ -31,7 +32,7 @@ from src.domain.entities.operations import (
     OperationResult,
     SummaryMetricCollection,
 )
-from src.domain.entities.playlist import SPOTIFY_CONNECTOR, ConnectorPlaylist
+from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
@@ -60,7 +61,6 @@ logger = get_logger(__name__)
 @define(frozen=True, slots=True)
 class ApplyPlaylistAssignmentsCommand:
     user_id: str
-    connector_name: str = SPOTIFY_CONNECTOR
     # None means "apply every assignment for the user" (the bulk CLI path);
     # a list scopes the apply to those ids (the Web UI's per-row path).
     assignment_ids: Sequence[UUID] | None = None
@@ -120,38 +120,42 @@ def apply_to_operation_result(
 
 
 async def _load_playlists(
-    connector_name: str,
-    connector_playlist_ids: Sequence[UUID],
-    uow: UnitOfWorkProtocol,
-    *,
-    user_id: str,
+    connector_playlist_ids: Sequence[UUID], uow: UnitOfWorkProtocol, *, user_id: str
 ) -> tuple[dict[UUID, ConnectorPlaylist], list[RefreshFailure]]:
     """Load the playlists with their tracks, and say why any are missing.
 
-    The service answers for a playlist whose current tracks the user's own fetch
-    has not returned.
+    Each comes from its own service, which answers for a playlist whose current
+    tracks the user's own fetch has not returned.
     """
-    cp_repo = uow.get_connector_playlist_repository()
-    id_by_identifier = {
-        ConnectorPlaylistIdentifier(identifier): cp_id
-        for cp_id, identifier in (
-            await cp_repo.get_identifiers(connector_name, connector_playlist_ids)
-        ).items()
-    }
-    playlists, failures = await get_current_connector_playlists(
-        connector_name, list(id_by_identifier), uow, user_id=user_id
+    labels = await uow.get_connector_playlist_repository().get_labels(
+        connector_playlist_ids, user_id=user_id
     )
-    await commit_batch(uow)
-    return {
-        cp_id: playlists[identifier]
-        for identifier, cp_id in id_by_identifier.items()
-        if identifier in playlists
-    }, failures
+    by_service: defaultdict[str, dict[ConnectorPlaylistIdentifier, UUID]] = defaultdict(
+        dict
+    )
+    for cp_id, label in labels.items():
+        identifier = ConnectorPlaylistIdentifier(label.connector_playlist_identifier)
+        by_service[label.connector_name][identifier] = cp_id
+
+    loaded: dict[UUID, ConnectorPlaylist] = {}
+    failures: list[RefreshFailure] = []
+    for service, ids in sorted(by_service.items()):
+        playlists, failed = await get_current_connector_playlists(
+            service, list(ids), uow, user_id=user_id
+        )
+        await commit_batch(uow)
+        failures += failed
+        loaded |= {
+            cp_id: playlists[identifier]
+            for identifier, cp_id in ids.items()
+            if identifier in playlists
+        }
+    return loaded, failures
 
 
 def _parse_added_at(raw: str | None) -> datetime:
-    """Spotify occasionally returns null for very old playlist rows;
-    fallback keeps the apply moving rather than dropping tracks."""
+    """A service can give no date for an old entry. Then the song counts as added now,
+    so that the rule still reaches it."""
     if raw is None:
         return datetime.now(UTC)
     try:
@@ -213,17 +217,12 @@ class ApplyPlaylistAssignmentsUseCase:
         for a in assignments:
             assignments_by_cp.setdefault(a.connector_playlist_id, []).append(a)
 
-        # When assignment_ids is None the assignments span every connector;
-        # only the playlists of this command's connector are loaded.
         playlists, skipped = await _load_playlists(
-            command.connector_name,
-            list(assignments_by_cp),
-            uow,
-            user_id=command.user_id,
+            list(assignments_by_cp), uow, user_id=command.user_id
         )
 
         all_connections = [
-            (command.connector_name, item.connector_track_identifier)
+            (cp.connector_name, item.connector_track_identifier)
             for cp in playlists.values()
             for item in cp.items
         ]
@@ -248,7 +247,7 @@ class ApplyPlaylistAssignmentsUseCase:
                 members: list[PlaylistAssignmentMember] = []
                 for item in cp.items:
                     track = track_by_key.get((
-                        command.connector_name,
+                        cp.connector_name,
                         item.connector_track_identifier,
                     ))
                     if track is None:
@@ -446,7 +445,6 @@ class ApplyPlaylistAssignmentsUseCase:
 
 async def run_apply_playlist_assignments(
     user_id: str,
-    connector_name: str = SPOTIFY_CONNECTOR,
     assignment_ids: Sequence[UUID] | None = None,
     progress_emitter: ProgressEmitter | None = None,
 ) -> ApplyPlaylistAssignmentsResult:
@@ -455,7 +453,6 @@ async def run_apply_playlist_assignments(
 
     command = ApplyPlaylistAssignmentsCommand(
         user_id=user_id,
-        connector_name=connector_name,
         assignment_ids=assignment_ids,
     )
     return await execute_use_case(

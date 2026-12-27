@@ -115,9 +115,8 @@ async def upsert_canonical_playlist(
         logger.info(
             "Updated existing playlist",
             playlist_id=result.playlist.id,
-            operations=result.operations_performed,
-            tracks_added=result.tracks_added,
-            tracks_removed=result.tracks_removed,
+            tracks_added=len(result.changes.added),
+            tracks_removed=len(result.changes.removed),
         )
         return result
     command = build_create_playlist_command(

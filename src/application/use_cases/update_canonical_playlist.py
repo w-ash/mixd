@@ -12,27 +12,20 @@ from attrs import define, evolve, field
 from src.application.services.metrics_application_service import (
     MetricsApplicationService,
 )
-from src.application.use_cases._shared import (
-    OperationCounts,
-    build_playlist_changes,
-    count_operation_types,
-)
 from src.application.use_cases._shared.command_validators import non_empty_string
 from src.application.use_cases._shared.metric_config import (
     MetricConfigProvider,
     default_metric_config,
 )
 from src.application.use_cases._shared.playlist_resolver import require_playlist
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.utilities.timing import ExecutionTimer
 from src.config import get_logger
 from src.domain.entities import utc_now_factory
 from src.domain.entities.playlist import ConnectorPlaylist, Playlist
-from src.domain.entities.track import TrackList
-from src.domain.playlist import (
-    PlaylistDiff,
-    calculate_playlist_diff,
-    select_appendable_entries,
-)
+from src.domain.entities.track import Track, TrackList
+from src.domain.playlist.append import select_appendable_entries
+from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -67,36 +60,26 @@ class UpdateCanonicalPlaylistCommand:
 
 @define(frozen=True, slots=True)
 class UpdateCanonicalPlaylistResult:
-    """Results from a playlist update operation.
-
-    Attributes:
-        playlist: The updated playlist entity
-        operations_performed: Total number of database operations executed
-        tracks_added: Number of tracks added to playlist
-        tracks_removed: Number of tracks removed from playlist
-        tracks_moved: Number of tracks that changed position
-        execution_time_ms: How long the operation took in milliseconds
-        confidence_score: How confident the diff algorithm was (0.0-1.0)
-        errors: List of error messages if any operations failed
-    """
+    """The updated playlist, and what changed in it."""
 
     playlist: Playlist
-    operations_performed: int = 0
-    operation_counts: OperationCounts = field(factory=OperationCounts)
+    changes: PlaylistChanges = field(factory=PlaylistChanges)
     execution_time_ms: int = 0
-    confidence_score: float = 1.0
-    playlist_changes: dict[str, object] = field(factory=dict)
-    errors: list[str] = field(factory=list)
 
-    @property
-    def tracks_added(self) -> int:
-        """Number of tracks added (from operation_counts)."""
-        return self.operation_counts.added
 
-    @property
-    def tracks_removed(self) -> int:
-        """Number of tracks removed (from operation_counts)."""
-        return self.operation_counts.removed
+def _changes_between(current: Playlist, target: Playlist) -> PlaylistChanges:
+    """What it takes to get from one list of songs to the other.
+
+    Only for the numbers and the history: the repository finds the rows to write.
+    """
+
+    def slots(songs: list[Track]) -> list[PlaylistSlot]:
+        return [PlaylistSlot(song.id, str(song.id)) for song in songs]
+
+    return PlaylistChanges.from_edits(
+        plan_playlist_edits(slots(current.tracks), slots(target.tracks)),
+        {song.id: song for song in (*target.tracks, *current.tracks)},
+    )
 
 
 @define(slots=True)
@@ -210,47 +193,27 @@ class UpdateCanonicalPlaylistUseCase:
             )
 
         # Step 3: Handle track updates based on mode
-        playlist_changes: dict[str, object] = {}
         if command.append_mode:
-            # Append mode: add new (deduped) tracks to end of existing playlist.
-            (
-                result_playlist,
-                operations_performed,
-                operation_counts,
-            ) = await self._apply_append(
+            result_playlist, changes = await self._apply_append(
                 current_playlist, processed_playlist, uow, command.dry_run
             )
-            confidence_score = 1.0  # High confidence for simple append
         else:
-            # Overwrite mode: diff resolved tracks for the operation counts.
-            diff = calculate_playlist_diff(current_playlist, processed_playlist)
-
             # Complete no-op test: same positions (resolved AND unresolved) in
-            # the same order. A resolved-only `diff.has_changes` would miss an
-            # unresolved-only change or a resolved/unresolved reorder.
+            # the same order. The songs alone would miss an unresolved-only change
+            # or a resolved/unresolved reorder.
             if current_playlist.membership_keys == processed_playlist.membership_keys:
                 logger.info("No changes detected, playlist already up to date")
                 return UpdateCanonicalPlaylistResult(
                     playlist=current_playlist,
                     execution_time_ms=timer.stop(),
-                    confidence_score=diff.confidence_score,
                 )
 
-            # Execute differential operations
+            changes = _changes_between(current_playlist, processed_playlist)
             result_playlist = current_playlist
-            operations_performed = 0
-            operation_counts = OperationCounts()
-
             if not command.dry_run:
-                (
-                    result_playlist,
-                    operations_performed,
-                    operation_counts,
-                ) = await self._execute_operations(
-                    current_playlist, diff, processed_playlist, uow
+                result_playlist = await self._save_membership(
+                    current_playlist, processed_playlist, uow
                 )
-            confidence_score = diff.confidence_score
-            playlist_changes = build_playlist_changes(diff, command.playlist_id)
 
         # Extract metrics from new tracks and commit (only for non-dry runs;
         # the caller owns the boundary when commit=False).
@@ -263,17 +226,14 @@ class UpdateCanonicalPlaylistUseCase:
 
         result = UpdateCanonicalPlaylistResult(
             playlist=result_playlist,
-            operations_performed=operations_performed,
-            operation_counts=operation_counts,
+            changes=changes,
             execution_time_ms=timer.stop(),
-            confidence_score=confidence_score,
-            playlist_changes=playlist_changes,
         )
 
         logger.info(
             "Canonical playlist update completed",
             playlist_id=command.playlist_id,
-            operations_performed=operations_performed,
+            changes=changes.total,
             execution_time_ms=timer.elapsed_ms,
             dry_run=command.dry_run,
         )
@@ -313,43 +273,26 @@ class UpdateCanonicalPlaylistUseCase:
             added_at=datetime.now(UTC),  # Timestamp for new tracks
         )
 
-    async def _execute_operations(
+    async def _save_membership(
         self,
         current_playlist: Playlist,
-        diff: PlaylistDiff,
         target_playlist: Playlist,
         uow: UnitOfWorkProtocol,
-    ) -> tuple[Playlist, int, OperationCounts]:
+    ) -> Playlist:
         """Persists the target membership, preserving identity for unchanged rows.
 
         Hands the repository the COMPLETE desired entry list — resolved AND
         unresolved positions, in source order — and lets its membership matching
         compute the minimal row delta (preserving record id + added_at for tracks
-        already present). ``diff`` supplies only the operation counts; the
-        repository, not a resolved-only reorder, owns what actually changes.
-
-        Args:
-            current_playlist: Playlist before changes
-            diff: Calculated operations (used for counts/metrics)
-            target_playlist: Target playlist state (with entries)
-            uow: Database transaction manager
-
-        Returns:
-            Tuple of (updated_playlist, operations_performed, operation_counts)
+        already present).
         """
-        logger.debug(f"Executing {len(diff.operations)} operations")
-        operation_counts = count_operation_types(diff.operations)
-
         updated_entries = current_playlist.reconcile_entries_from(target_playlist)
-        updated_playlist = current_playlist.with_entries(updated_entries).with_metadata({
-            **current_playlist.metadata,
-            "last_updated": datetime.now(UTC).isoformat(),
-        })
-
-        playlist_repo = uow.get_playlist_repository()
-        saved_playlist = await playlist_repo.save_playlist(updated_playlist)
-
-        return (saved_playlist, len(diff.operations), operation_counts)
+        return await uow.get_playlist_repository().save_playlist(
+            current_playlist.with_entries(updated_entries).with_metadata({
+                **current_playlist.metadata,
+                "last_updated": datetime.now(UTC).isoformat(),
+            })
+        )
 
     async def _update_playlist_metadata(
         self,
@@ -382,7 +325,7 @@ class UpdateCanonicalPlaylistUseCase:
         new_playlist: Playlist,
         uow: UnitOfWorkProtocol,
         dry_run: bool,
-    ) -> tuple[Playlist, int, OperationCounts]:
+    ) -> tuple[Playlist, PlaylistChanges]:
         """Persists the deduped appended entries at the end of the playlist.
 
         The dedup-vs-append decision is the pure ``select_appendable_entries``
@@ -391,21 +334,23 @@ class UpdateCanonicalPlaylistUseCase:
         playlist, stamp ``last_updated``, and save — unless ``dry_run``.
 
         Returns:
-            Tuple of (updated_playlist, operations_performed, operation_counts)
+            The playlist, and the songs that it gained
         """
         new_entries = select_appendable_entries(
             current_playlist.entries, new_playlist.entries
         )
         if not new_entries:
             logger.info("No new entries to append")
-            return current_playlist, 0, OperationCounts()
+            return current_playlist, PlaylistChanges()
 
         logger.info(f"Appending {len(new_entries)} new entries to playlist")
-        counts = OperationCounts(added=len(new_entries))
+        changes = PlaylistChanges(
+            added=[entry.track for entry in new_entries if entry.track is not None]
+        )
         appended = current_playlist.with_entries(current_playlist.entries + new_entries)
 
         if dry_run:
-            return appended, len(new_entries), counts
+            return appended, changes
 
         saved_playlist = await uow.get_playlist_repository().save_playlist(
             appended.with_metadata({
@@ -414,4 +359,4 @@ class UpdateCanonicalPlaylistUseCase:
                 "entries_appended": len(new_entries),
             })
         )
-        return saved_playlist, len(new_entries), counts
+        return saved_playlist, changes

@@ -150,6 +150,7 @@ class TestConnectorSource:
             owner="spotify",
             image_url=None,
             track_count=30,
+            can_add=False,
             snapshot_id="snap",
             collaborative=False,
             is_public=True,
@@ -177,6 +178,7 @@ class TestConnectorSource:
         assert result["from_cache"] is True
         entry = result["playlists"][0]
         assert entry["import_status"] == "not_imported"
+        assert entry["can_add"] is False
         assert entry["name"] == wrap("Discover Weekly")
 
     async def test_says_which_playlists_the_account_cannot_open(

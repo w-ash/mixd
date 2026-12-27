@@ -61,18 +61,20 @@ SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 SIGN_IN_LIFETIME: Final = timedelta(days=180)
 
 _READ_LIBRARY: Final = frozenset({"user-library-read"})
+_WRITE_PLAYLISTS: Final = frozenset({
+    "playlist-modify-public",
+    "playlist-modify-private",
+})
 CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
     "history_import_api": frozenset({"user-read-recently-played"}),
     "likes_check": _READ_LIBRARY,
     "likes_import": _READ_LIBRARY,
+    "playlist_export": _WRITE_PLAYLISTS,
     "playlist_import": frozenset({
         "playlist-read-private",
         "playlist-read-collaborative",
     }),
-    "playlist_sync": frozenset({
-        "playlist-modify-public",
-        "playlist-modify-private",
-    }),
+    "playlist_sync": _WRITE_PLAYLISTS,
 }
 SPOTIFY_SCOPES: Final = sorted(frozenset[str]().union(*CAPABILITY_SCOPES.values()))
 

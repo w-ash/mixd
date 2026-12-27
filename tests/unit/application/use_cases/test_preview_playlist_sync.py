@@ -23,7 +23,11 @@ from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.exceptions import NotFoundError
 from src.domain.playlist.reconciliation import SyncPlan
 from src.domain.playlist.sync_safety import SyncSafetyResult
-from tests.fixtures import TEST_USER_ID, make_mock_uow
+from tests.fixtures import (
+    TEST_USER_ID,
+    make_mock_uow,
+    make_mock_uow_with_connector,
+)
 
 
 def _link() -> PlaylistLink:
@@ -39,7 +43,7 @@ def _link() -> PlaylistLink:
 async def test_preview_maps_plan_and_safety_gate_to_result():
     """The confirm dialog reads "remove N of M (K remain)" from these fields."""
     link = _link()  # stored direction is PULL
-    uow = make_mock_uow()
+    uow, _ = make_mock_uow_with_connector()
     uow.get_playlist_link_repository().get_link = AsyncMock(return_value=link)
     uow.get_playlist_repository().get_playlist_by_id = AsyncMock(
         return_value=Playlist(name="My Playlist", user_id=TEST_USER_ID)

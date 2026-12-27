@@ -417,8 +417,12 @@ async def _run_task_inner(
         duration_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
 
         if isinstance(exc, TimeoutError):
+            # A write that is cut off says what it did, in the text of its cancellation.
+            cut_off = exc.__cause__
+            done = f". {cut_off}" if cut_off and str(cut_off) else ""
             exc = TimeoutError(
                 f"Node '{task_id}' ({node_type}) exceeded {timeout_seconds}s timeout"
+                f"{done}"
             )
 
         logger.error(

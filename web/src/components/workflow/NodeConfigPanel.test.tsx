@@ -30,6 +30,8 @@ vi.mock("#/lib/workflow-layout", () => ({
 }));
 
 import { useEditorStore } from "#/stores/editor-store";
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
+import { makeConnectorPlaylistBrowse } from "#/test/factories";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -47,7 +49,49 @@ const PRIMARY_INPUT: ConfigFieldSchema = {
   options: [],
 };
 
+const SERVICE_AND_PLAYLIST: ConfigFieldSchema[] = [
+  {
+    key: "playlist_id",
+    label: "Playlist",
+    field_type: "string",
+    required: true,
+    options: [],
+  },
+  {
+    key: "connector",
+    label: "Service",
+    field_type: "select",
+    required: false,
+    options: [
+      { value: "apple", label: "Apple Music" },
+      { value: "spotify", label: "Spotify" },
+    ],
+  },
+];
+
 const NODE_TYPES: NodeTypeInfoSchema[] = [
+  {
+    type: "source.playlist",
+    category: "source",
+    description: "Fetch a playlist",
+    config_fields: SERVICE_AND_PLAYLIST,
+  },
+  {
+    type: "destination.update_playlist",
+    category: "destination",
+    description: "Write to a playlist",
+    config_fields: [
+      ...SERVICE_AND_PLAYLIST,
+      {
+        key: "max_new_songs",
+        label: "Most new songs",
+        field_type: "number",
+        required: false,
+        default: 100,
+        options: [],
+      },
+    ],
+  },
   {
     type: "source.liked_tracks",
     category: "source",
@@ -339,6 +383,112 @@ describe("NodeConfigPanel", () => {
 
       await user.click(await screen.findByLabelText(/Highest First/));
       expect(selectedConfig()).toEqual({ reverse: true });
+    });
+  });
+
+  describe("a playlist on a service", () => {
+    const MINE = makeConnectorPlaylistBrowse({
+      connector_playlist_identifier: "p.mine",
+      name: "Sunday Drive",
+    });
+    const THEIRS = makeConnectorPlaylistBrowse({
+      connector_playlist_identifier: "p.theirs",
+      name: "Today's Hits",
+      can_add: false,
+    });
+
+    function renderStep(nodeType: string, config: Record<string, unknown>) {
+      serveConnectors(APPLE, SPOTIFY);
+      server.use(
+        http.get("*/api/v1/connectors/:service/playlists", () =>
+          HttpResponse.json({
+            data: [MINE, THEIRS],
+            from_cache: true,
+            fetched_at: "2026-12-01T10:00:00Z",
+          }),
+        ),
+      );
+      useEditorStore.setState({
+        selectedNodeId: "step",
+        nodes: [makeNode("step", nodeType, config)],
+        edges: [],
+      });
+      renderWithProviders(<NodeConfigPanel />);
+    }
+
+    it("is picked from the service's list, among those that take songs", async () => {
+      const user = userEvent.setup();
+      renderStep("destination.update_playlist", { connector: "apple" });
+
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Browse Apple Music playlists",
+        }),
+      );
+      const row = await screen.findByRole("button", { name: /Sunday Drive/ });
+      expect(screen.queryByText("Today's Hits")).not.toBeInTheDocument();
+      await user.click(row);
+
+      expect(
+        await screen.findByRole("button", { name: "Selected: Sunday Drive" }),
+      ).toBeInTheDocument();
+      expect(selectedConfig()).toEqual({
+        connector: "apple",
+        playlist_id: "p.mine",
+      });
+    });
+
+    it("can be one that takes no songs, where the step only reads", async () => {
+      renderStep("source.playlist", { connector: "apple" });
+
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "Browse Apple Music playlists",
+        }),
+      );
+      expect(await screen.findByText("Today's Hits")).toBeInTheDocument();
+    });
+
+    it("is dropped when the step changes to another service", async () => {
+      const user = userEvent.setup();
+      renderStep("source.playlist", {
+        connector: "apple",
+        playlist_id: "p.mine",
+      });
+
+      await user.click(await screen.findByLabelText("Service"));
+      await user.click(await screen.findByRole("option", { name: "Spotify" }));
+
+      expect(selectedConfig()).toEqual({ connector: "spotify" });
+    });
+
+    it("stays when the user names its service afterwards", async () => {
+      const user = userEvent.setup();
+      renderStep("source.playlist", { playlist_id: "p.mine" });
+
+      await user.click(await screen.findByLabelText("Service"));
+      await user.click(
+        await screen.findByRole("option", { name: "Apple Music" }),
+      );
+
+      expect(selectedConfig()).toEqual({
+        connector: "apple",
+        playlist_id: "p.mine",
+      });
+    });
+
+    it("has a limit of new songs only where mixd can't remove them", async () => {
+      renderStep("destination.update_playlist", { connector: "apple" });
+
+      expect(await screen.findByLabelText("Most new songs")).toHaveAttribute(
+        "placeholder",
+        "100",
+      );
+      await userEvent.click(screen.getByLabelText("Service"));
+      await userEvent.click(
+        await screen.findByRole("option", { name: "Spotify" }),
+      );
+      expect(screen.queryByLabelText("Most new songs")).not.toBeInTheDocument();
     });
   });
 });

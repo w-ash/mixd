@@ -6,12 +6,22 @@ rather than file-based workflow loading.
 
 import json
 from unittest.mock import patch
+from uuid import uuid7
 
 import pytest
 from typer.testing import CliRunner
 
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases.workflow_runs import ExecuteWorkflowRunResult
+from src.domain.entities.workflow import WorkflowRun, WorkflowRunNode
 from src.interface.cli.app import app
-from tests.fixtures import fake_run_async, make_workflow, make_workflow_def, plain
+from tests.fixtures import (
+    fake_run_async,
+    make_track,
+    make_workflow,
+    make_workflow_def,
+    plain,
+)
 
 runner = CliRunner()
 
@@ -131,9 +141,6 @@ class TestWorkflowRun:
         (an orderly stop, not a failure). Regression guard for the old inline
         path that recorded graceful shutdown as `failed`.
         """
-        from uuid import uuid7
-
-        from src.application.use_cases.workflow_runs import ExecuteWorkflowRunResult
         from src.config.constants import WorkflowConstants
 
         cancelled = ExecuteWorkflowRunResult(
@@ -151,11 +158,28 @@ class TestWorkflowRun:
         assert result.exit_code == 0
         assert "Cancelled" in result.output
 
+    def test_a_finished_run_names_the_songs_that_the_service_lacks(self):
+        run_id = uuid7()
+        completed = ExecuteWorkflowRunResult(
+            status="completed", run_id=run_id, duration_ms=8
+        )
+        changes = PlaylistChanges(missing=[make_track(title="Lull", artist="Low")])
+        node = WorkflowRunNode(
+            node_details={"playlist_changes": changes.to_node_details("p1", "spotify")}
+        )
+        with patch(
+            "src.interface.cli.workflow_commands.run_async",
+            side_effect=_run_async_sequence(
+                _TEMPLATES, completed, WorkflowRun(id=run_id, nodes=[node])
+            ),
+        ):
+            result = runner.invoke(app, ["workflow", "run", "hidden_gems"])
+
+        assert result.exit_code == 0, result.output
+        assert "Spotify doesn't have 1 of the songs:\n  Lull by Low" in result.output
+
     def test_run_failed_exits_with_error(self):
         """A workflow that records `failed` exits non-zero."""
-        from uuid import uuid7
-
-        from src.application.use_cases.workflow_runs import ExecuteWorkflowRunResult
         from src.config.constants import WorkflowConstants
 
         failed = ExecuteWorkflowRunResult(

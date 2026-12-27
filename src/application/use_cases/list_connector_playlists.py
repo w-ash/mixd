@@ -10,10 +10,7 @@ assignments on it, and then only by its identifier, so that they can be removed.
 Import-status resolution is done here — UI doesn't compute it from two
 repos — by set-membership against the user's existing ``PlaylistLink`` rows.
 
-Parameterized on ``connector_name`` so the same pipeline works for any
-connector that implements ``UserPlaylistsConnector``. Non-supporting
-connectors surface as a ``TypeError`` from the connector resolver, which
-the API route translates to 501.
+It works for every connector that declares ``playlist_import``.
 """
 
 from collections.abc import Sequence
@@ -23,11 +20,11 @@ from uuid import UUID
 
 from attrs import define, field
 
-from src.application.use_cases._shared import resolve_user_playlists_connector
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
 from src.config import get_logger
-from src.domain.entities.playlist import ConnectorPlaylistSummary
 from src.domain.entities.playlist_assignment import AssignmentActionType
-from src.domain.entities.shared import json_int, json_str
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -65,7 +62,11 @@ class ConnectorPlaylistView:
     description: str | None
     owner: str | None
     image_url: str | None
-    track_count: int
+    # None when nobody has counted: the service gives no number and mixd has not
+    # read the tracks.
+    track_count: int | None
+    # False when the service says that the user can't add songs to it.
+    can_add: bool
     snapshot_id: str | None
     collaborative: bool
     is_public: bool
@@ -91,27 +92,6 @@ class ListConnectorPlaylistsResult:
     fetched_at: datetime = field(factory=lambda: datetime.now(UTC))
 
 
-def _first_image_url(cp: ConnectorPlaylistSummary) -> str | None:
-    images = cp.raw_metadata.get("images") if cp.raw_metadata else None
-    if not isinstance(images, list) or not images:
-        return None
-    first = images[0]
-    if not isinstance(first, dict):
-        return None
-    url = json_str(first.get("url"), default="")
-    return url or None
-
-
-def _track_count(cp: ConnectorPlaylistSummary) -> int:
-    """Resolve track count from raw_metadata, falling back to the item count.
-
-    Browse-path playlists carry only ``{href, total}`` in raw_metadata and no
-    items; the full-items fetch path leaves total absent and populates items.
-    """
-    raw = cp.raw_metadata.get("total_tracks") if cp.raw_metadata else None
-    return json_int(raw, default=cp.item_count) if raw is not None else cp.item_count
-
-
 @define(slots=True)
 class ListConnectorPlaylistsUseCase:
     async def execute(
@@ -128,9 +108,7 @@ class ListConnectorPlaylistsUseCase:
                 command.connector_name, user_id=command.user_id
             )
             if not from_cache:
-                connector = resolve_user_playlists_connector(
-                    command.connector_name, uow
-                )
+                connector = resolve_playlist_reader(command.connector_name, uow)
                 await cp_repo.replace_user_listing(
                     command.connector_name,
                     await connector.fetch_user_playlists(),
@@ -172,8 +150,11 @@ class ListConnectorPlaylistsUseCase:
                     name=cp.name,
                     description=cp.description,
                     owner=cp.owner,
-                    image_url=_first_image_url(cp),
-                    track_count=_track_count(cp),
+                    image_url=cp.cover_url,
+                    track_count=cp.item_count or None
+                    if cp.track_count is None
+                    else cp.track_count,
+                    can_add=cp.can_add,
                     snapshot_id=cp.snapshot_id,
                     collaborative=cp.collaborative,
                     is_public=cp.is_public,
@@ -196,6 +177,7 @@ class ListConnectorPlaylistsUseCase:
                     owner=None,
                     image_url=None,
                     track_count=0,
+                    can_add=False,
                     snapshot_id=None,
                     collaborative=False,
                     is_public=False,

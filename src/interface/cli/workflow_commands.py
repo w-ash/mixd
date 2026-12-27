@@ -22,10 +22,18 @@ from src.application.services.run_lifecycle import (
     update_node_status,
     update_run_status,
 )
-from src.application.use_cases.workflow_runs import ExecuteWorkflowRunResult
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
+from src.application.use_cases._shared.playlist_results import songs_left_out
+from src.application.use_cases.workflow_runs import (
+    ExecuteWorkflowRunResult,
+    GetWorkflowRunCommand,
+    GetWorkflowRunUseCase,
+)
 from src.config.constants import WorkflowConstants
 from src.domain.entities.shared import JsonDict
-from src.domain.entities.workflow import Workflow
+from src.domain.entities.workflow import Workflow, WorkflowRun
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     ScheduleCommandSpec,
@@ -1045,6 +1053,8 @@ def _execute_workflow(
 
     if not quiet:
         _print_run_result_panel(wf_def.name, result)
+        if result.status == WorkflowConstants.RUN_STATUS_COMPLETED:
+            _print_songs_left_out(workflow, result.run_id)
 
     op_result = result.operation_result
     if show_results and op_result is not None:
@@ -1095,6 +1105,36 @@ def _print_run_result_panel(
                 border_style="red",
             )
         )
+
+
+def _print_songs_left_out(workflow: Workflow, run_id: UUID) -> None:
+    """Name the songs that a finished run didn't get to a service."""
+    user_id = get_cli_user_id()
+
+    async def _load() -> WorkflowRun:
+        from src.application.runner import execute_use_case
+
+        command = GetWorkflowRunCommand(
+            user_id=user_id, workflow_id=workflow.id, run_id=run_id
+        )
+        found = await execute_use_case(
+            lambda uow: GetWorkflowRunUseCase().execute(command, uow), user_id=user_id
+        )
+        return found.run
+
+    for step in songs_left_out(run_async(_load())):
+        service = default_connector_catalog().describe(step.service).display_name
+        for songs, total, why in (
+            (step.missing, step.missing_total, f"{service} doesn't have"),
+            (
+                step.unanswered,
+                step.unanswered_total,
+                f"{service} gave no answer about, so the next run asks again for",
+            ),
+        ):
+            if songs:
+                console.print(f"[yellow]{why} {total} of the songs:[/yellow]")
+                console.print("\n".join(f"  {song}" for song in songs), markup=False)
 
 
 def _display_workflows_table(workflows: Sequence[Workflow]) -> None:

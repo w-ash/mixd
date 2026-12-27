@@ -1,9 +1,10 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toasts } from "#/lib/toasts";
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
 import { server } from "#/test/setup";
 import { renderWithProviders } from "#/test/test-utils";
 
@@ -20,6 +21,8 @@ vi.mock("react-router", async () => {
 });
 
 describe("SaveFiltersAsWorkflowDialog", () => {
+  beforeEach(() => serveConnectors(SPOTIFY));
+
   it("disables Save until a name is entered", async () => {
     renderWithProviders(
       <SaveFiltersAsWorkflowDialog
@@ -33,7 +36,7 @@ describe("SaveFiltersAsWorkflowDialog", () => {
     expect(save).toBeDisabled();
 
     await userEvent.type(screen.getByLabelText("Name"), "My Mix");
-    expect(save).not.toBeDisabled();
+    await waitFor(() => expect(save).toBeEnabled());
   });
 
   it("POSTs the serialized workflow and navigates to the editor on success", async () => {
@@ -75,12 +78,16 @@ describe("SaveFiltersAsWorkflowDialog", () => {
       expect(capturedBody).toHaveLength(1);
     });
     const body = capturedBody[0] as {
-      definition: { name: string; tasks: { type: string }[] };
+      definition: {
+        name: string;
+        tasks: { type: string; config: Record<string, unknown> }[];
+      };
     };
     expect(body.definition.name).toBe("My Mix");
     const taskTypes = body.definition.tasks.map((t) => t.type);
     expect(taskTypes).toContain("source.preferred_tracks");
     expect(taskTypes).toContain("filter.by_tag");
+    expect(body.definition.tasks.at(-1)?.config.connector).toBe("spotify");
 
     // On success, dialog closes and navigation fires.
     await vi.waitFor(() => {
@@ -131,5 +138,40 @@ describe("SaveFiltersAsWorkflowDialog", () => {
     expect(
       screen.getByText(/start from your liked tracks/),
     ).toBeInTheDocument();
+  });
+
+  it("asks for the service of the new playlists where there is a choice", async () => {
+    serveConnectors(APPLE, SPOTIFY);
+    const saved: { definition: { tasks: { config: unknown }[] } }[] = [];
+    server.use(
+      http.post("*/api/v1/workflows", async ({ request }) => {
+        saved.push((await request.json()) as (typeof saved)[number]);
+        return HttpResponse.json({ detail: "boom" }, { status: 500 });
+      }),
+    );
+    renderWithProviders(
+      <SaveFiltersAsWorkflowDialog
+        open
+        onOpenChange={vi.fn()}
+        filters={{ preference: "star" }}
+      />,
+    );
+
+    await userEvent.type(screen.getByLabelText("Name"), "My Mix");
+    const save = screen.getByRole("button", { name: "Save & open editor" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    expect(saved).toEqual([]);
+
+    await userEvent.click(
+      screen.getByRole("menuitem", {
+        name: "Make its playlists on Apple Music",
+      }),
+    );
+    await waitFor(() =>
+      expect(saved[0]?.definition.tasks.at(-1)?.config).toMatchObject({
+        connector: "apple",
+      }),
+    );
   });
 });

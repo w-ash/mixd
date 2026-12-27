@@ -14,23 +14,18 @@ The operations layer sits between the thin API client and the connector facade,
 providing reusable business logic while maintaining clean separation of concerns.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
-from datetime import UTC, datetime
-from typing import Final, TypedDict
-from uuid import UUID
+from collections.abc import Awaitable, Callable
+from typing import Final
 
 from attrs import define, field
+import httpx2
 
-from src.config import get_logger, settings
-from src.domain.entities import (
-    ConnectorPlaylist,
-    ConnectorPlaylistItem,
-    Playlist,
-    Track,
-)
+from src.config import get_logger
+from src.domain.entities import ConnectorPlaylist, ConnectorPlaylistItem
 from src.domain.entities.likes import LikedSong, LikesPage
-from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import ServiceUnavailableError
+from src.domain.exceptions import ConnectorSyncError, ServiceUnavailableError
+from src.infrastructure.connectors._shared.playlist_reads import report_page
+from src.infrastructure.connectors._shared.playlist_writes import why_it_failed
 from src.infrastructure.connectors.spotify.client import (
     SpotifyAPIClient,
     SpotifyTracksFetch,
@@ -38,7 +33,6 @@ from src.infrastructure.connectors.spotify.client import (
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_playlist_to_connector,
     convert_spotify_track_to_connector,
-    extract_spotify_track_uris,
     extract_track_metadata_for_playlist_item,
     parse_spotify_timestamp,
     spotify_playlist_track_dump,
@@ -51,28 +45,6 @@ logger = get_logger(__name__).bind(service="spotify_operations")
 
 # The most that Spotify gives in one answer.
 _SAVED_TRACKS_PAGE: Final = 50
-
-
-class SpotifyPlaylistDetails(TypedDict):
-    """Typed return for get_playlist_details."""
-
-    id: str
-    name: str
-    description: str
-    owner_name: str | None
-    owner_id: str | None
-    is_public: bool
-    collaborative: bool
-    follower_count: int | None
-
-
-class AppendTracksResult(TypedDict):
-    """Typed return for append_tracks_to_playlist."""
-
-    tracks_added: int
-    api_calls_made: int
-    snapshot_id: str | None
-    last_modified: str
 
 
 class SpotifyPaginationError(ServiceUnavailableError):
@@ -89,9 +61,7 @@ class SpotifyOperations:
     Example:
         >>> client = SpotifyAPIClient()
         >>> operations = SpotifyOperations(client)
-        >>> playlist_id = await operations.create_playlist_with_tracks(
-        ...     "My Playlist", tracks
-        ... )
+        >>> playlists = await operations.fetch_all_user_playlists()
     """
 
     client: SpotifyAPIClient = field()
@@ -128,31 +98,6 @@ class SpotifyOperations:
             f"({len(fetch.unanswered)} unanswered)"
         )
         return fetch
-
-    async def batch_get_track_info(
-        self, tracks: list[Track], **_options: object
-    ) -> dict[UUID, Mapping[str, JsonValue]]:
-        """Fetch track metadata for multiple tracks using bulk Spotify API."""
-        # Extract Spotify IDs from tracks that have mappings
-        spotify_mapped = [
-            (t, t.connector_track_identifiers.get("spotify"))
-            for t in tracks
-            if t.id and "spotify" in t.connector_track_identifiers
-        ]
-
-        if not spotify_mapped:
-            return {}
-
-        # Use existing bulk method
-        spotify_ids = [sid for _, sid in spotify_mapped if sid is not None]
-        spotify_data = (await self.get_tracks_by_ids(spotify_ids)).tracks
-
-        # Map back to track.id format expected by enricher (protocol requires dict)
-        return {
-            track.id: spotify_data[spotify_id].model_dump()
-            for track, spotify_id in spotify_mapped
-            if spotify_id is not None and spotify_id in spotify_data
-        }
 
     # Advanced Playlist Operations
 
@@ -223,18 +168,7 @@ class SpotifyOperations:
         all_items = list(items_page.items)
         total_tracks = items_page.total
 
-        async def _emit_page() -> None:
-            if on_page is None:
-                return
-            try:
-                await on_page(len(all_items), total_tracks)
-            except Exception:
-                logger.debug(
-                    "Progress callback raised; continuing fetch",
-                    exc_info=True,
-                )
-
-        await _emit_page()
+        await report_page(on_page, len(all_items), total_tracks)
 
         # Paginate until we get all items
         while items_page.next:
@@ -247,7 +181,7 @@ class SpotifyOperations:
                 )
             all_items.extend(next_page.items)
             items_page = next_page
-            await _emit_page()
+            await report_page(on_page, len(all_items), total_tracks)
 
         # Process each track item with its metadata
         playlist_items: list[ConnectorPlaylistItem] = []
@@ -278,99 +212,6 @@ class SpotifyOperations:
             items=playlist_items,
             tracks_known=bool(playlist_items) or total_tracks == 0,
         )
-
-    async def create_playlist_with_tracks(
-        self,
-        name: str,
-        tracks: list[Track],
-        description: str | None = None,
-    ) -> str:
-        """Create an empty Spotify playlist and batch-add tracks; return its id."""
-        spotify_track_uris = extract_spotify_track_uris(tracks)
-
-        logger.info(
-            f"Creating Spotify playlist: {name} with {len(spotify_track_uris)} tracks"
-        )
-        playlist = await self.client.create_playlist(
-            name=name, description=description or "", public=False
-        )
-
-        if not playlist:
-            raise ValueError("Failed to create playlist, received None")
-
-        if spotify_track_uris:
-            await self._add_tracks_to_playlist_batched(playlist.id, spotify_track_uris)
-
-        return playlist.id
-
-    async def update_playlist_content(
-        self,
-        playlist_id: str,
-        playlist: Playlist,
-        replace: bool = True,
-    ) -> None:
-        """Update an existing Spotify playlist with new content."""
-        # Extract Spotify track URIs from domain playlist
-        spotify_track_uris = extract_spotify_track_uris(playlist.tracks)
-
-        logger.info(
-            f"{'Replacing' if replace else 'Appending to'} playlist {playlist_id} "
-            f"with {len(spotify_track_uris)} tracks"
-        )
-
-        if replace:
-            await self._replace_playlist_content(playlist_id, spotify_track_uris)
-        else:
-            await self._add_tracks_to_playlist_batched(playlist_id, spotify_track_uris)
-
-    async def _replace_playlist_content(
-        self, playlist_id: str, track_uris: list[str]
-    ) -> None:
-        """Replace entire playlist contents with new tracks."""
-        large_batch_size = settings.api.spotify_large_batch_size
-
-        if track_uris:
-            # Replace with first batch
-            first_batch = track_uris[:large_batch_size]
-            _ = await self.client.playlist_replace_items(playlist_id, first_batch)
-
-            # Add remaining tracks in batches
-            remaining_tracks = track_uris[large_batch_size:]
-            if remaining_tracks:
-                await self._add_tracks_to_playlist_batched(
-                    playlist_id, remaining_tracks
-                )
-        else:
-            # Clear playlist if no tracks
-            _ = await self.client.playlist_replace_items(playlist_id, [])
-
-    async def _add_tracks_to_playlist_batched(
-        self, playlist_id: str, track_uris: list[str]
-    ) -> None:
-        """Add tracks to playlist using simple bulk batching."""
-        if not track_uris:
-            return
-
-        large_batch_size = settings.api.spotify_large_batch_size
-        total_batches = (len(track_uris) + large_batch_size - 1) // large_batch_size
-
-        logger.info(
-            f"Adding {len(track_uris)} tracks to playlist in {total_batches} batches"
-        )
-
-        for i in range(0, len(track_uris), large_batch_size):
-            batch_uris = track_uris[i : i + large_batch_size]
-
-            try:
-                _ = await self.client.playlist_add_items(
-                    playlist_id=playlist_id, items=batch_uris
-                )
-                logger.debug(f"Added batch {i // large_batch_size + 1}/{total_batches}")
-
-            except Exception as e:
-                logger.error(
-                    f"Failed to add batch {i // large_batch_size + 1}/{total_batches}: {e}"
-                )
 
     # User Library Operations
 
@@ -461,95 +302,15 @@ class SpotifyOperations:
         description = metadata_updates.get("description")
 
         if name is not None or description is not None:
-            await self.client.playlist_change_details(
-                playlist_id=playlist_id, name=name, description=description
-            )
+            try:
+                await self.client.playlist_change_details(
+                    playlist_id=playlist_id, name=name, description=description
+                )
+            except httpx2.HTTPError as error:
+                raise ConnectorSyncError(
+                    "spotify", f"the new name failed: {why_it_failed(error)}"
+                ) from error
             logger.info(
                 f"Successfully updated playlist {playlist_id} metadata",
                 updates=metadata_updates,
             )
-
-    async def get_playlist_details(self, playlist_id: str) -> SpotifyPlaylistDetails:
-        """Get comprehensive Spotify playlist metadata.
-
-        Args:
-            playlist_id: Spotify playlist ID
-
-        Returns:
-            Dictionary with playlist metadata
-
-        Raises:
-            ValueError: If playlist not found
-        """
-        logger.debug(f"Fetching Spotify playlist details for {playlist_id}")
-
-        playlist_info = await self.client.get_playlist(playlist_id)
-        if not playlist_info:
-            raise ValueError(f"Playlist {playlist_id} not found")
-
-        owner_name = playlist_info.owner.display_name or playlist_info.owner.id
-
-        return {
-            "id": playlist_info.id,
-            "name": playlist_info.name,
-            "description": playlist_info.description or "",
-            "owner_name": owner_name,
-            "owner_id": playlist_info.owner.id,
-            "is_public": playlist_info.public or False,
-            "collaborative": playlist_info.collaborative,
-            "follower_count": playlist_info.followers.total
-            if playlist_info.followers
-            else None,
-        }
-
-    # Bulk Operations Support
-
-    async def append_tracks_to_playlist(
-        self, playlist_id: str, tracks: list[Track]
-    ) -> AppendTracksResult:
-        """Append tracks to an existing Spotify playlist with metadata tracking.
-
-        Args:
-            playlist_id: Spotify playlist ID
-            tracks: List of tracks to append
-
-        Returns:
-            Dictionary with operation metadata
-        """
-        spotify_track_uris = extract_spotify_track_uris(tracks)
-
-        if early_return := validate_non_empty(
-            spotify_track_uris,
-            AppendTracksResult(
-                tracks_added=0,
-                api_calls_made=0,
-                snapshot_id=None,
-                last_modified=datetime.now(UTC).isoformat(),
-            ),
-        ):
-            logger.warning("No valid Spotify tracks to append")
-            return early_return
-
-        logger.info(
-            f"Appending {len(spotify_track_uris)} tracks to playlist {playlist_id}"
-        )
-
-        # Add tracks using batched method
-        await self._add_tracks_to_playlist_batched(playlist_id, spotify_track_uris)
-
-        # Calculate API calls made
-        large_batch_size = settings.api.spotify_large_batch_size
-        api_calls_made = (
-            len(spotify_track_uris) + large_batch_size - 1
-        ) // large_batch_size
-
-        # Get updated playlist info for snapshot_id
-        playlist_info = await self.client.get_playlist(playlist_id)
-        api_calls_made += 1
-
-        return {
-            "tracks_added": len(spotify_track_uris),
-            "api_calls_made": api_calls_made,
-            "snapshot_id": playlist_info.snapshot_id if playlist_info else None,
-            "last_modified": datetime.now(UTC).isoformat(),
-        }

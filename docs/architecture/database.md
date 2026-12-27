@@ -271,7 +271,7 @@ Production deployment uses [Neon](https://neon.tech) managed PostgreSQL:
 - **Project**: `us-west-2`, PostgreSQL 17, **Launch plan** (compute billed per CU-hour)
 - **Connection**: Pooler endpoint (built-in PgBouncer) with `sslmode=require`
 - **Scale-to-zero**: Compute suspends after **5 minutes with no query activity**; `pool_pre_ping=True` handles reconnection transparently. On Launch the timeout is fixed — it can be turned off but not shortened (only the Scale plan makes it configurable).
-- **Timeouts**: `statement_timeout` and `lock_timeout` set via `pool_events` (post-connect `SET` commands), not `connect_args` startup parameters — Neon's PgBouncer rejects startup parameters
+- **Timeouts**: `statement_timeout` and `lock_timeout` set via `pool_events` (post-connect `SET` commands), not `connect_args` startup parameters — Neon's PgBouncer rejects startup parameters. Neon ends a transaction that is idle for 5 minutes ([its default](https://neon.com/docs/reference/compatibility)); the one that holds a playlist's lock while a service is written to gets 30 (`PlaylistConstants.LONGEST_WRITE`), transaction-local, as [the pooler asks for](https://neon.com/docs/connect/connection-pooling). The compute [doesn't suspend](https://neon.com/docs/introduction/compute-lifecycle) while a transaction is open
 - **URL normalization**: `_normalize_database_url()` in `settings.py` converts `postgresql://` (Neon/Fly.io format) to `postgresql+psycopg://` (SQLAlchemy format)
 - **Backups**: Automatic point-in-time recovery on all Neon plans
 - **Cold start**: ~500ms for Neon compute wake + standard connection time. Combined with Fly.io machine wake (~1s) and Python startup (~5s), total cold start is ~7.5s

@@ -80,7 +80,7 @@ MANAGE_PLAYLIST_LINK_INPUT_SCHEMA: JsonDict = {
         "connector": {
             "type": "string",
             "description": (
-                f"create: connector name: {connector_names('playlist_sync')}."
+                f"create: connector name: {connector_names('playlist_import')}."
             ),
         },
         "identifier": {
@@ -99,7 +99,8 @@ MANAGE_PLAYLIST_LINK_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "Sync direction. 'pull': external is truth (external → "
                 "canonical). 'push': canonical is truth (canonical → external). "
-                "create defaults to 'pull'; update requires it."
+                "create defaults to 'pull'; update requires it. Only "
+                f"these take 'push': {connector_names('playlist_sync')}."
             ),
         },
     },
@@ -148,7 +149,7 @@ async def handle_manage_playlist_link(
             "connector": connector,
             "identifier": identifier,
             "direction": direction,
-            "changes": [direction_text(direction, service)],
+            "changes": [direction_text(direction, connector)],
         }
     elif operation == "update":
         link_id = require_uuid(tool_input, "link_id")
@@ -160,9 +161,7 @@ async def handle_manage_playlist_link(
             "operation": operation,
             "link_id": str(link_id),
             "direction": direction,
-            "changes": [
-                direction_text(direction, connector_label(link.connector_name))
-            ],
+            "changes": [direction_text(direction, link.connector_name)],
         }
     else:  # delete
         link_id = require_uuid(tool_input, "link_id")

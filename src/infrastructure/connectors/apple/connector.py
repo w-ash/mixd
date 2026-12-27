@@ -8,20 +8,28 @@ Token is stored by ``interface/api/routes/apple_auth.py``. There is no
 redirect URL to build, so ``build_auth_url`` is ``None``.
 
 ``AppleMusicConnector`` holds the API client, lists, takes and checks likes
-(``hearts.py``), and satisfies the registry's ``Closeable`` cleanup contract.
+(``hearts.py``), reads and fills playlists (``playlists.py``), and satisfies the
+registry's ``Closeable`` cleanup contract.
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import cast
 from uuid import UUID
 
 from attrs import define, field
 
-from src.domain.entities import Track
+from src.domain.entities import ConnectorPlaylist, ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikeResult, LikesPage
+from src.domain.entities.shared import JsonValue
+from src.domain.playlist.edits import SentReport, SongsAdded, nobody_asked
 from src.infrastructure.connectors.apple import hearts
 from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
+from src.infrastructure.connectors.apple.conversions import apple_song_from_payload
+from src.infrastructure.connectors.apple.playlists import (
+    ApplePlaylists,
+    parse_playlist_id,
+)
 from src.infrastructure.connectors.protocols import ConnectorConfig
 
 
@@ -36,6 +44,10 @@ class AppleMusicConnector:
     _client: AppleMusicAPIClient = field(
         init=False, factory=AppleMusicAPIClient, repr=False
     )
+    _playlists: ApplePlaylists = field(init=False, repr=False)
+
+    def __attrs_post_init__(self) -> None:
+        self._playlists = ApplePlaylists(self._client)
 
     @property
     def client(self) -> AppleMusicAPIClient:
@@ -53,6 +65,46 @@ class AppleMusicConnector:
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
         """Whether each song has a heart, by the song's own id."""
         return await hearts.check_hearts(self._client, songs)
+
+    async def fetch_user_playlists(self) -> list[ConnectorPlaylist]:
+        """List every playlist of the user's library, without songs."""
+        return await self._playlists.list_all()
+
+    async def get_playlist(
+        self,
+        playlist_id: str,
+        *,
+        on_page: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> ConnectorPlaylist:
+        """Read one playlist with every entry."""
+        return await self._playlists.read(playlist_id, on_page)
+
+    def parse_playlist_identifier(self, raw_input: str) -> str:
+        """The library's id in what a user pasted."""
+        return parse_playlist_id(raw_input)
+
+    def convert_track_to_connector(
+        self, track_data: Mapping[str, JsonValue]
+    ) -> ConnectorTrack:
+        """The stored song of a playlist item as a connector track."""
+        return apple_song_from_payload(track_data)
+
+    async def create_playlist(self, name: str, description: str) -> str:
+        """Create an empty playlist in the user's library and give its id."""
+        return await self._playlists.create(name, description)
+
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        """Whether the catalog of the user's country still has each song."""
+        return await self._playlists.has_songs(song_ids)
+
+    async def add_songs(
+        self,
+        playlist_id: str,
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
+        """Add songs at the end, and wait until the playlist shows them."""
+        return await self._playlists.add(playlist_id, song_ids, report)
 
     async def aclose(self) -> None:
         """Close the underlying API client's HTTP connection pool."""
@@ -84,6 +136,8 @@ def get_connector_config() -> ConnectorConfig:
             "likes_import",
             "likes_export",
             "likes_check",
+            "playlist_import",
+            "playlist_export",
         }),
         "capability_notes": {
             "likes_import": (

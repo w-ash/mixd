@@ -14,7 +14,8 @@ editor's verdict can never diverge from the save path:
 from collections import Counter
 from collections.abc import Mapping
 
-from src.application.workflows.nodes.config_accessors import cfg_str_list
+from src.application.use_cases._shared.connector_catalog import descriptors_with
+from src.application.workflows.nodes.config_accessors import cfg_bool, cfg_str_list
 from src.application.workflows.nodes.config_fields import (
     ConfigFieldDef,
     FieldType,
@@ -170,6 +171,38 @@ def _check_task_refs(
     return problems
 
 
+def _check_what_a_service_takes(task_def: WorkflowTaskDef) -> list[tuple[str, str]]:
+    """Return ``(config_key, message)`` for each change that the service can't make.
+
+    A service without ``playlist_sync`` takes new songs, and nothing else.
+    """
+    connector = task_def.config.get("connector")
+    if task_def.type != "destination.update_playlist" or not connector:
+        return []
+    service = next(
+        (
+            d.display_name
+            for d in descriptors_with("playlist_export")
+            if d.name == connector and "playlist_sync" not in d.capabilities
+        ),
+        None,
+    )
+    if service is None:
+        return []
+    problems = [
+        (
+            key,
+            f"Task '{task_def.id}' can't change a playlist's {key} on {service}",
+        )
+        for key in ("name", "description")
+        if task_def.config.get(key)
+    ]
+    if not cfg_bool(task_def.config, "append"):
+        problem = f"Task '{task_def.id}' can only add songs to a playlist on {service}"
+        problems.append(("append", f"{problem}. Turn on Append Mode"))
+    return problems
+
+
 def _check_source_placement(task_def: WorkflowTaskDef, category: str) -> str | None:
     """Return an error message if a non-source node has no upstream.
 
@@ -309,8 +342,9 @@ def _collect_validation_items(workflow_def: WorkflowDef) -> list[dict[str, str]]
                 "field": f"config.{key}",
                 "message": message,
             }
-            for key, message in _check_task_refs(
-                task_def, all_fields.get(task_def.type, ())
+            for key, message in (
+                *_check_task_refs(task_def, all_fields.get(task_def.type, ())),
+                *_check_what_a_service_takes(task_def),
             )
         )
         if placement := _check_source_placement(task_def, metadata["category"]):

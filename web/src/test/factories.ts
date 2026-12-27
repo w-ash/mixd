@@ -42,6 +42,7 @@ export function makeConnectorPlaylistBrowse(
     import_status: "not_imported",
     current_assignments: [],
     accessible: true,
+    can_add: true,
     ...overrides,
   };
 }
@@ -60,6 +61,7 @@ const connectorDefaults: Record<
       "history_import_api",
       "history_import_file",
       "likes_import",
+      "playlist_export",
       "playlist_import",
       "playlist_sync",
       "track_enrichment",
@@ -83,6 +85,8 @@ const connectorDefaults: Record<
       "likes_check",
       "likes_export",
       "likes_import",
+      "playlist_export",
+      "playlist_import",
     ],
   },
   discogs: {

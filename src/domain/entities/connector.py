@@ -53,6 +53,7 @@ type ConnectorStatusState = Literal[
 
 type Capability = Literal[
     "playlist_import",
+    "playlist_export",
     "playlist_sync",
     "likes_import",
     "likes_export",

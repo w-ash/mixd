@@ -8,7 +8,7 @@ source order is preserved.
 from uuid import uuid7
 
 from src.domain.entities.playlist import ConnectorTrackRef, PlaylistEntry
-from src.domain.playlist import select_appendable_entries
+from src.domain.playlist.append import select_appendable_entries
 from tests.fixtures import make_track
 
 

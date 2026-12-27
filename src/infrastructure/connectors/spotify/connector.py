@@ -1,14 +1,12 @@
 """Spotify connector facade.
 
-Provides the main SpotifyConnector class that implements the BaseAPIConnector
-protocol while delegating to modular components. The facade pattern keeps a
-single public interface while the internal implementation is split across
-SpotifyAPIClient, SpotifyOperations, and conversion utilities.
+One class that implements the ports of the capabilities Spotify has. The work is in
+SpotifyAPIClient, SpotifyOperations, SpotifyPlaylistWrites and the conversions.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 import re
-from typing import cast, override
+from typing import cast
 from uuid import UUID
 
 from attrs import define, evolve, field
@@ -18,7 +16,6 @@ from src.config.constants import SpotifyConstants
 from src.domain.entities import (
     ConnectorPlaylist,
     ConnectorTrack,
-    Playlist,
     Track,
 )
 from src.domain.entities.connector import LikeTraits, PlayPolling
@@ -26,9 +23,13 @@ from src.domain.entities.likes import LikesPage
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
-from src.domain.playlist.diff_engine import PlaylistOperation, PlaylistOpsOutcome
-from src.domain.repositories.track import TrackRepositoryProtocol
-from src.infrastructure.connectors.base import BaseAPIConnector
+from src.domain.playlist.edits import (
+    PlaylistEdit,
+    PlaylistOpsOutcome,
+    SentReport,
+    SongsAdded,
+    nobody_asked,
+)
 from src.infrastructure.connectors.protocols import (
     ConnectorConfig,
     MetricSpec,
@@ -48,23 +49,14 @@ from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_track_to_connector,
     spotify_album_payload,
 )
-from src.infrastructure.connectors.spotify.error_classifier import (
-    SpotifyErrorClassifier,
-)
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
-from src.infrastructure.connectors.spotify.operations import (
-    AppendTracksResult,
-    SpotifyOperations,
-    SpotifyPlaylistDetails,
-)
+from src.infrastructure.connectors.spotify.operations import SpotifyOperations
 from src.infrastructure.connectors.spotify.playlist_identifiers import (
     parse_spotify_playlist_id,
 )
-from src.infrastructure.connectors.spotify.playlist_sync_operations import (
-    SpotifyPlaylistSyncOperations,
+from src.infrastructure.connectors.spotify.playlist_writes import (
+    SpotifyPlaylistWrites,
 )
-
-# Track conversion registry removed - conversions handled directly in modules
 
 _TRACK_ID = re.compile(r"[0-9A-Za-z]{22}")
 
@@ -73,39 +65,18 @@ logger = get_logger(__name__).bind(service="spotify")
 
 
 @define(slots=True)
-class SpotifyConnector(BaseAPIConnector):
-    """Spotify connector facade with modular architecture.
-
-    Maintains backward compatibility by implementing the same public interface
-    as the original SpotifyConnector while delegating to focused modular
-    components for improved maintainability and testability.
-
-    Components:
-    - SpotifyAPIClient: Pure API wrapper for individual Spotify API calls
-    - SpotifyOperations: Business logic for complex workflows and batch processing
-    - SpotifyPlaylistSyncOperations: Differential playlist synchronization
-    - Conversion utilities: Data transformation between Spotify and domain models
-
-    All public methods preserve exact same signatures and behavior for
-    backward compatibility across the codebase.
-    """
+class SpotifyConnector:
+    """Spotify, by the ports that its capabilities name."""
 
     # Internal components (not exposed publicly)
     _client: SpotifyAPIClient = field(init=False, repr=False)
     _operations: SpotifyOperations = field(init=False, repr=False)
-    _sync_ops: SpotifyPlaylistSyncOperations = field(init=False, repr=False)
+    _playlist_writes: SpotifyPlaylistWrites = field(init=False, repr=False)
 
     @property
-    @override
     def connector_name(self) -> str:
         """The name of this connector."""
         return "spotify"
-
-    @property
-    @override
-    def error_classifier(self):
-        """Spotify-specific error classifier."""
-        return SpotifyErrorClassifier()
 
     @property
     def client(self):
@@ -119,7 +90,7 @@ class SpotifyConnector(BaseAPIConnector):
         # Initialize client and operations
         self._client = SpotifyAPIClient()
         self._operations = SpotifyOperations(self._client)
-        self._sync_ops = SpotifyPlaylistSyncOperations(self._client)
+        self._playlist_writes = SpotifyPlaylistWrites(self._client)
 
     async def aclose(self) -> None:
         """Close underlying API client."""
@@ -227,37 +198,31 @@ class SpotifyConnector(BaseAPIConnector):
 
     # Playlist Operations - Delegate to operations
 
-    async def create_playlist(
-        self,
-        name: str,
-        tracks: list[Track],
-        description: str | None = None,
-    ) -> str:
-        """Create a new Spotify playlist with tracks."""
-        return await self._operations.create_playlist_with_tracks(
-            name, tracks, description
-        )
+    async def create_playlist(self, name: str, description: str) -> str:
+        """Create an empty, private playlist and give its id."""
+        return await self._playlist_writes.create_playlist(name, description)
 
-    async def update_playlist(
+    async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
+        """Yes for each, without asking: mixd sends Spotify every id that it has."""
+        return dict.fromkeys(song_ids, True)
+
+    async def add_songs(
         self,
         playlist_id: str,
-        playlist: Playlist,
-        replace: bool = True,
-    ) -> None:
-        """Update an existing Spotify playlist."""
-        await self._operations.update_playlist_content(playlist_id, playlist, replace)
+        song_ids: Sequence[str],
+        report: SentReport = nobody_asked,
+    ) -> SongsAdded:
+        """Add songs at the end of a playlist, in the order given."""
+        return await self._playlist_writes.add_songs(playlist_id, song_ids, report)
 
-    async def execute_playlist_operations(
+    async def edit_playlist(
         self,
         playlist_id: str,
-        operations: list[PlaylistOperation],
-        snapshot_id: str | None = None,
-        track_repo: TrackRepositoryProtocol | None = None,
+        edits: Sequence[PlaylistEdit],
+        report: SentReport = nobody_asked,
     ) -> PlaylistOpsOutcome:
-        """Execute a list of differential playlist operations."""
-        return await self._sync_ops.execute_playlist_operations(
-            playlist_id, operations, snapshot_id, track_repo
-        )
+        """Make edits in order, until one fails."""
+        return await self._playlist_writes.edit_playlist(playlist_id, edits, report)
 
     # User Library Operations - Delegate to client/operations
 
@@ -280,25 +245,12 @@ class SpotifyConnector(BaseAPIConnector):
         """Read one page of the user's saved tracks, the latest first."""
         return await self._operations.read_saved_tracks(cursor)
 
-    # Additional Playlist Operations - Delegate to operations
-
-    async def append_tracks_to_playlist(
-        self, playlist_id: str, tracks: list[Track]
-    ) -> AppendTracksResult:
-        """Append tracks to an existing Spotify playlist."""
-        return await self._operations.append_tracks_to_playlist(playlist_id, tracks)
-
     async def update_playlist_metadata(
         self, playlist_id: str, metadata_updates: dict[str, str]
     ) -> None:
         """Update Spotify playlist metadata (name, description)."""
         await self._operations.update_playlist_metadata(playlist_id, metadata_updates)
 
-    async def get_playlist_details(self, playlist_id: str) -> SpotifyPlaylistDetails:
-        """Get basic Spotify playlist metadata."""
-        return await self._operations.get_playlist_details(playlist_id)
-
-    @override
     async def get_playlist(
         self,
         playlist_id: str,
@@ -307,16 +259,13 @@ class SpotifyConnector(BaseAPIConnector):
     ) -> ConnectorPlaylist:
         """Fetch one playlist with all items (paginated until exhausted).
 
-        Concrete override of the base-class ``get_playlist`` (which raises
-        ``NotImplementedError``), keeping the typed ``PlaylistConnector``
-        protocol satisfied. Forwards ``on_page`` to the pagination loop so
-        long fetches surface per-page progress.
+        Forwards ``on_page`` to the pagination loop, so that a long fetch shows
+        its progress.
         """
         return await self._operations.get_playlist_with_all_tracks(
             playlist_id, on_page=on_page
         )
 
-    @override
     def parse_playlist_identifier(self, raw_input: str) -> str:
         """Normalize a Spotify playlist URL, URI, or raw ID to the raw ID."""
         return parse_spotify_playlist_id(raw_input)
@@ -331,7 +280,6 @@ class SpotifyConnector(BaseAPIConnector):
         spotify_playlists = await self._operations.fetch_all_user_playlists()
         return [convert_spotify_playlist_to_connector(p) for p in spotify_playlists]
 
-    @override
     def convert_track_to_connector(
         self, track_data: Mapping[str, JsonValue]
     ) -> ConnectorTrack:
@@ -389,6 +337,7 @@ def get_connector_config() -> ConnectorConfig:
         "auth_method": "oauth",
         "capabilities": frozenset({
             "playlist_import",
+            "playlist_export",
             "playlist_sync",
             "likes_import",
             "history_import_file",
@@ -422,8 +371,5 @@ def get_connector_config() -> ConnectorConfig:
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
         "album_url": lambda album: (
             f"https://open.spotify.com/album/{album.connector_album_identifier}"
-        ),
-        "playlist_url": lambda playlist_id: (
-            f"https://open.spotify.com/playlist/{playlist_id}"
         ),
     }

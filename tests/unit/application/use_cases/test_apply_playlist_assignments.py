@@ -20,6 +20,7 @@ from src.application.use_cases.apply_playlist_assignments import (
     ApplyPlaylistAssignmentsUseCase,
     apply_to_operation_result,
 )
+from src.domain.entities.playlist import ConnectorPlaylistLabel
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
@@ -54,12 +55,16 @@ def _cp_with_items(db_id, item_track_ids, name="P"):
     )
 
 
+def _label(cp) -> ConnectorPlaylistLabel:
+    return ConnectorPlaylistLabel(
+        cp.connector_name, cp.connector_playlist_identifier, cp.name
+    )
+
+
 def _cache(uow, *playlists) -> None:
     """Serve these playlists from the cache, for the user of the command."""
     repo = uow.get_connector_playlist_repository()
-    repo.get_identifiers.return_value = {
-        cp.id: cp.connector_playlist_identifier for cp in playlists
-    }
+    repo.get_labels.return_value = {cp.id: _label(cp) for cp in playlists}
     repo.find_by_identifiers.return_value = list(playlists)
 
 
@@ -321,9 +326,7 @@ class TestSkippedAssignment:
         )
         _cache(uow, cp)
         cp_repo = uow.get_connector_playlist_repository()
-        cp_repo.get_identifiers.return_value[lost.id] = (
-            lost.connector_playlist_identifier
-        )
+        cp_repo.get_labels.return_value[lost.id] = _label(lost)
         assignments = uow.get_playlist_assignment_repository()
         assignments.list_for_user.return_value = [applied, skipped]
         assignments.get_members_for_assignments.return_value = {
@@ -377,9 +380,7 @@ class TestPlaylistsFromTheService:
         """One tag assignment per playlist, and nothing in the cache."""
         uow, connector = make_mock_uow_with_connector()
         cp_repo = uow.get_connector_playlist_repository()
-        cp_repo.get_identifiers.return_value = {
-            cp.id: cp.connector_playlist_identifier for cp in playlists
-        }
+        cp_repo.get_labels.return_value = {cp.id: _label(cp) for cp in playlists}
         cp_repo.upsert_model.side_effect = lambda cp, **_: cp
         uow.get_playlist_assignment_repository().list_for_user.return_value = [
             _assignment(cp.id, "add_tag", "mood:chill") for cp in playlists

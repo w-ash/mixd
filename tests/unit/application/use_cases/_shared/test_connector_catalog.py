@@ -23,18 +23,6 @@ class TestDefaultConnectorCatalog:
             _ = default_connector_catalog().describe("myspace")
 
 
-class TestPlaylistUrl:
-    """Playlist links come from the registry, never from a guessed pattern."""
-
-    def test_declared_hook_returns_the_connectors_own_page(self) -> None:
-        assert (
-            default_connector_catalog().playlist_url(
-                "spotify", "3cEYpjA9oz9GiPac4AsH4n"
-            )
-            == "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n"
-        )
-
-
 class TestArtistUrl:
     def test_declared_hook_returns_the_connectors_own_page(self) -> None:
         assert (

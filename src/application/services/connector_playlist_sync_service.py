@@ -25,20 +25,25 @@ caller's work. So fetch before you write.
 
 import asyncio
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from operator import itemgetter
 
 from attrs import define
 
 from src.application.connector_protocols import PlaylistFetchProgress
-from src.application.use_cases._shared import resolve_playlist_connector
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_reader,
+)
 from src.config import get_logger
+from src.config.constants import PlaylistConstants
 from src.config.settings import settings
 from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import (
     PlaylistAccessRefusedError,
     PlaylistTracksUnavailableError,
+    SongsNotShownYetError,
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -49,7 +54,7 @@ OnPageFactory = Callable[[str], PlaylistFetchProgress | None]
 
 Returning ``None`` opts that specific playlist out of progress emission,
 e.g. for cache-only reads where pagination doesn't happen. The callback
-type itself lives on ``PlaylistConnector`` in connector_protocols."""
+type itself lives on ``PlaylistReader`` in connector_protocols."""
 
 
 @define(frozen=True, slots=True)
@@ -117,21 +122,21 @@ async def _withdraw_access(
     await commit_batch(uow)
 
 
-async def sync_connector_playlist(
+async def fetch_connector_playlist(
     connector_name: str,
     connector_playlist_identifier: ConnectorPlaylistIdentifier,
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
 ) -> ConnectorPlaylist:
-    """Fetch one external playlist and upsert it into ``DBConnectorPlaylist``.
+    """Read one playlist from its service, and store nothing of it.
 
-    Raises ``ValueError`` if the connector returns no playlist, and
-    ``PlaylistTracksUnavailableError`` if it withholds the tracks: a sync would
-    read that as an empty playlist. Does NOT commit — caller owns the
-    transaction boundary.
+    Raises:
+        ValueError: If the connector returns no playlist.
+        PlaylistAccessRefusedError: If the service refuses it to the user. That is
+            recorded.
     """
-    connector_instance = resolve_playlist_connector(connector_name, uow)
+    connector_instance = resolve_playlist_reader(connector_name, uow)
     try:
         connector_playlist = await connector_instance.get_playlist(
             connector_playlist_identifier
@@ -146,6 +151,28 @@ async def sync_connector_playlist(
         raise ValueError(
             f"Playlist not found on {connector_name}: {connector_playlist_identifier}"
         )
+    return connector_playlist
+
+
+async def sync_connector_playlist(
+    connector_name: str,
+    connector_playlist_identifier: ConnectorPlaylistIdentifier,
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> ConnectorPlaylist:
+    """Fetch one external playlist and upsert it into ``DBConnectorPlaylist``.
+
+    All users share that row, and it is locked until the caller commits.
+
+    Raises:
+        ValueError: If the connector returns no playlist.
+        PlaylistTracksUnavailableError: If the service withholds the tracks: a sync
+            would read that as an empty playlist.
+    """
+    connector_playlist = await fetch_connector_playlist(
+        connector_name, connector_playlist_identifier, uow, user_id=user_id
+    )
     if not connector_playlist.tracks_known:
         raise PlaylistTracksUnavailableError(connector_name, connector_playlist.name)
 
@@ -161,6 +188,29 @@ async def sync_connector_playlist(
     )
 
     return stored_playlist
+
+
+async def refuse_what_shows_late(
+    found: ConnectorPlaylist, uow: UnitOfWorkProtocol, *, user_id: str
+) -> None:
+    """Stop a read from shortening mixd's copy just after mixd wrote the playlist.
+
+    Raises:
+        SongsNotShownYetError: If the service shows fewer entries than were there
+            after a write that is not long ago.
+    """
+    service, identifier = found.connector_name, found.connector_playlist_identifier
+    sent = await uow.get_connector_playlist_repository().entries_written(
+        service,
+        identifier,
+        since=datetime.now(UTC) - PlaylistConstants.SONGS_SHOW_WITHIN,
+        user_id=user_id,
+    )
+    if sent is not None and found.entry_count < sent:
+        label = uow.get_service_connector_provider().describe(service).display_name
+        raise SongsNotShownYetError(
+            label, found.name, shown=found.entry_count, sent=sent
+        )
 
 
 async def get_current_connector_playlists(
@@ -307,8 +357,10 @@ async def _fetch_and_upsert_batch(
     if not ids_to_fetch:
         return {}, []
 
-    connector = resolve_playlist_connector(connector_name, uow)
-    semaphore = asyncio.Semaphore(settings.api.spotify.concurrency)
+    connector = resolve_playlist_reader(connector_name, uow)
+    semaphore = asyncio.Semaphore(
+        settings.api.for_connector(connector_name).concurrency
+    )
 
     async def _fetch_one(
         cid: ConnectorPlaylistIdentifier,
@@ -316,8 +368,6 @@ async def _fetch_and_upsert_batch(
         async with semaphore:
             try:
                 on_page = on_page_factory(cid) if on_page_factory else None
-                # The PlaylistConnector protocol guarantees the on_page kwarg,
-                # so pass it unconditionally (None opts out of progress).
                 cp = await connector.get_playlist(cid, on_page=on_page)
             except Exception as exc:
                 logger.warning(

@@ -21,7 +21,6 @@ from src.domain.entities import (
     ConnectorArtistCredit,
     ConnectorPlaylist,
     ConnectorTrack,
-    Track,
 )
 from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.shared import JsonDict, JsonValue
@@ -39,15 +38,6 @@ from src.infrastructure.connectors.spotify.models import (
 
 # Get contextual logger for conversion operations
 logger = get_logger(__name__).bind(service="spotify_conversions")
-
-
-def extract_spotify_track_uris(tracks: list[Track]) -> list[str]:
-    """Extract Spotify track URIs from domain tracks."""
-    return [
-        f"spotify:track:{t.connector_track_identifiers['spotify']}"
-        for t in tracks
-        if "spotify" in t.connector_track_identifiers
-    ]
 
 
 def spotify_artist_credits(
@@ -157,6 +147,12 @@ def convert_spotify_track_to_connector(
     )
 
 
+def _first_image_url(images: Sequence[Mapping[str, JsonValue]]) -> str | None:
+    """The address of the first image, which is the largest one."""
+    url = images[0].get("url") if images else None
+    return url if isinstance(url, str) and url else None
+
+
 def convert_spotify_playlist_to_connector(
     spotify_playlist: SpotifyPlaylist | Mapping[str, JsonValue],
 ) -> ConnectorPlaylist:
@@ -179,6 +175,8 @@ def convert_spotify_playlist_to_connector(
         is_public=playlist.public or False,
         collaborative=playlist.collaborative,
         follower_count=playlist.followers.total if playlist.followers else None,
+        cover_url=_first_image_url(playlist.images),
+        track_count=playlist.items.total if playlist.items else None,
         raw_metadata={
             "items_href": playlist.items.href if playlist.items else None,
             "images": playlist.images,

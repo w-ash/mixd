@@ -1,22 +1,21 @@
 """Unit tests for CreatePlaylistLinkUseCase."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 from uuid import uuid7
 
 import pytest
 
-from src.application.connector_protocols import PlaylistConnector
 from src.application.use_cases.create_playlist_link import (
     CreatePlaylistLinkCommand,
     CreatePlaylistLinkUseCase,
 )
 from src.domain.entities.playlist import Playlist
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection, SyncStatus
-from src.domain.exceptions import NotFoundError
+from src.domain.exceptions import NotFoundError, PlaylistNotEditableError
 from tests.fixtures import (
     make_connector_playlist,
     make_mock_connector_provider,
-    make_mock_uow,
+    make_mock_uow_with_connector,
     make_playlist,
 )
 
@@ -28,18 +27,18 @@ def _make_uow_with_playlist(playlist: Playlist | None = None) -> MagicMock:
     """Create a mock UoW pre-configured with a playlist and connector."""
     playlist = playlist or make_playlist(id=_DEFAULT_PLAYLIST_ID, name="My Playlist")
 
+    uow, mock_connector = make_mock_uow_with_connector(
+        make_connector_playlist(
+            connector_name="spotify",
+            connector_playlist_identifier="ext123",
+            name="External Playlist",
+        )
+    )
     # The connector owns identifier parsing; the stub strips a URL path the
-    # way the real Spotify override does.
-    mock_connector = AsyncMock(spec=PlaylistConnector)
+    # way the real Spotify connector does.
     mock_connector.parse_playlist_identifier.side_effect = lambda raw: raw.rsplit(
         "/", 1
     )[-1]
-    mock_connector.get_playlist.return_value = make_connector_playlist(
-        connector_name="spotify",
-        connector_playlist_identifier="ext123",
-        name="External Playlist",
-    )
-    uow = make_mock_uow(connector_provider=make_mock_connector_provider(mock_connector))
 
     # Ownership gate: the playlist exists and belongs to the acting user
     uow.get_playlist_repository().is_owned_by.return_value = True
@@ -132,6 +131,32 @@ class TestCreatePlaylistLinkHappyPath:
 
 class TestCreatePlaylistLinkErrors:
     """Error cases for creating playlist links."""
+
+    async def test_a_push_to_a_service_that_only_takes_songs_is_refused(self):
+        """Before any request, so that no link exists that can't work."""
+        uow = _make_uow_with_playlist()
+        connector = uow.get_service_connector_provider().get_connector()
+        uow.get_service_connector_provider().describe.return_value = (
+            make_mock_connector_provider(
+                name="newfm",
+                capabilities=frozenset({"playlist_import", "playlist_export"}),
+            ).describe()
+        )
+
+        with pytest.raises(PlaylistNotEditableError):
+            await CreatePlaylistLinkUseCase().execute(
+                CreatePlaylistLinkCommand(
+                    user_id="test-user",
+                    playlist_id=_DEFAULT_PLAYLIST_ID,
+                    connector="newfm",
+                    connector_playlist_identifier="ext123",
+                    sync_direction=SyncDirection.PUSH,
+                ),
+                uow,
+            )
+
+        connector.get_playlist.assert_not_awaited()
+        uow.get_playlist_link_repository().create_link.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_playlist_not_found_raises(self):

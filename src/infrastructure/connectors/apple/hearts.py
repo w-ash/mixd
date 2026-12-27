@@ -11,7 +11,6 @@ from typing import Final
 from uuid import UUID
 
 import httpx2
-from pydantic import ValidationError
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
@@ -27,10 +26,8 @@ from src.infrastructure.connectors.apple.client import (
     AppleMusicAPIClient,
 )
 from src.infrastructure.connectors.apple.conversions import apple_connector_track
-from src.infrastructure.connectors.apple.models import (
-    AppleMusicLibraryPlaylist,
-    AppleMusicSong,
-)
+from src.infrastructure.connectors.apple.library_songs import read_entries
+from src.infrastructure.connectors.apple.models import AppleMusicLibraryPlaylist
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
 
 logger = get_logger(__name__).bind(service="apple_hearts")
@@ -63,32 +60,18 @@ async def read_hearts(client: AppleMusicAPIClient, cursor: str | None) -> LikesP
     if page is None or (not page.data and (cursor or page.meta.total)):
         raise ServiceUnavailableError("Apple Music did not list your favorite songs")
 
-    entries: dict[str, AppleMusicSong] = {}
-    unreadable = empty = 0
-    for raw in page.data:
-        if raw.get("type") != "library-songs":
-            empty += 1
-            continue
-        try:
-            song = AppleMusicSong.model_validate(raw)
-        except ValidationError as error:
-            logger.warning("A favorite song can't be read", error=str(error))
-            unreadable += 1
-            continue
-        play_params = song.attributes.play_params
-        if play_params is None or play_params.catalog_id is None:
-            empty += 1
-        else:
-            entries[play_params.catalog_id] = song
-
-    songs = await _catalog_songs(client, entries)
+    entries = await read_entries(client, page.data)
+    songs = [apple_connector_track(entry.song) for entry in entries if entry.song]
     return LikesPage(
-        [LikedSong(apple_connector_track(song)) for song in songs],
+        [
+            LikedSong(song)
+            for song in {s.connector_track_identifier: s for s in songs}.values()
+        ],
         cursor=page.next,
         # A playlist that answers 404 has no songs, and no total either.
         total=page.meta.total if page.data else 0,
-        unreadable=unreadable,
-        empty=empty,
+        unreadable=sum(not entry.readable for entry in entries),
+        empty=sum(entry.readable and entry.song is None for entry in entries),
     )
 
 
@@ -132,25 +115,6 @@ async def _find_playlist(client: AppleMusicAPIClient) -> str | None:
             "If you have no favorites yet, give a song a heart and try again.",
         )
     return None
-
-
-async def _catalog_songs(
-    client: AppleMusicAPIClient, entries: dict[str, AppleMusicSong]
-) -> list[AppleMusicSong]:
-    """The catalog song of each entry, which has the ISRC that the entry lacks.
-
-    An entry whose song left the catalog stands for itself.
-    """
-    if not entries:
-        return []
-    storefront = await resolve_storefront(client)
-    lookup = storefront and await client.get_songs_by_ids(storefront, list(entries))
-    if not lookup or lookup.failed_values:
-        raise ServiceUnavailableError(
-            "Apple Music did not answer about your favorite songs"
-        )
-    known = {song.id: song for song in lookup.songs}
-    return list((entries | known).values())
 
 
 async def send_hearts(

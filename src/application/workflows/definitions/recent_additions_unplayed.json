@@ -6,9 +6,7 @@
     {
       "id": "liked_tracks",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -19,22 +17,13 @@
       "upstream": ["liked_tracks"]
     },
     {
-      "id": "filter_liked",
-      "type": "filter.by_liked_status",
-      "config": {
-        "service": "spotify",
-        "is_liked": true
-      },
-      "upstream": ["enrich_play_history"]
-    },
-    {
       "id": "filter_barely_played",
       "type": "filter.by_play_history",
       "config": {
         "max_plays": 2,
         "include_missing": true
       },
-      "upstream": ["filter_liked"]
+      "upstream": ["enrich_play_history"]
     },
     {
       "id": "sort_by_added",
@@ -58,8 +47,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Fresh Likes {date}",
-        "description": "Top 20% of recently liked tracks you barely played — time to explore",
-        "connector": "spotify"
+        "description": "Top 20% of recently liked tracks you barely played — time to explore"
       },
       "upstream": ["select_percentage"]
     }

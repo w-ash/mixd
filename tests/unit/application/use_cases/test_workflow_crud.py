@@ -26,6 +26,7 @@ from src.application.use_cases.workflow_crud import (
     UpdateWorkflowUseCase,
     generate_change_summary,
 )
+from src.domain.entities.workflow import WorkflowTaskDef
 from src.domain.exceptions import NotFoundError
 from tests.fixtures import (
     make_mock_uow,
@@ -147,6 +148,48 @@ class TestInstantiateWorkflow:
             await InstantiateWorkflowUseCase().execute(
                 InstantiateWorkflowCommand(user_id="test-user", definition=empty_def),
                 uow,
+            )
+
+    async def test_the_new_playlist_goes_to_the_chosen_service(self) -> None:
+        """A step that writes to a playlist of its own keeps its service."""
+        wf_def = make_workflow_def(
+            tasks=[
+                WorkflowTaskDef(id="src", type="source.liked_tracks"),
+                WorkflowTaskDef(
+                    id="new",
+                    type="destination.create_playlist",
+                    config={"name": "Mix"},
+                    upstream=["src"],
+                ),
+                WorkflowTaskDef(
+                    id="old",
+                    type="destination.update_playlist",
+                    config={"playlist_id": "p1", "connector": "spotify"},
+                    upstream=["src"],
+                ),
+            ]
+        )
+
+        result = await InstantiateWorkflowUseCase().execute(
+            InstantiateWorkflowCommand(
+                user_id="u", definition=wf_def, connector="spotify"
+            ),
+            make_mock_uow(workflow_repo=make_mock_workflow_repo()),
+        )
+
+        assert [task.config for task in result.workflow.definition.tasks] == [
+            {},
+            {"name": "Mix", "connector": "spotify"},
+            {"playlist_id": "p1", "connector": "spotify"},
+        ]
+
+    async def test_a_service_without_playlists_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="can't create a playlist on 'lastfm'"):
+            await InstantiateWorkflowUseCase().execute(
+                InstantiateWorkflowCommand(
+                    user_id="u", definition=make_workflow_def(), connector="lastfm"
+                ),
+                make_mock_uow(),
             )
 
 

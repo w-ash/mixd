@@ -50,8 +50,7 @@
       "upstream": ["limit_selection"],
       "config": {
         "name": "Chill {date}",
-        "description": "Yah'd tracks tagged mood:chill ({track_count} tracks)",
-        "connector": "spotify"
+        "description": "Yah'd tracks tagged mood:chill ({track_count} tracks)"
       }
     }
   ]

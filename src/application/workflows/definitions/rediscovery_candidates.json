@@ -7,9 +7,7 @@
     {
       "id": "source_liked_songs",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_play_history",
@@ -51,8 +49,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Rediscovery Candidates",
-        "description": "Barely touched tracks (1-2 plays ever) waiting for rediscovery",
-        "connector": "spotify"
+        "description": "Barely touched tracks (1-2 plays ever) waiting for rediscovery"
       },
       "upstream": ["limit_selection"]
     }

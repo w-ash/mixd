@@ -32,7 +32,7 @@ def _cp(
         collaborative=False,
         follower_count=None,
         items=[],
-        raw_metadata={"total_tracks": 0, "images": []},
+        track_count=0,
         snapshot_id=snapshot_id,
         last_updated=datetime.now(UTC),
     )
@@ -286,7 +286,9 @@ class TestListSummariesByConnector:
             collaborative=False,
             follower_count=7,
             items=[_item(f"t{i}", i) for i in range(3)],
-            raw_metadata={"total_tracks": 3},
+            cover_url="https://i.example/1.jpg",
+            track_count=4,
+            raw_metadata={"total_tracks": 4},
             snapshot_id="snap-sum",
             last_updated=stored.last_updated,
         )
@@ -307,7 +309,7 @@ class TestListSummariesByConnector:
         assert back.description == "a description"
         assert back.follower_count == 7
         assert back.snapshot_id == "snap-sum"
-        assert back.raw_metadata == {"total_tracks": 3}
+        assert (back.cover_url, back.track_count) == ("https://i.example/1.jpg", 4)
         assert back.id is not None
 
     async def test_empty_items_count_zero(self, db_session):
@@ -441,7 +443,7 @@ class TestTwoUsersShareAPlaylist:
         withheld = evolve(
             _cp("Mix", "sp", snapshot_id="snap-2"),
             tracks_known=False,
-            raw_metadata={"total_tracks": None},
+            track_count=None,
         )
         await repo.upsert_model(_with_tracks("Mix", "sp"), user_id=TEST_USER_ID)
 

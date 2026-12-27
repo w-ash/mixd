@@ -7,9 +7,7 @@
     {
       "id": "source_liked",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_preferences",
@@ -40,8 +38,7 @@
       "upstream": ["limit_selection"],
       "config": {
         "name": "No Nah Mix {date}",
-        "description": "Liked tracks minus nah'd ones ({track_count} tracks)",
-        "connector": "spotify"
+        "description": "Liked tracks minus nah'd ones ({track_count} tracks)"
       }
     }
   ]

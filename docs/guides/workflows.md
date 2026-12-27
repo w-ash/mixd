@@ -122,8 +122,8 @@ Every non-source node also accepts `primary_input`: the id of the upstream task 
 
 | Node Type | Description | Configuration |
 |----------------|-------------|--------------|
-| `destination.create_playlist` | **Creates playlists with optional connector sync and template naming** | `name`: Playlist name (required) - supports templates<br>`description`: Optional playlist description - supports templates<br>`connector`: Optional connector name ("spotify", "apple", etc.) - auto-creates on connector if specified<br><br>**Template Support:**<br>Use `{template_param}` syntax for dynamic naming:<br>• `{track_count}`: Number of tracks in playlist<br>• `{date}`: Current date (YYYY-MM-DD)<br>• `{time}`: Current time (HH:MM)<br>• `{datetime}`: Combined date and time |
-| `destination.update_playlist` | **Updates playlists with smart ID resolution, flexible options, and template naming** | `playlist_id`: Playlist ID (required) - canonical OR connector ID<br>`connector`: Optional connector name - determines ID interpretation and auto-syncs<br>`append`: Boolean - true=append tracks, false=overwrite with preservation (default: false)<br>`name`: Optional - update playlist name - supports templates<br>`description`: Optional - update playlist description - supports templates<br><br>**Template Support:**<br>Same template parameters as create_playlist |
+| `destination.create_playlist` | **Creates playlists with optional connector sync and template naming** | `name`: Playlist name (required) - supports templates<br>`description`: Optional playlist description - supports templates<br>`connector`: Optional connector name ("spotify", "apple", etc.) - auto-creates on connector if specified<br>`max_new_songs`: The most songs to send to a service that can't remove them (default: 100)<br><br>**Template Support:**<br>Use `{template_param}` syntax for dynamic naming:<br>• `{track_count}`: Number of tracks in playlist<br>• `{date}`: Current date (YYYY-MM-DD)<br>• `{time}`: Current time (HH:MM)<br>• `{datetime}`: Combined date and time |
+| `destination.update_playlist` | **Updates playlists with smart ID resolution, flexible options, and template naming** | `playlist_id`: Playlist ID (required) - canonical OR connector ID<br>`connector`: Optional connector name - determines ID interpretation and auto-syncs<br>`append`: Boolean - true=append tracks, false=overwrite with preservation (default: false). Must be true on a service that can't remove songs<br>`max_new_songs`: The most new songs to add on such a service (default: 100)<br>`name`: Optional - update playlist name - supports templates<br>`description`: Optional - update playlist description - supports templates<br><br>**Template Support:**<br>Same template parameters as create_playlist |
 
 ## Workflow Patterns
 
@@ -182,10 +182,8 @@ This pattern uses sophisticated differential operations to update existing playl
     { "id": "update", "type": "destination.update_playlist",
       "config": {
         "playlist_id": "target_playlist_id",
-        "operation_type": "update_spotify",
-        "conflict_resolution": "local_wins",
-        "preserve_order": true,
-        "dry_run": false
+        "connector": "spotify",
+        "append": false
       },
       "upstream": ["filter"]
     }
@@ -656,8 +654,8 @@ The new `source.playlist` node provides connector-agnostic playlist access with 
 - **Upsert Logic**: Existing canonical playlists are updated, missing ones are created automatically
 
 #### Connector Support
-- **Spotify**: Full support with automatic track fetching and metadata extraction
-- **Extensible Design**: Easy to add support for Apple Music, YouTube Music, etc.
+- **Spotify**: read, create, add to, reorder and rename. Takes a playlist's link, URI or ID
+- **Apple Music**: read, create and add to. Takes the ID that the playlist has in your library, which begins with `p.`; `mixd playlist browse --connector apple` lists it. The link that Apple Music shares has another ID and doesn't work
 - **Consistent Interface**: Same configuration pattern across all connector types
 
 #### Data Flow Architecture
@@ -673,6 +671,28 @@ The new `source.playlist` node provides connector-agnostic playlist access with 
 - **Clean Architecture**: Proper separation between workflow orchestration and business logic
 - **Transaction Safety**: All operations use UnitOfWork pattern for data consistency
 
+
+### Playlists in Apple Music
+
+Apple's API creates playlists and adds songs, and has no call to remove, reorder or rename. What a workflow writes there can only be taken out by hand, in the app. So:
+
+- **`destination.create_playlist`** makes a new playlist with every run. For one that grows, use `destination.update_playlist` with `"append": true`.
+- **An append adds only what is new.** A song counts as there under the same ID, as the same song in Mixd, or with the same ISRC. A song that you deleted there comes back while the workflow still picks it.
+- **At most 100 new songs for each step.** Above that the step fails and writes nothing. `max_new_songs` raises it.
+- **The step waits up to a minute** until Apple Music shows the songs, and fails if it doesn't. Look at the playlist before you run it again.
+- **Songs that Apple Music doesn't have** are named in the run.
+
+```json
+{ "id": "to_apple", "type": "destination.update_playlist",
+  "config": {
+    "playlist_id": "p.YOUR_PLAYLIST_ID",
+    "connector": "apple",
+    "append": true,
+    "max_new_songs": 250
+  },
+  "upstream": ["filter"]
+}
+```
 
 ### Simplified Playlist Operations
 

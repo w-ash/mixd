@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql.schema import SchemaItem
@@ -72,6 +73,10 @@ class DBConnectorPlaylist(BaseEntity):
     is_public: Mapped[bool]
     collaborative: Mapped[bool] = mapped_column(default=False)
     follower_count: Mapped[int | None]
+    cover_url: Mapped[str | None]
+    track_count: Mapped[int | None]
+    # The server default is for the release that doesn't know the column.
+    can_add: Mapped[bool] = mapped_column(default=True, server_default=true())
     items: Mapped[list[JsonDict]] = mapped_column(PgJsonb, default=list)
     raw_metadata: Mapped[JsonDict] = mapped_column(PgJsonb)
     snapshot_id: Mapped[str | None] = mapped_column(String(64), default=None)
@@ -129,6 +134,10 @@ class DBUserConnectorPlaylist(BaseEntity):
     # The version whose tracks the user's own fetch returned. The user may read
     # the cached tracks only while the shared row still holds that version.
     tracks_snapshot_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    # How many entries the playlist had after mixd's last write to it, and when.
+    # NULL after a write that broke off and left that open.
+    written_count: Mapped[int | None]
+    written_at: Mapped[datetime | None]
 
 
 class DBPlaylistMapping(BaseEntity):

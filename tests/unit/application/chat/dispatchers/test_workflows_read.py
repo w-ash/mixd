@@ -15,6 +15,7 @@ import pytest
 from src.application.chat.dispatchers import workflows_read
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import wrap
+from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.use_cases.workflow_preview import PreviewWorkflowResult
 from src.application.use_cases.workflow_runs import (
     GetLatestWorkflowRunsResult,
@@ -27,9 +28,9 @@ from src.application.use_cases.workflow_versions import (
     ListWorkflowVersionsResult,
 )
 from src.application.workflows.engine.observers import NodePreviewSummary
-from src.domain.entities.workflow import WorkflowRun, WorkflowVersion
+from src.domain.entities.workflow import WorkflowRun, WorkflowRunNode, WorkflowVersion
 from src.domain.exceptions import NotFoundError, ToolExecutionError
-from tests.fixtures import make_workflow_def
+from tests.fixtures import make_track, make_workflow_def
 
 _CTX = ToolContext(user_id="default")
 
@@ -248,6 +249,39 @@ class TestQueryRunHistory:
         assert isinstance(out, dict)
         assert out["run"]["run_id"] == str(run.id)
         assert out["run"]["output_track_count"] == 7
+
+    async def test_run_detail_names_the_songs_that_a_service_didnt_get(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        wid = uuid7()
+        changes = PlaylistChanges(
+            added=[make_track(title="Airbag")],
+            missing=[make_track(title="Lull", artist="Radiohead")],
+        )
+        node = WorkflowRunNode(
+            node_details={"playlist_changes": changes.to_node_details("p1", "newfm")}
+        )
+        run = WorkflowRun(workflow_id=wid, status="completed", nodes=[node])
+        monkeypatch.setattr(
+            workflows_read,
+            "execute_use_case",
+            _fake_use_case_runner(GetWorkflowRunResult(run=run)),
+        )
+
+        out = await workflows_read.handle_query_workflow_history(
+            {"workflow_id": str(wid), "run_id": str(run.id)}, _CTX
+        )
+
+        assert isinstance(out, dict)
+        assert out["run"]["songs_left_out"] == [
+            {
+                "service": "newfm",
+                "service_lacks": ["<user_data>Lull by Radiohead</user_data>"],
+                "service_lacks_total": 1,
+                "search_got_no_answer": [],
+                "search_got_no_answer_total": 0,
+            }
+        ]
 
 
 class TestQueryVersionHistory:

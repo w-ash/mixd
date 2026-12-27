@@ -8,6 +8,7 @@ import type {
 } from "#/api/generated/model";
 import { Toaster } from "#/components/ui/sonner";
 import { toasts } from "#/lib/toasts";
+import { APPLE, SPOTIFY, serveConnectors } from "#/test/connector-list";
 import {
   makeConnectorMetadata,
   makeConnectorPlaylistBrowse,
@@ -458,6 +459,7 @@ describe("PlaylistDetail — linked services row", () => {
 
   function renderWithLink(overrides: Record<string, unknown> = {}) {
     setupHandlers(makePlaylistDetail(), []);
+    serveConnectors(APPLE, SPOTIFY);
     server.use(
       http.get("*/api/v1/playlists/:playlistId/links", () =>
         HttpResponse.json([makeLink(overrides)], { status: 200 }),
@@ -487,6 +489,17 @@ describe("PlaylistDetail — linked services row", () => {
     expect(toggle).toHaveAccessibleDescription("Click to switch to push");
   });
 
+  it("has no direction toggle where mixd can't push", async () => {
+    renderWithLink({ connector_name: "apple", sync_direction: "pull" });
+
+    expect(await screen.findByText("Apple Music → Mixd")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /→ Mixd$/ }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("renders 'Never synced' as muted text, not an icon+color status", async () => {
     renderWithLink({ sync_status: "never_synced" });
 
@@ -511,16 +524,55 @@ describe("PlaylistDetail — linked services row", () => {
 });
 
 describe("PlaylistDetail — browse-to-link", () => {
+  it("links a service that mixd can't push to with pull only", async () => {
+    setupHandlers(makePlaylistDetail(), []);
+    serveConnectors(APPLE);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/playlists/:playlistId/links", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ detail: "boom" }, { status: 500 });
+      }),
+    );
+    renderPlaylistDetail();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Link Playlist" }),
+    );
+    expect(await screen.findAllByRole("radio")).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText("Playlist"), "p.abc");
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          connector: "apple",
+          connector_playlist_identifier: "p.abc",
+          sync_direction: "pull",
+        },
+      ]),
+    );
+  });
+
+  it("points to Settings when no signed-in service has playlists", async () => {
+    setupHandlers(makePlaylistDetail(), []);
+    serveConnectors(makeConnectorMetadata({ name: "spotify" }));
+    renderPlaylistDetail();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Link Playlist" }),
+    );
+    expect(
+      await screen.findByRole("link", { name: "Settings" }),
+    ).toHaveAttribute("href", "/settings/integrations");
+    expect(screen.getByRole("button", { name: "Link" })).toBeDisabled();
+  });
+
   it("browses the connector, picks a playlist, and links it without typing an ID", async () => {
     setupHandlers(makePlaylistDetail(), []);
     let linkBody: Record<string, unknown> | null = null;
+    serveConnectors(SPOTIFY);
     server.use(
-      http.get("*/api/v1/connectors", () =>
-        HttpResponse.json(
-          [makeConnectorMetadata({ name: "spotify", status: "connected" })],
-          { status: 200 },
-        ),
-      ),
       http.get("*/api/v1/connectors/spotify/playlists", () =>
         HttpResponse.json({
           data: [

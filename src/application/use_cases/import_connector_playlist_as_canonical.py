@@ -39,6 +39,9 @@ from src.application.services.playlist_reconciliation_engine import (
 from src.application.services.playlist_upsert import upsert_canonical_playlist
 from src.application.services.progress_broker import ProgressBroker
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_resolver import (
+    resolve_playlist_editor,
+)
 from src.application.use_cases._shared.metric_config import (
     MetricConfigProvider,
     default_metric_config,
@@ -98,7 +101,7 @@ class ImportConnectorPlaylistsAsCanonicalCommand:
     # most-likely wants to keep pulling from the connector.
     sync_direction: SyncDirection = SyncDirection.PULL
     # When True, bypass the cache for first imports and fetch fresh. Backs the
-    # ``import-spotify --refresh`` CLI flag / web "Force re-fetch" toggle.
+    # ``playlist import --refresh`` CLI flag / web "Force re-fetch" toggle.
     # Re-imports always fetch fresh via the engine regardless of this flag.
     force: bool = False
 
@@ -163,6 +166,8 @@ class ImportConnectorPlaylistsAsCanonicalUseCase:
         failed: list[CanonicalImportFailure] = []
 
         async with uow:
+            if command.sync_direction is SyncDirection.PUSH:
+                _ = resolve_playlist_editor(command.connector_name, uow)
             link_repo = uow.get_playlist_link_repository()
             cp_repo = uow.get_connector_playlist_repository()
 

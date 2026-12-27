@@ -291,7 +291,7 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
     (
         "apply_playlist_assignments",
         {"assignment_ids": [A]},
-        "Apply 1 Spotify playlist rule",
+        "Apply 1 playlist rule",
         "Apply rules",
     ),
     (
@@ -544,17 +544,33 @@ async def test_all_rules_means_the_rules_of_one_service(
         "apply_playlist_assignments", {}, ToolContext(user_id="user-7")
     )
 
-    assert proposal["description"] == "Apply all your Spotify playlist rules"
-    assert proposal["details"]["connector_name"] == "spotify"
+    assert proposal["description"] == "Apply all your playlist rules"
 
 
-async def test_a_rule_of_another_service_is_refused(
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        (
+            "import_connector_playlists",
+            {"connector": "apple", "identifiers": ["p.1"], "sync_direction": "push"},
+        ),
+        (
+            "manage_playlist_link",
+            {
+                "operation": "create",
+                "playlist_id": A,
+                "connector": "apple",
+                "identifier": "p.1",
+                "direction": "push",
+            },
+        ),
+    ],
+)
+async def test_a_push_that_cant_work_gets_no_card(
+    tool: str,
+    tool_input: dict[str, object],
     store: InMemoryPendingActionStore,
+    library: set[str | None],
 ) -> None:
-    # The apply skips it without a word, so the card must not list it.
-    with pytest.raises(ToolExecutionError, match="Spotify"):
-        await execute_tool(
-            "apply_playlist_assignments",
-            {"connector": "lastfm", "assignment_ids": [A]},
-            ToolContext(user_id="user-7"),
-        )
+    with pytest.raises(ToolExecutionError, match="Apple Music can take new songs"):
+        await execute_tool(tool, tool_input, ToolContext(user_id="user-7"))

@@ -11,6 +11,7 @@ describe("DirectionChooser", () => {
         value="pull"
         onChange={() => {}}
         connectorLabel="Spotify"
+        canPush
       />,
     );
     expect(
@@ -27,6 +28,7 @@ describe("DirectionChooser", () => {
         value="push"
         onChange={() => {}}
         connectorLabel="Spotify"
+        canPush
       />,
     );
     expect(screen.getByRole("radio", { name: /Mixd → Spotify/ })).toBeChecked();
@@ -42,11 +44,32 @@ describe("DirectionChooser", () => {
         value="pull"
         onChange={onChange}
         connectorLabel="Spotify"
+        canPush
       />,
     );
     await userEvent.click(
       screen.getByRole("radio", { name: /Mixd → Spotify/ }),
     );
     expect(onChange).toHaveBeenCalledWith("push");
+  });
+
+  it("offers only pull, and says why, where mixd can't push", () => {
+    render(
+      <DirectionChooser
+        value="pull"
+        onChange={() => {}}
+        connectorLabel="Apple Music"
+        canPush={false}
+      />,
+    );
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(
+      screen.getByRole("radio", { name: /Apple Music → Mixd/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByText(
+        "Apple Music can take new songs, but mixd can't keep a playlist there equal to this one.",
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -3,7 +3,10 @@ import { LayoutTemplate } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
 
-import type { WorkflowTemplateSchema } from "#/api/generated/model";
+import type {
+  ConnectorMetadataSchema,
+  WorkflowTemplateSchema,
+} from "#/api/generated/model";
 import {
   useListWorkflowTemplatesApiV1WorkflowsTemplatesGet,
   useUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost,
@@ -11,6 +14,7 @@ import {
 import { EmptyState } from "#/components/shared/EmptyState";
 import { NodeTypeBadge } from "#/components/shared/NodeTypeBadge";
 import { QueryStates } from "#/components/shared/QueryStates";
+import { ServiceMenu } from "#/components/shared/ServiceMenu";
 import { BlocksSkeleton } from "#/components/shared/skeletons";
 import {
   DialogDescription,
@@ -18,6 +22,7 @@ import {
   DialogTitle,
 } from "#/components/ui/dialog";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { useServicesWith } from "#/hooks/useConnectors";
 import { pluralize } from "#/lib/pluralize";
 import { toasts } from "#/lib/toasts";
 import { getNodeCategoryName } from "#/lib/workflow-config";
@@ -26,11 +31,14 @@ import { writeWorkflowDetail } from "#/lib/workflow-queries";
 /** One selectable template card in the gallery list. */
 function TemplateCard({
   template,
+  services,
   onUse,
   isPending,
 }: {
   template: WorkflowTemplateSchema;
-  onUse: (id: string) => void;
+  /** Where the template's playlists can go. */
+  services: readonly ConnectorMetadataSchema[];
+  onUse: (service: ConnectorMetadataSchema | null) => void;
   isPending: boolean;
 }) {
   // De-dupe the category badges — a template often has multiple nodes of the
@@ -38,33 +46,38 @@ function TemplateCard({
   const categories = [...new Set(template.node_types.map(getNodeCategoryName))];
 
   return (
-    <button
-      type="button"
-      disabled={isPending}
-      onClick={() => onUse(template.id)}
-      className="group flex w-full flex-col items-start gap-2 rounded-md border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-primary/50 hover:bg-surface-elevated disabled:pointer-events-none disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+    <ServiceMenu
+      services={services}
+      describe={(service) => `Make its playlists on ${service}`}
+      onPick={onUse}
     >
-      <div className="flex w-full items-baseline justify-between gap-2">
-        <span className="font-display text-sm font-medium text-text group-hover:text-primary">
-          {template.name}
-        </span>
-        <span className="shrink-0 tabular-nums text-xs text-text-muted">
-          {pluralize(template.task_count, "task")}
-        </span>
-      </div>
-      {template.description && (
-        <p className="line-clamp-2 text-xs text-text-muted">
-          {template.description}
-        </p>
-      )}
-      {categories.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {categories.map((c) => (
-            <NodeTypeBadge key={c} nodeType={c} />
-          ))}
+      <button
+        type="button"
+        disabled={isPending}
+        className="group flex w-full flex-col items-start gap-2 rounded-md border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-primary/50 hover:bg-surface-elevated disabled:pointer-events-none disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <div className="flex w-full items-baseline justify-between gap-2">
+          <span className="font-display text-sm font-medium text-text group-hover:text-primary">
+            {template.name}
+          </span>
+          <span className="shrink-0 tabular-nums text-xs text-text-muted">
+            {pluralize(template.task_count, "task")}
+          </span>
         </div>
-      )}
-    </button>
+        {template.description && (
+          <p className="line-clamp-2 text-xs text-text-muted">
+            {template.description}
+          </p>
+        )}
+        {categories.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {categories.map((c) => (
+              <NodeTypeBadge key={c} nodeType={c} />
+            ))}
+          </div>
+        )}
+      </button>
+    </ServiceMenu>
   );
 }
 
@@ -78,10 +91,11 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isLoadingError, error } =
-    useListWorkflowTemplatesApiV1WorkflowsTemplatesGet({
-      query: { enabled: open },
-    });
+  const gallery = useListWorkflowTemplatesApiV1WorkflowsTemplatesGet({
+    query: { enabled: open },
+  });
+  // Without them, a template would make its playlist in mixd and say nothing.
+  const targets = useServicesWith("playlist_export");
 
   const useTemplate =
     useUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost({
@@ -103,7 +117,7 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
       },
     });
 
-  const templates = data?.status === 200 ? data.data : [];
+  const templates = gallery.data?.status === 200 ? gallery.data.data : [];
 
   return (
     <ResponsiveDialog
@@ -122,9 +136,9 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
 
       <div className="mt-4 max-h-[60vh] overflow-y-auto">
         <QueryStates
-          loading={isLoading}
-          isError={isLoadingError}
-          error={error}
+          loading={gallery.isLoading || targets.isLoading}
+          isError={gallery.isLoadingError || targets.isLoadingError}
+          error={gallery.error ?? targets.error}
           errorHeading="Failed to load templates"
           skeleton={
             <BlocksSkeleton count={4} className="h-20 w-full rounded-md" />
@@ -144,7 +158,13 @@ export function TemplateGalleryDialog({ trigger }: { trigger: ReactNode }) {
                 key={template.id}
                 template={template}
                 isPending={useTemplate.isPending}
-                onUse={(id) => useTemplate.mutate({ templateId: id })}
+                services={targets.services}
+                onUse={(service) =>
+                  useTemplate.mutate({
+                    templateId: template.id,
+                    data: { connector: service?.name ?? null },
+                  })
+                }
               />
             ))}
           </div>

@@ -6,6 +6,7 @@ such as HTTP status codes, API format specifications, and business rule limits.
 For user-configurable values, see settings.py instead.
 """
 
+from datetime import timedelta
 from typing import Final, Literal
 
 # Workflow progress tracking types
@@ -87,9 +88,6 @@ class BusinessLimits:
     # User-facing library limits
     DEFAULT_LIBRARY_QUERY_LIMIT: Final = 50_000  # default for liked/played source nodes
     MAX_USER_LIMIT: Final = 1_000_000  # sanity guard for limit params
-
-    # Debug
-    DEBUG_LOG_TRUNCATION_LIMIT: Final = 10
 
 
 class SSEConstants:
@@ -240,6 +238,26 @@ class ArtistConstants:
     # pg_advisory_xact_lock class id for the per-user lock that serializes the
     # writers of artist groups (artist/groups.py). ASCII "artg" (0x61727467).
     GROUP_LOCK_CLASS: Final = 0x61727467
+
+
+class PlaylistConstants:
+    """Fixed values for the seam that writes to a service's playlists."""
+
+    # pg_advisory_xact_lock class id for the lock that lets one run at a time write
+    # to a playlist (playlist/connector.py). ASCII "plwr" (0x706C7772).
+    WRITE_LOCK_CLASS: Final = 0x706C7772
+
+    # How long a run can hold that lock while it asks nothing of the database: longer
+    # than any push takes, and short enough that one that hangs lets the others in.
+    LONGEST_WRITE: Final = "30min"
+
+    # So long after a write of mixd's, fewer songs at the service mean that it doesn't
+    # show them all yet. Later they mean that the user took some out.
+    SONGS_SHOW_WITHIN: Final = timedelta(minutes=15)
+
+    # The most new songs that one workflow step sends to a service that can't remove
+    # them, unless the step says more. Only the user can take them out, by hand.
+    MAX_NEW_SONGS: Final = 100
 
 
 class PlayConstants:

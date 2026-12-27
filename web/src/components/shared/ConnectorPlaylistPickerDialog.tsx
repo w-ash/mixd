@@ -92,6 +92,8 @@ interface ConnectorPlaylistPickerDialogProps {
    * link-to-existing-playlist flow (emits exactly one playlist via onConfirm).
    */
   mode?: "import" | "select";
+  /** List only the playlists that can take new songs. */
+  onlyAddable?: boolean;
 }
 
 function PlaylistRowSkeleton() {
@@ -114,6 +116,7 @@ export function ConnectorPlaylistPickerDialog({
   connector,
   onConfirm,
   mode = "import",
+  onlyAddable = false,
 }: ConnectorPlaylistPickerDialogProps) {
   const isSelect = mode === "select";
   const { search, setSearch, deferredSearch, isSearching } = useTrackSearch();
@@ -153,9 +156,11 @@ export function ConnectorPlaylistPickerDialog({
   const playlists = useMemo(
     () =>
       listed
-        .filter((p) => p.accessible || !isSelect)
+        .filter(
+          (p) => (p.accessible || !isSelect) && (p.can_add || !onlyAddable),
+        )
         .map((p) => (p.accessible ? p : { ...p, name: NO_ACCESS_NAME })),
-    [listed, isSelect],
+    [listed, isSelect, onlyAddable],
   );
 
   const filtered = useMemo(() => {
@@ -215,13 +220,15 @@ export function ConnectorPlaylistPickerDialog({
             <div>
               <DialogTitle>
                 {isSelect
-                  ? `Select a ${connectorLabel} playlist`
+                  ? `Pick a playlist on ${connectorLabel}`
                   : `Import from ${connectorLabel}`}
               </DialogTitle>
               <p className="mt-2 text-sm text-text-muted">
                 {response?.from_cache
                   ? `Showing cached playlists. Refresh to pull the latest from ${connectorLabel}.`
                   : `Latest from ${connectorLabel}.`}
+                {onlyAddable &&
+                  " Only the ones that can take new songs are listed."}
               </p>
             </div>
             <Button

@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
 import type { DashboardStatsSchema } from "#/api/generated/model";
 import {
   useGetDashboardStatsApiV1StatsDashboardGet,
@@ -26,6 +25,7 @@ import { PreferenceBadge } from "#/components/shared/PreferenceToggle";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ScheduleFailuresBanner } from "#/components/shared/ScheduleFailuresBanner";
 import { CardGridSkeleton } from "#/components/shared/skeletons";
+import { useConnectors } from "#/hooks/useConnectors";
 import { isConnectable } from "#/lib/connectors";
 import { formatCount } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
@@ -220,18 +220,13 @@ export function Dashboard() {
     useGetMatchingHealthApiV1StatsMatchingGet(undefined, {
       query: { staleTime: STALE.STATIC },
     });
-  const { data: connectorsData } = useGetConnectorsApiV1ConnectorsGet({
-    query: { staleTime: STALE.STATIC },
-  });
+  const { connectors } = useConnectors();
 
   const stats = data?.status === 200 ? data.data : undefined;
   const health = matchingData?.status === 200 ? matchingData.data : undefined;
-  const connectorLabels =
-    connectorsData?.status === 200
-      ? connectorsData.data
-          .filter((c) => isConnectable(c.auth_method))
-          .map((c) => c.display_name)
-      : [];
+  const connectorLabels = connectors
+    .filter((c) => isConnectable(c.auth_method))
+    .map((c) => c.display_name);
 
   return (
     <div className="space-y-8">

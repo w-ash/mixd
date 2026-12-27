@@ -18,6 +18,8 @@ Endpoint coverage:
   (ids=, filter[isrc]=, filter[equivalents]= all share the envelope)
 - GET /v1/me/recent/played/tracks           → AppleMusicRecentlyPlayedResponse
 - GET /v1/me/library/playlists              → AppleMusicLibraryPlaylistsResponse
+- GET /v1/me/library/playlists/{id}         → AppleMusicLibraryPlaylistResponse
+- POST /v1/me/library/playlists             → AppleMusicCreatedPlaylistResponse
 - GET /v1/me/library/playlists/{id}/tracks  → AppleMusicPlaylistTracksResponse
 - GET /v1/me/ratings/songs                  → AppleMusicRatingsResponse
 
@@ -143,6 +145,18 @@ class AppleMusicRecentlyPlayedResponse(AppleMusicBaseModel):
     next: str | None = Field(default=None)
 
 
+class AppleMusicDescription(AppleMusicBaseModel):
+    """What the user wrote about a playlist."""
+
+    standard: str | None = Field(default=None)
+
+
+class AppleMusicPlaylistArtwork(AppleMusicBaseModel):
+    """The cover of a playlist. Its address can leave the size open."""
+
+    url: str | None = Field(default=None)
+
+
 class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     """Consumed attributes of a playlist in the user's library."""
 
@@ -150,6 +164,9 @@ class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     can_edit: bool
     # Whether it is also a playlist of the public catalog.
     has_catalog: bool
+    is_public: bool = Field(default=False)
+    description: AppleMusicDescription | None = Field(default=None)
+    artwork: AppleMusicPlaylistArtwork | None = Field(default=None)
 
 
 class AppleMusicLibraryPlaylist(AppleMusicBaseModel):
@@ -157,6 +174,18 @@ class AppleMusicLibraryPlaylist(AppleMusicBaseModel):
 
     id: str
     attributes: AppleMusicLibraryPlaylistAttributes
+
+
+class AppleMusicLibraryPlaylistResponse(AppleMusicBaseModel):
+    """Envelope for GET /v1/me/library/playlists/{id}."""
+
+    data: list[AppleMusicLibraryPlaylist]
+
+
+class AppleMusicCreatedPlaylistResponse(AppleMusicBaseModel):
+    """Envelope for the answer to a create: the one playlist that it made."""
+
+    data: tuple[AppleMusicResourceId]
 
 
 class AppleMusicLibraryPlaylistsResponse(AppleMusicBaseModel):

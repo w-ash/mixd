@@ -284,11 +284,3 @@ class HTTPErrorClassifier(ABC):
         if result := self.classify_text_patterns(error_str):
             return result
         return ("unknown", "N/A", str(exception))
-
-
-def classify_unknown_error(exception: Exception) -> tuple[str, str, str]:
-    """Classify generic exceptions as unknown errors.
-
-    Used as fallback for connectors without a custom error classifier.
-    """
-    return ("unknown", "N/A", str(exception))

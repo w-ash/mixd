@@ -204,6 +204,9 @@ export const linkStates = {
       last_sync_tracks_unmatched: 3,
     }),
   ]),
+  "pull-only": playlistDetail([
+    makeLink({ ...SYNCED, connector_name: "apple", sync_direction: "pull" }),
+  ]),
   multiple: playlistDetail([
     makeLink({ ...SYNCED, id: "lnk_a" }),
     makeLink({

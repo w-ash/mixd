@@ -61,7 +61,6 @@ save_node_record  # WorkflowRunRepositoryProtocol
 get_latest_run_for_workflow  # WorkflowRunRepositoryProtocol
 delete_versions_for_workflow  # WorkflowVersionRepositoryProtocol
 get_connector_metadata  # ConnectorRepositoryProtocol
-error_classifier  # BaseAPIConnector property — Protocol contract
 enrich_track_with_lastfm_metadata  # LastFMOperations — called by connector
 
 # --- Parked decisions (v0.8.17 closeout, 2026-07-02) — see fable-sweep/README.md Deferred ---

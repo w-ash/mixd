@@ -18,11 +18,16 @@ from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from functools import cache
 import inspect
-from typing import Any, get_origin
+from typing import Any, Protocol, get_origin
 from unittest.mock import AsyncMock, MagicMock, NonCallableMagicMock, create_autospec
 from uuid import UUID, uuid7
 
-from src.application.connector_protocols import PlaylistConnector
+from src.application.connector_protocols import (
+    PlaylistEditor,
+    PlaylistReader,
+    PlaylistWriter,
+    TrackConversionConnector,
+)
 from src.domain.entities import SyncCheckpoint
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.progress import ProgressEmitter
@@ -638,6 +643,8 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     repo = protocol_mock(ConnectorPlaylistRepositoryProtocol)
     repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp, **_: cp)
     repo.has_seen.return_value = overrides.pop("has_seen", True)
+    repo.entries_written.return_value = overrides.pop("entries_written", None)
+    repo.has_stored_songs.return_value = overrides.pop("has_stored_songs", False)
     repo.has_user_listing.return_value = overrides.pop("has_user_listing", False)
     repo.list_summaries_by_connector.return_value = overrides.pop(
         "list_summaries_by_connector", []
@@ -1058,6 +1065,12 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
     return uow
 
 
+class _PlaylistService(
+    PlaylistReader, PlaylistWriter, PlaylistEditor, TrackConversionConnector, Protocol
+):
+    """Every port of a service with playlists."""
+
+
 def make_mock_uow_with_connector(
     get_playlist_return=None,
     **uow_overrides,
@@ -1065,12 +1078,12 @@ def make_mock_uow_with_connector(
     """Build a mock UoW wired with an AsyncMock playlist connector.
 
     Returns ``(uow, connector)``. The connector is specced against
-    ``PlaylistConnector`` so ``resolve_playlist_connector``'s ``isinstance``
-    narrowing accepts it — an unspecced mock builds its members lazily via
+    the playlist ports so the ``isinstance`` narrowing of ``resolve_capability``
+    accepts it — an unspecced mock builds its members lazily via
     ``__getattr__``, which protocol runtime checks deliberately do not see.
     Additional uow_overrides are forwarded to ``make_mock_uow``.
     """
-    connector = AsyncMock(spec=PlaylistConnector)
+    connector = AsyncMock(spec=_PlaylistService)
     if get_playlist_return is not None:
         connector.get_playlist.return_value = get_playlist_return
 

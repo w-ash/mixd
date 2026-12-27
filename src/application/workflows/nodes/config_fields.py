@@ -23,8 +23,8 @@ from attrs import define
 
 from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.metric_config import default_metric_config
-from src.config.constants import BusinessLimits
-from src.domain.entities.connector import ConnectorDescriptor
+from src.config.constants import BusinessLimits, PlaylistConstants
+from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
 
 from .registry import list_nodes
@@ -99,15 +99,15 @@ def liked_status_node_id(service: ConnectorDescriptor) -> str:
     return f"enricher.{service.name}_liked_status"
 
 
-def _connector_options() -> tuple[ConfigFieldOption, ...]:
-    """Services a workflow can read a playlist from or write one to."""
+def _connector_options(capability: Capability) -> tuple[ConfigFieldOption, ...]:
+    """Services that can do this with a playlist."""
     return tuple(
         ConfigFieldOption(
             descriptor.name,
             descriptor.display_name,
             f"A playlist on {descriptor.display_name}",
         )
-        for descriptor in descriptors_with("playlist_sync")
+        for descriptor in descriptors_with(capability)
     )
 
 
@@ -374,7 +374,16 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
     Uncached so tests can exercise the required-select check with patched
     option sources; production reads go through ``get_node_config_fields``.
     """
-    connector_options = _connector_options()
+    readable = _connector_options("playlist_import")
+    writable = _connector_options("playlist_export")
+    max_new_songs = ConfigFieldDef(
+        key="max_new_songs",
+        label="Most new songs",
+        field_type="number",
+        description="Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
+        default=PlaylistConstants.MAX_NEW_SONGS,
+        min=1,
+    )
     service_options = _service_options()
     metric_options = get_metric_options()
 
@@ -383,7 +392,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
         # KNOWN TERMINOLOGY EXCEPTION — fix eventually.
         # ``playlist_id`` here is polymorphic: when ``connector`` is empty it is
         # the canonical mixd ``playlists.id`` (UUID); when ``connector`` is set
-        # it carries the *connector identifier* (Spotify base62 etc.). The
+        # it carries the *connector identifier*, or a link with it. The
         # project rule is one name per concept — split this into two fields
         # (``playlist_id`` canonical-only + ``connector_playlist_identifier``)
         # when the editor/seed JSONs are next touched. See the matching note
@@ -394,15 +403,15 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 label="Source Playlist",
                 field_type="string",
                 required=True,
-                description="Spotify playlist URI, URL, or ID",
-                placeholder="spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+                description="The link or the ID of a playlist on the service, or the ID of one in Mixd",
+                placeholder="Paste a link or an ID",
             ),
             ConfigFieldDef(
                 key="connector",
                 label="Service",
                 field_type="select",
                 description="Which service to fetch the playlist from. Leave empty to read from local database.",
-                options=connector_options,
+                options=readable,
             ),
         ),
         "source.liked_tracks": (
@@ -887,36 +896,38 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 key="connector",
                 label="Service",
                 field_type="select",
-                description="Also create on this service (leave empty for local only)",
-                options=connector_options,
+                description="Also create it on this service (leave empty for local only). Each run makes a new playlist. For one that grows, use Update Playlist with Append Mode.",
+                options=writable,
             ),
+            max_new_songs,
         ),
         # KNOWN TERMINOLOGY EXCEPTION — see source.playlist above.
         # Same polymorphic ``playlist_id`` shape: canonical UUID without
-        # ``connector``, connector identifier (Spotify base62 etc.) with it.
+        # ``connector``, connector identifier or link with it.
         "destination.update_playlist": (
             ConfigFieldDef(
                 key="playlist_id",
                 label="Target Playlist",
                 field_type="string",
                 required=True,
-                description="ID of the playlist to update (canonical or connector ID)",
-                placeholder="spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+                description="The link or the ID of a playlist on the service, or the ID of one in Mixd",
+                placeholder="Paste a link or an ID",
             ),
             ConfigFieldDef(
                 key="connector",
                 label="Service",
                 field_type="select",
                 description="Which service the playlist ID belongs to (leave empty for local)",
-                options=connector_options,
+                options=writable,
             ),
             ConfigFieldDef(
                 key="append",
                 label="Append Mode",
                 field_type="boolean",
-                description="Add tracks to existing playlist instead of replacing all tracks",
+                description="Add the tracks that are not there yet, and leave the rest. Some services can only do this.",
                 default=False,
             ),
+            max_new_songs,
             ConfigFieldDef(
                 key="name",
                 label="New Name",

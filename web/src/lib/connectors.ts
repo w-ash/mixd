@@ -7,7 +7,10 @@
  * connector name, because those steps are the provider's own.
  */
 
-import type { ConnectorAuthMethod } from "#/api/generated/model";
+import type {
+  ConnectorAuthMethod,
+  ConnectorMetadataSchema,
+} from "#/api/generated/model";
 
 /**
  * Which connect flow a card runs for an auth method.
@@ -57,6 +60,23 @@ export function connectStrategyFor(
  * (public API) and "coming_soon". */
 export function isConnectable(authMethod: ConnectorAuthMethod): boolean {
   return connectStrategyFor(authMethod).kind !== "none";
+}
+
+/** Whether the user signed in to a connector, also when that sign-in has ended. */
+export function isSignedIn({
+  status,
+}: Pick<ConnectorMetadataSchema, "status">): boolean {
+  return status === "connected" || status === "needs_reauth";
+}
+
+/**
+ * Whether mixd can keep a playlist there equal to its own. True while the
+ * connector is not loaded, because the server refuses a push that can't work.
+ */
+export function canPushTo(
+  connector: Pick<ConnectorMetadataSchema, "capabilities"> | undefined,
+): boolean {
+  return connector?.capabilities.includes("playlist_sync") ?? true;
 }
 
 /** Map auth callback reason codes to human-readable messages. */

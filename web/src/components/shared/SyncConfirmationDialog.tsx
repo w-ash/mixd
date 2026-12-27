@@ -24,6 +24,8 @@ interface SyncConfirmationDialogProps {
   playlistId: string;
   linkId: string;
   connectorName: string;
+  /** False for a service that takes new songs and nothing else. */
+  canPush: boolean;
   playlistName: string;
   currentDirection: string;
   /** Called with the new operation_id once a sync is accepted (202). */
@@ -124,6 +126,7 @@ export function SyncConfirmationDialog({
   playlistId,
   linkId,
   connectorName,
+  canPush,
   playlistName,
   currentDirection,
   onStarted,
@@ -276,6 +279,7 @@ export function SyncConfirmationDialog({
         value={effectiveDirection as SyncDirection}
         onChange={handleDirectionChange}
         connectorLabel={label}
+        canPush={canPush}
       />
 
       {previewLoading && (

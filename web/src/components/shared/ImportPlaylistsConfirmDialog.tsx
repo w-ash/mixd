@@ -11,6 +11,7 @@ import {
   useOperationProgress,
 } from "#/hooks/useOperationProgress";
 import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
+import { canPushTo } from "#/lib/connectors";
 import { runPath } from "#/lib/operation-types";
 import { pluralize } from "#/lib/pluralize";
 import type { SyncDirection } from "#/lib/sync-direction";
@@ -198,6 +199,7 @@ export function ImportPlaylistsConfirmDialog({
             value={direction}
             onChange={setDirection}
             connectorLabel={label}
+            canPush={canPushTo(connector)}
           />
 
           {displayedNames.length > 0 && (

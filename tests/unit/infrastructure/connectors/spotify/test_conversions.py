@@ -13,6 +13,7 @@ import pytest
 from src.domain.entities import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import TrackPosition
 from src.infrastructure.connectors.spotify.conversions import (
+    convert_spotify_playlist_to_connector,
     convert_spotify_track_to_connector,
     spotify_album_payload,
     spotify_playlist_track_dump,
@@ -205,3 +206,30 @@ class TestAlbumPayload:
         assert payload.record.raw_metadata["images"][0]["url"] == "https://img/1"
         assert "tracks" not in payload.record.raw_metadata
         assert payload.positions == (TrackPosition("t1", 1, 1),)
+
+
+class TestPlaylistListing:
+    @pytest.mark.parametrize(
+        ("images", "cover"),
+        [
+            (
+                [
+                    {"url": "https://i.example/640.jpg"},
+                    {"url": "https://i.example/60.jpg"},
+                ],
+                "https://i.example/640.jpg",
+            ),
+            ([], None),
+            (None, None),
+            ([{"height": 640}], None),
+        ],
+    )
+    def test_the_cover_is_the_first_image(self, images, cover):
+        playlist = convert_spotify_playlist_to_connector({
+            "id": "p1",
+            "name": "Mix",
+            "images": images,
+            "items": {"href": "", "total": 247},
+        })
+
+        assert (playlist.cover_url, playlist.track_count) == (cover, 247)

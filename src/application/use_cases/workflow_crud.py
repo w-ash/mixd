@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from attrs import define, evolve
 
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.domain.entities.workflow import Workflow, WorkflowDef, WorkflowVersion
 from src.domain.exceptions import NotFoundError
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -172,6 +173,25 @@ class CreateWorkflowUseCase:
 # ---------------------------------------------------------------------------
 
 
+def _created_on(definition: WorkflowDef, connector: str) -> WorkflowDef:
+    """The definition with its new playlists on a service.
+
+    Raises:
+        ValueError: If the service can't create a playlist.
+    """
+    if connector not in {d.name for d in descriptors_with("playlist_export")}:
+        raise ValueError(f"mixd can't create a playlist on '{connector}'")
+    return evolve(
+        definition,
+        tasks=[
+            evolve(task, config={**task.config, "connector": connector})
+            if task.type == "destination.create_playlist"
+            else task
+            for task in definition.tasks
+        ],
+    )
+
+
 @define(frozen=True, slots=True)
 class InstantiateWorkflowCommand:
     """Create a new user-owned workflow from a built-in template definition.
@@ -179,10 +199,14 @@ class InstantiateWorkflowCommand:
     The caller supplies a gallery ``WorkflowDef``; the result is always a
     plain, editable, user-owned workflow with a freshly-minted slug — never a
     template. (Duplicating an existing workflow has its own use case.)
+
+    A template names no service. ``connector`` is the one on which its new
+    playlists go. None keeps them in mixd.
     """
 
     user_id: str
     definition: WorkflowDef
+    connector: str | None = None
 
 
 @define(frozen=True, slots=True)
@@ -200,6 +224,8 @@ class InstantiateWorkflowUseCase:
         )
 
         definition = _clone_definition(command.definition, name=None)
+        if command.connector is not None:
+            definition = _created_on(definition, command.connector)
         validate_workflow_def(definition)
 
         workflow = Workflow(user_id=command.user_id, definition=definition)

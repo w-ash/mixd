@@ -5,9 +5,7 @@
     {
       "id": "get_likes",
       "type": "source.liked_tracks",
-      "config": {
-        "connector_filter": "spotify"
-      }
+      "config": {}
     },
     {
       "id": "enrich_plays",
@@ -48,8 +46,7 @@
       "upstream": ["limit_selection"],
       "config": {
         "name": "Hidden Gems {date}",
-        "description": "Tracks I loved but haven't heard in 6+ months ({track_count} tracks)",
-        "connector": "spotify"
+        "description": "Tracks I loved but haven't heard in 6+ months ({track_count} tracks)"
       }
     }
   ]

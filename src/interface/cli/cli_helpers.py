@@ -24,14 +24,15 @@ from rich.markup import escape
 from rich.table import Table
 import typer
 
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.config.constants import BusinessLimits
 from src.domain.entities import OperationResult, Playlist, Track
+from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.playlist_assignment import (
     ASSIGNMENT_ACTION_TYPES,
     AssignmentActionType,
     validate_action_value,
 )
-from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.preference import PREFERENCE_ORDER, PreferenceState
 from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.entities.schedule import Schedule, validate_time_of_day
@@ -301,21 +302,49 @@ def validate_assignment_action_value(
         raise typer.BadParameter(str(e)) from e
 
 
-def validate_sync_source(raw: str) -> SyncDirection:
-    """Map ``--source {spotify,mixd}`` to a ``SyncDirection`` or raise.
+async def connected_services(services: Sequence[str]) -> set[str]:
+    """The services whose stored sign-in works."""
+    from src.application.runner import execute_use_case
 
-    ``spotify`` means "source is Spotify" → pull into Mixd.
-    ``mixd`` means "source is Mixd" → push out to Spotify.
+    user_id = get_cli_user_id()
+
+    async def _ask(uow: UnitOfWorkProtocol) -> set[str]:
+        connections = uow.get_connection_provider()
+        return {
+            service
+            for service in services
+            if (await connections.connection(service, user_id)).usable
+        }
+
+    return await execute_use_case(_ask, user_id=user_id)
+
+
+def pick_playlist_service(connector: str | None) -> ConnectorDescriptor:
+    """The service whose playlists a command is about.
+
+    Nobody has to name it while there is one that it could be: the only one that
+    lists playlists, or the only one that the user connected.
     """
-    match raw:
-        case "spotify":
-            return SyncDirection.PULL
-        case "mixd":
-            return SyncDirection.PUSH
-        case _:
-            raise typer.BadParameter(
-                f"'{raw}' is not a valid source — expected 'spotify' or 'mixd'."
-            )
+    services = descriptors_with("playlist_import")
+    if connector is not None:
+        for service in services:
+            if service.name == connector:
+                return service
+        known = ", ".join(service.name for service in services)
+        raise typer.BadParameter(
+            f"'{connector}' has no playlists that mixd can read. Choose from: {known}."
+        )
+    if len(services) > 1:
+        connected = run_async(
+            connected_services([service.name for service in services])
+        )
+        services = [service for service in services if service.name in connected]
+    if len(services) == 1:
+        return services[0]
+    if not services:
+        raise typer.BadParameter("Connect a service with playlists first.")
+    names = ", ".join(service.name for service in services)
+    raise typer.BadParameter(f"Say which service with --connector: {names}.")
 
 
 # ---------------------------------------------------------------------------

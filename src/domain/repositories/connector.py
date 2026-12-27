@@ -4,6 +4,7 @@ Split from the former monolithic ``interfaces.py``.
 """
 
 from collections.abc import Awaitable, Mapping, Sequence
+from datetime import datetime
 from typing import Protocol, Self, TypedDict, overload
 from uuid import UUID
 
@@ -631,6 +632,58 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
 
         Returns:
             Updated ConnectorPlaylist model
+        """
+        ...
+
+    def record_write(
+        self,
+        connector_playlist: ConnectorPlaylist,
+        entries: int | None,
+        *,
+        user_id: str,
+    ) -> Awaitable[None]:
+        """Store how many entries a playlist has after a write of mixd's.
+
+        Its songs are not stored: the next read asks the service. ``None``: a write
+        broke off, and nobody counted.
+        """
+        ...
+
+    def entries_written(
+        self, connector: str, identifier: str, *, since: datetime, user_id: str
+    ) -> Awaitable[int | None]:
+        """How many entries a playlist had after mixd's last write, if one is so new."""
+        ...
+
+    def has_stored_songs(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[bool]:
+        """Whether mixd has read songs of a playlist, or put some there."""
+        ...
+
+    def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[None]:
+        """Wait until no other run of the user writes to the playlist or reads it.
+
+        Another user's runs don't count: an id alone must not hold up its owner. Hold
+        it from the read to the last write: the next commit gives it back.
+
+        Raises:
+            PlaylistBusyError: If the wait was too long. Nothing was written.
+        """
+        ...
+
+    def lock_for_read(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[None]:
+        """Wait until no run of the user writes to the playlist, and keep writers out.
+
+        For a read that goes into mixd's own playlist: a push removes first and adds
+        later. Reads don't wait for each other. The next commit gives it back.
+
+        Raises:
+            PlaylistBusyError: If the wait was too long.
         """
         ...
 

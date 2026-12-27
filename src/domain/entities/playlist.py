@@ -137,8 +137,27 @@ class ConnectorPlaylistItem:
     added_at: str | None = None
     added_by_id: str | None = None
 
-    # Any service-specific data
+    # The adapter fills ``full_track_data`` with the service's song object, and
+    # ``track_name`` and ``artist_names`` for an entry to be shown by.
     extras: Mapping[str, JsonValue] = field(factory=empty_json_map)
+
+    @property
+    def payload(self) -> Mapping[str, JsonValue] | None:
+        """The service's own song object, for its adapter to convert."""
+        full = self.extras.get("full_track_data")
+        return full if isinstance(full, dict) else None
+
+    @property
+    def title(self) -> str | None:
+        name = self.extras.get("track_name")
+        return name if isinstance(name, str) else None
+
+    @property
+    def artists(self) -> tuple[str, ...]:
+        names = self.extras.get("artist_names")
+        if not isinstance(names, list):
+            return ()
+        return tuple(name for name in names if isinstance(name, str))
 
 
 @define(frozen=True, slots=True)
@@ -304,11 +323,18 @@ class ConnectorPlaylist:
     # False when the service returned no tracks but did not say that there are
     # none. Then ``items`` is empty and must not be read as an empty playlist.
     tracks_known: bool = True
+    # True when the service shows no song, and can mean by it that there is none.
+    maybe_empty: bool = False
     owner: str | None = None
     owner_id: str | None = None
     is_public: bool = False
     collaborative: bool = False
     follower_count: int | None = None
+    cover_url: str | None = None
+    # What the service says. None when it gives no number.
+    track_count: int | None = None
+    # False when the service says that the user can't add songs to it.
+    can_add: bool = True
     raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
@@ -319,15 +345,22 @@ class ConnectorPlaylist:
         """All track IDs in this playlist."""
         return [item.connector_track_identifier for item in self.items]
 
+    @property
+    def entry_count(self) -> int:
+        """How many entries it has, with those that its adapter couldn't read."""
+        if self.track_count is not None:
+            return self.track_count
+        return max((item.position + 1 for item in self.items), default=0)
+
 
 @define(frozen=True, slots=True)
 class ConnectorPlaylistSummary:
     """Cached connector playlist without its item list.
 
     Carries the same metadata as ``ConnectorPlaylist`` but replaces the
-    ``items`` list with ``item_count``. Browse and picker surfaces need the
-    track count, not the tracks, so the summary keeps the large items JSONB
-    out of the query and out of memory.
+    ``items`` list with ``item_count``, the number of stored tracks. Browse and
+    picker surfaces need the track count, not the tracks, so the summary keeps
+    the large items JSONB out of the query and out of memory.
     """
 
     id: UUID | None
@@ -340,7 +373,9 @@ class ConnectorPlaylistSummary:
     is_public: bool = False
     collaborative: bool = False
     follower_count: int | None = None
-    raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
+    cover_url: str | None = None
+    track_count: int | None = None
+    can_add: bool = True
     snapshot_id: str | None = None
     last_updated: datetime = field(factory=utc_now_factory)
     item_count: int = 0

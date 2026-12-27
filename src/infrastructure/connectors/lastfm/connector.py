@@ -1,14 +1,12 @@
 """Last.fm connector facade.
 
-Provides the main LastFMConnector class that implements the BaseAPIConnector
-protocol while delegating to modular components. The facade pattern keeps a
-single public interface while the internal implementation is split across
-LastFMAPIClient, LastFMOperations, and conversion utilities.
+One class that implements the ports of the capabilities Last.fm has. The work is in
+LastFMAPIClient, LastFMOperations and the conversions.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import cast, override
+from typing import cast
 from urllib.parse import quote
 from uuid import UUID
 
@@ -21,13 +19,11 @@ from src.domain.entities.connector import LikeTraits, StoredSignIn
 from src.domain.entities.likes import LikeResult
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.batch_answers import BatchAnswers
-from src.infrastructure.connectors.base import BaseAPIConnector
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
 from src.infrastructure.connectors.lastfm.conversions import (
     LastFMTrackInfo,
     convert_lastfm_track_to_connector,
 )
-from src.infrastructure.connectors.lastfm.error_classifier import LastFMErrorClassifier
 from src.infrastructure.connectors.lastfm.models import LastFMTrackData
 from src.infrastructure.connectors.lastfm.operations import LastFMOperations
 from src.infrastructure.connectors.lastfm.scrobbles import Scrobble
@@ -42,7 +38,7 @@ logger = get_logger(__name__).bind(service="lastfm")
 
 
 @define(slots=True)
-class LastFMConnector(BaseAPIConnector):
+class LastFMConnector:
     """Last.fm API connector with domain model conversion."""
 
     api_key: str | None = field(default=None)
@@ -63,16 +59,9 @@ class LastFMConnector(BaseAPIConnector):
         self._operations = LastFMOperations(self._client)
 
     @property
-    @override
     def connector_name(self) -> str:
         """Service identifier for this connector."""
         return "lastfm"
-
-    @property
-    @override
-    def error_classifier(self):
-        """Last.fm-specific error classifier."""
-        return LastFMErrorClassifier()
 
     async def aclose(self) -> None:
         """Close underlying API client."""
@@ -118,7 +107,6 @@ class LastFMConnector(BaseAPIConnector):
         """Love every song. A like of mixd is a love on Last.fm."""
         return await self._operations.love_tracks(songs)
 
-    @override
     def convert_track_to_connector(
         self, track_data: Mapping[str, JsonValue]
     ) -> ConnectorTrack:
