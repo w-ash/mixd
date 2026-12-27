@@ -5,9 +5,10 @@ The rest is fetched when somebody opens a page that shows the album
 (``detail_fetch``), or for the whole library from the CLI. One album is a batch
 of one.
 
-**Spotify first.** Each Spotify edition that was never read gives its cover,
-its barcode, its credits and its tracks' positions. That is committed before
-MusicBrainz is asked, which can take much longer to answer. An album credited
+**The services first.** Each edition that was never read gives its cover, its
+barcode, its credits and its tracks' positions. Every service that can read an
+album is asked for its own, and one that fails costs only those. That is committed
+before MusicBrainz is asked, which can take much longer to answer. An album credited
 by a guess, from the user's own tracks on it, takes the credit that its primary
 edition states: the search by name needs the right artist.
 
@@ -32,8 +33,8 @@ from uuid import UUID
 
 from attrs import define, evolve, field
 
-from src.application.connector_protocols import AlbumPayloadConnector
 from src.application.use_cases._shared.batch_commit import commit_batch
+from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import (
     resolve_album_payload_connector,
 )
@@ -41,7 +42,7 @@ from src.application.use_cases._shared.due_batches import enrich_in_batches
 from src.config import create_evaluation_service, get_logger
 from src.domain.entities.album import Album, ConnectorAlbum
 from src.domain.entities.operations import OperationResult
-from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR, SPOTIFY_CONNECTOR
+from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.entities.track import ConnectorArtistCredit
 from src.domain.matching.album_enrichment import (
@@ -56,6 +57,7 @@ from src.domain.matching.album_resolution import (
     describe_album,
     joined_by_release_group,
     release_group_by_barcode,
+    titles_agree,
     with_stated_credit,
     work_title,
 )
@@ -110,7 +112,7 @@ type _Identities = BatchAnswers[UUID, tuple[ReleaseGroup, AlbumEvidence]]
 
 @define(slots=True)
 class EnrichAlbumsUseCase:
-    """Complete albums from Spotify and identify them on MusicBrainz."""
+    """Complete albums from their services and identify them on MusicBrainz."""
 
     async def execute(
         self, command: EnrichAlbumsCommand, uow: UnitOfWorkProtocol
@@ -119,13 +121,17 @@ class EnrichAlbumsUseCase:
         user_id = command.user_id
         async with uow:
             repository = uow.get_album_repository()
-            unread = await _read_spotify_editions(
-                uow, command.album_ids, user_id=user_id
-            )
             albums = await repository.get_owned(command.album_ids, user_id=user_id)
             editions = await repository.find_editions(
                 command.album_ids, user_id=user_id
             )
+            unread: set[UUID] = set()
+            if to_read := _unread_editions(albums, editions):
+                unread = await _read_editions(uow, to_read)
+                albums = await repository.get_owned(command.album_ids, user_id=user_id)
+                editions = await repository.find_editions(
+                    command.album_ids, user_id=user_id
+                )
             albums = await _with_stated_credits(uow, albums, editions, user_id=user_id)
             await commit_batch(uow)
 
@@ -166,52 +172,64 @@ class EnrichAlbumsUseCase:
 
 
 # ---------------------------------------------------------------------------
-# Spotify
+# The services
 # ---------------------------------------------------------------------------
 
 
-async def _read_spotify_editions(
-    uow: UnitOfWorkProtocol, album_ids: Sequence[UUID], *, user_id: str
-) -> set[UUID]:
-    """Store the editions that were never read; return the albums left without.
+def _unread_editions(
+    albums: Sequence[Album], editions: Mapping[UUID, Sequence[AlbumEdition]]
+) -> dict[str, dict[str, set[UUID]]]:
+    """The editions to read: by service and identifier, the albums that are on each.
 
-    Only a full album object states a barcode, so an edition with one was read.
+    Only a full album object states a barcode, so an edition with one was read. One
+    that only an album's tracks are on is read when it has the album's title.
     """
-    editions = await uow.get_album_repository().find_editions(
-        album_ids, user_id=user_id
-    )
-    unread = [
-        (album_id, edition.record.connector_album_identifier)
-        for album_id, held in editions.items()
-        for edition in held
-        if edition.record.connector_name == SPOTIFY_CONNECTOR
-        and edition.record.barcode is None
-    ]
-    if not unread:
-        return set()
-    await commit_batch(uow)
-    payloads = await _ask_spotify(uow, [identifier for _, identifier in unread])
-    if payloads.found:
-        _ = await uow.get_connector_repository().store_album_payloads(
-            SPOTIFY_CONNECTOR, list(payloads.found.values())
-        )
-    return {
-        album_id for album_id, identifier in unread if identifier in payloads.unanswered
-    }
+    readers = {service.name for service in descriptors_with("album_lookup")}
+    unread: dict[str, dict[str, set[UUID]]] = {}
+    for album in albums:
+        for edition in editions.get(album.id, ()):
+            record = edition.record
+            if (
+                record.connector_name in readers
+                and record.barcode is None
+                and (edition.is_mapped or titles_agree(album.title, record.title))
+            ):
+                of_service = unread.setdefault(record.connector_name, {})
+                of_service.setdefault(record.connector_album_identifier, set()).add(
+                    album.id
+                )
+    return unread
 
 
-async def _ask_spotify(
-    uow: UnitOfWorkProtocol, identifiers: Sequence[str]
+async def _read_editions(
+    uow: UnitOfWorkProtocol, unread: Mapping[str, Mapping[str, AbstractSet[UUID]]]
+) -> set[UUID]:
+    """Store what each service says of its editions; return the albums left without."""
+    without: set[UUID] = set()
+    for service, asked in unread.items():
+        await commit_batch(uow)
+        payloads = await _ask(uow, service, list(asked))
+        if payloads.found:
+            _ = await uow.get_connector_repository().store_album_payloads(
+                service, list(payloads.found.values())
+            )
+        without.update(*(asked[identifier] for identifier in payloads.unanswered))
+    return without
+
+
+async def _ask(
+    uow: UnitOfWorkProtocol, service: str, identifiers: Sequence[str]
 ) -> BatchAnswers[str, AlbumPayload]:
-    """Spotify's own album objects. A fault costs only what they would add."""
+    """The service's own album objects. A fault costs only what they would add."""
     try:
-        source: AlbumPayloadConnector = resolve_album_payload_connector(
-            SPOTIFY_CONNECTOR, uow
-        )
+        source = resolve_album_payload_connector(service, uow)
         return await source.get_album_payloads(identifiers)
     except Exception:
         logger.warning(
-            "Spotify albums not read", albums=len(identifiers), exc_info=True
+            "Albums not read",
+            connector=service,
+            albums=len(identifiers),
+            exc_info=True,
         )
         return BatchAnswers(unanswered=frozenset(identifiers))
 

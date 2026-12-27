@@ -35,6 +35,7 @@ from tests.fixtures.mocks import (
     make_mock_album_enrichment_provider,
     make_mock_album_placement_repo,
     make_mock_album_repo,
+    make_mock_connector_provider,
     make_mock_connector_record_repo,
     make_mock_connector_repo,
     record_calls,
@@ -70,6 +71,7 @@ def _edition(
     connector: str = "spotify",
     identifier: str = "al-1",
     *,
+    title: str = "Swim",
     barcode: str | None = BARCODE,
     credit: str | None = None,
     is_mapped: bool = True,
@@ -81,7 +83,7 @@ def _edition(
         ConnectorAlbum(
             connector,
             identifier,
-            "Swim",
+            title,
             artists=(ConnectorArtistCredit(credit),) if credit else (),
             barcode=barcode,
             **record,
@@ -140,8 +142,9 @@ class _Batch:
             album_enrichment_provider=self.provider,
             connector_repo=self.tracks,
         )
-        connectors = self.uow.get_service_connector_provider.return_value
-        connectors.get_connector.return_value = self.spotify
+        self.uow.get_service_connector_provider.return_value = (
+            make_mock_connector_provider(self.spotify)
+        )
 
     async def enrich(self) -> EnrichAlbumsResult:
         return await EnrichAlbumsUseCase().execute(
@@ -395,7 +398,7 @@ class TestOutage:
         assert result.unanswered == {unread.id}
 
 
-class TestSpotify:
+class TestServices:
     async def test_only_the_editions_never_read_are_read(self):
         album, payload = _album(), _payload()
         batch = _Batch(
@@ -414,6 +417,34 @@ class TestSpotify:
 
         batch.spotify.get_album_payloads.assert_awaited_once_with(["al-1"])
         batch.tracks.store_album_payloads.assert_awaited_once_with("spotify", [payload])
+
+    async def test_an_edition_that_only_a_song_is_on_is_read_if_it_has_the_title(self):
+        album = _album()
+        batch = _Batch(
+            album,
+            editions={
+                album.id: [
+                    _edition(
+                        identifier="al-1",
+                        barcode=None,
+                        title="Swim (Deluxe) - Single",
+                        is_mapped=False,
+                    ),
+                    _edition(
+                        identifier="best-of",
+                        barcode=None,
+                        title="The Best Of",
+                        is_mapped=False,
+                    ),
+                    # Its own edition can have a title that the user's doesn't.
+                    _edition(identifier="al-2", barcode=None, title="Swim XX"),
+                ]
+            },
+        )
+
+        _ = await batch.enrich()
+
+        batch.spotify.get_album_payloads.assert_awaited_once_with(["al-1", "al-2"])
 
     async def test_what_it_said_is_saved_before_musicbrainz_is_asked(self):
         """And nothing is read or written while a service is asked."""

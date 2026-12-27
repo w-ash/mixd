@@ -396,6 +396,8 @@ def get_connector_config() -> ConnectorConfig:
             "history_import_api",
             "track_enrichment",
             "likes_check",
+            "album_lookup",
+            "song_lookup",
         }),
         "capability_notes": {
             "history_import_api": (

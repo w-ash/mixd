@@ -95,35 +95,15 @@ def resolve_tidal_favorites_connector(
 def resolve_album_payload_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> AlbumPayloadConnector:
-    """Resolve a connector typed for full album reads.
-
-    No registry capability covers this: it serves album enrichment and is
-    not an operation a user picks, so the protocol check stands alone.
-
-    Raises:
-        TypeError: If the connector doesn't read full albums.
-    """
-    connector = uow.get_service_connector_provider().get_connector(service)
-    if not isinstance(connector, AlbumPayloadConnector):
-        raise TypeError(f"Connector '{service}' does not read full albums")
-    return connector
+    """Resolve a connector typed for full album reads."""
+    return resolve_capability(service, uow, AlbumPayloadConnector)
 
 
 def resolve_track_payload_connector(
     service: str, uow: UnitOfWorkProtocol
 ) -> TrackPayloadConnector:
-    """Resolve a connector typed for track reads by id.
-
-    No registry capability covers this: it completes stored songs and is not
-    an operation a user picks, so the protocol check stands alone.
-
-    Raises:
-        TypeError: If the connector doesn't read tracks by id.
-    """
-    connector = uow.get_service_connector_provider().get_connector(service)
-    if not isinstance(connector, TrackPayloadConnector):
-        raise TypeError(f"Connector '{service}' does not read tracks by id")
-    return connector
+    """Resolve a connector typed for song reads by id."""
+    return resolve_capability(service, uow, TrackPayloadConnector)
 
 
 def resolve_track_conversion_connector(
