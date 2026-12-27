@@ -144,8 +144,28 @@ class AlbumPlacementRepository:
         linked = rows_affected(
             await self.session.execute(text(backfill_connector_track_albums_sql()), ids)
         )
-        _ = await self.session.execute(text(fill_album_facts_sql()), ids)
+        named = await self.session.scalars(
+            select(DBConnectorTrack.connector_album_id)
+            .where(
+                DBConnectorTrack.id.in_(unlinked),
+                DBConnectorTrack.connector_album_id.is_not(None),
+            )
+            .distinct()
+        )
+        _ = await self.fill_stored_facts([i for i in named if i is not None])
         return linked
+
+    @db_operation("fill_stored_facts")
+    async def fill_stored_facts(self, connector_album_ids: Sequence[UUID]) -> int:
+        """Copy what the stored payloads state into the empty columns for it."""
+        if not connector_album_ids:
+            return 0
+        return rows_affected(
+            await self.session.execute(
+                text(fill_album_facts_sql()),
+                {"connector_album_ids": list(connector_album_ids)},
+            )
+        )
 
     @db_operation("list_unplaced_tracks")
     async def list_unplaced_tracks(

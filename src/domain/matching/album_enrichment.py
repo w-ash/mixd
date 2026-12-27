@@ -7,12 +7,16 @@ which release group an album is, by barcode or by name.
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Final, Protocol
 
 from attrs import define
 
 from src.domain.entities.album import AlbumType, ConnectorAlbum
 from src.domain.matching.batch_answers import BatchAnswers
+
+# What a lookup stores of an album. Another number makes every album due that an
+# earlier lookup marked.
+ALBUM_LOOKUP_VERSION: Final = 1
 
 
 @define(frozen=True, slots=True)

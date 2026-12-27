@@ -168,6 +168,17 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         """Whether an answer about the entity gets old: MusicBrainz did not know it."""
         return self.model_class.__table__.c[self.mbid_column].is_(None)
 
+    def _looked_at(self) -> ColumnElement[datetime | None]:
+        """When the services last answered for the entity, or NULL."""
+        return cast(
+            "ColumnElement[datetime | None]",
+            self.model_class.__table__.c["enriched_at"],
+        )
+
+    def _lookup_mark(self) -> dict[str, object]:
+        """The column values that say that the services answered now."""
+        return {"enriched_at": datetime.now(UTC)}
+
     def _listed(
         self, has_library_track: ColumnElement[bool], *, user_id: str
     ) -> ColumnElement[bool]:
@@ -221,7 +232,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         """The library's entities that :func:`is_due` names, the unidentified first."""
         columns = self.model_class.__table__.c
         is_identified = columns[self.mbid_column].is_not(None)
-        looked_at = cast("ColumnElement[datetime | None]", columns["enriched_at"])
+        looked_at = self._looked_at()
         long_ago = datetime.now(UTC) - ASK_AGAIN_AFTER
         ids = await self.session.scalars(
             select(self.model_class.id)
@@ -247,7 +258,7 @@ class CanonicalRepository[DBM: BaseEntity, M](BaseRepository[DBM, M]):
         _ = await self.session.execute(
             update(self.model_class)
             .where(self.model_class.id == locked.c.id)
-            .values(enriched_at=datetime.now(UTC))
+            .values(self._lookup_mark())
         )
 
     async def _totals_of(

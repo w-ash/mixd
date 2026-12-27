@@ -6,6 +6,7 @@ one batch, and is then no longer due.
 """
 
 from collections.abc import Sequence
+import json
 from uuid import UUID, uuid7
 
 from attrs import evolve
@@ -393,6 +394,95 @@ async def test_an_unidentified_album_is_filled_and_no_longer_due(
     assert await shelf.due() == []
 
 
+class TestAnAlbumThatAnotherReleaseLookedUp:
+    """It is marked, and its edition is read, but the album's columns are empty.
+
+    The release before 078 leaves this, and so does a downgrade.
+    """
+
+    async def _stored(
+        self, shelf: Shelf, service: str, payload: dict[str, object]
+    ) -> tuple[str, FakeService]:
+        """The edition, and the service that knows it."""
+        identifier = f"al-{uuid7()}"
+        song = await shelf.imports(
+            "Sun", identifier, "Swim", connector_name=service, album_facts=AlbumFacts()
+        )
+        _ = await shelf.session.execute(
+            text(
+                "UPDATE connector_albums SET barcode = :barcode,"
+                " raw_metadata = CAST(:payload AS jsonb)"
+                " WHERE connector_album_identifier = :identifier"
+            ),
+            {
+                "barcode": BARCODE,
+                "payload": json.dumps(payload),
+                "identifier": identifier,
+            },
+        )
+        _ = await shelf.session.execute(
+            text(
+                "UPDATE albums SET enriched_at = now(), release_group_mbid = :mbid"
+                " WHERE user_id = :user"
+            ),
+            {"mbid": shelf.group.mbid, "user": shelf.user_id},
+        )
+        await shelf.session.commit()
+        return identifier, shelf.states(identifier, song, service=service)
+
+    async def _facts(self, shelf: Shelf, identifier: str) -> tuple[object, ...]:
+        rows = await shelf.session.execute(
+            text(
+                "SELECT format, release_date, covers->0->>'url' FROM connector_albums"
+                " WHERE connector_album_identifier = :identifier"
+            ),
+            {"identifier": identifier},
+        )
+        return tuple(rows.one())
+
+    async def test_spotifys_payload_is_enough(self, db_session, shelf, monkeypatch):
+        identifier, _ = await self._stored(
+            shelf,
+            "spotify",
+            {
+                "album_type": "album",
+                "release_date": "2010-04-20",
+                "images": [{"url": "https://img/stored", "width": 640}],
+            },
+        )
+        (album,) = await shelf.albums()
+        repo = get_unit_of_work(db_session).get_album_repository()
+        # The page and the lists ask this, and the CLI asks ``due``.
+        shown = await repo.get_album_by_id(album.id, user_id=shelf.user_id)
+        assert shown.enriched_at is None
+        assert await shelf.due() == [album.id]
+        spotify = WatchedService(FakeService(), db_session)
+
+        _ = await shelf.enrich(spotify, monkeypatch)
+
+        assert await self._facts(shelf, identifier) == (
+            "album",
+            "2010-04-20",
+            "https://img/stored",
+        )
+        assert spotify.asked == []
+        assert await shelf.due() == []
+
+    async def test_apple_is_asked_again(self, shelf, monkeypatch):
+        identifier, apple = await self._stored(
+            shelf, "apple", {"upc": BARCODE, "release_date": "2010-04-20"}
+        )
+
+        _ = await shelf.enrich(FakeService(), monkeypatch, apple=apple)
+
+        assert await self._facts(shelf, identifier) == (
+            "album",
+            "2010-04-20",
+            "https://img/1",
+        )
+        assert await shelf.due() == []
+
+
 async def test_a_service_that_is_signed_out_costs_the_others_nothing(
     shelf, monkeypatch
 ):
@@ -603,7 +693,12 @@ class TestOneBarcode:
             shelf.states(first, song), monkeypatch, apple=apple, only=[older]
         )
 
-        assert [album.id for album in await shelf.albums()] == [older]
+        (album,) = await shelf.albums()
+        assert (album.id, album.enriched_at, album.lookup_version) == (
+            older,
+            None,
+            None,
+        )
         assert await shelf.due() == [older]
         _ = await shelf.enrich(FakeService(), monkeypatch, apple=apple)
         barcode = select(DBConnectorAlbum.barcode).where(

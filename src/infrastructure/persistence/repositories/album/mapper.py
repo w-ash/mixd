@@ -20,6 +20,7 @@ from src.domain.entities.shared import (
     json_int,
     json_str,
 )
+from src.domain.matching.album_enrichment import ALBUM_LOOKUP_VERSION
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
     DBAlbumArtist,
@@ -72,7 +73,8 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
         """Convert a database album to the domain entity.
 
         ``album_type`` is narrowed at the boundary: a value the domain
-        vocabulary no longer knows reads as ``None``.
+        vocabulary no longer knows reads as ``None``, and so does ``enriched_at``
+        when a lookup of another version set it.
         """
         album_type = db_model.album_type
         return Album(
@@ -90,7 +92,11 @@ class AlbumMapper(BaseModelMapper[DBAlbum, Album]):
             ),
             secondary_types=db_model.secondary_types,
             release_group_mbid=db_model.release_group_mbid,
-            enriched_at=ensure_utc(db_model.enriched_at),
+            enriched_at=(
+                ensure_utc(db_model.enriched_at)
+                if db_model.lookup_version == ALBUM_LOOKUP_VERSION
+                else None
+            ),
             id=db_model.id,
         )
 

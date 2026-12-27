@@ -18,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -64,6 +65,9 @@ class DBAlbum(BaseEntity):
     release_group_mbid: Mapped[str | None] = mapped_column(String(64))
     # When the services last answered for the album. NULL when none has.
     enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The ``ALBUM_LOOKUP_VERSION`` of the lookup that set ``enriched_at``. An
+    # earlier release leaves it NULL.
+    lookup_version: Mapped[int | None] = mapped_column(SmallInteger)
 
     mappings: Mapped[list[DBAlbumMapping]] = relationship(
         back_populates="album",

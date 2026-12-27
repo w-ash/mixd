@@ -7,7 +7,7 @@ name it; their order is an edition fact and is read from ``connector_tracks``.
 
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Final, cast
+from typing import Final, cast, override
 from uuid import UUID
 
 from attrs import evolve
@@ -21,6 +21,7 @@ from sqlalchemy import (
     Subquery,
     Text,
     and_,
+    case,
     cast as sa_cast,
     column as sa_column,
     distinct,
@@ -48,6 +49,7 @@ from sqlalchemy.orm import aliased
 from src.domain.entities.album import Album
 from src.domain.entities.shared import SortKey
 from src.domain.entities.track import ConnectorArtistCredit
+from src.domain.matching.album_enrichment import ALBUM_LOOKUP_VERSION
 from src.domain.repositories.album import (
     ALBUM_SORTS,
     DEFAULT_ALBUM_SORT,
@@ -252,6 +254,18 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
             library_tracks=_library_tracks,
             mbid_column="release_group_mbid",
         )
+
+    @override
+    def _looked_at(self) -> ColumnElement[datetime | None]:
+        """A mark counts only when a lookup of this version set it."""
+        return case(
+            (DBAlbum.lookup_version == ALBUM_LOOKUP_VERSION, DBAlbum.enriched_at),
+            else_=None,
+        )
+
+    @override
+    def _lookup_mark(self) -> dict[str, object]:
+        return super()._lookup_mark() | {"lookup_version": ALBUM_LOOKUP_VERSION}
 
     # ── reads ────────────────────────────────────────────────────────
 
@@ -675,12 +689,14 @@ class AlbumRepository(CanonicalRepository[DBAlbum, Album]):
 
     @db_operation("mark_due")
     async def mark_due(self, entity_ids: Sequence[UUID], *, user_id: str) -> None:
-        """Empty ``enriched_at`` on a batch."""
+        """Empty the mark on a batch, so that no other release's lookup restores it."""
         if not entity_ids:
             return
         locked = self._in_lock_order(entity_ids, user_id=user_id).cte("locked")
         _ = await self.session.execute(
-            update(DBAlbum).where(DBAlbum.id == locked.c.id).values(enriched_at=None)
+            update(DBAlbum)
+            .where(DBAlbum.id == locked.c.id)
+            .values(enriched_at=None, lookup_version=None)
         )
 
     @db_operation("link_credit_artists")

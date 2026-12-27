@@ -92,7 +92,13 @@ class _Rows:
             raw_metadata=json.dumps(payload or {}),
         )
 
-    def album(self, name: str, *editions: uuid.UUID, user_id: str = "u1") -> uuid.UUID:
+    def album(
+        self,
+        name: str,
+        *editions: uuid.UUID,
+        user_id: str = "u1",
+        enriched_at: str | None = "2026-12-01",
+    ) -> uuid.UUID:
         """An album that the services answered for, on these editions."""
         album = self._insert(
             "albums",
@@ -100,7 +106,7 @@ class _Rows:
             title=name,
             is_various=False,
             secondary_types=[],
-            enriched_at="2026-12-01",
+            enriched_at=enriched_at,
         )
         for edition in editions:
             _ = self._insert(
@@ -158,8 +164,12 @@ class _Rows:
             return {key: tuple(rest) for key, *rest in conn.execute(sa.text(query))}
 
     def asked_again(self) -> set[str]:
+        """The albums whose mark this release doesn't count."""
         with self.engine.connect() as conn:
-            query = "SELECT title FROM albums WHERE enriched_at IS NULL"
+            query = (
+                "SELECT title FROM albums"
+                " WHERE enriched_at IS NULL OR lookup_version IS DISTINCT FROM 1"
+            )
             return set(conn.execute(sa.text(query)).scalars())
 
 
@@ -176,7 +186,7 @@ def test_the_columns_are_filled_and_the_right_albums_are_asked_again(
     }
     _ = rows.album("read, and alone", *stored.values())
     _ = rows.album("on an unread Apple edition", rows.edition("apple", "a1"))
-    _ = rows.album("on a read one", rows.edition("apple", "a2", barcode="2"))
+    _ = rows.album("never looked up", rows.edition("spotify", "s0"), enriched_at=None)
     with_song = rows.album("a song on an unread one", rows.edition("spotify", "s3"))
     rows.song(with_song, rows.edition("apple", "a3"))
     shared = rows.edition("spotify", "s4", barcode="4")
@@ -191,6 +201,7 @@ def test_the_columns_are_filled_and_the_right_albums_are_asked_again(
     filled = {name: facts for name, (_, facts) in _SHAPES.items()}
     assert {name: rows.facts()[name] for name in _SHAPES} == filled
     asked_again = {
+        "never looked up",
         "on an unread Apple edition",
         "a song on an unread one",
         "one barcode",
@@ -198,15 +209,34 @@ def test_the_columns_are_filled_and_the_right_albums_are_asked_again(
     }
     assert rows.asked_again() == asked_again
 
-    # The older release still stores albums, and it doesn't know the columns.
-    _ = rows.edition("spotify", "late", payload={"album_type": "single"})
+    # The older release still looks albums up, and it doesn't know the columns.
+    late = rows.edition("spotify", "late", payload={"album_type": "single"})
+    _ = rows.album("late", late)
+    with engine.begin() as conn:
+        _ = conn.execute(
+            sa.text(
+                "UPDATE albums SET enriched_at = now() WHERE title = 'never looked up'"
+            )
+        )
     assert rows.facts()["late"] == (None, None, None)
+    assert rows.asked_again() == {*asked_again, "late"}
+
+    # This one reads whole albums from Apple too.
+    read = rows.edition("apple", "read", barcode="6", payload={"upc": "6"})
+    _ = rows.album("read at Apple", read)
+    with engine.begin() as conn:
+        _ = conn.execute(
+            sa.text(
+                "UPDATE albums SET lookup_version = 1 WHERE title = 'read at Apple'"
+            )
+        )
 
     command.downgrade(cfg, _PRE)
     command.upgrade(cfg, _HEAD)
 
     after = rows.facts()
     assert {name: after[name] for name in _SHAPES} == filled
+    # Spotify's payload has what the downgrade dropped. Apple is asked again.
     assert after["late"] == ("single", None, None)
-    assert rows.asked_again() == asked_again
+    assert rows.asked_again() == {*asked_again, "read at Apple"} - {"never looked up"}
     engine.dispose()

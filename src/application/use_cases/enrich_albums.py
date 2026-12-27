@@ -7,10 +7,11 @@ of one.
 
 **The services first.** Each edition that was never read gives its cover, its
 barcode, its credits and its tracks' positions. Every service that can read an
-album is asked for its own, and one that fails costs only those. That is committed
-before MusicBrainz is asked, which can take much longer to answer. An album credited
-by a guess, from the user's own tracks on it, takes the credit that its primary
-edition states: the search by name needs the right artist.
+album is asked for its own, and one that fails costs only those. An edition that an
+earlier release stored without its cover takes it from the stored payload, or is read
+again. That is committed before MusicBrainz is asked, which can take much longer to
+answer. An album credited by a guess, from the user's own tracks on it, takes the
+credit that its primary edition states: the search by name needs the right artist.
 
 **Then MusicBrainz**, for the albums on no release group: by barcode, and by
 title and artist for those that no barcode found. What one step found is
@@ -139,6 +140,8 @@ class EnrichAlbumsUseCase:
         user_id = command.user_id
         async with uow:
             albums, editions = await _load(uow, command)
+            if await _fill_from_payloads(uow, editions):
+                albums, editions = await _load(uow, command)
             unread: set[UUID] = set()
             if to_read := _unread_editions(albums, editions):
                 unread = await _read_editions(uow, to_read)
@@ -219,13 +222,31 @@ async def _load(
 # ---------------------------------------------------------------------------
 
 
+async def _fill_from_payloads(
+    uow: UnitOfWorkProtocol, editions: Mapping[UUID, Sequence[AlbumEdition]]
+) -> bool:
+    """Give the editions without a cover what their stored payloads state.
+
+    An earlier release stores a payload and leaves the album's own fields empty.
+    """
+    bare = {
+        edition.record.id
+        for held in editions.values()
+        for edition in _service_editions(held)
+        if not edition.record.covers
+    }
+    filled = await uow.get_album_placement_repository().fill_stored_facts(sorted(bare))
+    return filled > 0
+
+
 def _unread_editions(
     albums: Sequence[Album], editions: Mapping[UUID, Sequence[AlbumEdition]]
 ) -> dict[str, dict[str, set[UUID]]]:
     """The editions to read: by service and identifier, the albums that are on each.
 
-    Only a full album object states a barcode, so an edition with one was read. One
-    that only an album's tracks are on is read when it has the album's title.
+    Only a full album object states a barcode, so an edition with one was read. When
+    its cover is not stored, it is read again. One that only an album's tracks are on
+    is read when it has the album's title.
     """
     readers = {service.name for service in descriptors_with("album_lookup")}
     unread: dict[str, dict[str, set[UUID]]] = {}
@@ -234,7 +255,7 @@ def _unread_editions(
             record = edition.record
             if (
                 record.connector_name in readers
-                and record.barcode is None
+                and (record.barcode is None or not record.covers)
                 and (edition.is_mapped or titles_agree(album.title, record.title))
             ):
                 of_service = unread.setdefault(record.connector_name, {})

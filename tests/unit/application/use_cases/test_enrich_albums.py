@@ -20,6 +20,7 @@ from src.application.use_cases.enrich_albums import (
     EnrichAlbumsUseCase,
 )
 from src.domain.entities.album import Album, ConnectorAlbum
+from src.domain.entities.album_facts import AlbumCover
 from src.domain.entities.track import ArtistCredit, ConnectorArtistCredit
 from src.domain.exceptions import ConnectorQuotaExhaustedError
 from src.domain.matching.album_enrichment import (
@@ -79,6 +80,7 @@ def _edition(
     **record,
 ) -> AlbumEdition:
     """One edition; one without a barcode was never read."""
+    record.setdefault("covers", (AlbumCover("https://img/1"),) if barcode else ())
     return AlbumEdition(
         ConnectorAlbum(
             connector,

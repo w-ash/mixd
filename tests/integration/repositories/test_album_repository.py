@@ -705,12 +705,21 @@ class TestDueAlbums:
         return await library.albums.list_due_ids(user_id=library.user_id, limit=limit)
 
     async def _looked_at(
-        self, db_session: AsyncSession, album: Album, days_ago: int
+        self,
+        db_session: AsyncSession,
+        album: Album,
+        days_ago: int,
+        *,
+        version: int | None = 1,
     ) -> None:
+        """``version`` is None when the release before lookup versions did it."""
         _ = await db_session.execute(
             update(DBAlbum)
             .where(DBAlbum.id == album.id)
-            .values(enriched_at=datetime.now(UTC) - timedelta(days=days_ago))
+            .values(
+                enriched_at=datetime.now(UTC) - timedelta(days=days_ago),
+                lookup_version=version,
+            )
         )
 
     async def test_the_query_and_the_rule_name_the_same_albums(
@@ -721,12 +730,15 @@ class TestDueAlbums:
                 album = await library.owned(f"{days_ago}", release_group_mbid=mbid)
                 if days_ago is not None:
                     await self._looked_at(db_session, album, days_ago)
+        older_release = await library.owned("whole, but", release_group_mbid="rg-1")
+        await self._looked_at(db_session, older_release, 1, version=None)
         ids = list(await db_session.scalars(select(DBAlbum.id)))
         albums = await library.albums.get_owned(ids, user_id=library.user_id)
 
         due = await self._due(library)
 
-        assert len(albums) == 8
+        assert len(albums) == 9
+        assert older_release.id in due
         assert sorted(due) == sorted(
             album.id
             for album in albums

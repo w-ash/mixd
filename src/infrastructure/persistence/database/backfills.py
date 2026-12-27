@@ -179,8 +179,8 @@ def fill_album_facts_sql() -> str:
     names. A column that has a value keeps it, so re-running converges, and a
     value of another type than the service's own is passed over.
     ``connector_albums`` is global: the rows are locked in the order that every
-    batch takes them. ``:connector_track_ids`` keeps the statement to the albums
-    of those songs, and NULL is all of them.
+    batch takes them. ``:connector_album_ids`` keeps the statement to those rows,
+    and NULL is all of them.
     """
     return """
         WITH facts AS (
@@ -210,9 +210,8 @@ def fill_album_facts_sql() -> str:
                 WHERE jsonb_typeof(image.item->'url') = 'string'
                   AND image.item->>'url' <> ''
             ) AS images
-            WHERE (CAST(:connector_track_ids AS uuid[]) IS NULL
-                   OR ca.id IN (SELECT connector_album_id FROM connector_tracks
-                                WHERE id = ANY(:connector_track_ids)))
+            WHERE (CAST(:connector_album_ids AS uuid[]) IS NULL
+                   OR ca.id = ANY(:connector_album_ids))
               AND (ca.format IS NULL AND stated.format IS NOT NULL
                    OR ca.release_date IS NULL AND stated.release_date IS NOT NULL
                    OR ca.covers IS NULL AND images.covers IS NOT NULL)
