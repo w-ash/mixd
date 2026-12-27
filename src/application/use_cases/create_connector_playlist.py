@@ -101,7 +101,7 @@ class CreateConnectorPlaylistUseCase:
             playlist = await self._store(command, twin, uow)
             cache = uow.get_connector_playlist_repository()
             # The link is there, so a sync of it could add the songs as well.
-            await cache.lock_for_write(service, identifier)
+            await cache.lock_for_write(service, identifier, user_id=command.user_id)
             try:
                 await add_in_order(
                     service, identifier, target.slots, uow, there_before=0

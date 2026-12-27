@@ -246,6 +246,10 @@ class PlaylistConstants:
     # to a playlist (playlist/connector.py). ASCII "plwr" (0x706C7772).
     WRITE_LOCK_CLASS: Final = 0x706C7772
 
+    # How long a run can hold that lock while it asks nothing of the database: longer
+    # than any push takes, and short enough that one that hangs lets the others in.
+    LONGEST_WRITE: Final = "30min"
+
     # The most new songs that one workflow step sends to a service that can't remove
     # them, unless the step says more. Only the user can take them out, by hand.
     MAX_NEW_SONGS: Final = 100

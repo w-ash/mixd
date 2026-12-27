@@ -185,14 +185,21 @@ async def test_a_sync_waits_for_a_create(new_fm: _HalfWay):
     assert new_fm.remote.songs["new1"] == [*"ABC"]
 
 
+_P1 = ("newfm", "p1")
+
+
 class TestTheLock:
     async def test_a_second_writer_is_told_that_another_run_writes(self):
         async with get_session() as first, get_session() as second:
-            await ConnectorPlaylistRepository(first).lock_for_write("newfm", "p1")
+            await ConnectorPlaylistRepository(first).lock_for_write(
+                *_P1, user_id=TEST_USER_ID
+            )
             _ = await second.execute(text("SET LOCAL lock_timeout = '100ms'"))
 
             with pytest.raises(PlaylistBusyError) as refused:
-                await ConnectorPlaylistRepository(second).lock_for_write("newfm", "p1")
+                await ConnectorPlaylistRepository(second).lock_for_write(
+                    *_P1, user_id=TEST_USER_ID
+                )
             await second.rollback()
 
         assert str(refused.value) == (
@@ -202,23 +209,49 @@ class TestTheLock:
     async def test_reads_wait_for_a_write_only(self):
         async with get_session() as first, get_session() as second:
             _ = await second.execute(text("SET LOCAL lock_timeout = '100ms'"))
-            await ConnectorPlaylistRepository(first).lock_for_read("newfm", "p1")
-            await ConnectorPlaylistRepository(second).lock_for_read("newfm", "p1")
+            await ConnectorPlaylistRepository(first).lock_for_read(
+                *_P1, user_id=TEST_USER_ID
+            )
+            await ConnectorPlaylistRepository(second).lock_for_read(
+                *_P1, user_id=TEST_USER_ID
+            )
 
             with pytest.raises(PlaylistBusyError):
-                await ConnectorPlaylistRepository(second).lock_for_write("newfm", "p1")
+                await ConnectorPlaylistRepository(second).lock_for_write(
+                    *_P1, user_id=TEST_USER_ID
+                )
             await second.rollback()
 
-    async def test_it_outlives_a_long_write(self):
+    async def test_another_user_doesnt_wait(self):
+        """Who knows only the id of a playlist can't hold up its owner."""
+        async with get_session() as first, get_session() as second:
+            await ConnectorPlaylistRepository(first).lock_for_write(
+                *_P1, user_id="someone else"
+            )
+            _ = await second.execute(text("SET LOCAL lock_timeout = '100ms'"))
+
+            await ConnectorPlaylistRepository(second).lock_for_write(
+                *_P1, user_id=TEST_USER_ID
+            )
+
+            # It is set once the lock is there.
+            limit = await second.scalar(
+                text("SHOW idle_in_transaction_session_timeout")
+            )
+        assert limit == "30min"
+
+    async def test_it_outlives_a_long_write_but_not_one_that_hangs(self):
         """The database ends a transaction that asks nothing of it for minutes."""
         limit = "SHOW idle_in_transaction_session_timeout"
         async with get_session() as session:
             _ = await session.execute(
                 text("SET idle_in_transaction_session_timeout = '200ms'")
             )
-            await ConnectorPlaylistRepository(session).lock_for_write("newfm", "p1")
+            await ConnectorPlaylistRepository(session).lock_for_write(
+                *_P1, user_id=TEST_USER_ID
+            )
             await asyncio.sleep(0.5)
-            assert await session.scalar(text("SELECT 1")) == 1
+            assert await session.scalar(text(limit)) == "30min"
             await session.commit()
 
             assert await session.scalar(text(limit)) == "200ms"

@@ -634,10 +634,12 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """
         ...
 
-    def lock_for_write(self, connector: str, identifier: str) -> Awaitable[None]:
-        """Wait until no other run writes to the service's playlist or reads it.
+    def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[None]:
+        """Wait until no other run of the user writes to the playlist or reads it.
 
-        That counts for every user, because several can write to one playlist. Hold
+        Another user's runs don't count: an id alone must not hold up its owner. Hold
         it from the read to the last write: the next commit gives it back.
 
         Raises:
@@ -645,8 +647,10 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """
         ...
 
-    def lock_for_read(self, connector: str, identifier: str) -> Awaitable[None]:
-        """Wait until no run writes to the playlist, and keep writers out.
+    def lock_for_read(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> Awaitable[None]:
+        """Wait until no run of the user writes to the playlist, and keep writers out.
 
         For a read that goes into mixd's own playlist: a push removes first and adds
         later. Reads don't wait for each other. The next commit gives it back.

@@ -175,7 +175,7 @@ async def playlist_source(
             )
         )
         await uow.get_connector_playlist_repository().lock_for_read(
-            connector_, identifier
+            connector_, identifier, user_id=workflow_context.user_id
         )
         connector_playlist: ConnectorPlaylist = await sync_connector_playlist(
             connector_,

@@ -278,30 +278,33 @@ class ConnectorPlaylistRepository(
         return bool(await self.session.scalar(stmt))
 
     @db_operation("lock_for_write")
-    async def lock_for_write(self, connector: str, identifier: str) -> None:
+    async def lock_for_write(
+        self, connector: str, identifier: str, *, user_id: str
+    ) -> None:
         """Hold a service's playlist alone until the transaction ends."""
-        await self._hold(connector, identifier)
+        await self._hold(f"{user_id}|{connector}|{identifier}")
 
     @db_operation("lock_for_read")
-    async def lock_for_read(self, connector: str, identifier: str) -> None:
-        """Hold a service's playlist, with other readers, until the transaction ends."""
-        await self._hold(connector, identifier, shared=True)
-
-    async def _hold(
-        self, connector: str, identifier: str, *, shared: bool = False
+    async def lock_for_read(
+        self, connector: str, identifier: str, *, user_id: str
     ) -> None:
+        """Hold a service's playlist, with other readers, until the transaction ends."""
+        await self._hold(f"{user_id}|{connector}|{identifier}", shared=True)
+
+    async def _hold(self, playlist: str, *, shared: bool = False) -> None:
         with _busy_if_locked():
             await take_advisory_lock(
                 self.session,
-                advisory_lock_keys(
-                    PlaylistConstants.WRITE_LOCK_CLASS, f"{connector}|{identifier}"
-                ),
+                advisory_lock_keys(PlaylistConstants.WRITE_LOCK_CLASS, playlist),
                 shared=shared,
             )
         # The service can take longer than the database lets a transaction idle, and
         # the lock would go with the connection. The setting ends with the transaction.
         _ = await self.session.execute(
-            text("SET LOCAL idle_in_transaction_session_timeout = 0")
+            text(
+                "SELECT set_config('idle_in_transaction_session_timeout', :most, true)"
+            ),
+            {"most": PlaylistConstants.LONGEST_WRITE},
         )
 
     @db_operation("list_summaries_by_connector")
