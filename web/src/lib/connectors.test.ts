@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canPushTo,
   connectStrategyFor,
   humanizeAuthError,
   isConnectable,
@@ -22,6 +23,18 @@ describe("connectStrategyFor", () => {
   it("treats an auth method this build does not know as unconnectable", () => {
     expect(connectStrategyFor("passkey" as never).kind).toBe("none");
     expect(isConnectable("passkey" as never)).toBe(false);
+  });
+});
+
+describe("canPushTo", () => {
+  it.each([
+    ["can edit playlists", { capabilities: ["playlist_sync"] }, true],
+    ["only adds songs", { capabilities: ["playlist_export"] }, false],
+    ["is not loaded yet", undefined, true],
+  ] as const)("a service that %s", (_, connector, expected) => {
+    expect(
+      canPushTo(connector && { capabilities: [...connector.capabilities] }),
+    ).toBe(expected);
   });
 });
 

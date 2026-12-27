@@ -1079,6 +1079,16 @@ class TestJoiningByBarcode:
                 between.album.id: first.album.id,
             }
 
+    def test_two_barcodes_join_two_pairs(self) -> None:
+        pairs = [
+            (_coded(title, code, added=1), _coded(title, code, added=2))
+            for title, code in (("Swim", "1"), ("Andorra", "2"))
+        ]
+
+        assert joined_by_barcode([one for pair in pairs for one in pair]) == {
+            newer.album.id: older.album.id for older, newer in pairs
+        }
+
     def test_one_objection_keeps_all_that_meet_apart(self) -> None:
         first = _coded("Swim", "1", release_group_mbid="rg-1")
         last = _coded("Swim", "2", release_group_mbid="rg-2")
