@@ -32,7 +32,11 @@ from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import ConnectorSyncError, TooManyNewSongsError
-from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
+from src.domain.playlist.edits import (
+    PlaylistSlot,
+    plan_playlist_edits,
+    plan_whole_song_edits,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -244,10 +248,10 @@ async def replace_songs(
         ConnectorSyncError: If an edit failed. The ones after it were not sent.
     """
     service = remote.found.connector_name
-    edits = plan_playlist_edits(remote.slots, target.slots)
+    edits = plan_whole_song_edits(remote.slots, target.slots)
     changes = evolve(
         PlaylistChanges.from_edits(
-            edits,
+            plan_playlist_edits(remote.slots, target.slots),
             {song.id: song for song in remote.songs.values()} | dict(target.songs),
         ),
         missing=target.missing,
@@ -260,7 +264,7 @@ async def replace_songs(
     if outcome.error is not None:
         raise ConnectorSyncError(
             service,
-            f"{outcome.applied} of {len(edits)} changes were made, then {outcome.error}",
+            f"{outcome.applied} of {len(edits)} edits were made, then {outcome.error}",
         )
     return PushResult(changes, outcome.snapshot_id)
 

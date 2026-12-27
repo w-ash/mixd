@@ -162,14 +162,13 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
             case "DELETE":
                 remote.writes.append("remove")
                 assert len(body["items"]) <= 100
-                gone = {
-                    at: item["uri"]
-                    for item in body["items"]
-                    for at in item["positions"]
-                }
-                for at, uri in gone.items():
-                    assert uri == f"spotify:track:{songs[at]}"
-                songs[:] = [song for at, song in enumerate(songs) if at not in gone]
+                # https://developer.spotify.com/documentation/web-api/reference/
+                # remove-items-playlist: an item is named by its URI alone, and all
+                # its copies go.
+                assert {key for item in body["items"] for key in item} == {"uri"}
+                gone = [item["uri"] for item in body["items"]]
+                assert len(gone) == len(set(gone))
+                songs[:] = [s for s in songs if f"spotify:track:{s}" not in gone]
             case _:
                 # https://developer.spotify.com/documentation/web-api/reference/
                 # reorder-or-replace-playlists-items: ``insert_before`` counts in the

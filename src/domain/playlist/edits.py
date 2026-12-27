@@ -1,7 +1,7 @@
 """The edits that turn one playlist into another, and what a service did with them.
 
-``plan_playlist_edits`` is the only planner. The push to a service sends its edits as
-they are, one after the other; an update in mixd counts them.
+``plan_playlist_edits`` is the only planner, and what the user sees change is counted
+by its edits. A push sends the ones of ``plan_whole_song_edits``, one after the other.
 """
 
 from bisect import bisect_left
@@ -62,8 +62,8 @@ class SongsAdded:
 class PlaylistOpsOutcome:
     """What a service did with a list of edits. They run in order.
 
-    ``error`` says why it stopped early: the first ``applied`` edits are made, and
-    the ones after the edit that failed were not sent.
+    ``error`` says why it stopped early: ``applied`` edits are made, and the ones after
+    the edit that failed were not sent.
     """
 
     applied: int
@@ -143,3 +143,24 @@ def plan_playlist_edits(
                 there = current[at] or slot
                 edits.append(PlaylistEdit(PlaylistEditType.MOVE, there, last, stood))
     return edits
+
+
+def plan_whole_song_edits(
+    current: Sequence[PlaylistSlot | None], target: Sequence[PlaylistSlot]
+) -> list[PlaylistEdit]:
+    """Plan edits for a service that removes a song with all its copies.
+
+    If one copy has to go, all of them go first, and the ones that stay are added
+    again in their places.
+    """
+    edits = plan_playlist_edits(current, target)
+    gone = {edit.song_id for edit in edits if edit.type is PlaylistEditType.REMOVE}
+    if not gone:
+        return edits
+    removals = [
+        PlaylistEdit(PlaylistEditType.REMOVE, slot, at)
+        for at, slot in reversed(list(enumerate(current)))
+        if slot is not None and slot.song_id in gone
+    ]
+    rest = [slot for slot in current if slot is None or slot.song_id not in gone]
+    return removals + plan_playlist_edits(rest, target)

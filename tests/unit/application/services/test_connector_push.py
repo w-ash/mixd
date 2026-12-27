@@ -113,6 +113,18 @@ class TestReplace:
         assert result.changes.moved == 1
         assert result.snapshot_id == "after"
 
+    async def test_one_copy_less_is_one_change(self):
+        """The service loses both copies and gets one again. The user sees one go."""
+        remote = RemotePlaylists({"p1": [*"ABA"]})
+        songs = _songs("AB")
+
+        result = await _push(remote, [songs["A"], songs["B"]], songs)
+
+        assert remote.songs["p1"] == [*"AB"]
+        assert remote.writes == ["remove", "remove", "add"]
+        assert _titles(result.changes.removed) == ["Song A"]
+        assert (result.changes.added, result.changes.moved) == ([], 0)
+
     async def test_an_equal_playlist_gets_no_write(self):
         remote = RemotePlaylists({"p1": [*"AB"]})
         songs = _songs("AB")
@@ -203,7 +215,7 @@ class TestReplace:
         remote = RemotePlaylists({"p1": [*"ABC"]}, refused=frozenset({2}))
         songs = _songs("ABC")
 
-        with pytest.raises(ConnectorSyncError, match="1 of 3 changes were made"):
+        with pytest.raises(ConnectorSyncError, match="1 of 3 edits were made"):
             await _push(remote, [], songs)
 
         assert remote.songs["p1"] == [*"AB"]

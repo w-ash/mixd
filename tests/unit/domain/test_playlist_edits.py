@@ -11,6 +11,7 @@ from src.domain.playlist.edits import (
     PlaylistEditType,
     PlaylistSlot,
     plan_playlist_edits,
+    plan_whole_song_edits,
 )
 
 # "?" is an entry that mixd doesn't know.
@@ -53,6 +54,22 @@ def _apply(current: str, edits: Sequence[PlaylistEdit]) -> str:
 def test_random_lists_end_as_the_target(current: str, target: str) -> None:
     ended = _apply(current, _plan(current, target))
 
+    assert ended.replace("?", "") == target
+    assert ended.count("?") == current.count("?")
+
+
+@given(current=_CURRENT, target=_TARGET)
+def test_a_removal_takes_every_copy_of_its_song(current: str, target: str) -> None:
+    """A service can take a removal of one copy for one of them all."""
+    edits = plan_whole_song_edits(
+        [None if song == "?" else _slot(song) for song in current], _slots(target)
+    )
+
+    removals = [edit for edit in edits if edit.type is PlaylistEditType.REMOVE]
+    assert edits[: len(removals)] == removals
+    left = _apply(current, removals)
+    assert {edit.song_id for edit in removals}.isdisjoint(left)
+    ended = _apply(current, edits)
     assert ended.replace("?", "") == target
     assert ended.count("?") == current.count("?")
 

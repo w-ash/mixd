@@ -13,7 +13,7 @@ import random
 import time
 from typing import get_args
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 from attrs import evolve
 import httpx2
@@ -44,7 +44,7 @@ from src.domain.entities.connector import (
     ConnectionState,
 )
 from src.domain.exceptions import ConnectorAuthRequiredError, PlaylistMayExistError
-from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_playlist_edits
+from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_edits
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections, http_client
 from src.infrastructure.connectors._shared.connector_status import get_connector_status
@@ -548,7 +548,7 @@ class TestPlaylists:
         target = pick.choices("ABCDEFG", k=12)
         remote = RemotePlaylists({"p1": [*before]})
 
-        edits = plan_playlist_edits(
+        edits = plan_whole_song_edits(
             [None if s == UNREADABLE else _slot(s) for s in before],
             [_slot(song) for song in target],
         )
@@ -559,11 +559,26 @@ class TestPlaylists:
         assert remote.songs["p1"].count(UNREADABLE) == before.count(UNREADABLE)
 
     @pytest.mark.parametrize("name", _declaring("playlist_sync"))
+    async def test_more_removals_than_one_request_takes(self, name: str):
+        """Each song has a copy at the other end, so its removals lie far apart."""
+        songs = [str(n) for n in range(150)]
+        remote = RemotePlaylists({"p1": [*songs, "stays", *songs]})
+        edits = plan_whole_song_edits(
+            [_slot(song) for song in remote.songs["p1"]], [_slot("stays")]
+        )
+
+        outcome = await SERVICE_PLAYLISTS[name](remote).edit_playlist("p1", edits)
+
+        assert (outcome.applied, outcome.error) == (300, None)
+        assert remote.songs["p1"] == ["stays"]
+        assert remote.writes == ["remove", "remove"]
+
+    @pytest.mark.parametrize("name", _declaring("playlist_sync"))
     @pytest.mark.parametrize("fate", ["unanswered", "refused"])
     async def test_no_edit_follows_one_that_failed(self, name: str, fate: str):
         """The positions of the rest count on it. Sent again, it moves another song."""
         remote = RemotePlaylists({"p1": [*"ABCDE"]}, **{fate: frozenset({2})})
-        edits = plan_playlist_edits(
+        edits = plan_whole_song_edits(
             [_slot(song) for song in "ABCDE"], [_slot(song) for song in "EDCBA"]
         )
 
@@ -575,7 +590,7 @@ class TestPlaylists:
 
 
 def _slot(song: str) -> PlaylistSlot:
-    return PlaylistSlot(UUID(int=ord(song)), song)
+    return PlaylistSlot(uuid5(NAMESPACE_OID, song), song)
 
 
 class TestSearch:

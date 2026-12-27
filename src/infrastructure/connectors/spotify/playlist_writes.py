@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from itertools import batched, groupby
 
 from attrs import define
 import httpx2
@@ -27,35 +28,32 @@ def _uri(song_id: str) -> str:
     return f"spotify:track:{song_id}"
 
 
-def _fits(request: Sequence[PlaylistEdit], edit: PlaylistEdit, most: int) -> bool:
-    """True when the edit can go out with the ones before it, in one request.
-
-    Songs added one after the other are one request. So are removals that run from
-    the back: Spotify counts all their positions before it removes the first.
-    """
-    before = request[-1]
-    if edit.type is not before.type or len(request) >= most:
-        return False
-    match edit.type:
-        case PlaylistEditType.ADD:
-            return edit.position == before.position + 1
-        case PlaylistEditType.REMOVE:
-            return edit.position < before.position
-        case PlaylistEditType.MOVE:
-            return False
-
-
 def _as_requests(
     edits: Sequence[PlaylistEdit], most: int
 ) -> Iterator[list[PlaylistEdit]]:
-    request: list[PlaylistEdit] = []
-    for edit in edits:
-        if request and not _fits(request, edit, most):
-            yield request
-            request = []
-        request.append(edit)
-    if request:
-        yield request
+    """Group the edits, in order, so that each group is one request.
+
+    Songs added one after the other go together. So do the removals of a run, with all
+    copies of a song in one request. A move goes alone.
+    """
+    for kind, run in groupby(edits, key=lambda edit: edit.type):
+        match kind:
+            case PlaylistEditType.ADD:
+                # Neighbours have the same distance to their place in the run.
+                placed = enumerate(run)
+                for _, together in groupby(
+                    placed, key=lambda at: at[1].position - at[0]
+                ):
+                    for batch in batched(together, most, strict=False):
+                        yield [edit for _, edit in batch]
+            case PlaylistEditType.REMOVE:
+                copies: defaultdict[str, list[PlaylistEdit]] = defaultdict(list)
+                for edit in run:
+                    copies[edit.song_id].append(edit)
+                for songs in batched(copies.values(), most, strict=False):
+                    yield [edit for song in songs for edit in song]
+            case PlaylistEditType.MOVE:
+                yield from ([edit] for edit in run)
 
 
 @define(slots=True)
@@ -121,12 +119,8 @@ class SpotifyPlaylistWrites:
                     first.position,
                 )
             case PlaylistEditType.REMOVE:
-                positions: defaultdict[str, list[int]] = defaultdict(list)
-                for edit in request:
-                    positions[_uri(edit.song_id)].append(edit.position)
-                return await self.client.playlist_remove_items(
-                    playlist_id, positions, snapshot_id
-                )
+                uris = dict.fromkeys(_uri(edit.song_id) for edit in request)
+                return await self.client.playlist_remove_items(playlist_id, [*uris])
             case PlaylistEditType.MOVE:
                 stood = (
                     first.position

@@ -699,23 +699,13 @@ class SpotifyAPIClient(BaseAPIClient):
             "add_spotify_playlist_items", "POST", playlist_id, body
         )
 
-    async def playlist_remove_items(
-        self,
-        playlist_id: str,
-        positions_by_uri: Mapping[str, Sequence[int]],
-        snapshot_id: str | None,
-    ) -> str:
-        """Remove the copies at these positions, all counted before the request."""
-        body: JsonDict = {
-            "items": [
-                {"uri": uri, "positions": list(positions)}
-                for uri, positions in positions_by_uri.items()
-            ]
-        }
-        if snapshot_id is not None:
-            body["snapshot_id"] = snapshot_id
+    async def playlist_remove_items(self, playlist_id: str, uris: Sequence[str]) -> str:
+        """Remove up to 100 items, each with all its copies."""
         return await self._change_items(
-            "remove_spotify_playlist_items", "DELETE", playlist_id, body
+            "remove_spotify_playlist_items",
+            "DELETE",
+            playlist_id,
+            {"items": [{"uri": uri} for uri in uris]},
         )
 
     async def playlist_reorder_item(

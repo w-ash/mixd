@@ -296,6 +296,9 @@ class PlaylistEditor(Protocol):
     ) -> PlaylistOpsOutcome:
         """Make the edits in the order given, until one fails.
 
+        The copies of a song are removed together: where one goes, the edits have a
+        removal for each. An adapter can remove the song by its id.
+
         No request goes out twice. A sign-in that is refused raises.
         """
         ...
