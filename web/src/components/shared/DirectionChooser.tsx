@@ -11,12 +11,15 @@ interface DirectionChooserProps {
   value: SyncDirection;
   onChange: (direction: SyncDirection) => void;
   connectorLabel: string;
+  /** False for a service that takes new songs and nothing else. */
+  canPush: boolean;
   /** Accessible group label (default "Sync direction"). */
   legend?: string;
 }
 
+const PULL_ONLY: readonly SyncDirection[] = ["pull"];
 // pull-first: the additive, non-destructive-of-Mixd default leads.
-const DIRECTIONS: readonly SyncDirection[] = ["pull", "push"];
+const BOTH: readonly SyncDirection[] = [...PULL_ONLY, "push"];
 
 /**
  * Interactive push/pull picker — the one direction control across the import,
@@ -27,6 +30,7 @@ export function DirectionChooser({
   value,
   onChange,
   connectorLabel,
+  canPush,
   legend = "Sync direction",
 }: DirectionChooserProps) {
   // Unique radio-group name so multiple choosers on one page don't collide.
@@ -37,7 +41,7 @@ export function DirectionChooser({
       <legend className="font-display text-sm font-medium text-text">
         {legend}
       </legend>
-      {DIRECTIONS.map((dir) => {
+      {(canPush ? BOTH : PULL_ONLY).map((dir) => {
         const selected = value === dir;
         return (
           <label
@@ -66,6 +70,12 @@ export function DirectionChooser({
           </label>
         );
       })}
+      {!canPush && (
+        <p className="text-xs text-text-muted">
+          {connectorLabel} can take new songs, but mixd can't keep a playlist
+          there equal to this one.
+        </p>
+      )}
     </fieldset>
   );
 }

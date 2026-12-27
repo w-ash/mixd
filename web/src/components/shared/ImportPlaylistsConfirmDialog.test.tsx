@@ -5,7 +5,7 @@ import type {
   OperationProgress,
   SubOperationRecord,
 } from "#/hooks/useOperationProgress";
-import { makeConnectorMetadata } from "#/test/factories";
+import { APPLE, SPOTIFY } from "#/test/connector-list";
 import { server } from "#/test/setup";
 import {
   renderWithProviders,
@@ -55,11 +55,6 @@ vi.mock("#/lib/toasts", async () => {
   };
 });
 
-const SPOTIFY_CONNECTOR = makeConnectorMetadata({
-  name: "spotify",
-  status: "connected",
-});
-
 beforeEach(() => {
   mockProgress = null;
   mockToastSuccess.mockReset();
@@ -75,7 +70,7 @@ function setup(
   const utils = renderWithProviders(
     <ImportPlaylistsConfirmDialog
       open={true}
-      connector={SPOTIFY_CONNECTOR}
+      connector={SPOTIFY}
       onOpenChange={onOpenChange}
       playlists={[
         { id: "sp1", name: "Chill Vibes" },
@@ -237,7 +232,7 @@ describe("ImportPlaylistsConfirmDialog", () => {
       rerender(
         <ImportPlaylistsConfirmDialog
           open={true}
-          connector={SPOTIFY_CONNECTOR}
+          connector={SPOTIFY}
           onOpenChange={vi.fn()}
           playlists={[
             { id: "sp1", name: "Chill Vibes" },
@@ -278,7 +273,7 @@ describe("ImportPlaylistsConfirmDialog", () => {
       rerender(
         <ImportPlaylistsConfirmDialog
           open={true}
-          connector={SPOTIFY_CONNECTOR}
+          connector={SPOTIFY}
           onOpenChange={vi.fn()}
           playlists={[
             { id: "sp1", name: "Chill Vibes" },
@@ -323,7 +318,7 @@ describe("ImportPlaylistsConfirmDialog", () => {
       rerender(
         <ImportPlaylistsConfirmDialog
           open={true}
-          connector={SPOTIFY_CONNECTOR}
+          connector={SPOTIFY}
           onOpenChange={vi.fn()}
           playlists={[
             { id: "sp1", name: "Chill Vibes" },
@@ -356,7 +351,7 @@ describe("ImportPlaylistsConfirmDialog", () => {
       rerender(
         <ImportPlaylistsConfirmDialog
           open={true}
-          connector={SPOTIFY_CONNECTOR}
+          connector={SPOTIFY}
           onOpenChange={vi.fn()}
           playlists={[
             { id: "sp1", name: "Chill Vibes" },
@@ -415,7 +410,7 @@ describe("ImportPlaylistsConfirmDialog", () => {
       rerender(
         <ImportPlaylistsConfirmDialog
           open={true}
-          connector={SPOTIFY_CONNECTOR}
+          connector={SPOTIFY}
           onOpenChange={vi.fn()}
           playlists={[
             { id: "sp1", name: "Chill Vibes" },
@@ -440,5 +435,15 @@ describe("ImportPlaylistsConfirmDialog", () => {
       expect(mockToastError).not.toHaveBeenCalled();
       expect(mockToastInfo).not.toHaveBeenCalled();
     });
+  });
+
+  it("offers no push to a service that mixd can't push to", () => {
+    setup({
+      connector: APPLE,
+    });
+
+    expect(
+      screen.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+    ).toEqual(["pull"]);
   });
 });

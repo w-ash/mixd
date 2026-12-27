@@ -77,6 +77,10 @@ import type {
 } from '../model/updateWorkflowRequest.ts';
 
 import type {
+  UseTemplateRequest
+} from '../model/useTemplateRequest.ts';
+
+import type {
   WorkflowDetailSchema
 } from '../model/workflowDetailSchema.ts';
 
@@ -538,14 +542,15 @@ export const getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostUrl =
  * Instantiate a built-in template as a new user-owned, editable workflow.
  * @summary Use Workflow Template
  */
-export const useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost = async (templateId: string, options?: Parameters<typeof customFetch>[1]): Promise<useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostResponse> => {
+export const useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost = async (templateId: string,
+    useTemplateRequest: UseTemplateRequest, options?: Parameters<typeof customFetch>[1]): Promise<useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostResponse> => {
 
   return customFetch<useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostResponse>(getUseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostUrl(templateId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(useTemplateRequest)
   }
 );}
 
@@ -570,9 +575,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost>>, UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationVariables> = (props) => {
-          const {templateId} = props ?? {};
+          const {templateId,data} = props ?? {};
 
-          return  useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost(templateId,requestOptions)
+          return  useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost(templateId,data,requestOptions)
         }
 
 
@@ -583,9 +588,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  customOptions}
 
     export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationResult = NonNullable<Awaited<ReturnType<typeof useWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePost>>>
-
+    export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationBody = UseTemplateRequest
     export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationError = HTTPValidationError
-    export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationVariables = {templateId: string}
+    export type UseWorkflowTemplateApiV1WorkflowsTemplatesTemplateIdUsePostMutationVariables = {templateId: string;data: UseTemplateRequest}
 
     /**
  * Instantiate a built-in template as a new user-owned, editable workflow.

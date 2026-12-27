@@ -70,7 +70,7 @@ export function NodeExecutionRow({ node }: { node: WorkflowRunNodeSchema }) {
           </span>
         </div>
         {node.error_message && (
-          <p className="mt-0.5 truncate text-xs text-destructive">
+          <p className="mt-0.5 text-xs text-destructive">
             {node.error_message}
           </p>
         )}

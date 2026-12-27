@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { PLAYLISTS, playlistMocks } from "./fixtures/playlists";
 import { paged } from "./fixtures/route-mock";
-import { populatedApp } from "./fixtures/scenarios";
+import { openImport, populatedApp } from "./fixtures/scenarios";
 import { expectNothingMoved, openPage } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
@@ -52,7 +52,7 @@ for (const viewport of [PHONE, SMALL_PHONE]) {
       theme: "dark",
       mocks: populatedApp,
     });
-    await page.getByRole("button", { name: /^Import from/ }).click();
+    await openImport(page);
 
     const cancel = page.getByRole("button", { name: "Cancel" });
     if (viewport === SMALL_PHONE) await cancel.scrollIntoViewIfNeeded();
@@ -98,7 +98,7 @@ test("the import picker fills a tablet's width", async ({ page }) => {
     theme: "dark",
     mocks: populatedApp,
   });
-  await page.getByRole("button", { name: /^Import from/ }).click();
+  await openImport(page);
 
   await expect
     .poll(async () => {

@@ -1,9 +1,9 @@
 import { Download, ListMusic } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 
-import { useGetConnectorsApiV1ConnectorsGet } from "#/api/generated/connectors/connectors";
 import type {
   ConnectorLinkBriefSchema,
+  ConnectorMetadataSchema,
   PlaylistSummarySchema,
 } from "#/api/generated/model";
 import { useListPlaylistsApiV1PlaylistsGet } from "#/api/generated/playlists/playlists";
@@ -24,6 +24,7 @@ import { PendingResults } from "#/components/shared/PendingResults";
 import { QueryStates } from "#/components/shared/QueryStates";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { ResultCount } from "#/components/shared/ResultCount";
+import { ServiceMenu } from "#/components/shared/ServiceMenu";
 import { SortableHead } from "#/components/shared/SortableHead";
 import { type SortOption, SortSelect } from "#/components/shared/SortSelect";
 import {
@@ -49,6 +50,7 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { type SortState, toSortParam } from "#/hooks/sort-param";
+import { useServicesWith } from "#/hooks/useConnectors";
 import { useListFilters } from "#/hooks/useListFilters";
 import { usePageInRange, usePagination } from "#/hooks/usePagination";
 import { getConnectorLabel } from "#/lib/connector-brand";
@@ -209,15 +211,9 @@ export function Playlists() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<PickedPlaylist[]>([]);
 
-  const { data: connectorsData } = useGetConnectorsApiV1ConnectorsGet({
-    query: { staleTime: STALE.STATIC },
-  });
-
-  const importSource = useMemo(() => {
-    const connectors =
-      connectorsData?.status === 200 ? connectorsData.data : [];
-    return connectors.find((c) => c.capabilities.includes("playlist_import"));
-  }, [connectorsData]);
+  const [importSource, setImportSource] =
+    useState<ConnectorMetadataSchema | null>(null);
+  const { services: importSources } = useServicesWith("playlist_import");
 
   const {
     data,
@@ -244,15 +240,21 @@ export function Playlists() {
         description="Your canonical playlists across all services."
         action={
           <>
-            {importSource && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setPickerOpen(true)}
+            {importSources.length > 0 && (
+              <ServiceMenu
+                services={importSources}
+                onPick={(service) => {
+                  setImportSource(service);
+                  setPickerOpen(true);
+                }}
               >
-                <Download className="size-3.5" />
-                Import from {importSource.display_name}
-              </Button>
+                <Button size="sm" variant="outline">
+                  <Download className="size-3.5" />
+                  {importSources.length === 1
+                    ? `Import from ${importSources[0].display_name}`
+                    : "Import from…"}
+                </Button>
+              </ServiceMenu>
             )}
             <CreatePlaylistModal />
           </>

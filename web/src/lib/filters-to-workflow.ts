@@ -57,10 +57,11 @@ export interface SerializerMeta {
   name: string;
   /** Optional description — defaults to a computed summary. */
   description?: string;
+  /** The service on which each run makes its playlist. Without one, it stays in mixd. */
+  service?: string;
 }
 
 const DEFAULT_LIMIT = 100;
-const DEFAULT_CONNECTOR = "spotify";
 
 /**
  * Convert filter state + metadata into a WorkflowDef the API will accept.
@@ -142,7 +143,7 @@ export function filtersToWorkflowDef(
       name: `${meta.name} {date}`,
       description:
         meta.description ?? summarizeFilters(state, "({track_count} tracks)"),
-      connector: DEFAULT_CONNECTOR,
+      ...(meta.service && { connector: meta.service }),
     },
     upstream: ["limit"],
   });

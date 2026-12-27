@@ -17,6 +17,7 @@ const defaultProps = {
   playlistId: "019d0000-0000-7000-8000-000000000001",
   linkId: "019d0000-0000-7000-8000-000000000010",
   connectorName: "spotify",
+  canPush: true,
   playlistName: "Test Playlist",
   currentDirection: "push",
   onStarted: vi.fn(),
@@ -322,6 +323,30 @@ describe("SyncConfirmationDialog", () => {
     );
     expect(
       screen.queryByRole("button", { name: /Remove 147 tracks/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers no push to a service that mixd can't push to", async () => {
+    stubPreview({
+      tracks_to_add: 5,
+      tracks_to_remove: 0,
+      tracks_unchanged: 10,
+      direction: "pull",
+      connector_name: "apple",
+      playlist_name: "Test Playlist",
+      has_comparison_data: true,
+    });
+    renderDialog({
+      connectorName: "apple",
+      canPush: false,
+      currentDirection: "pull",
+    });
+
+    expect(
+      await screen.findByText(/mixd can't keep a playlist there equal/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /Mixd → Apple Music/ }),
     ).not.toBeInTheDocument();
   });
 });

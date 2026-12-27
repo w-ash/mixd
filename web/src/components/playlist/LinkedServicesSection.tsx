@@ -20,12 +20,54 @@ import { UnmatchedBadge } from "#/components/shared/UnmatchedBadge";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Hint } from "#/components/ui/tooltip";
+import { useConnectors } from "#/hooks/useConnectors";
 import { useOperationProgress } from "#/hooks/useOperationProgress";
 import { getConnectorLabel } from "#/lib/connector-brand";
+import { canPushTo } from "#/lib/connectors";
 import { formatRelativeTime } from "#/lib/format";
+import type { SyncDirection } from "#/lib/sync-direction";
 import { formatSyncResults, getSyncStatusConfig } from "#/lib/sync-status";
 import { toasts } from "#/lib/toasts";
 import { LinkPlaylistDialog } from "./LinkPlaylistDialog";
+
+/** Which side a link copies from. A click switches it, where mixd can push. */
+function LinkDirection({
+  link,
+  canPush,
+  disabled,
+  onSwitch,
+}: {
+  link: PlaylistLinkSchema;
+  canPush: boolean;
+  disabled: boolean;
+  onSwitch: (direction: SyncDirection) => void;
+}) {
+  const service = getConnectorLabel(link.connector_name);
+  const isPush = link.sync_direction === "push";
+  const label = isPush ? `Mixd → ${service}` : `${service} → Mixd`;
+  if (!canPush) {
+    return (
+      <span className="whitespace-nowrap text-[11px] text-text-muted">
+        {label}
+      </span>
+    );
+  }
+
+  const other = isPush ? "pull" : "push";
+  return (
+    <Hint text={`Click to switch to ${other}`}>
+      <button
+        type="button"
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        disabled={disabled}
+        onClick={() => onSwitch(other)}
+      >
+        <ArrowLeftRight className="size-3 shrink-0" />
+        <span className="whitespace-nowrap text-[11px]">{label}</span>
+      </button>
+    </Hint>
+  );
+}
 
 export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
   const queryClient = useQueryClient();
@@ -48,6 +90,10 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
 
   const { data: linksData, isLoading } =
     useListPlaylistLinksApiV1PlaylistsPlaylistIdLinksGet(playlistId);
+
+  const { connectors } = useConnectors();
+  const canPush = (link: PlaylistLinkSchema) =>
+    canPushTo(connectors.find((c) => c.name === link.connector_name));
 
   const links: PlaylistLinkSchema[] =
     linksData?.status === 200 ? linksData.data : [];
@@ -94,11 +140,6 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
       ) : (
         <div className="space-y-2">
           {links.map((link) => {
-            const label = getConnectorLabel(link.connector_name);
-            const directionLabel =
-              link.sync_direction === "push"
-                ? `Mixd → ${label}`
-                : `${label} → Mixd`;
             const syncResults = formatSyncResults(
               link.last_sync_tracks_added,
               link.last_sync_tracks_removed,
@@ -150,30 +191,18 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
                     {link.connector_playlist_name ??
                       link.connector_playlist_identifier}
                   </span>
-                  <Hint
-                    text={`Click to switch to ${link.sync_direction === "push" ? "pull" : "push"}`}
-                  >
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                      disabled={updateLinkMutation.isPending}
-                      onClick={() =>
-                        updateLinkMutation.mutate({
-                          playlistId,
-                          linkId: link.id,
-                          data: {
-                            sync_direction:
-                              link.sync_direction === "push" ? "pull" : "push",
-                          },
-                        })
-                      }
-                    >
-                      <ArrowLeftRight className="size-3 shrink-0" />
-                      <span className="whitespace-nowrap text-[11px]">
-                        {directionLabel}
-                      </span>
-                    </button>
-                  </Hint>
+                  <LinkDirection
+                    link={link}
+                    canPush={canPush(link)}
+                    disabled={updateLinkMutation.isPending}
+                    onSwitch={(sync_direction) =>
+                      updateLinkMutation.mutate({
+                        playlistId,
+                        linkId: link.id,
+                        data: { sync_direction },
+                      })
+                    }
+                  />
                   {link.sync_status === "never_synced" ? (
                     // "Never synced" is an absence, not a status — muted text,
                     // no icon. Icon+color+text is reserved for synced/syncing/error.
@@ -209,6 +238,7 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
           playlistId={playlistId}
           linkId={syncDialogLink.id}
           connectorName={syncDialogLink.connector_name}
+          canPush={canPush(syncDialogLink)}
           playlistName={
             syncDialogLink.connector_playlist_name ??
             syncDialogLink.connector_playlist_identifier

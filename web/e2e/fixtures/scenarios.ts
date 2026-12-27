@@ -53,7 +53,7 @@ import {
   trackMocks,
   writableLibrary,
 } from "./tracks";
-import { manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
+import { appleStep, manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
 export const populatedApp: ApiMocks = {
@@ -89,6 +89,7 @@ export const mocksOf = ({ mocks }: Scenario): ApiMocks =>
 
 /** Below 1024 px the app shows its mobile shell. */
 const MOBILE_SHELL = [390, 820];
+const DESKTOP = [1280, 1440];
 
 // ─── Interactions ────────────────────────────────────────────────────────────
 
@@ -141,8 +142,69 @@ const hoverRename = async (page: Page) => {
   await page.getByRole("tooltip").waitFor();
 };
 
+const openImportMenu = (page: Page) =>
+  page.getByRole("button", { name: /^Import from/ }).click();
+
+/** Two services can import, so the page asks which one. */
+export const openImport = async (page: Page) => {
+  await openImportMenu(page);
+  await page.getByRole("menuitem", { name: "Spotify" }).click();
+  await dialog(page).waitFor();
+};
+
+const confirmAppleImport = async (page: Page) => {
+  await openImportMenu(page);
+  await page.getByRole("menuitem", { name: "Apple Music" }).click();
+  await page.getByRole("checkbox", { name: /^Late Night Drive/ }).click();
+  await page.getByRole("button", { name: "Import 1 playlist" }).click();
+  await page.getByRole("radio").waitFor();
+};
+
+const openSaveAsWorkflow = async (page: Page) => {
+  // On a phone, a filter in the URL opens the sheet over the button.
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "hidden" });
+  await openDialog(/Save as Workflow/)(page);
+  await page.getByLabel("Name", { exact: true }).fill("Late Night, Starred");
+  await page.getByRole("button", { name: "Save & open editor" }).click();
+  await page.getByRole("menuitem").first().waitFor();
+};
+
+const useTemplate = async (page: Page) => {
+  await openDialog("From template")(page);
+  await page.getByRole("button", { name: /^Hidden Gems/ }).click();
+  await page.getByRole("menuitem").first().waitFor();
+};
+
+const linkApple = async (page: Page) => {
+  await openDialog("Link Playlist")(page);
+  await page.getByRole("combobox", { name: "Service" }).click();
+  await page.getByRole("option", { name: "Apple Music" }).click();
+};
+
+const openStep = async (page: Page) => {
+  await page.locator('.react-flow__node[data-id="save"]').click();
+  await page.getByLabel("Most new songs").waitFor();
+};
+
+const browseForStep = async (page: Page) => {
+  await openStep(page);
+  await openDialog("Browse Apple Music playlists")(page);
+};
+
+const pickForStep = async (page: Page) => {
+  await browseForStep(page);
+  await page.getByRole("button", { name: /^Friday Kitchen/ }).click();
+  await page.getByRole("button", { name: /^Selected/ }).waitFor();
+};
+
+const openPlaylistChanges = async (page: Page) => {
+  await page.getByRole("button", { name: /save/ }).click();
+  await page.getByText(/^Spotify doesn't have these/).waitFor();
+};
+
 const openImportRowMenu = async (page: Page, name: string | RegExp) => {
-  await openDialog(/^Import from/)(page);
+  await openImport(page);
   await page.getByRole("button", { name }).first().click();
 };
 
@@ -153,7 +215,7 @@ const removeAssignedTag = async (page: Page) => {
 };
 
 const selectEveryImport = async (page: Page) => {
-  await openDialog(/^Import from/)(page);
+  await openImport(page);
   await page.getByLabel("Select all visible playlists").click();
   await page.getByText("3 of 3 selected").waitFor();
 };
@@ -446,7 +508,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/two-selected-beside-chat",
     path: "/library",
-    widths: [1280, 1440],
+    widths: DESKTOP,
     act: async (page) => {
       await page.getByRole("button", { name: /assistant/i }).click();
       await page.getByPlaceholder("Ask about your music…").waitFor();
@@ -479,6 +541,11 @@ export const SCENARIOS: Scenario[] = [
     path: "/library",
     act: nameNewPlaylist,
     region: dialog,
+  },
+  {
+    name: "library/save-as-workflow",
+    path: "/library?preference=star",
+    act: openSaveAsWorkflow,
   },
   {
     name: "library/two-tags",
@@ -714,13 +781,20 @@ export const SCENARIOS: Scenario[] = [
     name: "playlists/import-picker-artwork",
     path: "/playlists",
     mocks: importWithArtwork,
-    act: openDialog(/^Import from/),
+    act: openImport,
+    region: dialog,
+  },
+  { name: "playlists/import-service", path: "/playlists", act: openImportMenu },
+  {
+    name: "playlists/import-confirm-pull-only",
+    path: "/playlists",
+    act: confirmAppleImport,
     region: dialog,
   },
   {
     name: "playlists/import-picker",
     path: "/playlists",
-    act: openDialog(/^Import from/),
+    act: openImport,
     region: dialog,
   },
   {
@@ -842,6 +916,12 @@ export const SCENARIOS: Scenario[] = [
     act: openDialog("Link Playlist"),
     region: dialog,
   },
+  {
+    name: "playlist-detail/dialog-link-pull-only",
+    path: PLAYLIST,
+    act: linkApple,
+    region: dialog,
+  },
   ...eachState("playlist-detail/sync-", syncDialogStates, {
     path: PLAYLIST,
     act: openDialog(/^sync/i),
@@ -857,13 +937,34 @@ export const SCENARIOS: Scenario[] = [
     act: openDialog("From template"),
     region: dialog,
   },
+  {
+    name: "workflows/template-service",
+    path: "/workflows",
+    act: useTemplate,
+  },
   ...readStates("workflow-detail", WORKFLOW, "GET /workflows/{workflow_id}"),
   { name: "workflow-editor/full", path: `${WORKFLOW}/edit` },
+  ...Object.entries({
+    "step-playlist": openStep,
+    "step-playlist-list": browseForStep,
+    "step-playlist-picked": pickForStep,
+  }).map(([state, act]) => ({
+    name: `workflow-editor/${state}`,
+    path: `${WORKFLOW}/edit`,
+    widths: DESKTOP,
+    mocks: appleStep,
+    act,
+  })),
   ...readStates(
     "workflow-run",
     `${WORKFLOW}/runs/${RUN_ID}`,
     "GET /workflows/{workflow_id}/runs/{run_id}",
   ),
+  {
+    name: "workflow-run/playlist-changes",
+    path: `${WORKFLOW}/runs/${RUN_ID}`,
+    act: openPlaylistChanges,
+  },
   {
     name: "workflow-run/many-metrics",
     path: `${WORKFLOW}/runs/${RUN_ID}`,

@@ -9,8 +9,12 @@
 import { Settings2, X } from "lucide-react";
 import { useMemo } from "react";
 
-import type { ConfigFieldSchema } from "#/api/generated/model";
+import type {
+  ConfigFieldSchema,
+  ConnectorMetadataSchema,
+} from "#/api/generated/model";
 import { NodeTypeBadge } from "#/components/shared/NodeTypeBadge";
+import { ServicePlaylistInput } from "#/components/shared/ServicePlaylistInput";
 import { IconButton } from "#/components/ui/icon-button";
 import { Input } from "#/components/ui/input";
 import {
@@ -22,9 +26,11 @@ import {
 } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { useAnimatedPresence } from "#/hooks/useAnimatedPresence";
+import { useConnectors, useServicesWith } from "#/hooks/useConnectors";
 import { useFieldValidation } from "#/hooks/useFieldValidation";
 import { useNodeSchemas } from "#/hooks/useNodeSchemas";
 import { coerceFieldValue } from "#/lib/config-fields";
+import { canPushTo } from "#/lib/connectors";
 import { formatNodeTypeName, resolveNodeCategory } from "#/lib/workflow-config";
 import {
   selectIncomingUpstreams,
@@ -39,6 +45,20 @@ import { TaskRefInput } from "./fields/TaskRefInput";
  *  the node has more than one incoming edge to choose between. */
 const PRIMARY_INPUT_KEY = "primary_input";
 
+/** The limit of a step that writes where mixd can only add songs. */
+const MAX_NEW_SONGS_KEY = "max_new_songs";
+
+/** A step's playlist, on the service that `connector` names. */
+const PLAYLIST_KEY = "playlist_id";
+const SERVICE_KEY = "connector";
+
+/** The list from which the user picks a step's playlist. */
+interface PlaylistSource {
+  service: ConnectorMetadataSchema;
+  /** The step writes songs to the playlist. */
+  onlyAddable: boolean;
+}
+
 interface FieldControlProps {
   field: ConfigFieldSchema;
   value: unknown;
@@ -48,11 +68,14 @@ interface FieldControlProps {
   hasError: boolean;
   fieldId: string;
   errorId: string;
+  /** Null for a field that isn't a playlist on a signed-in service. */
+  playlistSource: PlaylistSource | null;
 }
 
 function FieldInput({
   field,
   value,
+  playlistSource,
   upstreams,
   onChange,
   onBlur,
@@ -67,18 +90,28 @@ function FieldInput({
   const errorBorder = hasError ? "border-destructive/50" : "";
 
   switch (field.field_type) {
-    case "string":
-      return (
+    case "string": {
+      const textProps = {
+        id: fieldId,
+        className: `h-8 font-mono text-xs ${errorBorder}`,
+        placeholder: field.placeholder ?? undefined,
+        value: (value as string) ?? "",
+        onBlur: () => onBlur(field.key),
+        ...ariaProps,
+      };
+      return playlistSource ? (
+        <ServicePlaylistInput
+          {...textProps}
+          {...playlistSource}
+          onChange={(next) => onChange(field.key, next)}
+        />
+      ) : (
         <Input
-          id={fieldId}
-          className={`h-8 font-mono text-xs ${errorBorder}`}
-          placeholder={field.placeholder ?? undefined}
-          value={(value as string) ?? ""}
-          onChange={(e) => onChange(field.key, e.target.value || undefined)}
-          onBlur={() => onBlur(field.key)}
-          {...ariaProps}
+          {...textProps}
+          onChange={(e) => onChange(field.key, e.target.value)}
         />
       );
+    }
 
     case "number":
       return (
@@ -86,7 +119,7 @@ function FieldInput({
           id={fieldId}
           type="number"
           className={`h-8 font-mono text-xs ${errorBorder}`}
-          placeholder={field.placeholder ?? undefined}
+          placeholder={field.placeholder ?? field.default?.toString()}
           min={field.min ?? undefined}
           max={field.max ?? undefined}
           value={value != null ? String(value) : ""}
@@ -176,29 +209,15 @@ function FieldInput({
 }
 
 function ConfigField({
-  field,
-  value,
-  upstreams,
-  onChange,
-  onBlur,
   error,
-  fieldId,
+  ...control
 }: Omit<FieldControlProps, "hasError" | "errorId"> & { error?: string }) {
-  const errorId = `${fieldId}-error`;
+  const errorId = `${control.fieldId}-error`;
   const hasError = !!error;
 
   return (
     <>
-      <FieldInput
-        field={field}
-        value={value}
-        upstreams={upstreams}
-        onChange={onChange}
-        onBlur={onBlur}
-        hasError={hasError}
-        fieldId={fieldId}
-        errorId={errorId}
-      />
+      <FieldInput {...control} hasError={hasError} errorId={errorId} />
       {hasError && (
         <p
           id={errorId}
@@ -220,12 +239,17 @@ export function NodeConfigPanel() {
   const updateNodeTaskId = useEditorStore((s) => s.updateNodeTaskId);
   const selectNode = useEditorStore((s) => s.selectNode);
   const { getSchema, getNodeDescription, getCategory } = useNodeSchemas();
+  const { connectors } = useConnectors();
+  const { services: withPlaylists } = useServicesWith("playlist_import");
 
   const isOpen = !!selectedNodeId;
   const { shouldRender, ref, state } = useAnimatedPresence(isOpen);
 
   const nodeType = node ? (node.data.nodeType as string) : "";
   const fullSchema = getSchema(nodeType);
+  const config = (node?.data.config ?? {}) as Record<string, unknown>;
+  const service = connectors.find((c) => c.name === config[SERVICE_KEY]);
+  const hasSongLimit = service !== undefined && !canPushTo(service);
 
   // Edges change only on connect/disconnect/rename, never on drag, so the
   // upstream list can read `nodes` non-reactively without going stale.
@@ -244,15 +268,17 @@ export function NodeConfigPanel() {
   // single-upstream node would otherwise raise an error nobody can see.
   const schema = useMemo(
     () =>
-      upstreams.length >= 2
-        ? fullSchema
-        : fullSchema.filter((f) => f.key !== PRIMARY_INPUT_KEY),
-    [fullSchema, upstreams.length],
+      fullSchema.filter(
+        (f) =>
+          (f.key !== PRIMARY_INPUT_KEY || upstreams.length >= 2) &&
+          (f.key !== MAX_NEW_SONGS_KEY || hasSongLimit),
+      ),
+    [fullSchema, upstreams.length, hasSongLimit],
   );
 
   const validation = useFieldValidation(
     schema,
-    node ? (node.data.config as Record<string, unknown>) : {},
+    config,
     selectedNodeId,
     upstreams,
   );
@@ -272,10 +298,13 @@ export function NodeConfigPanel() {
     );
   }
 
-  const config = node.data.config as Record<string, unknown>;
   const taskId = node.data.taskId as string;
   const categoryConfig = resolveNodeCategory(getCategory(nodeType), nodeType);
   const nodeDescription = getNodeDescription(nodeType);
+  const playlistSource: PlaylistSource | null =
+    service && withPlaylists.includes(service)
+      ? { service, onlyAddable: getCategory(nodeType) === "destination" }
+      : null;
 
   const handleFieldChange = (key: string, value: unknown) => {
     const next = { ...config };
@@ -284,6 +313,8 @@ export function NodeConfigPanel() {
     } else {
       next[key] = value;
     }
+    // The playlist belongs to the previous service.
+    if (key === SERVICE_KEY && config[SERVICE_KEY]) delete next[PLAYLIST_KEY];
     updateNodeConfig(node.id, next);
     validation.changeField(key, value);
   };
@@ -396,6 +427,9 @@ export function NodeConfigPanel() {
                 onBlur={handleFieldBlur}
                 error={validation.getError(field.key)}
                 fieldId={fieldId}
+                playlistSource={
+                  field.key === PLAYLIST_KEY ? playlistSource : null
+                }
               />
             </div>
           );
