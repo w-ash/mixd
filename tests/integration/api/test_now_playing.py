@@ -1,11 +1,13 @@
 """What the user plays, over HTTP: read it, steer it, mark the song.
 
-Spotify is the only double: its requests end in a transport that the test answers.
+Spotify is the only double: its requests, also those to its token endpoint, end in a
+transport that the test answers.
 """
 
 import asyncio
 from collections.abc import Callable, Iterator
 import time
+from urllib.parse import parse_qsl
 
 import httpx2
 import pytest
@@ -17,7 +19,7 @@ from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
 )
-from src.infrastructure.connectors.spotify import player
+from src.infrastructure.connectors.spotify import auth, player
 from src.infrastructure.persistence.database.db_connection import (
     get_engine,
     get_session,
@@ -73,11 +75,17 @@ class Spotify:
             "/tracks": httpx2.Response(200, json={"tracks": [SONG]}),
         }
         self.asked: list[tuple[str, str]] = []
+        self.parameters: list[dict[str, str]] = []
+        self.time_limits: list[dict[str, float]] = []
         self.signed_in_as: list[str] = []
+        self.refreshed_with: list[str] = []
+        self.refused: set[str] = set()
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path.removeprefix("/v1")
         self.asked.append((request.method, path))
+        self.parameters.append(dict(request.url.params))
+        self.time_limits.append(request.extensions["timeout"])
         self.signed_in_as.append(request.headers["Authorization"])
         answer = self.answers.get(path, httpx2.Response(204))
         if callable(answer) and not isinstance(answer, httpx2.Response):
@@ -86,6 +94,16 @@ class Spotify:
             raise answer
         return httpx2.Response(
             answer.status_code, content=answer.content, headers=answer.headers
+        )
+
+    def accounts(self, request: httpx2.Request) -> httpx2.Response:
+        """The token endpoint, which renews every sign-in that isn't ``refused``."""
+        refresh_token = dict(parse_qsl(request.content.decode()))["refresh_token"]
+        self.refreshed_with.append(refresh_token)
+        if refresh_token in self.refused:
+            return httpx2.Response(400, json={"error": "invalid_grant"})
+        return httpx2.Response(
+            200, json={"access_token": "renewed-token", "expires_in": 3600}
         )
 
 
@@ -99,6 +117,15 @@ def spotify(monkeypatch: pytest.MonkeyPatch) -> Spotify:
             base_url=http_client.SPOTIFY_API_BASE,
             auth=auth,
             transport=httpx2.MockTransport(service),
+            timeout=30.0,
+        ),
+    )
+    monkeypatch.setattr(
+        auth,
+        "make_spotify_auth_client",
+        lambda: httpx2.AsyncClient(
+            base_url=http_client.SPOTIFY_ACCOUNTS_BASE,
+            transport=httpx2.MockTransport(service.accounts),
         ),
     )
     return service
@@ -117,18 +144,31 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 ACCOUNT = StoredToken(account_name="testuser", extra_data={"account_id": "account"})
 
 
-async def sign_in(user_id: str = TEST_USER_ID, scope: str = PLAYER_SCOPES) -> None:
+async def sign_in(
+    user_id: str = TEST_USER_ID,
+    scope: str = PLAYER_SCOPES,
+    *,
+    grant: str = "refresh",
+    ends_in: int = 3600,
+) -> None:
     await get_token_storage().save_token(
         "spotify",
         user_id,
         StoredToken(
             access_token=f"token-of-{user_id}",
-            refresh_token="refresh",
-            expires_at=int(time.time()) + 3600,
+            refresh_token=grant,
+            expires_at=int(time.time()) + ends_in,
             scope=f"{SCOPES} {scope}",
             **ACCOUNT,
         ),
     )
+
+
+async def sign_in_with_the_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another process writes the sign-in, and this one doesn't hear of it."""
+    with monkeypatch.context() as other_process:
+        other_process.setattr(token_storage, "count_write", lambda *_: None)
+        await sign_in(grant="new")
 
 
 @pytest.fixture
@@ -273,6 +313,60 @@ class TestRead:
         assert database_use == []
         assert len(spotify.asked) == 2
 
+    async def test_a_renewed_sign_in_leaves_the_database_asleep_too(
+        self, client: httpx2.AsyncClient, spotify: Spotify, database_use: list[str]
+    ):
+        """An hour into an open tab, the access token runs out."""
+        await sign_in(ends_in=-10)
+        _ = await read(client)
+        _ = await read(client)
+        database_use.clear()
+
+        assert (await read(client))["state"] == "playing"
+
+        assert database_use == []
+        assert spotify.refreshed_with == ["refresh"]
+        assert spotify.signed_in_as == ["Bearer renewed-token"] * 3
+
+    async def test_a_sign_in_that_the_cli_replaced_ends_when_spotify_refuses_it(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        _ = await read(client)
+        await sign_in_with_the_cli(monkeypatch)
+        spotify.refused = {"refresh"}
+        spotify.answers["/me/player/currently-playing"] = iter([
+            httpx2.Response(401),
+            httpx2.Response(204),
+            httpx2.Response(204),
+        ]).__next__
+
+        states = [(await read(client))["state"] for _ in range(2)]
+
+        assert states == ["nothing", "nothing"]
+        assert spotify.refreshed_with == ["refresh"]
+
+    async def test_a_sign_in_that_does_not_work_is_read_again_each_time(
+        self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The user can mend it in the CLI, and this process doesn't hear of it."""
+        await sign_in(scope="")
+        assert (await read(client))["state"] == "scope_missing"
+
+        await sign_in_with_the_cli(monkeypatch)
+
+        assert (await read(client))["state"] == "playing"
+
+    async def test_podcasts_are_asked_for_too(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        """Without this, Spotify names no episode."""
+        _ = await read(client)
+
+        assert spotify.parameters == [{"additional_types": "track,episode"}]
+
     async def test_a_disconnect_counts_at_the_next_read(
         self, client: httpx2.AsyncClient, spotify: Spotify
     ):
@@ -283,6 +377,7 @@ class TestRead:
         now = await read(client)
 
         assert (now["state"], spotify.asked) == ("not_connected", [])
+        assert not token_storage._held
         assert now["message"] == (
             "Spotify is not connected. Connect it in Settings → Integrations."
         )
@@ -357,13 +452,18 @@ class TestSignInWithoutThePlayer:
 @pytest.mark.usefixtures("signed_in")
 class TestSteer:
     @pytest.mark.parametrize(
-        ("action", "body", "sent"),
+        ("action", "body", "sent", "parameters"),
         [
-            ("pause", None, ("PUT", "/me/player/pause")),
-            ("resume", None, ("PUT", "/me/player/play")),
-            ("next", None, ("POST", "/me/player/next")),
-            ("previous", None, ("POST", "/me/player/previous")),
-            ("seek", {"position_ms": 42_000}, ("PUT", "/me/player/seek")),
+            ("pause", None, ("PUT", "/me/player/pause"), {}),
+            ("resume", None, ("PUT", "/me/player/play"), {}),
+            ("next", None, ("POST", "/me/player/next"), {}),
+            ("previous", None, ("POST", "/me/player/previous"), {}),
+            (
+                "seek",
+                {"position_ms": 42_000},
+                ("PUT", "/me/player/seek"),
+                {"position_ms": "42000"},
+            ),
         ],
     )
     async def test_each_action_reaches_the_player(
@@ -373,6 +473,7 @@ class TestSteer:
         action: str,
         body: dict[str, int] | None,
         sent: tuple[str, str],
+        parameters: dict[str, str],
     ):
         assert await steer(client, action, body) == {
             "outcome": "done",
@@ -380,6 +481,44 @@ class TestSteer:
             "retry_after_seconds": None,
         }
         assert spotify.asked == [sent]
+        assert spotify.parameters == [parameters]
+
+    async def test_an_action_waits_five_seconds_at_most(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        """An import waits longer for Spotify, but here the user looks on."""
+        _ = await steer(client, "next")
+
+        (limits,) = spotify.time_limits
+        assert limits == dict.fromkeys(("connect", "read", "write", "pool"), 5.0)
+
+    async def test_an_action_that_is_not_taken_did_nothing(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        """Spotify answers 401 to the renewed token as well."""
+        spotify.answers["/me/player/next"] = httpx2.Response(401)
+
+        result = await steer(client, "next")
+
+        assert (result["outcome"], result["message"]) == (
+            "unavailable",
+            "Spotify takes no requests from mixd right now.",
+        )
+        assert spotify.asked == [("POST", "/me/player/next")] * 2
+        assert spotify.refreshed_with == ["refresh"]
+
+    async def test_an_action_that_the_token_endpoint_ends_did_nothing(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        await sign_in(ends_in=-10)
+        monkeypatch.setattr(spotify, "accounts", lambda _: httpx2.Response(503))
+
+        assert (await steer(client, "next"))["outcome"] == "unavailable"
+
+        assert spotify.asked == []
 
     async def test_a_seek_needs_a_position(
         self, client: httpx2.AsyncClient, spotify: Spotify

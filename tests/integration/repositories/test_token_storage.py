@@ -263,6 +263,28 @@ class TestRenewToken:
         stored = await storage.load_token(SERVICE, user_id)
         assert (kept, stored and stored.get("access_token")) == (False, "at-1")
 
+    @pytest.mark.parametrize(
+        ("signed_in_at", "kept"), [(1700000000, True), (1600000000, False)]
+    )
+    @pytest.mark.usefixtures("seeded_token")
+    async def test_a_refusal_of_a_second_refresh_does_not_undo_the_first(
+        self, user_id: str, signed_in_at: int, kept: bool
+    ):
+        """Two tabs refresh at once, and the refusal is stored first.
+
+        A renewal of an earlier sign-in still changes nothing.
+        """
+        storage = DatabaseTokenStorage()
+        await storage.mark_rejected(SERVICE, user_id, "rt-0")
+        renewed = {**RENEWED, "extra_data": {"authorized_at": signed_in_at}}
+
+        assert kept == await storage.renew_token(
+            SERVICE, user_id, renewed, refreshed_with="rt-0"
+        )
+
+        state = (await load_connection(SERVICE, user_id)).state
+        assert state == ("usable" if kept else "reconnect")
+
 
 class TestHeldSignIns:
     """A tab that is open must not read the token table every few seconds."""
@@ -329,6 +351,50 @@ class TestHeldSignIns:
         token = await held.load_token(SERVICE, user_id)
         assert token is not None
         assert "access_token" not in token
+
+    @pytest.mark.usefixtures("seeded_token", "clock")
+    async def test_a_renewed_sign_in_counts_at_the_next_read(self, user_id: str):
+        held = HeldTokenStorage()
+        _ = await held.load_token(SERVICE, user_id)
+
+        _ = await DatabaseTokenStorage().renew_token(
+            SERVICE, user_id, RENEWED, refreshed_with="rt-0"
+        )
+
+        token = await held.load_token(SERVICE, user_id)
+        assert token is not None
+        assert token.get("access_token") == "at-1"
+
+    @pytest.mark.usefixtures("seeded_token", "clock")
+    async def test_an_account_name_counts_at_the_next_read(self, user_id: str):
+        held = HeldTokenStorage()
+        _ = await held.load_token(SERVICE, user_id)
+
+        await DatabaseTokenStorage().update_extra_data(
+            SERVICE, user_id, {}, account_name="ash"
+        )
+
+        token = await held.load_token(SERVICE, user_id)
+        assert token is not None
+        assert token.get("account_name") == "ash"
+
+    @pytest.mark.usefixtures("seeded_token", "clock")
+    async def test_a_sign_in_that_was_replaced_is_not_held_after_its_refusal(
+        self, user_id: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Another process has replaced it, so this one learns it from the refusal."""
+        storage = DatabaseTokenStorage()
+        held = HeldTokenStorage()
+        _ = await held.load_token(SERVICE, user_id)
+        with monkeypatch.context() as other_process:
+            other_process.setattr(token_storage, "count_write", lambda *_: None)
+            await storage.save_token(SERVICE, user_id, dict(ROTATED_TOKEN))
+
+        await storage.mark_rejected(SERVICE, user_id, "rt-0")
+
+        token = await held.load_token(SERVICE, user_id)
+        assert token is not None
+        assert token.get("access_token") == "at-1"
 
     @pytest.mark.usefixtures("seeded_token", "clock")
     async def test_a_disconnect_while_the_table_is_read_is_not_missed(

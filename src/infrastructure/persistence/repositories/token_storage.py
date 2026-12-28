@@ -41,12 +41,24 @@ logger = get_logger(__name__)
 _writes: Counter[tuple[str, str]] = Counter()
 
 
-def count_write(service: str, user_id: str) -> None:
-    """Say that a sign-in was written, so that nobody goes on with a held one.
+@define(frozen=True, slots=True)
+class _Held:
+    token: StoredToken
+    since: float
 
-    Call it after the commit: a reader who sees the count has to see the write.
+
+# The one that was read from the table last stands at the end.
+_held: OrderedDict[tuple[str, str], _Held] = OrderedDict()
+
+
+def count_write(service: str, user_id: str) -> None:
+    """Say that a sign-in was written, and forget the one that is held.
+
+    Call it after the commit. A read that is under way sees the count, and doesn't
+    keep what it has read.
     """
     _writes[service, user_id] += 1
+    _ = _held.pop((service, user_id), None)
 
 
 def _unix_to_datetime(ts: int | None) -> datetime | None:
@@ -80,6 +92,22 @@ def _row_to_stored_token(row: DBOAuthToken) -> StoredToken:
     return token
 
 
+def _refused_during_refresh(stored: StoredToken, renewed: StoredToken) -> bool:
+    """Whether ``stored`` is the sign-in that was renewed, marked as dead since.
+
+    Of two refreshes at once, a service that ends the old refresh token refuses the
+    second, and that can be stored before the first. The moment of the sign-in, which
+    a refresh carries forward, tells that no other one is stored.
+    """
+    extra = stored.get("extra_data") or {}
+    signed_in_at = extra.get("authorized_at")
+    return (
+        bool(extra.get(REJECTED_MARKER))
+        and signed_in_at is not None
+        and signed_in_at == (renewed.get("extra_data") or {}).get("authorized_at")
+    )
+
+
 async def _locked_row(
     session: AsyncSession, service: str, user_id: str
 ) -> DBOAuthToken | None:
@@ -88,6 +116,8 @@ async def _locked_row(
         select(DBOAuthToken)
         .where(DBOAuthToken.service == service, DBOAuthToken.user_id == user_id)
         .with_for_update()
+        # The session can have read the row before another writer changed it.
+        .execution_options(populate_existing=True)
     )
 
 
@@ -153,7 +183,7 @@ class DatabaseTokenStorage:
     ) -> None:
         with user_context(user_id):
             async with get_session() as session:
-                await self.save_with_session(session, service, user_id, token_data)
+                await self._upsert(session, service, user_id, token_data)
         count_write(service, user_id)
 
     async def renew_token(
@@ -166,32 +196,46 @@ class DatabaseTokenStorage:
     ) -> bool:
         with user_context(user_id):
             async with get_session() as session:
-                row = await _locked_row(session, service, user_id)
-                same = (
-                    row is not None
-                    and _row_to_stored_token(row).get("refresh_token") == refreshed_with
+                kept = await self.renew_with_session(
+                    session, service, user_id, token_data, refreshed_with=refreshed_with
                 )
-                if same:
-                    await self.save_with_session(session, service, user_id, token_data)
         # Also when nothing was written: whoever holds this sign-in holds an old one.
         count_write(service, user_id)
-        return same
+        return kept
 
-    async def save_with_session(
+    async def renew_with_session(
+        self,
+        session: AsyncSession,
+        service: str,
+        user_id: str,
+        token_data: StoredToken,
+        *,
+        refreshed_with: str,
+    ) -> bool:
+        """``renew_token`` through a caller-owned session.
+
+        For the single-flight refresh guard, whose token must land in the
+        transaction that holds the advisory lock. The caller owns transaction scope
+        and ``user_context``, and calls ``count_write`` after the commit.
+        """
+        row = await _locked_row(session, service, user_id)
+        if row is None:
+            return False
+        stored = _row_to_stored_token(row)
+        same = stored.get("refresh_token") == refreshed_with
+        if same or _refused_during_refresh(stored, token_data):
+            await self._upsert(session, service, user_id, token_data)
+            return True
+        return False
+
+    async def _upsert(
         self,
         session: AsyncSession,
         service: str,
         user_id: str,
         token_data: StoredToken,
     ) -> None:
-        """Upsert one stored token through a caller-owned session.
-
-        Internal seam for the single-flight refresh guard: the rotated token
-        must land in the same transaction that holds the advisory lock. The
-        caller owns transaction scope and ``user_context``, and calls
-        ``count_write`` after the commit. Sensitive fields
-        are encrypted here, exactly as in ``save_token``.
-        """
+        """Write one token, with its sensitive fields encrypted."""
         now = datetime.now(UTC)
         values = {
             "service": service,
@@ -268,25 +312,24 @@ class DatabaseTokenStorage:
         with user_context(user_id):
             async with get_session() as session:
                 row = await _locked_row(session, service, user_id)
-                if row is None:
-                    return
-                stored = _row_to_stored_token(row)
-                if secret not in {
+                stored = _row_to_stored_token(row) if row else StoredToken()
+                if row and secret in {
                     stored.get("refresh_token"),
                     stored.get("access_token"),
                     stored.get("session_key"),
                 }:
+                    row.access_token = None
+                    row.refresh_token = None
+                    row.session_key = None
+                    row.expires_at = None
+                    row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
+                    row.updated_at = datetime.now(UTC)
+                else:
                     logger.info(
-                        "Refused token is not the stored one; a newer sign-in stays",
+                        "Refused token is not the stored one, which stays as it is",
                         connector=service,
                     )
-                    return
-                row.access_token = None
-                row.refresh_token = None
-                row.session_key = None
-                row.expires_at = None
-                row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
-                row.updated_at = datetime.now(UTC)
+        # Also when nothing was written: whoever holds this sign-in holds a dead one.
         count_write(service, user_id)
 
     async def delete_token(self, service: str, user_id: str) -> None:
@@ -309,17 +352,6 @@ MOST_HELD: Final = 500
 _clock = time.monotonic
 
 
-@define(frozen=True, slots=True)
-class _Held:
-    token: StoredToken
-    writes: int
-    since: float
-
-
-# The one that was read from the table last stands at the end.
-_held: OrderedDict[tuple[str, str], _Held] = OrderedDict()
-
-
 class HeldTokenStorage(DatabaseTokenStorage):
     """Token storage that keeps the sign-ins it reads in this process's memory.
 
@@ -331,18 +363,14 @@ class HeldTokenStorage(DatabaseTokenStorage):
     @override
     async def load_token(self, service: str, user_id: str) -> StoredToken | None:
         key = (service, user_id)
-        writes = _writes[key]
         held = _held.get(key)
-        if (
-            held is not None
-            and held.writes == writes
-            and _clock() - held.since < _HELD_FOR_SECONDS
-        ):
+        if held is not None and _clock() - held.since < _HELD_FOR_SECONDS:
             return held.token
         self.let_go(service, user_id)
+        writes = _writes[key]
         token = await super().load_token(service, user_id)
-        if token is not None:
-            _held[key] = _Held(token, writes, _clock())
+        if token is not None and _writes[key] == writes:
+            _held[key] = _Held(token, _clock())
             while len(_held) > MOST_HELD:
                 _ = _held.popitem(last=False)
         return token

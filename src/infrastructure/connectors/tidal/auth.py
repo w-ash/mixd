@@ -29,9 +29,6 @@ from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities.shared import JsonValue
-from src.domain.exceptions import (
-    ConnectorAuthRequiredError,
-)
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import (
     TIDAL_LOGIN_BASE,
@@ -43,6 +40,7 @@ from src.infrastructure.connectors._shared.oauth import (
     carry_forward_token_fields,
     compute_pkce_challenge,
     raise_for_refused_refresh,
+    renew_sign_in,
     token_expired,
 )
 from src.infrastructure.connectors._shared.token_storage import (
@@ -211,11 +209,8 @@ class TidalTokenManager:
                 raise sign_in_required("tidal", "not_connected")
             if token_expired(self._token_info):
                 logger.debug("Tidal access token expired — refreshing")
-                self._token_info = await self._refreshed_token(self._token_info)
-            access_token = self._token_info.get("access_token")
-            if not access_token:
-                raise sign_in_required("tidal")
-            return access_token
+                self._token_info = await self._renewed(self._token_info)
+            return self._access_token(self._token_info)
 
     async def force_refresh(self) -> str:
         """Force-refresh the access token after a 401, ignoring stored expiry.
@@ -230,25 +225,36 @@ class TidalTokenManager:
             if self._token_info is None:
                 raise sign_in_required("tidal", "not_connected")
             logger.debug("Force-refreshing Tidal access token after 401")
-            self._token_info = await self._refreshed_token(self._token_info)
-            access_token = self._token_info.get("access_token")
-            if not access_token:
-                raise sign_in_required("tidal")
-            return access_token
+            self._token_info = await self._renewed(self._token_info)
+            return self._access_token(self._token_info)
 
-    async def _refreshed_token(self, current: StoredToken) -> StoredToken:
+    @staticmethod
+    def _access_token(token: StoredToken) -> str:
+        """The access token. A sign-in that Tidal refused has none left."""
+        access_token = token.get("access_token")
+        if not access_token:
+            raise sign_in_required("tidal")
+        return access_token
+
+    async def _renewed(self, current: StoredToken) -> StoredToken:
+        """Renew ``current``, and give the sign-in that counts now."""
+        # Read again the next time, if this fails.
+        self._token_info = None
+        return await renew_sign_in(
+            self.storage, "tidal", self.user_id, current, self._refresh_and_store
+        )
+
+    async def _refresh_and_store(
+        self, refresh_token: str, current: StoredToken
+    ) -> StoredToken | None:
         """Refresh ``current`` through the shared single-flight guard.
 
         The losing entrant of a concurrent flight adopts the winner's
         rotated token (no POST); the winner POSTs and persists the rotated
         pair via ``guard.save`` — through the lock-holding session, so the
-        rotation lands before the lock releases.
+        rotation lands before the lock releases. None: ``current`` is no
+        longer the stored sign-in.
         """
-        refresh_token = current.get("refresh_token")
-        if not refresh_token:
-            # An expired access token with nothing to renew it: only the
-            # reconnect flow can help.
-            raise sign_in_required("tidal")
         async with single_flight_token_refresh(
             "tidal",
             self.user_id,
@@ -259,8 +265,7 @@ class TidalTokenManager:
             if guard.rotated_token is not None:
                 return guard.rotated_token
             new_token = await self._post_refresh(refresh_token, current)
-            await guard.save(new_token)
-            return new_token
+            return new_token if await guard.save(new_token) else None
 
     async def _post_refresh(
         self, refresh_token: str, current: StoredToken
@@ -268,8 +273,8 @@ class TidalTokenManager:
         """POST the refresh_token grant; normalize and carry our fields forward.
 
         Raises:
-            ConnectorAuthRequiredError: Tidal refused the sign-in, which is
-                marked as dead.
+            ConnectorAuthRequiredError: Tidal refused the sign-in. It is marked
+                as dead, if it is the stored one.
             ConnectorInstanceError: Tidal refused mixd's own credentials.
             httpx2.HTTPStatusError: On any other non-2xx response, unchanged.
         """
@@ -282,13 +287,9 @@ class TidalTokenManager:
                     "client_id": settings.credentials.tidal_client_id,
                 },
             )
-            try:
-                await raise_for_refused_refresh(
-                    response, self.storage, "tidal", self.user_id, refresh_token
-                )
-            except ConnectorAuthRequiredError:
-                self._token_info = None
-                raise
+            await raise_for_refused_refresh(
+                response, self.storage, "tidal", self.user_id, refresh_token
+            )
             raw = parse_json_response(response)
 
         # Rotation should return a new refresh token and may omit scope —

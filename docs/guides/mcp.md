@@ -151,8 +151,8 @@ you get a fresh preview back instead of a stale commit; if the arguments changed
 between preview and confirm, the call is rejected (re-preview to proceed).
 
 `steer_playback` is the one tool that acts at the first call: it pauses, resumes,
-skips or seeks on the device that plays. It changes nothing in mixd, and the registry
-refuses to load a tool of its kind that could do anything else.
+skips or seeks on the device that plays. It changes nothing in mixd. The registry
+refuses to load a tool of its kind that declares any other use case.
 
 The tool annotations (`readOnlyHint`, `destructiveHint`, …) are advisory hints for
 the client — mixd's confirmation gate is enforced server-side regardless, so a

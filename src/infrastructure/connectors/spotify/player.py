@@ -110,15 +110,20 @@ class SpotifyPlayer:
         self._shared_pause.raise_if_on()
         try:
             response = await self._client.ask_player(operation, method, path, params)
-        except (httpx2.RequestError, httpx2.HTTPStatusError) as error:
-            # A status error is the token endpoint's: the player was not asked.
+        except httpx2.RequestError as error:
             raise ServiceUnavailableError("Spotify gave no answer.") from error
+        except httpx2.HTTPStatusError as error:
+            # The token endpoint's: the player did not get the request, or gave a 401.
+            raise RequestTurnedAwayError(service_label("spotify")) from error
         match response.status_code:
             case HTTPStatus.TOO_MANY_REQUESTS:
                 seconds = retry_after_seconds(response)
                 self._shared_pause.begin(seconds or _DEFAULT_PAUSE_SECONDS)
                 logger.warning("Spotify takes no player requests", seconds=seconds)
                 self._shared_pause.raise_if_on()
+            case HTTPStatus.UNAUTHORIZED:
+                logger.warning("Spotify refused the token that it has just renewed")
+                raise RequestTurnedAwayError(service_label("spotify"))
             case HTTPStatus.FORBIDDEN:
                 raise PlaybackRefusedError("Spotify refused a player request.")
             case HTTPStatus.NOT_FOUND:

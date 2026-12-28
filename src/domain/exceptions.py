@@ -53,12 +53,13 @@ class ServiceUnavailableError(DomainError):
 
 
 class RequestTurnedAwayError(ServiceUnavailableError):
-    """A service took too many requests from mixd, and did nothing with this one.
+    """A service turned a request from mixd away, and did nothing with it.
 
-    No request goes there before ``retry_after_seconds`` have passed.
+    With ``retry_after_seconds`` it took too many, and no request goes there before
+    they have passed.
     """
 
-    def __init__(self, label: str, *, retry_after_seconds: int) -> None:
+    def __init__(self, label: str, *, retry_after_seconds: int | None = None) -> None:
         super().__init__(f"{label} takes no requests from mixd right now.")
         self.retry_after_seconds = retry_after_seconds
 
