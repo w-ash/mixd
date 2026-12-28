@@ -35,16 +35,19 @@ export function useTrackTags() {
   const write = useTrackWrite();
   const undoToast = useUndoToast();
 
-  const addTag = ({ id, title }: TaggedTrack, rawTag: string) =>
+  /** Say that a tag is on the track now, and offer to take it off. */
+  const offerUndoOfAdd = ({ id, title }: TaggedTrack, tag: string) =>
+    undoToast.show({
+      message: `Added ${tag} to ${title}`,
+      undo: () => write(removing(id, tag)),
+    });
+
+  const addTag = (track: TaggedTrack, rawTag: string) =>
     void write({
-      ...adding(id, rawTag),
+      ...adding(track.id, rawTag),
       errorLabel: "Failed to add tag",
       onSaved: ({ status, data }) => {
-        if (status !== 201 || !data.changed) return;
-        undoToast.show({
-          message: `Added ${data.tag} to ${title}`,
-          undo: () => write(removing(id, data.tag)),
-        });
+        if (status === 201 && data.changed) offerUndoOfAdd(track, data.tag);
       },
     });
 
@@ -59,5 +62,5 @@ export function useTrackTags() {
         }),
     });
 
-  return { addTag, removeTag };
+  return { addTag, removeTag, offerUndoOfAdd };
 }

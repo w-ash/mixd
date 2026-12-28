@@ -6,7 +6,7 @@ import { json } from "./fixtures/route-mock";
 import { populatedApp } from "./fixtures/scenarios";
 import { LIBRARY, writableLibrary } from "./fixtures/tracks";
 import { WF_A } from "./fixtures/workflows";
-import { openPage } from "./helpers";
+import { openPage, THEMES } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const LAPTOP = { width: 1280, height: 800 };
@@ -157,6 +157,45 @@ test("a drag on the slider sends one position", async ({ page }) => {
   await page.mouse.up();
 
   await expect.poll(() => seeks).toEqual([["seek", { position_ms: 125_000 }]]);
+});
+
+/** The player and what it stands beside, in CSS pixels. */
+const LOWER_PART = 400;
+
+const SCENES = [
+  { slug: "phone", viewport: PHONE, path: "/library" },
+  { slug: "laptop", viewport: LAPTOP, path: "/library" },
+  {
+    slug: "editor",
+    viewport: LAPTOP,
+    path: `/workflows/${WF_A}/edit`,
+  },
+  { slug: "chat", viewport: PHONE, path: "/chat" },
+] as const;
+
+test.describe("Visual Regression", () => {
+  for (const { slug, viewport, path } of SCENES) {
+    for (const theme of THEMES) {
+      test(`${slug} (${theme})`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await openPage(page, {
+          path,
+          theme,
+          mocks: { ...populatedApp, ...playingMocks() },
+        });
+        await expect(player(page)).toBeVisible();
+        if (slug === "editor" || slug === "chat") await expectFillsScreen(page);
+        await expect(page).toHaveScreenshot(`${slug}-${theme}.png`, {
+          clip: {
+            x: 0,
+            y: viewport.height - LOWER_PART,
+            width: viewport.width,
+            height: LOWER_PART,
+          },
+        });
+      });
+    }
+  }
 });
 
 test("takes no room when nothing plays", async ({ page }) => {

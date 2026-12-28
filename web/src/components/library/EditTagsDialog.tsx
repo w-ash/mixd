@@ -1,12 +1,6 @@
 import type { LibraryTrackSchema } from "#/api/generated/model";
 import { useGetTrackDetailApiV1TracksTrackIdGet } from "#/api/generated/tracks/tracks";
-import { TagEditor } from "#/components/shared/TagEditor";
-import {
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "#/components/ui/dialog";
-import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { TagsDialog } from "#/components/shared/TagsDialog";
 import { useTrackTags } from "#/hooks/useTrackTags";
 
 interface EditTagsDialogProps {
@@ -15,7 +9,7 @@ interface EditTagsDialogProps {
   track: LibraryTrackSchema;
 }
 
-/** The tags of one track, edited without leaving the list. */
+/** The tags of one library track. */
 export function EditTagsDialog({
   open,
   onOpenChange,
@@ -30,23 +24,13 @@ export function EditTagsDialog({
   const { addTag, removeTag } = useTrackTags();
 
   return (
-    <ResponsiveDialog
+    <TagsDialog
       open={open}
       onOpenChange={onOpenChange}
-      className="sm:max-w-md"
-    >
-      <DialogHeader>
-        <DialogTitle>Edit tags</DialogTitle>
-        <DialogDescription className="line-clamp-2">
-          {track.title}
-        </DialogDescription>
-      </DialogHeader>
-      <TagEditor
-        value={tags}
-        onAdd={(tag) => addTag(track, tag)}
-        onRemove={(tag) => removeTag(track, tag)}
-        inDialog
-      />
-    </ResponsiveDialog>
+      title={track.title}
+      tags={tags}
+      onAdd={(tag) => addTag(track, tag)}
+      onRemove={(tag) => removeTag(track, tag)}
+    />
   );
 }

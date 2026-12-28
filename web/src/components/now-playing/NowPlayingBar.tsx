@@ -18,10 +18,16 @@ import { CoverArt } from "#/components/shared/CoverArt";
 import { Button } from "#/components/ui/button";
 import { IconButton } from "#/components/ui/icon-button";
 import { useNowPlaying } from "#/hooks/useNowPlaying";
-import { getStoredFolded, itemKey, storeFolded } from "#/lib/now-playing";
+import {
+  getStoredFolded,
+  itemKey,
+  type Playing,
+  storeFolded,
+} from "#/lib/now-playing";
 import { cn } from "#/lib/utils";
 
 import { SeekBar } from "./SeekBar";
+import { SongMarks } from "./SongMarks";
 
 /** Tells the page how much room to keep free, in `--now-playing-height`. */
 function publishHeight(bar: HTMLElement) {
@@ -122,20 +128,31 @@ function Notice({
 
 /**
  * What the user's streaming service plays, docked under the page: see it, steer
- * it, and go to it at the service. It takes no space when nothing plays.
+ * it, and rate or tag the song. It takes no space when nothing plays.
  */
 export function NowPlayingBar({ className }: { className?: string }) {
   const live = useNowPlaying();
   const [isFolded, setIsFolded] = useState(getStoredFolded);
+  /** The song that the user is marking. It stays while its menu or field is open. */
+  const [held, setHeld] = useState<Playing>();
 
-  const playing = live.answer && { answer: live.answer, readAt: live.readAt };
+  const playing =
+    held ?? (live.answer && { answer: live.answer, readAt: live.readAt });
   if (!playing) return null;
   const { answer } = playing;
-  const { state, item } = answer;
+  const { state, item, service } = answer;
   if (state === "nothing" || state === "not_connected") return null;
 
   const hasItem = (state === "playing" || state === "paused") && item !== null;
   const isOpen = hasItem && !isFolded;
+  const song = hasItem &&
+    item.kind === "song" &&
+    item.song_id !== null && {
+      service,
+      songId: item.song_id,
+      title: item.title,
+    };
+
   const steerButton = (
     action: PlaybackAction,
     label: string,
@@ -210,6 +227,16 @@ export function NowPlayingBar({ className }: { className?: string }) {
               playing={playing}
               onSeek={(position) => live.steer("seek", position)}
               disabledReason={live.reasonAgainst("seek")}
+            />
+          </div>
+        )}
+        {isOpen && song && (
+          <div className="flex min-w-0 items-center justify-end gap-1 [grid-area:marks]">
+            <SongMarks
+              song={song}
+              onMarking={(isMarking) =>
+                setHeld(isMarking ? playing : undefined)
+              }
             />
           </div>
         )}

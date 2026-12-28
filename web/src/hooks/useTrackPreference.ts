@@ -31,6 +31,29 @@ const toWrite = (changes: PreferenceChangeSchema[]) => ({
     batchSetTrackPreferencesApiV1TracksPreferencesBatchPost({ changes }),
 });
 
+/** Say that a preference is saved, and offer to set each track back to `old`. */
+export function useOfferPreferenceUndo() {
+  const write = useTrackWrite();
+  const undoToast = useUndoToast();
+
+  return useCallback(
+    (
+      tracks: readonly { title: string }[],
+      state: PreferenceState | null,
+      old: PreferenceChangeSchema[],
+    ) => {
+      const what = tracksLabel(tracks);
+      undoToast.show({
+        message: state
+          ? `${what} set to ${preferenceName(state)}`
+          : `Preference cleared for ${what}`,
+        undo: () => write(toWrite(old)),
+      });
+    },
+    [write, undoToast],
+  );
+}
+
 /**
  * Set or clear the preference of one track or many, on every page that shows it.
  * A change that is saved offers an Undo, which gives each track the preference it
@@ -38,32 +61,29 @@ const toWrite = (changes: PreferenceChangeSchema[]) => ({
  */
 export function useTrackPreference(): SetTrackPreference {
   const write = useTrackWrite();
-  const undoToast = useUndoToast();
+  const offerUndo = useOfferPreferenceUndo();
 
   return useCallback<SetTrackPreference>(
     (tracks, state, onSaved) => {
       const changing = tracks.filter((t) => (t.preference ?? null) !== state);
       if (changing.length === 0) return;
-      const what = tracksLabel(changing);
 
       void write({
         ...toWrite(changing.map(({ id }) => ({ track_id: id, state }))),
         errorLabel: "Failed to set preference",
         onSaved: (_response, before) => {
-          const old = changing.map((track) => ({
-            track_id: track.id,
-            state: (before.get(track.id) ?? track).preference ?? null,
-          }));
-          undoToast.show({
-            message: state
-              ? `${what} set to ${preferenceName(state)}`
-              : `Preference cleared for ${what}`,
-            undo: () => write(toWrite(old)),
-          });
+          offerUndo(
+            changing,
+            state,
+            changing.map((track) => ({
+              track_id: track.id,
+              state: (before.get(track.id) ?? track).preference ?? null,
+            })),
+          );
           onSaved?.();
         },
       });
     },
-    [write, undoToast],
+    [write, offerUndo],
   );
 }

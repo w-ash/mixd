@@ -1,12 +1,15 @@
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { MarkPlayingSongRequest } from "#/api/generated/model/markPlayingSongRequest";
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
+import type { PlayingTrackSchema } from "#/api/generated/model/playingTrackSchema";
 import type { SteerOutcome } from "#/api/generated/model/steerOutcome";
 import { Toaster } from "#/components/ui/sonner";
 import { NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
+import { preferenceWrites } from "#/test/preference-writes";
 import { server } from "#/test/setup";
 import {
   createTestQueryClient,
@@ -19,12 +22,49 @@ import {
 
 import { NowPlayingBar } from "./NowPlayingBar";
 
+const TRACK: PlayingTrackSchema = {
+  id: "0b0f3f0e-0000-4000-8000-000000000001",
+  title: "Harbor Lights",
+  preference: null,
+  tags: [],
+};
+
 /** What the API holds, and what it was asked to do. */
 const api = {
   playing: NOTHING_PLAYS as NowPlayingSchema,
+  /** The library's tracks, by the service's song id. */
+  library: {} as Record<string, PlayingTrackSchema>,
   outcome: "done" as SteerOutcome,
   steered: [] as string[],
+  lookups: [] as string[],
+  firstMarks: [] as MarkPlayingSongRequest[],
+  tagged: [] as [string, unknown][],
+  rated: [] as unknown[],
 };
+
+/** Answers the first mark on a song, as the server does. */
+async function takeFirstMark(request: Request) {
+  const mark = (await request.json()) as MarkPlayingSongRequest;
+  api.firstMarks.push(mark);
+  const track = {
+    ...TRACK,
+    preference: mark.preference ?? null,
+    tags: mark.tag ? [mark.tag.toLowerCase()] : [],
+  };
+  api.library[mark.song_id] = track;
+  return HttpResponse.json(track);
+}
+
+const refuseMark = () =>
+  HttpResponse.json(
+    {
+      error: {
+        code: "CONNECTOR_NOT_AVAILABLE",
+        message: "Spotify didn't answer.",
+      },
+    },
+    { status: 503 },
+  );
 
 function show(playing: NowPlayingSchema) {
   api.playing = playing;
@@ -53,11 +93,34 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const findButton = (name: string | RegExp) =>
   screen.findByRole("button", { name });
 
+const SONG_B = nowPlaying({
+  item: { song_id: "song-b", title: "Low Tide", artists: ["Ines Vane"] },
+});
+
+let hasFocus: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   localStorage.clear();
-  Object.assign(api, { outcome: "done", steered: [] });
+  hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  Object.assign(api, {
+    library: {},
+    outcome: "done",
+    steered: [],
+    lookups: [],
+    firstMarks: [],
+    tagged: [],
+    rated: [],
+  });
   server.use(
     http.get("*/api/v1/now-playing", () => HttpResponse.json(api.playing)),
+    http.get("*/api/v1/now-playing/track", ({ request }) => {
+      const id = new URL(request.url).searchParams.get("song_id") ?? "";
+      api.lookups.push(id);
+      return HttpResponse.json({ track: api.library[id] ?? null });
+    }),
+    http.post("*/api/v1/now-playing/track", ({ request }) =>
+      takeFirstMark(request),
+    ),
     http.post("*/api/v1/now-playing/:action", ({ params }) => {
       api.steered.push(String(params.action));
       return HttpResponse.json({
@@ -67,6 +130,17 @@ beforeEach(() => {
         retry_after_seconds: null,
       });
     }),
+    http.get("*/api/v1/tags", () => HttpResponse.json([])),
+    http.post("*/api/v1/tracks/:id/tags", async ({ params, request }) => {
+      const { tag } = (await request.json()) as { tag: string };
+      api.tagged.push([String(params.id), tag]);
+      return HttpResponse.json({ tag, changed: true }, { status: 201 });
+    }),
+    http.delete("*/api/v1/tracks/:id/tags/:tag", ({ params }) => {
+      api.tagged.push([String(params.id), `-${params.tag}`]);
+      return HttpResponse.json({ tag: params.tag, changed: true });
+    }),
+    preferenceWrites((changes) => api.rated.push(...changes)),
   );
 });
 
@@ -229,5 +303,154 @@ describe("seeking", () => {
       "aria-valuetext",
       "0:50 of 3:20",
     );
+  });
+});
+
+const rate = async (name: RegExp) => {
+  await userEvent.click(await findButton(/^Preference for/));
+  await userEvent.click(await screen.findByRole("menuitemradio", { name }));
+};
+
+const typeTag = async (tag: string) => {
+  await userEvent.type(await screen.findByRole("combobox"), `${tag}{Enter}`);
+};
+
+describe("marks", () => {
+  it("shows what the library has for the song, asked for once", async () => {
+    api.library["song-a"] = { ...TRACK, preference: "yah", tags: ["dusk"] };
+    const { play } = show(nowPlaying());
+
+    expect(
+      await findButton("Preference for Harbor Lights: Yah"),
+    ).toBeInTheDocument();
+    expect(button("1 tag for Harbor Lights: dusk")).toBeInTheDocument();
+    await play(nowPlaying({ progress_ms: 52_000 }));
+    await play(nowPlaying({ progress_ms: 62_000 }));
+    expect(api.lookups).toEqual(["song-a"]);
+  });
+
+  it("asks the library only while the window has the focus", async () => {
+    hasFocus.mockReturnValue(false);
+    api.library["song-a"] = { ...TRACK, preference: "star" };
+    show(nowPlaying());
+    await findButton("Preference for Harbor Lights: not set");
+    expect(api.lookups).toEqual([]);
+
+    hasFocus.mockReturnValue(true);
+    fireEvent.focus(window);
+    await findButton("Preference for Harbor Lights: Star");
+    expect(api.lookups).toEqual(["song-a"]);
+  });
+
+  it.each(["episode", "advert", "local_file", "unknown"] as const)(
+    "offers no mark for %s",
+    async (kind) => {
+      show(nowPlaying({ item: { kind, song_id: null } }));
+      await bar();
+
+      expect(screen.queryByRole("button", { name: /^Pref/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /tag/i })).toBeNull();
+      expect(api.lookups).toEqual([]);
+    },
+  );
+
+  it("brings a new song in with the first mark, and marks its track after that", async () => {
+    show(nowPlaying());
+    await rate(/Star/);
+    await findButton("Preference for Harbor Lights: Star");
+    await screen.findByText("Harbor Lights set to Star");
+    expect(api.firstMarks).toEqual([
+      { service: "spotify", song_id: "song-a", preference: "star" },
+    ]);
+
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("Dusk");
+    await waitFor(() => expect(api.tagged).toEqual([[TRACK.id, "Dusk"]]));
+    expect(api.firstMarks).toHaveLength(1);
+  });
+
+  it("sends two quick marks on a new song as one new track", async () => {
+    const held = Promise.withResolvers<void>();
+    server.use(
+      http.post("*/api/v1/now-playing/track", async ({ request }) => {
+        await held.promise;
+        return takeFirstMark(request);
+      }),
+    );
+    show(nowPlaying());
+    await rate(/Yah/);
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    expect(
+      await within(screen.getByRole("dialog")).findByText("dusk"),
+    ).toBeInTheDocument();
+    expect(api.tagged).toEqual([]);
+    held.resolve();
+
+    await waitFor(() => expect(api.tagged).toEqual([[TRACK.id, "dusk"]]));
+    expect(api.firstMarks).toHaveLength(1);
+  });
+
+  it("takes the first mark back with Undo", async () => {
+    show(nowPlaying());
+    await rate(/Yah/);
+    await userEvent.click(await findButton("Undo"));
+
+    await findButton("Preference for Harbor Lights: not set");
+    expect(api.rated).toEqual([{ track_id: TRACK.id, state: null }]);
+  });
+
+  it("takes a tag off again when the write fails, and says so", async () => {
+    const held = Promise.withResolvers<void>();
+    server.use(
+      http.post("*/api/v1/now-playing/track", async () => {
+        await held.promise;
+        return refuseMark();
+      }),
+    );
+    show(nowPlaying());
+    await userEvent.click(await findButton("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    await userEvent.keyboard("{Escape}");
+    await findButton("1 tag for Harbor Lights: dusk");
+    held.resolve();
+
+    expect(await screen.findByText("Failed to add tag")).toBeInTheDocument();
+    expect(screen.getByText("Spotify didn't answer.")).toBeInTheDocument();
+    expect(button("Add tags to Harbor Lights")).toBeInTheDocument();
+  });
+
+  it("gives a tag to the song that was playing when its field opened", async () => {
+    const { play } = show(nowPlaying());
+    await userEvent.click(await findButton("Add tags to Harbor Lights"));
+    await play(SONG_B);
+    await play(NOTHING_PLAYS);
+    await play(SONG_B);
+    await typeTag("dusk");
+
+    await waitFor(() =>
+      expect(api.firstMarks).toEqual([
+        { service: "spotify", song_id: "song-a", tag: "dusk" },
+      ]),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(await findButton("Add tags to Low Tide")).toBeInTheDocument();
+  });
+
+  it("rates the song that was playing when the menu opened", async () => {
+    const { play } = show(nowPlaying());
+    await userEvent.click(await findButton(/^Preference for/));
+    await play(SONG_B);
+    expect(await bar()).toHaveTextContent("Harbor Lights");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /Nah/ }));
+
+    await waitFor(() =>
+      expect(api.firstMarks).toEqual([
+        { service: "spotify", song_id: "song-a", preference: "nah" },
+      ]),
+    );
+    expect(
+      await findButton("Preference for Low Tide: not set"),
+    ).toBeInTheDocument();
   });
 });

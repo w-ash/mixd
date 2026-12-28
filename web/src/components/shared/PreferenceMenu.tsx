@@ -20,6 +20,7 @@ interface PreferenceMenuProps {
   /** The current preference. `undefined` when the tracks have different ones. */
   value: PreferenceState | null | undefined;
   onChange: (state: PreferenceState | null) => void;
+  onOpenChange?: (isOpen: boolean) => void;
   /** The edge of the button that the menu lines up with. */
   align?: "start" | "end";
   /** The button that opens the menu. */
@@ -30,11 +31,12 @@ interface PreferenceMenuProps {
 export function PreferenceMenu({
   value,
   onChange,
+  onOpenChange,
   align = "end",
   children,
 }: PreferenceMenuProps) {
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent align={align}>
         <DropdownMenuRadioGroup

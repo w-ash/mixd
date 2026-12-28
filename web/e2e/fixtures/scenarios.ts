@@ -1040,6 +1040,23 @@ export const SCENARIOS: Scenario[] = [
     mocks: playingMocks(NOW_PLAYING.scopeMissing),
   },
   {
+    name: "now-playing/preference-open",
+    path: "/chat",
+    mocks: playingMocks(),
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Preference for/ }).click();
+      await page.getByRole("menu").waitFor();
+    },
+    widths: MOBILE_SHELL,
+  },
+  {
+    name: "now-playing/tags-open",
+    path: "/chat",
+    mocks: playingMocks(),
+    act: openDialog(/^3 tags for/),
+    widths: MOBILE_SHELL,
+  },
+  {
     name: "now-playing/editor",
     path: `${WORKFLOW}/edit`,
     mocks: playingMocks(),
