@@ -145,6 +145,8 @@ export function useNowPlaying() {
   const isVisible = useSyncExternalStore(subscribeToTab, isTabVisible);
   /** An action was sent, and the read that follows it was not. */
   const [isSettling, setIsSettling] = useState(false);
+  /** After a skip, an answer from before this time can name the song before it. */
+  const [songKnownFrom, setSongKnownFrom] = useState(0);
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [refusal, setRefusal] = useState<{ reason: string; on: string }>();
 
@@ -180,6 +182,7 @@ export function useNowPlaying() {
   });
   const last = data?.data;
   const answer = isError && last?.item ? unreachable(last) : last;
+  const isSongKnown = dataUpdatedAt >= songKnownFrom;
 
   const { mutate, isPending, variables } = useMutation({
     // Offline, it must fail now. The default holds it back and sends it later.
@@ -188,6 +191,10 @@ export function useNowPlaying() {
     onMutate: async ({ action, positionMs }) => {
       clearTimeout(readTimer.current);
       setIsSettling(true);
+      // The read after this action is the one that names the song.
+      if (action === "next" || action === "previous" || !isSongKnown) {
+        setSongKnownFrom(Number.POSITIVE_INFINITY);
+      }
       // A read that is out would show the time before the action.
       await queryClient.cancelQueries({ queryKey: NOW_PLAYING_KEY });
       const before = readCache();
@@ -235,7 +242,9 @@ export function useNowPlaying() {
     },
     onSettled: () => {
       readTimer.current = setTimeout(() => {
+        const now = Date.now();
         setIsSettling(false);
+        setSongKnownFrom((from) => Math.min(from, now));
         void queryClient.invalidateQueries({ queryKey: NOW_PLAYING_KEY });
       }, READ_AFTER_ACTION_MS);
     },
@@ -264,6 +273,8 @@ export function useNowPlaying() {
 
   const steer = (action: PlaybackAction, positionMs?: number) => {
     if (!answer || isPending || reasonAgainst(action)) return;
+    // The position is one in the song on screen, and a skip may have ended that.
+    if (action === "seek" && !isSongKnown) return;
     mutate({ action, positionMs, serviceLabel: answer.service_label });
   };
 

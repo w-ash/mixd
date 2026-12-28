@@ -502,6 +502,59 @@ describe("steering", () => {
   });
 });
 
+describe("a seek after a skip", () => {
+  it.each(["next", "previous"] as const)(
+    "waits for the read that follows %s, because the song can be another one",
+    async (action) => {
+      const { result } = setup();
+      await pass(100);
+      act(() => result.current.steer(action));
+      await pass(200);
+      expect(result.current.steering).toBeUndefined();
+      act(() => result.current.steer("seek", 120_000));
+      await pass(200);
+      expect(sent.map(([name]) => name)).toEqual([action]);
+      expect(result.current.answer?.progress_ms).toBe(42_000);
+
+      await pass(1_000);
+      expect(reads).toBe(2);
+      act(() => result.current.steer("seek", 120_000));
+      await pass(50);
+      expect(sent.map(([name]) => name)).toEqual([action, "seek"]);
+    },
+  );
+
+  it("goes on waiting when a pause comes before that read", async () => {
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(500);
+    act(() => result.current.steer("pause"));
+    await pass(200);
+    expect(result.current.answer?.state).toBe("paused");
+    act(() => result.current.steer("seek", 120_000));
+    await pass(200);
+
+    expect(sent.map(([name]) => name)).toEqual(["next", "pause"]);
+  });
+
+  it("is not let through by a read from before the skip was answered", async () => {
+    const answered = Promise.withResolvers<Response>();
+    steerAnswer = () => answered.promise;
+    const { client, result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(100);
+    await act(() => invalidateTags(client, ["connectors"]));
+    answered.resolve(HttpResponse.json(DONE));
+    await pass(200);
+    act(() => result.current.steer("seek", 120_000));
+    await pass(200);
+
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe("why a button can't work", () => {
   const refusal = (outcome: SteerOutcome, message: string) => () =>
     HttpResponse.json({ outcome, message, retry_after_seconds: null });

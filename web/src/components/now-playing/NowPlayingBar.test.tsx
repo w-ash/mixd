@@ -402,6 +402,22 @@ describe("a seek that comes too late", () => {
     answer();
   });
 
+  it("does not go to the song that Next brings", async () => {
+    const answer = holdActions();
+    show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
+    fireEvent.click(await findButton("Next"));
+    await waitFor(() => expect(api.steered).toEqual(["next"]));
+    await pressRight();
+    answer();
+    await pass(600);
+
+    expect(api.steered).toEqual(["next"]);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      "0:40 of 3:20",
+    );
+  });
+
   it("shows where the song is when another action is out", async () => {
     const answer = holdActions();
     show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
