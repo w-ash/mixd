@@ -3,7 +3,12 @@ import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "#/test/test-utils";
 
 import { IconButton } from "./icon-button";
 
@@ -52,6 +57,41 @@ describe("IconButton", () => {
     expect(onClick).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(button).toHaveFocus();
+  });
+
+  it("does nothing while it can't work, and says why to a tap and the keyboard", async () => {
+    const onClick = vi.fn();
+    renderWithProviders(
+      <IconButton
+        label="Next"
+        disabledReason="No device is active."
+        onClick={onClick}
+      >
+        <Pencil />
+      </IconButton>,
+    );
+    const button = screen.getByRole("button", { name: "Next" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription("No device is active.");
+
+    await userEvent.pointer({ keys: "[TouchA]", target: button });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "No device is active.",
+    );
+    await userEvent.pointer({ keys: "[TouchA]", target: document.body });
+    await waitFor(() =>
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
+    );
+
+    button.blur();
+    await userEvent.tab();
+    expect(button).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "No device is active.",
+    );
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("renders a link with the label as its name", () => {

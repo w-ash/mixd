@@ -68,6 +68,9 @@ const RULES: readonly Rule[] = [
   { match: /^\/api\/v1\/connectors\/apple\/musickit-config/ },
   { match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync\/preview/ },
 
+  // Steering changes the user's device, and the bar reads again by itself.
+  { match: /^\/api\/v1\/now-playing\/(?!track$)/ },
+
   // ── long-operation starters ─────────────────────────────────────────────
   // The 202 means a run is on record, so the run log is stale at once. What the
   // run itself writes arrives later, on the terminal frame's `touched`.
@@ -123,6 +126,14 @@ const RULES: readonly Rule[] = [
     alsoReads: ["playlist-assignments"],
   },
   { match: /^\/api\/v1\/connectors/, owns: "connectors", scoped: true },
+  // The first mark brings the song into the library.
+  {
+    match: /^\/api\/v1\/now-playing\/track/,
+    owns: "tracks",
+    alsoReads: ["tags"],
+  },
+  // What plays depends on the user's sign-in at the service.
+  { match: /^\/api\/v1\/now-playing/, owns: "connectors" },
   {
     match: /^\/api\/v1\/playlist-assignments/,
     owns: "playlist-assignments",

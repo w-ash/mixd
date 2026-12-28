@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { ChatEdgeTab } from "#/components/chat/ChatEdgeTab";
+import { NowPlayingBar } from "#/components/now-playing/NowPlayingBar";
 import { useChatAvailable } from "#/hooks/useChatAvailable";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import { useKeyboardShortcut } from "#/hooks/useKeyboardShortcut";
@@ -41,9 +42,12 @@ export function PageLayout() {
     <div className="flex min-h-screen">
       <SkipToMainContent />
       <Sidebar />
-      <main id="main-content" className="min-w-0 flex-1 px-page py-8">
-        <RouteOutlet />
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main id="main-content" className="flex-1 px-page py-8">
+          <RouteOutlet />
+        </main>
+        <NowPlayingBar className="sticky bottom-0" />
+      </div>
       {chatAvailable &&
         (isPanelOpen ? (
           <div className="sticky top-0 z-40 flex h-screen w-96 shrink-0 border-l border-border bg-surface-sunken">

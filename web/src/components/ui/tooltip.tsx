@@ -22,9 +22,12 @@ function Tooltip({
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
 }
 
-/** Focus that a closing menu or dialog hands back to a mouse user opens nothing. */
+/**
+ * Focus that a closing menu or dialog hands back to a mouse user opens nothing.
+ * The target can be a part of the trigger, such as the thumb of a slider.
+ */
 function openOnlyOnKeyboardFocus(event: React.FocusEvent<HTMLElement>) {
-  if (!event.currentTarget.matches(":focus-visible")) event.preventDefault();
+  if (!event.target.matches(":focus-visible")) event.preventDefault();
 }
 
 function TooltipTrigger({

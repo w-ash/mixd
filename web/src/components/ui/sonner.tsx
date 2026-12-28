@@ -50,6 +50,9 @@ const FOCUS_RING = "focus-visible:ring-[3px]! focus-visible:ring-ring/50!";
 /** Clears the mobile header, which is 3.5rem tall. */
 const BELOW_HEADER = { top: "calc(4rem + env(safe-area-inset-top))" };
 
+/** Clears the player that is docked at the bottom, by Sonner's own distance. */
+const ABOVE_PLAYER = { bottom: "calc(24px + var(--now-playing-height))" };
+
 /**
  * Global toast renderer. Mounted once at the app root.
  *
@@ -72,7 +75,7 @@ export function Toaster(props: ToasterProps) {
         theme={resolvedTheme}
         className="toaster group"
         position={isMobile ? "top-center" : "bottom-right"}
-        offset={isMobile ? BELOW_HEADER : undefined}
+        offset={isMobile ? BELOW_HEADER : ABOVE_PLAYER}
         mobileOffset={BELOW_HEADER}
         richColors
         closeButton

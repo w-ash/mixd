@@ -1,6 +1,7 @@
 import { MobileBottomNav } from "#/components/layout/MobileBottomNav";
 import { RouteOutlet } from "#/components/layout/RouteOutlet";
 import { SkipToMainContent } from "#/components/layout/SkipToMainContent";
+import { NowPlayingBar } from "#/components/now-playing/NowPlayingBar";
 import { MixdLogo } from "#/components/shared/MixdLogo";
 
 export function MobileShell() {
@@ -14,11 +15,12 @@ export function MobileShell() {
 
       <main
         id="main-content"
-        className="flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+        className="flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom)+var(--now-playing-height))]"
       >
         <RouteOutlet />
       </main>
 
+      <NowPlayingBar className="fixed inset-x-0 bottom-(--mobile-nav-height)" />
       <MobileBottomNav />
     </div>
   );

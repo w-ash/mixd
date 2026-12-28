@@ -25,6 +25,7 @@ const UNTAGGED_PATHS = new Set([
   "/api/v1/chat",
   "/api/v1/chat/feedback",
   "/api/v1/health",
+  "/api/v1/now-playing/{action}",
   "/api/v1/oauth/consent/{request_id}",
   "/api/v1/oauth/consent/{request_id}/approve",
   "/api/v1/oauth/consent/{request_id}/deny",

@@ -23,6 +23,11 @@ interface IconButtonProps
   size?: "icon-xs" | "icon-sm" | "icon" | "icon-lg";
   /** Show a spinner for the icon and ignore clicks. Has no effect with `asChild`. */
   pending?: boolean;
+  /**
+   * Why the button can't work now. It keeps its place and the keyboard's focus,
+   * does nothing, and tells the reason to a pointer, the keyboard, and a tap.
+   */
+  disabledReason?: string;
 }
 
 /** Radix describes a trigger by its tooltip, even when that only repeats the name. */
@@ -44,7 +49,8 @@ function TriggerButton({
  */
 export function IconButton({
   label,
-  tooltip,
+  disabledReason,
+  tooltip = disabledReason,
   tooltipSide,
   pending = false,
   asChild = false,
@@ -58,6 +64,11 @@ export function IconButton({
 }: IconButtonProps) {
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   const ignoreClick = (event: MouseEvent) => event.preventDefault();
+  // Preventing the event also keeps Radix from closing the tooltip on a click.
+  const explain = (event: MouseEvent) => {
+    event.preventDefault();
+    setIsTooltipOpen(true);
+  };
 
   return (
     <Tooltip open={isTooltipOpen} onOpenChange={setIsTooltipOpen}>
@@ -70,14 +81,20 @@ export function IconButton({
           size={size}
           aria-label={label}
           aria-busy={pending || undefined}
-          aria-disabled={pending || undefined}
-          onClick={pending ? ignoreClick : onClick}
+          aria-disabled={pending || disabledReason !== undefined || undefined}
+          // Under touch no tooltip opens for a screen reader to find.
+          aria-description={disabledReason}
+          onClick={disabledReason ? explain : pending ? ignoreClick : onClick}
           onKeyDown={(event) => {
             // The hint has served, and would cover what the key changes.
             setIsTooltipOpen(false);
             onKeyDown?.(event);
           }}
-          className={cn("mobile-tap-area", className)}
+          className={cn(
+            "mobile-tap-area",
+            disabledReason && "opacity-50 active:scale-100",
+            className,
+          )}
           {...props}
         >
           {pending && !asChild ? (

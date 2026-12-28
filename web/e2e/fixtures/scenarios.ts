@@ -22,6 +22,7 @@ import {
 import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
+import { NOW_PLAYING, NOTHING_PLAYS, playingMocks } from "./now-playing";
 import {
   LONG_NAME,
   linkStates,
@@ -67,6 +68,7 @@ export const populatedApp: ApiMocks = {
   ...playlistDetailMocks,
   ...workflowMocks,
   ...chatMocks,
+  "GET /now-playing": json(NOTHING_PLAYS),
 };
 
 interface Scenario {
@@ -82,6 +84,9 @@ interface Scenario {
   /** Widths to capture, when the state exists only at some of them. */
   widths?: readonly number[];
 }
+
+const playerBar = (page: Page) =>
+  page.getByRole("region", { name: "Now playing" });
 
 /** What the scenario changes, made anew for each test. */
 export const mocksOf = ({ mocks }: Scenario): ApiMocks =>
@@ -1007,6 +1012,48 @@ export const SCENARIOS: Scenario[] = [
   },
 
   { name: "chat/empty", path: "/chat" },
+  {
+    name: "chat/now-playing",
+    path: "/chat",
+    mocks: playingMocks(),
+    widths: MOBILE_SHELL,
+  },
+  { name: "now-playing/song", path: "/library", region: playerBar,
+    mocks: playingMocks() },
+  {
+    name: "now-playing/folded",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(),
+    act: (page) => page.getByRole("button", { name: "Fold the player" }).click(),
+  },
+  {
+    name: "now-playing/podcast",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(NOW_PLAYING.podcast),
+  },
+  {
+    name: "now-playing/scope-missing",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(NOW_PLAYING.scopeMissing),
+  },
+  {
+    name: "now-playing/editor",
+    path: `${WORKFLOW}/edit`,
+    mocks: playingMocks(),
+    widths: DESKTOP,
+  },
+  {
+    name: "now-playing/beside-chat",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(),
+    act: (page) =>
+      page.getByRole("button", { name: "Open chat assistant" }).click(),
+    widths: DESKTOP,
+  },
   {
     name: "chat/conversation",
     path: "/chat",

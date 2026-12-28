@@ -45,6 +45,19 @@ describe("read dependencies", () => {
     ]);
   });
 
+  it("reads what plays again after a connection changes, not after each action", () => {
+    expect(tagsForPath("/api/v1/now-playing")).toEqual(["connectors"]);
+    expect(writeTags("/api/v1/now-playing/{action}")).toEqual([]);
+  });
+
+  it("treats a mark on the playing song as a write to tracks", () => {
+    expect(writeTags("/api/v1/now-playing/track")).toEqual(["tracks"]);
+    expect(tagsForPath("/api/v1/now-playing/track")).toEqual([
+      "tracks",
+      "tags",
+    ]);
+  });
+
   it("keeps the workflow node catalog off the workflow write path", () => {
     expect(tagsForPath("/api/v1/workflows/nodes")).toEqual([
       "workflow-catalog",

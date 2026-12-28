@@ -30,9 +30,9 @@ export function BulkSelectionBar({
     <section
       aria-label="Bulk selection"
       className={cn(
-        "sticky bottom-4 z-20 mt-4 flex w-fit flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/40 bg-surface-elevated px-3 py-2 text-sm shadow-lg max-sm:w-auto",
+        "sticky bottom-[calc(1rem+var(--now-playing-height))] z-20 mt-4 flex w-fit flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/40 bg-surface-elevated px-3 py-2 text-sm shadow-lg max-sm:w-auto",
         // Clears the phone and tablet navigation.
-        "max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]",
+        "max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom)+var(--now-playing-height))]",
       )}
     >
       <span className="font-display text-text">{count} selected</span>

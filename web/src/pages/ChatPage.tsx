@@ -6,11 +6,11 @@ import { useChatAvailable } from "#/hooks/useChatAvailable";
 import { useIsMobile } from "#/hooks/useIsMobile";
 import { useChatStore } from "#/stores/chat-store";
 
-// Fill the space between MobileShell's header (h-14) and bottom nav (56px, its
-// border, and the safe area), over main's own padding, so the
-// message list scrolls and the page does not.
+// Fill the space between MobileShell's header (h-14) and what is docked at the
+// bottom, over main's own padding, so the message list scrolls and the page does
+// not.
 const FILL_SHELL_CLASS =
-  "-mx-4 -mt-6 -mb-[calc(6rem+env(safe-area-inset-bottom))] h-[calc(100svh-3.5rem-57px-env(safe-area-inset-bottom))]";
+  "-mx-4 -mt-6 -mb-[calc(6rem+env(safe-area-inset-bottom)+var(--now-playing-height))] h-[calc(100svh-3.5rem-var(--mobile-nav-height)-var(--now-playing-height))]";
 
 /**
  * Full-screen chat route for mobile. Desktop has no dedicated route — the

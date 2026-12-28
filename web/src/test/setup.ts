@@ -63,6 +63,7 @@ import { getAuthMock } from "#/api/generated/auth/auth.msw";
 import { getConnectorsMock } from "#/api/generated/connectors/connectors.msw";
 import { getHealthMock } from "#/api/generated/health/health.msw";
 import { getImportsMock } from "#/api/generated/imports/imports.msw";
+import { getGetNowPlayingApiV1NowPlayingGetMockHandler } from "#/api/generated/now-playing/now-playing.msw";
 import { getOperationRunsMock } from "#/api/generated/operation-runs/operation-runs.msw";
 import { getOperationsMock } from "#/api/generated/operations/operations.msw";
 import { getPlaylistAssignmentsMock } from "#/api/generated/playlist-assignments/playlist-assignments.msw";
@@ -72,6 +73,7 @@ import { getStatsMock } from "#/api/generated/stats/stats.msw";
 import { getTracksMock } from "#/api/generated/tracks/tracks.msw";
 import { getWorkflowsMock } from "#/api/generated/workflows/workflows.msw";
 import { useEditorStore } from "#/stores/editor-store";
+import { NOTHING_PLAYS } from "#/test/now-playing";
 
 export const server = setupServer(
   ...getAuthMock(),
@@ -80,6 +82,7 @@ export const server = setupServer(
   ...getConnectorsMock(),
   ...getHealthMock(),
   ...getImportsMock(),
+  getGetNowPlayingApiV1NowPlayingGetMockHandler(NOTHING_PLAYS),
   ...getOperationRunsMock(),
   ...getOperationsMock(),
   ...getPlaylistAssignmentsMock(),
