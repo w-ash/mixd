@@ -37,7 +37,8 @@ type SteerOutcome = Literal[
     "unavailable",
 ]
 """How an action ended. ``no_answer``: it was sent once, and it can have worked.
-``unavailable``: the service turned it away for now, so it did nothing."""
+``unavailable``: it did nothing, because the service turned it away for now or mixd
+couldn't send it."""
 
 
 @define(frozen=True, slots=True)

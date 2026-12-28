@@ -94,13 +94,7 @@ class SpotifyPlayer:
     ) -> httpx2.Response:
         """Send one request, once. Gives a success or a 404, and raises otherwise."""
         _raise_if_paused()
-        try:
-            response = await self._client.ask_player(operation, method, path, params)
-        except httpx2.RequestError as error:
-            raise ServiceUnavailableError("Spotify gave no answer.") from error
-        except httpx2.HTTPStatusError as error:
-            # The token endpoint's: the player did not get the request, or gave a 401.
-            raise RequestTurnedAwayError(service_label("spotify")) from error
+        response = await self._client.ask_player(operation, method, path, params)
         match response.status_code:
             case HTTPStatus.TOO_MANY_REQUESTS:
                 seconds = retry_after_seconds(response)

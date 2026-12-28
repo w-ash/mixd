@@ -331,6 +331,7 @@ class PlaybackController(Protocol):
 
     Both raise ``PlaybackRefusedError`` when the service refuses,
     ``RequestTurnedAwayError`` when it takes no requests for now,
+    ``RequestNotSentError`` when the request can't have reached it,
     ``ServiceUnavailableError`` when it gives no usable answer, and
     ``ConnectorActionRequiredError`` when somebody has to act first.
     """

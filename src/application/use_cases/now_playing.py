@@ -25,6 +25,7 @@ from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     NoActiveDeviceError,
     PlaybackRefusedError,
+    RequestNotSentError,
     RequestTurnedAwayError,
     ServiceUnavailableError,
 )
@@ -159,6 +160,11 @@ class SteerPlaybackUseCase:
             except RequestTurnedAwayError as error:
                 return SteerPlaybackResult(
                     "unavailable", str(error), error.retry_after_seconds
+                )
+            except RequestNotSentError:
+                return SteerPlaybackResult(
+                    "unavailable",
+                    f"mixd can't reach {label} right now, so nothing was sent.",
                 )
             except ServiceUnavailableError:
                 return SteerPlaybackResult(

@@ -10,7 +10,14 @@ Key components:
 - Market-aware API calls with configurable timeouts
 """
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+import asyncio
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Mapping,
+    Sequence,
+)
 from http import HTTPStatus
 from itertools import batched
 from typing import ClassVar, Final, cast, override
@@ -27,6 +34,7 @@ from src.domain.exceptions import (
     ConnectorActionRequiredError,
     ConnectorQuotaExhaustedError,
     PlaylistAccessRefusedError,
+    RequestNotSentError,
     ServiceUnavailableError,
 )
 from src.domain.matching.batch_answers import BatchAnswers
@@ -61,6 +69,9 @@ RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
 
 # The user waits for the device to react, and a new read comes every few seconds.
 PLAYER_TIMEOUT_SECONDS: Final = 5.0
+# For all of a request, with the wait for a new token. The web client gives up after
+# 15 seconds, and what goes out after that comes on top of the user's next press.
+PLAYER_DEADLINE_SECONDS: Final = 10.0
 
 
 def _validated[ModelT: BaseModel](
@@ -176,6 +187,32 @@ def _answers_by_position[Item](
         },
         unanswered=frozenset(requested[len(returned) :]),
     )
+
+
+class _WatchedAuth(httpx2.Auth):
+    """Signs one request as ``auth`` does, and knows if the service may act on it."""
+
+    def __init__(self, auth: httpx2.Auth) -> None:
+        self._auth = auth
+        self.is_sent = False
+
+    @override
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        flow = self._auth.async_auth_flow(request)
+        signed = await anext(flow)
+        try:
+            while True:
+                self.is_sent = True
+                response = yield signed
+                # A 401 did nothing, and the wait for a new token begins.
+                self.is_sent = response.status_code != HTTPStatus.UNAUTHORIZED
+                signed = await flow.asend(response)
+        except StopAsyncIteration:
+            return
+        finally:
+            await flow.aclose()
 
 
 @define(slots=True)
@@ -310,18 +347,37 @@ class SpotifyAPIClient(BaseAPIClient):
     async def ask_player(
         self, operation: str, method: str, path: str, params: Mapping[str, str | int]
     ) -> httpx2.Response:
-        """Send one request to the user's player, once, and give any answer."""
+        """Send one request to the user's player, once, and give any answer.
+
+        Raises:
+            RequestNotSentError: No token or no connection in time. Nothing goes out
+                any more.
+            ServiceUnavailableError: The request went out and got no answer.
+        """
+        auth = _WatchedAuth(self._player_auth)
 
         async def ask() -> httpx2.Response:
-            return await self._client.request(
-                method,
-                path,
-                params=params,
-                auth=self._player_auth,
-                timeout=PLAYER_TIMEOUT_SECONDS,
-            )
+            async with asyncio.timeout(PLAYER_DEADLINE_SECONDS):
+                return await self._client.request(
+                    method,
+                    path,
+                    params=params,
+                    auth=auth,
+                    timeout=PLAYER_TIMEOUT_SECONDS,
+                )
 
-        return await self._call_now(operation, ask)
+        try:
+            return await self._call_now(operation, ask)
+        except (
+            httpx2.ConnectError,
+            httpx2.ConnectTimeout,
+            httpx2.PoolTimeout,
+        ) as error:
+            raise RequestNotSentError("Spotify can't be reached.") from error
+        except (TimeoutError, httpx2.HTTPError) as error:
+            if auth.is_sent:
+                raise ServiceUnavailableError("Spotify gave no answer.") from error
+            raise RequestNotSentError("No token for Spotify.") from error
 
     # -------------------------------------------------------------------------
     # Track API Methods

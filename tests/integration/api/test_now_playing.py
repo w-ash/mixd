@@ -5,7 +5,7 @@ transport that the test answers.
 """
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 import time
 from urllib.parse import parse_qsl
 
@@ -14,13 +14,13 @@ import pytest
 from sqlalchemy import event, func, select
 
 from src.application.use_cases import playing_track
-from src.infrastructure.connectors._shared import http_client
+from src.infrastructure.connectors._shared import http_client, oauth
 from src.infrastructure.connectors._shared.rate_limiting import ConnectorRateLimiter
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
 )
-from src.infrastructure.connectors.spotify import auth, player
+from src.infrastructure.connectors.spotify import auth, client as spotify_client, player
 from src.infrastructure.persistence.database.db_connection import (
     get_engine,
     get_session,
@@ -57,14 +57,16 @@ PLAYING = {
     "item": SONG,
     "actions": {"disallows": {"resuming": True, "skipping_prev": True}},
 }
-SILENCE = httpx2.ConnectTimeout("no answer")
+SILENCE = httpx2.ReadTimeout("no answer")
+NO_WAY_THERE = httpx2.ConnectTimeout("no connection")
+NOT_SENT = "mixd can't reach Spotify right now, so nothing was sent."
 QUOTA = httpx2.Response(
     429,
     json={"error": {"status": 429, "reason": "QUOTA_EXCEEDED"}},
     headers={"Retry-After": "600"},
 )
 
-type Answer = httpx2.Response | Exception
+type Answer = httpx2.Response | Exception | Awaitable[httpx2.Response]
 
 
 class Spotify:
@@ -82,7 +84,9 @@ class Spotify:
         self.refreshed_with: list[str] = []
         self.refused: set[str] = set()
 
-    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+    def __call__(
+        self, request: httpx2.Request
+    ) -> httpx2.Response | Awaitable[httpx2.Response]:
         path = request.url.path.removeprefix("/v1")
         self.asked.append((request.method, path))
         self.parameters.append(dict(request.url.params))
@@ -93,6 +97,8 @@ class Spotify:
             answer = answer()
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, Awaitable):
+            return answer
         return httpx2.Response(
             answer.status_code, content=answer.content, headers=answer.headers
         )
@@ -267,6 +273,7 @@ class TestRead:
             ),
             (httpx2.Response(502), "unavailable", "Spotify gave no answer.", None),
             (SILENCE, "unavailable", "Spotify gave no answer.", None),
+            (NO_WAY_THERE, "unavailable", "Spotify gave no answer.", None),
             (
                 httpx2.Response(200, text="<html>"),
                 "unavailable",
@@ -283,6 +290,7 @@ class TestRead:
             "quota",
             "502",
             "timeout",
+            "no connection",
             "unreadable",
         ],
     )
@@ -522,9 +530,69 @@ class TestSteer:
         await sign_in(ends_in=-10)
         monkeypatch.setattr(spotify, "accounts", lambda _: httpx2.Response(503))
 
-        assert (await steer(client, "next"))["outcome"] == "unavailable"
+        result = await steer(client, "next")
 
+        assert (result["outcome"], result["message"]) == ("unavailable", NOT_SENT)
         assert spotify.asked == []
+
+    @pytest.mark.parametrize(
+        ("ends_in", "sent"),
+        [(-10, 0), (3600, 1)],
+        ids=["the token has run out", "the player refuses the token"],
+    )
+    async def test_an_action_that_waits_too_long_for_a_token_is_not_sent(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        monkeypatch: pytest.MonkeyPatch,
+        ends_in: int,
+        sent: int,
+    ):
+        """The user has pressed again by then. The renewal goes on for the next press."""
+        await sign_in(ends_in=ends_in)
+        spotify.answers["/me/player/next"] = httpx2.Response(401)
+        monkeypatch.setattr(spotify_client, "PLAYER_DEADLINE_SECONDS", 0.2)
+        renews_now = asyncio.Event()
+        accounts = spotify.accounts
+
+        async def renew_late(request: httpx2.Request) -> httpx2.Response:
+            _ = await renews_now.wait()
+            return accounts(request)
+
+        monkeypatch.setattr(spotify, "accounts", renew_late)
+
+        result = await steer(client, "next")
+
+        assert (result["outcome"], result["message"]) == ("unavailable", NOT_SENT)
+        monkeypatch.setattr(spotify_client, "PLAYER_DEADLINE_SECONDS", 10)
+        renews_now.set()
+        _ = await asyncio.wait(oauth._renewals)
+        assert (await steer(client, "pause"))["outcome"] == "done"
+        assert spotify.asked == [("POST", "/me/player/next")] * sent + [
+            ("PUT", "/me/player/pause")
+        ]
+        assert spotify.signed_in_as[-1] == "Bearer renewed-token"
+        assert spotify.refreshed_with == ["refresh"]
+
+    async def test_an_action_that_the_player_has_when_time_runs_out_may_have_worked(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        async def never() -> httpx2.Response:
+            return await asyncio.get_running_loop().create_future()
+
+        monkeypatch.setattr(spotify_client, "PLAYER_DEADLINE_SECONDS", 0.2)
+        spotify.answers["/me/player/next"] = never
+
+        result = await steer(client, "next")
+
+        assert (result["outcome"], result["message"]) == (
+            "no_answer",
+            "Spotify gave no answer. It may have worked.",
+        )
+        assert spotify.asked == [("POST", "/me/player/next")]
 
     async def test_a_seek_needs_a_position(
         self, client: httpx2.AsyncClient, spotify: Spotify
@@ -552,9 +620,10 @@ class TestSteer:
                 "no_answer",
                 "Spotify gave no answer. It may have worked.",
             ),
+            (NO_WAY_THERE, "unavailable", NOT_SENT),
             (QUOTA, "unavailable", "Spotify takes no requests from mixd right now."),
         ],
-        ids=["404", "403", "timeout", "502", "quota"],
+        ids=["404", "403", "timeout", "502", "no connection", "quota"],
     )
     async def test_an_action_that_fails_says_how(
         self,

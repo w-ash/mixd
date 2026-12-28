@@ -1211,7 +1211,7 @@ POST   /now-playing/{action}
 ```
 - **Use case**: `SteerPlaybackUseCase`
 - **Status**: ✅ Implemented (v0.13.3)
-- **Note**: Every outcome is a 200. The action is sent to the service once. `no_answer` can mean that it worked, so read again instead of sending it again.
+- **Note**: Every outcome is a 200. The action is sent to the service once, within 10 seconds or not at all. `no_answer` can mean that it worked, so read again instead of sending it again. `unavailable` means that it did nothing.
 
 ```
 GET    /now-playing/track

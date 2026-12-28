@@ -52,6 +52,10 @@ class ServiceUnavailableError(DomainError):
     """
 
 
+class RequestNotSentError(ServiceUnavailableError):
+    """A request never reached the service, so it did nothing there."""
+
+
 class RequestTurnedAwayError(ServiceUnavailableError):
     """A service turned a request from mixd away, and did nothing with it.
 
