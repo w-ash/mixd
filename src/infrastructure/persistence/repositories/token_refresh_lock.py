@@ -29,9 +29,10 @@ winner's successful refresh POST and its commit rolls back the rotated
 pair while the provider has already invalidated the old refresh token
 upstream. The stored token is then permanently dead — the next refresh
 POSTs it, gets ``invalid_grant``, marks the row as dead, and the
-user must reconnect. Accepted degradation: the window is one local
-commit wide, and the failure converges on the reconnect flow rather
-than a wedged grant.
+user must reconnect. A request that is cancelled doesn't cause this:
+``renew_sign_in`` runs the flight in a task of its own. Accepted
+degradation: the window is one local commit wide, and the failure
+converges on the reconnect flow rather than a wedged grant.
 
 Pool occupancy: the guard's session holds one pooled connection for the
 whole flight — advisory lock, re-read, the caller's refresh POST, and

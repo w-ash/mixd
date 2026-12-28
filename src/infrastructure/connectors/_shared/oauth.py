@@ -9,6 +9,7 @@ per-connector — the authorize-request param dicts differ enough that a
 shared assembler would hide what each provider actually sends.
 """
 
+import asyncio
 import base64
 import collections.abc
 from collections.abc import Awaitable, Callable
@@ -38,6 +39,9 @@ logger = get_logger(__name__).bind(service="connector_oauth")
 
 # Whoever waits for another refresh must outlast its request.
 _LOCK_TIMEOUT_HEADROOM_SECONDS: Final = 5.0
+
+# The event loop alone would let a task go before it ends.
+_renewals: set[asyncio.Task[StoredToken]] = set()
 
 
 def compute_pkce_challenge(code_verifier: str) -> str:
@@ -87,6 +91,10 @@ async def renew_sign_in(
     refuse the second. The stored sign-in counts, if the user has signed in again.
     One that has run out too is renewed once.
 
+    A renewal that has begun runs to its commit, also when the caller is cancelled:
+    the service may have ended the old refresh token by then, and the new one would
+    be lost.
+
     ``refresh`` sends the refresh token of the sign-in that it gets, within
     ``request_timeout`` seconds. It raises ``ConnectorAuthRequiredError`` if the
     service refused it.
@@ -96,6 +104,31 @@ async def renew_sign_in(
             refused the stored sign-in.
         TokenRefreshContendedError: Another refresh took too long.
     """
+    renewal = asyncio.create_task(
+        _renew(storage, service, user_id, current, refresh, request_timeout),
+        name=f"renew_sign_in:{service}",
+    )
+    _renewals.add(renewal)
+    renewal.add_done_callback(_renewal_ended)
+    return await asyncio.shield(renewal)
+
+
+def _renewal_ended(renewal: asyncio.Task[StoredToken]) -> None:
+    """Let the task go, and read its error, which the caller may not wait for."""
+    _renewals.discard(renewal)
+    if not renewal.cancelled() and (error := renewal.exception()):
+        logger.info("Sign-in not renewed", task=renewal.get_name(), error=str(error))
+
+
+async def _renew(
+    storage: TokenStorage,
+    service: str,
+    user_id: str,
+    current: StoredToken,
+    refresh: Callable[[str, StoredToken], Awaitable[StoredToken]],
+    request_timeout: float,
+) -> StoredToken:
+    """The work of ``renew_sign_in``."""
     # The repository package imports this one.
     from src.infrastructure.persistence.repositories.token_refresh_lock import (
         single_flight_token_refresh,

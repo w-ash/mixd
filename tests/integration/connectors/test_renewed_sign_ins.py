@@ -5,6 +5,7 @@ The token store is real, and the service's token endpoint is the double.
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+import gc
 import time
 from urllib.parse import parse_qs
 from uuid import uuid4
@@ -22,6 +23,7 @@ from src.infrastructure.connectors.tidal import auth as tidal_auth
 from src.infrastructure.connectors.tidal.auth import TidalTokenManager
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
+    HeldTokenStorage,
 )
 
 _MANAGERS = {"spotify": SpotifyTokenManager, "tidal": TidalTokenManager}
@@ -84,8 +86,9 @@ def endpoint(monkeypatch: pytest.MonkeyPatch) -> TokenEndpoint:
     return double
 
 
-@pytest.mark.parametrize("service", _MANAGERS)
-class TestSignInThatChanges:
+class _SignInThatRunsOut:
+    """A user of each service, whose access token has run out."""
+
     storage = DatabaseTokenStorage()
 
     @pytest.fixture
@@ -106,6 +109,9 @@ class TestSignInThatChanges:
         stored = await self.storage.load_token(service, user_id)
         return stored.get("refresh_token") if stored else None
 
+
+@pytest.mark.parametrize("service", _MANAGERS)
+class TestSignInThatChanges(_SignInThatRunsOut):
     async def _at_once(
         self,
         service: str,
@@ -260,3 +266,75 @@ class TestSignInThatChanges:
             _ = await manager.get_valid_token()
 
         assert raised.value.reason == "not_connected"
+
+
+@pytest.mark.parametrize("service", _MANAGERS)
+class TestRequestThatEndsDuringTheRenewal(_SignInThatRunsOut):
+    """The browser goes away, or a time limit ends the request that needs the token."""
+
+    async def _a_request_ends(
+        self, manager: RefreshableTokenManager, endpoint: TokenEndpoint
+    ) -> asyncio.Event:
+        """End a request during its renewal, which the service answers after the event."""
+        asked, answer = asyncio.Event(), asyncio.Event()
+
+        async def the_service_takes_its_time() -> None:
+            asked.set()
+            _ = await answer.wait()
+
+        endpoint.meanwhile = the_service_takes_its_time
+        request = asyncio.create_task(manager.get_valid_token())
+        _ = await asked.wait()
+        _ = request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            _ = await request
+        return answer
+
+    async def test_the_renewed_one_is_stored_and_the_next_request_takes_it(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        """The service has ended the old refresh token by then."""
+        endpoint.ends_the_old_one = True
+        held = HeldTokenStorage()
+        _ = await held.load_token(service, user_id)
+        answer = await self._a_request_ends(manager, endpoint)
+
+        # It waits for the renewal that is out.
+        next_request = asyncio.create_task(manager.get_valid_token())
+        _ = await asyncio.wait([next_request], timeout=0.2)
+        answer.set()
+
+        assert await next_request == "rt-old-renewed"
+        assert endpoint.sent == ["rt-old"]
+        assert await self._refresh_token(service, user_id) == "rt-old-next"
+        stored = await held.load_token(service, user_id)
+        assert stored is not None
+        assert stored.get("access_token") == "rt-old-renewed"
+
+    async def test_a_refusal_that_nobody_waits_for_is_no_stray_error(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        stray: list[dict[str, object]] = []
+        asyncio.get_running_loop().set_exception_handler(
+            lambda _, context: stray.append(context)
+        )
+        endpoint.refuses = {"rt-old"}
+        answer = await self._a_request_ends(manager, endpoint)
+        name = f"renew_sign_in:{service}"
+        renewals = [task for task in asyncio.all_tasks() if task.get_name() == name]
+
+        answer.set()
+        _ = await asyncio.wait(renewals, timeout=5)
+        renewals.clear()
+        _ = gc.collect()
+
+        assert stray == []
+        assert (await load_connection(service, user_id)).state == "reconnect"
