@@ -1,5 +1,5 @@
 import { Slider as SliderPrimitive } from "radix-ui";
-import { type ComponentProps, type MouseEvent, useState } from "react";
+import type { ComponentProps } from "react";
 
 import {
   Tooltip,
@@ -7,6 +7,8 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
+
+import { useDisabledReason } from "./use-disabled-reason";
 
 interface SliderProps
   extends Omit<
@@ -37,19 +39,12 @@ export function Slider({
   className,
   ...props
 }: SliderProps) {
-  const [isTooltipOpen, setIsTooltipOpen] = useState(false);
-  const isDisabled = disabledReason !== undefined;
-  const explain = (event: MouseEvent) => {
-    event.preventDefault();
-    setIsTooltipOpen(true);
-  };
+  const { isDisabled, tooltip, explain, aria } =
+    useDisabledReason(disabledReason);
 
   return (
-    <Tooltip
-      open={isDisabled && isTooltipOpen}
-      onOpenChange={setIsTooltipOpen}
-    >
-      <TooltipTrigger asChild onClick={isDisabled ? explain : undefined}>
+    <Tooltip {...tooltip} open={isDisabled && tooltip.open}>
+      <TooltipTrigger asChild onClick={explain}>
         <SliderPrimitive.Root
           value={[value]}
           onValueChange={([next]) => !isDisabled && onValueChange(next)}
@@ -67,8 +62,7 @@ export function Slider({
           <SliderPrimitive.Thumb
             aria-label={label}
             aria-valuetext={valueText}
-            aria-disabled={isDisabled || undefined}
-            aria-description={disabledReason}
+            {...aria}
             className="block size-3 rounded-full bg-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         </SliderPrimitive.Root>
