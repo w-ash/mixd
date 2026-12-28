@@ -43,6 +43,12 @@ type Marks = Pick<PlayingTrackSchema, "preference" | "tags">;
 
 const EARLY_MARKS = "early-song-marks";
 
+const FAILED: Record<Mark["kind"], string> = {
+  preference: "Failed to set preference",
+  add: "Failed to add tag",
+  remove: "Failed to remove tag",
+};
+
 const lookupParams = ({ service, songId }: PlayingSong) => ({
   service,
   song_id: songId,
@@ -61,8 +67,8 @@ const lookupOf = (song: PlayingSong) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** Spelled as the server stores it. */
-const spelled = (tag: string) => tag.trim().toLowerCase().replace(/\s+/g, " ");
+/** Spelled as the server stores it. The tag field has trimmed it. */
+const spelled = (tag: string) => tag.toLowerCase().replace(/\s+/g, " ");
 
 function withMark({ preference, tags }: Marks, mark: Mark): Marks {
   switch (mark.kind) {
@@ -136,17 +142,11 @@ export function useSongMarks(song: PlayingSong) {
         offerPreferenceUndo([track], mark.state, [
           { track_id: track.id, state: null },
         ]);
-      } else if (track.tags.includes(spelled(mark.tag))) {
+      } else {
         offerUndoOfAdd(track, spelled(mark.tag));
       }
     },
-    onError: (error, { mark }) =>
-      toasts.error(
-        mark.kind === "preference"
-          ? "Failed to set preference"
-          : "Failed to add tag",
-        error,
-      ),
+    onError: (error, { mark }) => toasts.error(FAILED[mark.kind], error),
     meta: { suppressErrorToast: true, invalidates: ["tracks"] },
   });
 

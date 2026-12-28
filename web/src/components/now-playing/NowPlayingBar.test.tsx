@@ -10,6 +10,7 @@ import type { SteerOutcome } from "#/api/generated/model/steerOutcome";
 import { Toaster } from "#/components/ui/sonner";
 import { NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
 import { preferenceWrites } from "#/test/preference-writes";
+import { seedQuery, wasInvalidated } from "#/test/query-utils";
 import { server } from "#/test/setup";
 import {
   createTestQueryClient,
@@ -77,6 +78,7 @@ function show(playing: NowPlayingSchema) {
     { queryClient },
   );
   return {
+    queryClient,
     unmount,
     /** The device goes on to something else, and the bar reads it. */
     play: async (next: NowPlayingSchema) => {
@@ -218,6 +220,28 @@ describe("what the bar shows", () => {
       expect(within(region).queryByRole("link")).not.toBeInTheDocument();
     },
   );
+
+  it("says so when mixd stops answering", async () => {
+    const { play } = show(nowPlaying());
+    await bar();
+    server.use(
+      http.get("*/api/v1/now-playing", () =>
+        HttpResponse.json({}, { status: 502 }),
+      ),
+    );
+    await play(nowPlaying());
+
+    expect(await bar()).toHaveTextContent(
+      "mixd can't tell what plays right now.",
+    );
+  });
+
+  it("shows no position when the service doesn't tell it", async () => {
+    show(nowPlaying({ progress_ms: null }));
+
+    expect(await bar()).not.toHaveTextContent(/\d:\d\d/);
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
 
   it("folds to a row with the song and one button, and stays so on the next visit", async () => {
     const { unmount } = show(nowPlaying());
@@ -368,6 +392,24 @@ const rate = async (name: RegExp) => {
   await userEvent.click(await screen.findByRole("menuitemradio", { name }));
 };
 
+/** Keeps the library's answer about a song back until it is let go. */
+function holdLookup(answer: () => Response) {
+  const held = Promise.withResolvers<void>();
+  server.use(
+    http.get("*/api/v1/now-playing/track", async () => {
+      await held.promise;
+      return answer();
+    }),
+  );
+  return held.resolve;
+}
+
+const toastTitles = () =>
+  toast
+    .getToasts()
+    .map((shown) => ("title" in shown ? shown.title : null))
+    .sort();
+
 const typeTag = async (tag: string) => {
   await userEvent.type(await screen.findByRole("combobox"), `${tag}{Enter}`);
 };
@@ -417,10 +459,12 @@ describe("marks", () => {
   );
 
   it("brings a new song in with the first mark, and marks its track after that", async () => {
-    show(nowPlaying());
+    const { queryClient } = show(nowPlaying());
+    seedQuery(queryClient, ["/api/v1/tracks"]);
     await rate(/Star/);
     await findButton("Preference for Harbor Lights: Star");
     await screen.findByText("Harbor Lights set to Star");
+    expect(wasInvalidated(queryClient, ["/api/v1/tracks"])).toBe(true);
     expect(api.firstMarks).toEqual([
       { service: "spotify", song_id: "song-a", preference: "star" },
     ]);
@@ -459,13 +503,7 @@ describe("marks", () => {
   ])(
     "delivers a mark made before the lookup answered, after %s",
     async (_, moveOn) => {
-      const held = Promise.withResolvers<void>();
-      server.use(
-        http.get("*/api/v1/now-playing/track", async () => {
-          await held.promise;
-          return HttpResponse.json({ track: null });
-        }),
-      );
+      const letGo = holdLookup(() => HttpResponse.json({ track: null }));
       const { play } = show(nowPlaying());
       await rate(/Star/);
       await moveOn(() => play(SONG_B));
@@ -474,7 +512,7 @@ describe("marks", () => {
           screen.queryByRole("button", { name: /for Harbor Lights/ }),
         ).toBeNull(),
       );
-      held.resolve();
+      letGo();
 
       await screen.findByText("Harbor Lights set to Star");
       expect(api.firstMarks).toEqual([
@@ -486,6 +524,152 @@ describe("marks", () => {
       );
     },
   );
+
+  it("gives early marks to the track that the library turns out to have", async () => {
+    const letGo = holdLookup(() => HttpResponse.json({ track: TRACK }));
+    show(nowPlaying());
+    await rate(/Star/);
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    await typeTag("rain");
+    await userEvent.click(await findButton("Remove dusk"));
+    expect(await findButton("Remove rain")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove dusk" })).toBeNull();
+    letGo();
+
+    await waitFor(() =>
+      expect(api.tagged).toEqual([
+        [TRACK.id, "dusk"],
+        [TRACK.id, "rain"],
+        [TRACK.id, "-dusk"],
+      ]),
+    );
+    expect(api.rated).toEqual([{ track_id: TRACK.id, state: "star" }]);
+    expect(api.firstMarks).toEqual([]);
+  });
+
+  it("shows an early mark on its own song only", async () => {
+    holdLookup(() => HttpResponse.json({ track: null }));
+    const { play } = show(nowPlaying());
+    await rate(/Star/);
+    await play(SONG_B);
+    await findButton("Preference for Low Tide: not set");
+    // Two services can give the same id to different songs.
+    await play(
+      nowPlaying({ service: "tidal", item: { title: "Night Ferry" } }),
+    );
+    await findButton("Preference for Night Ferry: not set");
+
+    await play(nowPlaying());
+    expect(
+      await findButton("Preference for Harbor Lights: Star"),
+    ).toBeInTheDocument();
+  });
+
+  it("has nothing to take off a new song when its first marks are refused", async () => {
+    const held = Promise.withResolvers<void>();
+    const asked: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/now-playing/track", async ({ request }) => {
+        asked.push(await request.json());
+        await held.promise;
+        return refuseMark();
+      }),
+    );
+    show(nowPlaying());
+    await rate(/Star/);
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    await userEvent.click(await findButton("Remove dusk"));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(
+      await findButton("Preference for Harbor Lights: Star"),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Clear preference" }),
+    );
+    held.resolve();
+    await screen.findByText("Failed to add tag");
+    await wait(100);
+
+    expect(asked).toEqual([
+      { service: "spotify", song_id: "song-a", preference: "star" },
+      { service: "spotify", song_id: "song-a", tag: "dusk" },
+    ]);
+    expect(toastTitles()).toEqual([
+      "Failed to add tag",
+      "Failed to set preference",
+    ]);
+  });
+
+  it("says which mark failed when the library doesn't answer", async () => {
+    const letGo = holdLookup(refuseMark);
+    show(nowPlaying());
+    await userEvent.click(await findButton("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    await userEvent.click(await findButton("Remove dusk"));
+    letGo();
+
+    await waitFor(() =>
+      expect(toastTitles()).toEqual([
+        "Failed to add tag",
+        "Failed to remove tag",
+      ]),
+    );
+  });
+
+  it("takes the first tag back with Undo, as the server spells it", async () => {
+    server.use(
+      http.post("*/api/v1/now-playing/track", () =>
+        HttpResponse.json({ ...TRACK, tags: ["late night"] }),
+      ),
+    );
+    show(nowPlaying());
+    await userEvent.click(await findButton("Add tags to Harbor Lights"));
+    await typeTag("Late  Night");
+    await screen.findByText("Added late night to Harbor Lights");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await findButton("Undo"));
+
+    await waitFor(() =>
+      expect(api.tagged).toEqual([[TRACK.id, "-late night"]]),
+    );
+  });
+
+  it("stays while the page saves something else", async () => {
+    const { queryClient } = show(nowPlaying());
+    await findButton("Preference for Harbor Lights: not set");
+    act(() => {
+      void queryClient
+        .getMutationCache()
+        .build(queryClient, {
+          mutationKey: ["createPlaylist"],
+          mutationFn: () => new Promise(() => {}),
+        })
+        .execute(undefined);
+    });
+    await wait(50);
+
+    expect(button("Preference for Harbor Lights: not set")).toBeInTheDocument();
+  });
+
+  it("lets a page without tracks finish its read while a tag is saved", async () => {
+    api.library["song-a"] = { ...TRACK, preference: "yah" };
+    const { queryClient } = show(nowPlaying());
+    await findButton("Preference for Harbor Lights: Yah");
+    seedQuery(queryClient, ["/api/v1/workflows"], "old");
+    const page = Promise.withResolvers<string>();
+    const loading = queryClient.fetchQuery({
+      queryKey: ["/api/v1/workflows"],
+      queryFn: () => page.promise,
+    });
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("dusk");
+    await waitFor(() => expect(api.tagged).toEqual([[TRACK.id, "dusk"]]));
+    page.resolve("new");
+
+    expect(await loading).toBe("new");
+  });
 
   it("takes the first mark back with Undo", async () => {
     show(nowPlaying());
