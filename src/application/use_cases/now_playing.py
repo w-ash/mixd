@@ -5,9 +5,6 @@ the database while this process holds the user's sign-in, because an open tab as
 every few seconds.
 """
 
-from collections.abc import Mapping
-from typing import Final
-
 from attrs import define
 
 from src.application.connector_protocols import PlaybackController
@@ -15,7 +12,6 @@ from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import resolve_capability
 from src.domain.entities.connector import (
     Connection,
-    ConnectionState,
     ConnectorDescriptor,
 )
 from src.domain.entities.playback import (
@@ -34,30 +30,16 @@ from src.domain.exceptions import (
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
-_BEST_FIRST: Final[Mapping[ConnectionState, int]] = {
-    "usable": 0,
-    "scope_missing": 1,
-    "reconnect": 2,
-    "not_connected": 3,
-}
-
 
 async def _playing_service(
     uow: UnitOfWorkProtocol, user_id: str
 ) -> tuple[ConnectorDescriptor, Connection]:
-    """The first service with a player that the user is signed in to.
-
-    Without a sign-in that works, the one that is nearest to it.
-    """
+    """The service with a player, and the user's sign-in to it."""
+    [service] = descriptors_with("playback")
     connections = uow.get_connection_provider()
-    verdicts = [
-        (
-            service,
-            await connections.recent_connection(service.name, user_id, "playback"),
-        )
-        for service in descriptors_with("playback")
-    ]
-    return min(verdicts, key=lambda verdict: _BEST_FIRST[verdict[1].state])
+    return service, await connections.recent_connection(
+        service.name, user_id, "playback"
+    )
 
 
 def _player(

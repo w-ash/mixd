@@ -74,36 +74,24 @@ def opt_uuid(args: Mapping[str, JsonValue], key: str) -> UUID | None:
     return require_uuid(args, key)
 
 
-def require_choice(
-    args: Mapping[str, JsonValue], key: str, choices: Sequence[str]
-) -> str:
+def require_choice[Choice: str](
+    args: Mapping[str, JsonValue], key: str, choices: Sequence[Choice]
+) -> Choice:
+    """The one of ``choices`` that the argument names, with its own type."""
     value = args.get(key)
-    if value not in choices:
-        allowed = ", ".join(choices)
-        raise ToolExecutionError(f"{key!r} must be one of: {allowed} (got {value!r})")
-    return str(value)
+    for choice in choices:
+        if choice == value:
+            return choice
+    allowed = ", ".join(choices)
+    raise ToolExecutionError(f"{key!r} must be one of: {allowed} (got {value!r})")
 
 
-RATINGS: Final = ("hmm", "nah", "yah", "star")
+# In the order in which the tools name them.
+RATINGS: Final[tuple[PreferenceState, ...]] = ("hmm", "nah", "yah", "star")
 
 
 def opt_preference(args: Mapping[str, JsonValue], key: str) -> PreferenceState | None:
-    """An optional rating, narrowed without ``cast``."""
-    match args.get(key):
-        case None:
-            return None
-        case "hmm":
-            return "hmm"
-        case "nah":
-            return "nah"
-        case "yah":
-            return "yah"
-        case "star":
-            return "star"
-        case value:
-            raise ToolExecutionError(
-                f"{key!r} must be one of {', '.join(RATINGS)}, or left out, got {value!r}"
-            )
+    return None if args.get(key) is None else require_choice(args, key, RATINGS)
 
 
 def opt_choice(

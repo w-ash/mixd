@@ -18,11 +18,13 @@ from typing import cast, get_args
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
+    RATINGS,
     connector_names,
     iso,
     opt_bool,
     opt_choice,
     opt_int,
+    opt_preference,
     opt_str,
     opt_uuid,
     project_track,
@@ -67,7 +69,6 @@ from src.application.use_cases.list_artists import (
 )
 from src.application.use_cases.list_tracks import ListTracksCommand, ListTracksUseCase
 from src.domain.entities.album import Album
-from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from src.domain.repositories.album import ALBUM_SORTS, DEFAULT_ALBUM_SORT
@@ -83,7 +84,6 @@ _SCOPES: tuple[str, ...] = ("all", "liked", "preferred", "played")
 _ARTIST_SORTS: tuple[str, ...] = tuple(ARTIST_SORTS)
 _ALBUM_SORTS: tuple[str, ...] = tuple(ALBUM_SORTS)
 _LIBRARY_SCOPES: tuple[str, ...] = get_args(cast("object", LibraryScope.__value__))
-_PREFERENCE_STATES: tuple[str, ...] = ("hmm", "nah", "yah", "star")
 
 # What each read takes, by scope for tracks and by entity for the others.
 _ACCEPTED: Mapping[str, tuple[str, ...]] = {
@@ -221,7 +221,7 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         },
         "preference": {
             "type": "string",
-            "enum": list(_PREFERENCE_STATES),
+            "enum": list(RATINGS),
             "description": (
                 "Scope 'all' only: keep tracks with this preference state "
                 "(hmm/nah/yah/star)."
@@ -229,7 +229,7 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         },
         "state": {
             "type": "string",
-            "enum": list(_PREFERENCE_STATES),
+            "enum": list(RATINGS),
             "description": (
                 "Scope 'preferred' only, REQUIRED: the preference state to "
                 "return (hmm/nah/yah/star)."
@@ -261,28 +261,6 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
     },
     "additionalProperties": False,
 }
-
-
-def _require_preference_state(
-    args: Mapping[str, JsonValue], key: str
-) -> PreferenceState:
-    """Coerce a required argument to a ``PreferenceState`` literal.
-
-    ``require_choice`` validates membership; the ``match`` narrows the validated
-    string to the literal union so no cast is needed.
-    """
-    value = require_choice(args, key, _PREFERENCE_STATES)
-    match value:
-        case "hmm" | "nah" | "yah" | "star":
-            return value
-        case _:  # unreachable — require_choice already rejected other values
-            raise ToolExecutionError(f"{key!r} must be one of: hmm, nah, yah, star")
-
-
-def _optional_preference(args: Mapping[str, JsonValue], key: str) -> str | None:
-    if args.get(key) is None:
-        return None
-    return require_choice(args, key, _PREFERENCE_STATES)
 
 
 def _optional_tags(args: Mapping[str, JsonValue], key: str) -> list[str] | None:
@@ -359,7 +337,7 @@ async def _list_tracks(
         user_id=ctx.user_id,
         query=opt_str(tool_input, "query"),
         connector=opt_str(tool_input, "connector"),
-        preference=_optional_preference(tool_input, "preference"),
+        preference=opt_preference(tool_input, "preference"),
         tags=_optional_tags(tool_input, "tags"),
         artist_id=opt_uuid(tool_input, "artist_id"),
         album_id=opt_uuid(tool_input, "album_id"),
@@ -445,7 +423,7 @@ async def _liked_tracks(
 async def _preferred_tracks(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext, limit: int
 ) -> JsonValue:
-    state = _require_preference_state(tool_input, "state")
+    state = require_choice(tool_input, "state", RATINGS)
     command = GetPreferredTracksCommand(user_id=ctx.user_id, state=state, limit=limit)
     result = await execute_use_case(
         lambda uow: GetPreferredTracksUseCase().execute(command, uow),

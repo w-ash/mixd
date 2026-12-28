@@ -15,6 +15,7 @@ from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.connector_resolver import (
     resolve_track_payload_connector,
 )
+from src.application.use_cases._shared.track_annotations import read_track_annotations
 from src.application.use_cases.set_track_preferences import (
     PreferenceChange,
     SetTrackPreferencesCommand,
@@ -79,15 +80,11 @@ async def _read_song(
 async def _with_marks(
     track: Track, uow: UnitOfWorkProtocol, *, user_id: str
 ) -> PlayingTrack:
-    preferences = await uow.get_preference_repository().get_preferences(
-        [track.id], user_id=user_id
-    )
-    tags = await uow.get_tag_repository().get_tags([track.id], user_id=user_id)
-    preference = preferences.get(track.id)
+    marks = await read_track_annotations([track.id], uow, user_id=user_id)
     return PlayingTrack(
         track=track,
-        preference=preference.state if preference else None,
-        tags=[tag.tag for tag in tags.get(track.id, [])],
+        preference=marks.preferences.get(track.id),
+        tags=marks.tags.get(track.id, []),
     )
 
 

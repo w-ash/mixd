@@ -13,7 +13,6 @@ answers "what ran recently?" as well as list paging.
 """
 
 from collections.abc import Mapping
-from typing import cast
 
 from src.application.chat.dispatchers._common import (
     iso,
@@ -46,7 +45,13 @@ from src.domain.entities.shared import JsonDict, JsonValue
 _VIEWS = ("run_detail", "run_list", "sync_checkpoint")
 # Mirrors ``OperationStatus`` (domain ``operation_run.py``) — the tool's enum must
 # offer every state a row can actually hold, or the filter silently can't reach one.
-_STATUSES = ("running", "complete", "partial", "error", "cancelled")
+_STATUSES: tuple[OperationStatus, ...] = (
+    "running",
+    "complete",
+    "partial",
+    "error",
+    "cancelled",
+)
 
 
 def _is_identifier_key(key: str) -> bool:
@@ -138,7 +143,7 @@ async def _view_run_list(
         else None
     )
     status: OperationStatus | None = (
-        cast(OperationStatus, require_choice(tool_input, "status", _STATUSES))
+        require_choice(tool_input, "status", _STATUSES)
         if tool_input.get("status") is not None
         else None
     )

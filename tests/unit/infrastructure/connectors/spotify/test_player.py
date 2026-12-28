@@ -1,12 +1,10 @@
-"""What Spotify's answer about the player means in mixd's terms, and its pause."""
+"""What Spotify's answer about the player means in mixd's terms."""
 
 import pytest
 
 from src.domain.entities.playback import PlayingItem
-from src.domain.exceptions import RequestTurnedAwayError
 from src.infrastructure.connectors.spotify.conversions import convert_spotify_playing
 from src.infrastructure.connectors.spotify.models import SpotifyCurrentlyPlaying
-from src.infrastructure.connectors.spotify.player import PlayerPause
 
 
 def _playback(item: dict[str, object] | None, kind: str, **answer: object):
@@ -114,20 +112,3 @@ class TestWhatPlays:
 
         assert playback is not None
         assert playback.item.image_url == f"https://img/{chosen}"
-
-
-class TestPause:
-    def test_a_shorter_pause_does_not_end_a_longer_one(self):
-        """Two requests can be under way when the quota ends."""
-        now = [100.0]
-        pause = PlayerPause(clock=lambda: now[0])
-        pause.begin(600)
-        pause.begin(5)
-        now[0] += 10
-
-        with pytest.raises(RequestTurnedAwayError) as turned_away:
-            pause.raise_if_on()
-
-        assert turned_away.value.retry_after_seconds == 590
-        now[0] += 590
-        assert pause.raise_if_on() is None

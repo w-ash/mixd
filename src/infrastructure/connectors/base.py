@@ -105,9 +105,7 @@ class BaseAPIClient:
             finally:
                 record_api_call(time.perf_counter_ns() - started)
 
-    async def _call_now[T](
-        self, operation: str, impl: Callable[..., Awaitable[T]], *args: object
-    ) -> T:
+    async def _call_now[T](self, operation: str, impl: Callable[[], Awaitable[T]]) -> T:
         """Make a call that is wrong when it comes late: once, and without pacing.
 
         For a command to a device, and for a read that comes round again anyway. A
@@ -117,7 +115,7 @@ class BaseAPIClient:
         started = time.perf_counter_ns()
         with logging_context(operation=operation):
             try:
-                return await impl(*args)
+                return await impl()
             finally:
                 record_api_call(time.perf_counter_ns() - started)
 

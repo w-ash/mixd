@@ -1,12 +1,11 @@
 """Reads and steers the user's Spotify player."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from http import HTTPStatus
 import math
-import time
 from typing import Final
 
-from attrs import define, field
+from attrs import define
 import httpx2
 from pydantic import ValidationError
 
@@ -20,6 +19,7 @@ from src.domain.exceptions import (
 )
 from src.infrastructure.connectors._shared.connections import service_label
 from src.infrastructure.connectors._shared.http_client import parse_json_body
+from src.infrastructure.connectors._shared.rate_limiting import ConnectorRateLimiter
 from src.infrastructure.connectors._shared.retry_policies import retry_after_seconds
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from src.infrastructure.connectors.spotify.conversions import convert_spotify_playing
@@ -39,30 +39,17 @@ _COMMANDS: Final[Mapping[PlaybackAction, tuple[str, str]]] = {
 }
 
 
-@define(slots=True)
-class PlayerPause:
-    """How long no request to the player may go out, for any user.
-
-    All users of this server share one quota, so one 429 speaks for them all.
-    """
-
-    _clock: Callable[[], float] = time.monotonic
-    _until: float = field(default=0.0, init=False)
-
-    def begin(self, seconds: float) -> None:
-        """Hold requests back. A pause that lasts longer already stays."""
-        self._until = max(self._until, self._clock() + seconds)
-
-    def raise_if_on(self) -> None:
-        """Raise ``RequestTurnedAwayError`` while the pause lasts."""
-        left = self._until - self._clock()
-        if left > 0:
-            raise RequestTurnedAwayError(
-                service_label("spotify"), retry_after_seconds=math.ceil(left)
-            )
+# All users of this server share one quota, so one 429 stops the requests of them
+# all. Imports have a limiter of their own, and neither holds the other back.
+_limiter = ConnectorRateLimiter(rate_per_second=None)
 
 
-_pause = PlayerPause()
+def _raise_if_paused() -> None:
+    """Raise ``RequestTurnedAwayError`` while no request to the player may go out."""
+    if left := _limiter.pause_left:
+        raise RequestTurnedAwayError(
+            service_label("spotify"), retry_after_seconds=math.ceil(left)
+        )
 
 
 @define(slots=True)
@@ -70,7 +57,6 @@ class SpotifyPlayer:
     """The user's player at Spotify, as ``PlaybackController`` describes it."""
 
     _client: SpotifyAPIClient
-    _shared_pause: PlayerPause = field(factory=lambda: _pause)
 
     async def read(self) -> Playback | None:
         """What plays or is paused. None: nothing, or no device is active."""
@@ -107,7 +93,7 @@ class SpotifyPlayer:
         self, operation: str, method: str, path: str, params: Mapping[str, str | int]
     ) -> httpx2.Response:
         """Send one request, once. Gives a success or a 404, and raises otherwise."""
-        self._shared_pause.raise_if_on()
+        _raise_if_paused()
         try:
             response = await self._client.ask_player(operation, method, path, params)
         except httpx2.RequestError as error:
@@ -118,9 +104,9 @@ class SpotifyPlayer:
         match response.status_code:
             case HTTPStatus.TOO_MANY_REQUESTS:
                 seconds = retry_after_seconds(response)
-                self._shared_pause.begin(seconds or _DEFAULT_PAUSE_SECONDS)
+                _limiter.pause_for(seconds or _DEFAULT_PAUSE_SECONDS)
                 logger.warning("Spotify takes no player requests", seconds=seconds)
-                self._shared_pause.raise_if_on()
+                _raise_if_paused()
             case HTTPStatus.UNAUTHORIZED:
                 logger.warning("Spotify refused the token that it has just renewed")
                 raise RequestTurnedAwayError(service_label("spotify"))

@@ -15,6 +15,7 @@ from sqlalchemy import event, func, select
 
 from src.application.use_cases import playing_track
 from src.infrastructure.connectors._shared import http_client
+from src.infrastructure.connectors._shared.rate_limiting import ConnectorRateLimiter
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
     get_token_storage,
@@ -135,7 +136,11 @@ def spotify(monkeypatch: pytest.MonkeyPatch) -> Spotify:
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The clock of the pause after a 429. Nothing is held from another test."""
     now = [1000.0]
-    monkeypatch.setattr(player, "_pause", player.PlayerPause(clock=lambda: now[0]))
+    monkeypatch.setattr(
+        player,
+        "_limiter",
+        ConnectorRateLimiter(rate_per_second=None, clock=lambda: now[0]),
+    )
     token_storage._held.clear()
     return now
 
@@ -692,6 +697,17 @@ class TestTheLibrarysTrack:
 
         assert response.status_code == status
         assert response.json()["error"]["message"]
+        assert await rows() == dict.fromkeys(_STORED, 0)
+
+    @pytest.mark.parametrize(
+        "marks", [{}, {"tag": "mood:rainy", "preference": "star"}], ids=["none", "two"]
+    )
+    async def test_a_request_has_one_mark(
+        self, client: httpx2.AsyncClient, spotify: Spotify, marks: dict[str, str]
+    ):
+        response = await mark(client, **marks)
+
+        assert (response.status_code, spotify.asked) == (400, [])
         assert await rows() == dict.fromkeys(_STORED, 0)
 
     async def test_the_user_does_not_wait_for_every_retry(

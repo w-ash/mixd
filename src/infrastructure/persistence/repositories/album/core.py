@@ -50,6 +50,7 @@ from sqlalchemy.orm import aliased
 
 from src.domain.entities import ensure_utc
 from src.domain.entities.album import Album, described_by_editions
+from src.domain.entities.album_facts import cover_url
 from src.domain.entities.playlist import MUSICBRAINZ_CONNECTOR
 from src.domain.entities.shared import SortKey
 from src.domain.entities.track import ConnectorArtistCredit
@@ -101,7 +102,6 @@ from src.infrastructure.persistence.repositories.album.connector import (
 from src.infrastructure.persistence.repositories.album.mapper import (
     AlbumMapper,
     ConnectorAlbumMapper,
-    cover_url,
     read_covers,
 )
 from src.infrastructure.persistence.repositories.base_repo import rows_affected

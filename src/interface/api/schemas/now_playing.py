@@ -1,16 +1,14 @@
 """Pydantic schemas for the now-playing endpoints."""
 
-from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.application.use_cases.now_playing import GetNowPlayingResult
 from src.application.use_cases.playing_track import PlayingTrack
 from src.domain.entities.playback import (
     PlaybackAction,
     PlaybackState,
-    PlayingItem,
     PlayingKind,
     SteerOutcome,
 )
@@ -20,6 +18,8 @@ from src.interface.api.schemas.tracks import TagString
 
 class PlayingItemSchema(BaseModel):
     """What plays. ``song_id`` is the service's own id, null unless it is a song."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     kind: PlayingKind
     title: str
@@ -58,6 +58,8 @@ class SteerRequest(BaseModel):
 class SteerResultSchema(BaseModel):
     """How the action ended. ``message`` is null when it is ``done``."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     outcome: SteerOutcome
     message: str | None
     retry_after_seconds: int | None
@@ -86,25 +88,6 @@ class MarkPlayingSongRequest(BaseModel):
     tag: TagString | None = None
     preference: PreferenceState | None = None
 
-    @model_validator(mode="after")
-    def one_mark(self) -> Self:
-        """Refuse a request with no mark, or with two."""
-        if (self.tag is None) == (self.preference is None):
-            raise ValueError("Give either a tag or a preference")
-        return self
-
-
-def _to_item(item: PlayingItem) -> PlayingItemSchema:
-    return PlayingItemSchema(
-        kind=item.kind,
-        title=item.title,
-        artists=list(item.artists),
-        image_url=item.image_url,
-        duration_ms=item.duration_ms,
-        url=item.url,
-        song_id=item.song_id,
-    )
-
 
 def to_now_playing(result: GetNowPlayingResult) -> NowPlayingSchema:
     """The answer of one read, for the web."""
@@ -113,7 +96,7 @@ def to_now_playing(result: GetNowPlayingResult) -> NowPlayingSchema:
         state=result.state,
         service=result.service.name,
         service_label=result.service.display_name,
-        item=_to_item(playback.item) if playback else None,
+        item=PlayingItemSchema.model_validate(playback.item) if playback else None,
         progress_ms=playback.progress_ms if playback else None,
         blocked_actions=sorted(playback.blocked_actions) if playback else [],
         message=result.message,

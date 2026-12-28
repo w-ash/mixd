@@ -217,6 +217,18 @@ class TestPauseFor:
         # token interval, not a second pause.
         assert clock.sleeps == pytest.approx([5.0, 0.2])
 
+    def test_pause_left_counts_down_to_zero(self):
+        clock = FakeTime()
+        limiter = ConnectorRateLimiter(rate_per_second=None, clock=clock.monotonic)
+
+        limiter.pause_for(600.0)
+        limiter.pause_for(5.0)
+        clock.now += 10.0
+        assert limiter.pause_left == pytest.approx(590.0)
+
+        clock.now += 600.0
+        assert limiter.pause_left == 0.0
+
     def test_non_positive_pause_is_a_no_op(self):
         clock = FakeTime()
         limiter = _make_limiter(5.0, clock)

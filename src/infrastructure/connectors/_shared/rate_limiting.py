@@ -107,7 +107,7 @@ class ConnectorRateLimiter:
                 # 429 can extend the deadline while we sleep on the current one;
                 # queued acquirers re-read it too, so the first sleeps the
                 # remainder and the rest fall straight through.
-                while (remaining_pause := self._paused_until - self._clock()) > 0.0:
+                while (remaining_pause := self.pause_left) > 0.0:
                     await self._sleep(remaining_pause)
                     # Resume from an empty bucket, not an accrued one. Letting
                     # tokens mint across the pause would hand the first
@@ -161,6 +161,11 @@ class ConnectorRateLimiter:
         if seconds <= 0.0:
             return
         self._paused_until = max(self._paused_until, self._clock() + seconds)
+
+    @property
+    def pause_left(self) -> float:
+        """The seconds until the pause ends, or 0.0. For who gives up instead of waiting."""
+        return max(0.0, self._paused_until - self._clock())
 
     @asynccontextmanager
     async def hold_call_slot(self) -> AsyncGenerator[None]:

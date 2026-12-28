@@ -1,9 +1,8 @@
-"""Which of an album's stored covers is shown."""
+"""Which of an album's covers is shown."""
 
 import pytest
 
-from src.domain.entities.album_facts import AlbumCover
-from src.infrastructure.persistence.repositories.album.mapper import cover_url
+from src.domain.entities.album_facts import AlbumCover, cover_url
 
 
 def _covers(*widths: int | None) -> list[AlbumCover]:

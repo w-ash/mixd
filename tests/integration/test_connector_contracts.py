@@ -64,6 +64,7 @@ from src.infrastructure.connectors._shared.inward_track_resolver import (
     WritePlanningResolver,
 )
 from src.infrastructure.connectors._shared.matching_provider import BaseMatchingProvider
+from src.infrastructure.connectors._shared.rate_limiting import ConnectorRateLimiter
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
@@ -73,6 +74,7 @@ from src.infrastructure.persistence.repositories.factories import get_unit_of_wo
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
 from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures.connector_transport import recording
 from tests.fixtures.service_albums import (
     ALBUM_ID,
     SECOND_SONG_ID,
@@ -793,7 +795,9 @@ class TestPlayback:
     @pytest.fixture(autouse=True)
     def no_pause(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A 429 of one test holds no request of the next one back."""
-        monkeypatch.setattr(spotify_player, "_pause", spotify_player.PlayerPause())
+        monkeypatch.setattr(
+            spotify_player, "_limiter", ConnectorRateLimiter(rate_per_second=None)
+        )
 
     def test_each_service_with_a_player_has_a_sample(self):
         assert set(SERVICE_PLAYERS) == set(_declaring("playback"))
@@ -828,15 +832,14 @@ class TestPlayback:
     ):
         """A second "next" would skip two songs, and one that comes late is wrong."""
         turned_away = fate == "turned away"
-        asked: list[httpx2.Request] = []
 
-        def answer(request: httpx2.Request) -> httpx2.Response:
-            asked.append(request)
+        def answer(_: httpx2.Request) -> httpx2.Response:
             if fate == "silence":
                 raise httpx2.ReadTimeout("no answer")
             return httpx2.Response(429 if turned_away else 503)
 
-        connector = SERVICE_PLAYERS[name].connector(answer)
+        handler, asked = recording(answer)
+        connector = SERVICE_PLAYERS[name].connector(handler)
 
         with pytest.raises(
             RequestTurnedAwayError if turned_away else ServiceUnavailableError

@@ -24,7 +24,7 @@ from src.domain.entities import (
     ConnectorTrack,
 )
 from src.domain.entities.album import ConnectorAlbum
-from src.domain.entities.album_facts import AlbumCover, AlbumFacts
+from src.domain.entities.album_facts import AlbumCover, AlbumFacts, cover_url
 from src.domain.entities.playback import Playback, PlaybackAction, PlayingItem
 from src.domain.entities.shared import JsonDict, JsonValue, json_int, json_str
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
@@ -74,15 +74,19 @@ def spotify_album_dump(album: SpotifyAlbum) -> JsonDict:
     return dump
 
 
+def _covers(images: SpotifyImages) -> tuple[AlbumCover, ...]:
+    return tuple(
+        AlbumCover(url, json_int(image.get("width")) or None)
+        for image in images
+        if (url := json_str(image.get("url")))
+    )
+
+
 def _album_facts(album: SpotifyAlbum) -> AlbumFacts:
     return AlbumFacts(
         format=(album.album_type or "").lower() or None,
         release_date=album.release_date or None,
-        covers=tuple(
-            AlbumCover(url, json_int(image.get("width")) or None)
-            for image in album.images
-            if (url := json_str(image.get("url")))
-        ),
+        covers=_covers(album.images),
     )
 
 
@@ -307,11 +311,4 @@ def _playing_track(item: SpotifyPlayingItem) -> PlayingItem:
 
 
 def _small_cover(images: SpotifyImages) -> str | None:
-    """The narrowest image that is still sharp, or the widest there is."""
-    covers = sorted(
-        (json_int(image.get("width")) or 0, url)
-        for image in images
-        if (url := json_str(image.get("url")))
-    )
-    sharp = (url for width, url in covers if width >= _COVER_WIDTH)
-    return next(sharp, covers[-1][1] if covers else None)
+    return cover_url(_covers(images), min_width=_COVER_WIDTH)

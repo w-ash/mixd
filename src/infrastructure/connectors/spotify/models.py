@@ -54,6 +54,8 @@ def _none_to_empty_list(v: object) -> object:
 
 type NullSafeList[T] = Annotated[list[T], BeforeValidator(_none_to_empty_list)]
 
+type SpotifyImages = NullSafeList[dict[str, str | int | None]]
+
 
 class SpotifyBaseModel(BaseModel):
     """Base model for all Spotify API response shapes.
@@ -83,9 +85,7 @@ class SpotifyAlbum(SpotifyBaseModel):
     album_type: str | None = Field(default=None)
     # Cover art. Kept out of ``model_dump()``, so that a track's stored payload
     # does not repeat it; ``spotify_album_dump`` adds it for the album record.
-    images: NullSafeList[dict[str, str | int | None]] = Field(
-        default_factory=list, exclude=True
-    )
+    images: SpotifyImages = Field(default_factory=list, exclude=True)
 
 
 class SpotifyExternalIds(SpotifyBaseModel):
@@ -243,7 +243,7 @@ class SpotifyPlaylist(SpotifyBaseModel):
     public: bool | None = Field(default=None)  # nullable per API spec
     collaborative: bool = Field(default=False)
     snapshot_id: str | None = Field(default=None)
-    images: NullSafeList[dict[str, str | int | None]] = Field(default_factory=list)
+    images: SpotifyImages = Field(default_factory=list)
     followers: SpotifyFollowers | None = Field(default=None)
     # None when Spotify withholds the tracks: it returns only metadata for a
     # playlist that the user does not own. An empty playlist has a page.
@@ -339,9 +339,6 @@ class SpotifyRecentlyPlayedResponse(SpotifyBaseModel):
         BeforeValidator(_drop_unusable_history_items),
         BeforeValidator(_none_to_empty_list),
     ] = Field(default_factory=list)
-
-
-type SpotifyImages = NullSafeList[dict[str, str | int | None]]
 
 
 class SpotifyShow(SpotifyBaseModel):

@@ -73,8 +73,4 @@ async def steer_playback(
     result = await run_steer_playback(
         user_id, action, body.position_ms if body else None
     )
-    return SteerResultSchema(
-        outcome=result.outcome,
-        message=result.message,
-        retry_after_seconds=result.retry_after_seconds,
-    )
+    return SteerResultSchema.model_validate(result)

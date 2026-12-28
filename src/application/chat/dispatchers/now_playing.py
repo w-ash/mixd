@@ -18,6 +18,7 @@ from src.application.chat.dispatchers._common import (
     opt_str,
     project_track,
     propose_action,
+    require_choice,
     require_str,
     user_text,
 )
@@ -42,13 +43,13 @@ from src.domain.exceptions import (
     ToolExecutionError,
 )
 
-_ACTIONS: Final[Mapping[str, PlaybackAction]] = {
-    "pause": "pause",
-    "resume": "resume",
-    "next": "next",
-    "previous": "previous",
-    "seek": "seek",
-}
+_ACTIONS: Final[tuple[PlaybackAction, ...]] = (
+    "pause",
+    "resume",
+    "next",
+    "previous",
+    "seek",
+)
 
 QUERY_NOW_PLAYING_INPUT_SCHEMA: JsonDict = {
     "type": "object",
@@ -136,9 +137,7 @@ async def handle_steer_playback(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
     """Send one command to the user's device, and say how it ended."""
-    action = _ACTIONS.get(require_str(tool_input, "action"))
-    if action is None:
-        raise ToolExecutionError(f"'action' must be one of: {', '.join(_ACTIONS)}")
+    action = require_choice(tool_input, "action", _ACTIONS)
     position_ms = None
     if action == "seek":
         if tool_input.get("position_ms") is None:
@@ -235,7 +234,6 @@ SPECS: list[dict[str, object]] = [
         "dispatch": handle_steer_playback,
         "use_cases": ("SteerPlaybackUseCase",),
         "kind": "control",
-        "parallel_safe": False,
     },
     {
         "name": "mark_playing_song",
