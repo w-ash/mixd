@@ -82,18 +82,19 @@ function useIsBefore(time: number, isVisible: boolean): boolean {
 
 interface Steer {
   action: PlaybackAction;
-  positionMs?: number;
+  positionMs: number | undefined;
+  serviceLabel: string;
 }
 
 /** Send an action, and stop waiting for its answer after a while. */
-async function sendAction(
-  { action, positionMs }: Steer,
-  serviceLabel: string,
-): Promise<SteerResultSchema> {
+function sendAction({
+  action,
+  positionMs,
+  serviceLabel,
+}: Steer): Promise<SteerResultSchema> {
   const limit = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<SteerResultSchema>((resolve) => {
-    timer = setTimeout(() => {
+    setTimeout(() => {
       resolve({
         outcome: "no_answer",
         message: `${serviceLabel} didn't answer in time.`,
@@ -104,14 +105,10 @@ async function sendAction(
   });
   const answer = steerPlaybackApiV1NowPlayingActionPost(
     action,
-    positionMs === undefined ? {} : { position_ms: positionMs },
+    { position_ms: positionMs },
     { signal: limit.signal },
   ).then(({ data }) => data as SteerResultSchema);
-  try {
-    return await Promise.race([answer, tooLate]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([answer, tooLate]);
 }
 
 /** The answer to show when mixd itself does not answer. */
@@ -119,7 +116,7 @@ const unreachable = (last: NowPlayingSchema): NowPlayingSchema => ({
   ...last,
   state: "unavailable",
   item: null,
-  message: "mixd can't tell what plays right now.",
+  message: null,
 });
 
 const FAILED: Record<PlaybackAction, string> = {
@@ -187,8 +184,7 @@ export function useNowPlaying() {
   const { mutate, isPending, variables } = useMutation({
     // Offline, it must fail now. The default holds it back and sends it later.
     networkMode: "always",
-    mutationFn: (steer: Steer) =>
-      sendAction(steer, readCache()?.answer.service_label ?? "The service"),
+    mutationFn: sendAction,
     onMutate: async ({ action, positionMs }) => {
       clearTimeout(readTimer.current);
       setIsSettling(true);
@@ -267,8 +263,8 @@ export function useNowPlaying() {
   };
 
   const steer = (action: PlaybackAction, positionMs?: number) => {
-    if (isPending || reasonAgainst(action)) return;
-    mutate({ action, positionMs });
+    if (!answer || isPending || reasonAgainst(action)) return;
+    mutate({ action, positionMs, serviceLabel: answer.service_label });
   };
 
   return {

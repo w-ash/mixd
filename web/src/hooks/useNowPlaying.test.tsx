@@ -7,9 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateTags } from "#/api/cache-tags";
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
+import type { SteerOutcome } from "#/api/generated/model/steerOutcome";
 import type { SteerResultSchema } from "#/api/generated/model/steerResultSchema";
 import { NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
-import { createTestQueryClient } from "#/test/query-utils";
+import {
+  createTestQueryClient,
+  seedQuery,
+  wasInvalidated,
+} from "#/test/query-utils";
 import { server } from "#/test/setup";
 
 import { useNowPlaying } from "./useNowPlaying";
@@ -173,11 +178,11 @@ describe("reading what plays", () => {
     expect(reads).toBe(2);
   });
 
-  it("stops asking for a user who is signed out", async () => {
-    answer = HttpResponse.json(
-      { error: { code: "UNAUTHORIZED", message: "Signed out" } },
-      { status: 401 },
-    );
+  it.each([
+    ["is signed out", 401, "UNAUTHORIZED"],
+    ["has no access", 403, "FORBIDDEN"],
+  ])("stops asking for a user who %s", async (_, status, code) => {
+    answer = HttpResponse.json({ error: { code, message: "No" } }, { status });
     setup();
     await pass(60_000);
     expect(reads).toBe(1);
@@ -200,7 +205,7 @@ describe("reading what plays", () => {
 });
 
 describe("steering", () => {
-  it("sends an action once and reads one second after it", async () => {
+  it("sends an action once, reads one second after it, and goes on reading", async () => {
     const { result } = setup();
     await pass(9_500);
     act(() => result.current.steer("next"));
@@ -211,9 +216,56 @@ describe("steering", () => {
     await pass(300);
     expect(reads).toBe(2);
     await pass(5_000);
-    expect(sent).toHaveLength(1);
     expect(reads).toBe(2);
+    await pass(25_000);
+    expect(reads).toBe(5);
+    expect(sent).toHaveLength(1);
   });
+
+  it("leaves what the rest of the page reads alone", async () => {
+    const { client, result } = setup();
+    await pass(100);
+    seedQuery(client, ["/api/v1/tracks"]);
+    const page = Promise.withResolvers<string>();
+    const loading = client.fetchQuery({
+      queryKey: ["/api/v1/playlists"],
+      queryFn: () => page.promise,
+    });
+    act(() => result.current.steer("next"));
+    await pass(2_000);
+    expect(reads).toBe(2);
+    expect(wasInvalidated(client, ["/api/v1/tracks"])).toBe(false);
+
+    page.resolve("the playlists");
+    expect(await loading).toBe("the playlists");
+  });
+
+  it("sends nothing before it knows what plays", async () => {
+    server.use(
+      http.get("*/api/v1/now-playing", () => new Promise<Response>(() => {})),
+    );
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("pause"));
+    await pass(100);
+
+    expect(sent).toEqual([]);
+    expect(result.current.reasonAgainst("pause")).toBeUndefined();
+  });
+
+  it.each(["next", "previous"] as const)(
+    "keeps the song as it is until %s has an answer",
+    async (action) => {
+      steerAnswer = () => new Promise<Response>(() => {});
+      const { result } = setup();
+      await pass(100);
+      act(() => result.current.steer(action));
+      await pass(100);
+
+      expect(result.current.steering).toBe(action);
+      expect(result.current.answer).toEqual(nowPlaying());
+    },
+  );
 
   it("reads once after the last of two actions", async () => {
     const { result } = setup();
@@ -261,16 +313,36 @@ describe("steering", () => {
     expect(result.current.answer?.state).toBe("paused");
   });
 
-  it("offers Play at once after a pause, though the old answer blocked it", async () => {
-    answer = nowPlaying({ blocked_actions: ["resume", "previous"] });
+  it.each([
+    ["Play after a pause", "playing", "pause", "paused", "resume"],
+    ["Pause after a play", "paused", "resume", "playing", "pause"],
+  ] as const)(
+    "offers %s at once, though the old answer blocked it",
+    async (_, before, action, after, opposite) => {
+      answer = nowPlaying({
+        state: before,
+        blocked_actions: [opposite, "previous"],
+      });
+      const { result } = setup();
+      await pass(100);
+      act(() => result.current.steer(action));
+      await pass(100);
+
+      expect(result.current.answer?.state).toBe(after);
+      expect(result.current.reasonAgainst(opposite)).toBeUndefined();
+      expect(result.current.reasonAgainst("previous")).toBeDefined();
+    },
+  );
+
+  it("keeps a blocked Pause blocked after a seek", async () => {
+    answer = nowPlaying({ blocked_actions: ["pause"] });
     const { result } = setup();
     await pass(100);
-    act(() => result.current.steer("pause"));
+    act(() => result.current.steer("seek", 120_000));
     await pass(100);
 
-    expect(result.current.answer?.state).toBe("paused");
-    expect(result.current.reasonAgainst("resume")).toBeUndefined();
-    expect(result.current.reasonAgainst("previous")).toBeDefined();
+    expect(result.current.answer?.progress_ms).toBe(120_000);
+    expect(result.current.reasonAgainst("pause")).toBeDefined();
   });
 
   it("fails at once while offline, and sends nothing later", async () => {
@@ -297,15 +369,24 @@ describe("steering", () => {
   });
 
   it("gives up on an action after 15 seconds, and reads what plays", async () => {
-    steerAnswer = () => new Promise<Response>(() => {});
+    let signal: AbortSignal | undefined;
+    server.use(
+      http.post("*/api/v1/now-playing/pause", ({ request }) => {
+        sent.push(["pause", null]);
+        signal = request.signal;
+        return new Promise<Response>(() => {});
+      }),
+    );
     const { result } = setup();
     await pass(100);
     act(() => result.current.steer("pause"));
     await pass(14_000);
     expect(result.current.steering).toBe("pause");
+    expect(signal?.aborted).toBe(false);
     expect(reads).toBe(1);
 
     await pass(1_500);
+    expect(signal?.aborted).toBe(true);
     expect(result.current.steering).toBeUndefined();
     expect(result.current.answer?.state).toBe("playing");
     expect(toast.getToasts()).toMatchObject([
@@ -367,15 +448,53 @@ describe("steering", () => {
   it.each([
     ["a refusal", () => HttpResponse.json({ ...DONE, outcome: "no_answer" })],
     ["a lost call", () => HttpResponse.error()],
-  ])("takes the pause back after %s", async (_, response) => {
-    steerAnswer = response;
+  ])(
+    "takes the pause back after %s, and the song goes on where it was",
+    async (_, response) => {
+      steerAnswer = response;
+      const { result } = setup();
+      await pass(5_000);
+      act(() => result.current.steer("pause"));
+      await pass(200);
+
+      const { answer: shown, readAt } = result.current;
+      expect(shown?.state).toBe("playing");
+      const position = (shown?.progress_ms ?? 0) + Date.now() - readAt;
+      expect(Math.round(position / 1000)).toBe(47);
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["pause", /pause/],
+    ["resume", /play/],
+    ["previous", /back/],
+    ["seek", /move/],
+  ] as const)("says that %s is what failed", async (action, words) => {
+    steerAnswer = () => HttpResponse.error();
     const { result } = setup();
     await pass(100);
-    act(() => result.current.steer("pause"));
+    act(() => result.current.steer(action, 0));
     await pass(200);
 
-    expect(result.current.answer?.state).toBe("playing");
-    expect(sent).toHaveLength(1);
+    expect(toast.getToasts()).toMatchObject([
+      { title: expect.stringMatching(words) },
+    ]);
+  });
+
+  it("shows the last failure only, not one toast for each", async () => {
+    const { result } = setup();
+    await pass(100);
+    steerAnswer = () => HttpResponse.json({ ...DONE, outcome: "no_answer" });
+    act(() => result.current.steer("previous"));
+    await pass(200);
+    steerAnswer = () => HttpResponse.error();
+    act(() => result.current.steer("next"));
+    await pass(200);
+
+    expect(toast.getToasts()).toMatchObject([
+      { title: "Couldn't skip to the next song" },
+    ]);
   });
 
   it("sends the position of a seek and shows it at once", async () => {
@@ -390,12 +509,12 @@ describe("steering", () => {
 });
 
 describe("why a button can't work", () => {
-  const refuse = () =>
-    HttpResponse.json({
-      outcome: "cannot_control",
-      message: "Spotify can't control this device.",
-      retry_after_seconds: null,
-    });
+  const refusal = (outcome: SteerOutcome, message: string) => () =>
+    HttpResponse.json({ outcome, message, retry_after_seconds: null });
+  const refuse = refusal(
+    "cannot_control",
+    "Spotify can't control this device.",
+  );
 
   it("names the actions that the service blocks", async () => {
     answer = nowPlaying({ blocked_actions: ["previous"] });
@@ -408,23 +527,27 @@ describe("why a button can't work", () => {
     expect(result.current.reasonAgainst("next")).toBeUndefined();
   });
 
-  it("holds after a refusal until another song plays", async () => {
-    steerAnswer = refuse;
-    const { result } = setup();
-    await pass(100);
-    act(() => result.current.steer("next"));
-    await pass(200);
-    expect(result.current.reasonAgainst("pause")).toBe(
-      "Spotify can't control this device.",
-    );
-    act(() => result.current.steer("pause"));
-    await pass(50);
-    expect(sent).toHaveLength(1);
+  it.each([
+    ["cannot_control", "Spotify can't control this device."],
+    ["no_device", "Spotify isn't active on any of your devices."],
+  ] as const)(
+    "holds after %s until another song plays",
+    async (outcome, message) => {
+      steerAnswer = refusal(outcome, message);
+      const { result } = setup();
+      await pass(100);
+      act(() => result.current.steer("next"));
+      await pass(200);
+      expect(result.current.reasonAgainst("pause")).toBe(message);
+      act(() => result.current.steer("pause"));
+      await pass(50);
+      expect(sent).toHaveLength(1);
 
-    answer = nowPlaying({ item: { song_id: "song-b", title: "Low Tide" } });
-    await pass(1_000);
-    expect(result.current.reasonAgainst("pause")).toBeUndefined();
-  });
+      answer = nowPlaying({ item: { song_id: "song-b", title: "Low Tide" } });
+      await pass(1_000);
+      expect(result.current.reasonAgainst("pause")).toBeUndefined();
+    },
+  );
 
   it("holds until the user pauses on the device", async () => {
     steerAnswer = refuse;
@@ -458,6 +581,17 @@ describe("why a button can't work", () => {
     expect(result.current.reasonAgainst("next")).toBeUndefined();
   });
 
+  it("holds through a wait that comes without a message", async () => {
+    answer = nowPlaying({ retry_after_seconds: 90 });
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(100);
+
+    expect(sent).toEqual([]);
+    expect(result.current.reasonAgainst("next")).toMatch(/^Spotify .*wait/);
+  });
+
   it("starts no second wait when the user acts right after the first", async () => {
     steerAnswer = () => HttpResponse.json(WAIT);
     const { result } = setup();
@@ -488,5 +622,21 @@ describe("why a button can't work", () => {
 
     await pass(2_000);
     expect(result.current.reasonAgainst("next")).toBeUndefined();
+  });
+
+  it("lasts 30 seconds from the last refusal, not from the first", async () => {
+    steerAnswer = refuse;
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(200);
+    answer = SONG_B;
+    await pass(20_000);
+    act(() => result.current.steer("next"));
+    await pass(200);
+    expect(sent).toHaveLength(2);
+
+    await pass(15_000);
+    expect(result.current.reasonAgainst("next")).toBeDefined();
   });
 });
