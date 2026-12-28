@@ -9,10 +9,13 @@ Each operation wraps its session in ``user_context(user_id)`` so the RLS
 ``after_begin`` event handler sets ``SET LOCAL app.user_id`` as defense-in-depth.
 """
 
+from collections import Counter, OrderedDict
 from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
-from typing import cast
+import time
+from typing import Final, cast, override
 
+from attrs import define
 from sqlalchemy import cast as sa_cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +36,17 @@ from src.infrastructure.persistence.repositories.token_encryption import (
 )
 
 logger = get_logger(__name__)
+
+# How often this process wrote each sign-in, by service and user.
+_writes: Counter[tuple[str, str]] = Counter()
+
+
+def count_write(service: str, user_id: str) -> None:
+    """Say that a sign-in was written, so that nobody goes on with a held one.
+
+    Call it after the commit: a reader who sees the count has to see the write.
+    """
+    _writes[service, user_id] += 1
 
 
 def _unix_to_datetime(ts: int | None) -> datetime | None:
@@ -64,6 +78,17 @@ def _row_to_stored_token(row: DBOAuthToken) -> StoredToken:
         # is never mutated (read-only token load path). No copy needed.
         token["extra_data"] = cast("dict[str, object]", row.extra_data)
     return token
+
+
+async def _locked_row(
+    session: AsyncSession, service: str, user_id: str
+) -> DBOAuthToken | None:
+    """The stored sign-in, held against other writers until the commit."""
+    return await session.scalar(
+        select(DBOAuthToken)
+        .where(DBOAuthToken.service == service, DBOAuthToken.user_id == user_id)
+        .with_for_update()
+    )
 
 
 class DatabaseTokenStorage:
@@ -129,6 +154,28 @@ class DatabaseTokenStorage:
         with user_context(user_id):
             async with get_session() as session:
                 await self.save_with_session(session, service, user_id, token_data)
+        count_write(service, user_id)
+
+    async def renew_token(
+        self,
+        service: str,
+        user_id: str,
+        token_data: StoredToken,
+        *,
+        refreshed_with: str,
+    ) -> bool:
+        with user_context(user_id):
+            async with get_session() as session:
+                row = await _locked_row(session, service, user_id)
+                same = (
+                    row is not None
+                    and _row_to_stored_token(row).get("refresh_token") == refreshed_with
+                )
+                if same:
+                    await self.save_with_session(session, service, user_id, token_data)
+        # Also when nothing was written: whoever holds this sign-in holds an old one.
+        count_write(service, user_id)
+        return same
 
     async def save_with_session(
         self,
@@ -141,7 +188,8 @@ class DatabaseTokenStorage:
 
         Internal seam for the single-flight refresh guard: the rotated token
         must land in the same transaction that holds the advisory lock. The
-        caller owns transaction scope and ``user_context``. Sensitive fields
+        caller owns transaction scope and ``user_context``, and calls
+        ``count_write`` after the commit. Sensitive fields
         are encrypted here, exactly as in ``save_token``.
         """
         now = datetime.now(UTC)
@@ -214,18 +262,12 @@ class DatabaseTokenStorage:
                     )
                     .values(**values)
                 )
+        count_write(service, user_id)
 
     async def mark_rejected(self, service: str, user_id: str, secret: str) -> None:
         with user_context(user_id):
             async with get_session() as session:
-                row = await session.scalar(
-                    select(DBOAuthToken)
-                    .where(
-                        DBOAuthToken.service == service,
-                        DBOAuthToken.user_id == user_id,
-                    )
-                    .with_for_update()
-                )
+                row = await _locked_row(session, service, user_id)
                 if row is None:
                     return
                 stored = _row_to_stored_token(row)
@@ -245,6 +287,7 @@ class DatabaseTokenStorage:
                 row.expires_at = None
                 row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
                 row.updated_at = datetime.now(UTC)
+        count_write(service, user_id)
 
     async def delete_token(self, service: str, user_id: str) -> None:
         with user_context(user_id):
@@ -255,3 +298,56 @@ class DatabaseTokenStorage:
                         DBOAuthToken.user_id == user_id,
                     )
                 )
+        count_write(service, user_id)
+
+
+# Another process can change a sign-in too, such as the CLI, and this one doesn't
+# hear of it. Shorter than the hour for which a service's access token lasts.
+_HELD_FOR_SECONDS: Final = 50 * 60
+MOST_HELD: Final = 500
+
+_clock = time.monotonic
+
+
+@define(frozen=True, slots=True)
+class _Held:
+    token: StoredToken
+    writes: int
+    since: float
+
+
+# The one that was read from the table last stands at the end.
+_held: OrderedDict[tuple[str, str], _Held] = OrderedDict()
+
+
+class HeldTokenStorage(DatabaseTokenStorage):
+    """Token storage that keeps the sign-ins it reads in this process's memory.
+
+    For what a page asks every few seconds: reading the table each time would keep
+    the database awake. A sign-in that this process changes or removes is read
+    again, and every sign-in is after a while.
+    """
+
+    @override
+    async def load_token(self, service: str, user_id: str) -> StoredToken | None:
+        key = (service, user_id)
+        writes = _writes[key]
+        held = _held.get(key)
+        if (
+            held is not None
+            and held.writes == writes
+            and _clock() - held.since < _HELD_FOR_SECONDS
+        ):
+            return held.token
+        self.let_go(service, user_id)
+        token = await super().load_token(service, user_id)
+        if token is not None:
+            _held[key] = _Held(token, writes, _clock())
+            while len(_held) > MOST_HELD:
+                _ = _held.popitem(last=False)
+        return token
+
+    @staticmethod
+    def let_go(service: str, user_id: str) -> None:
+        """Read this sign-in from the table the next time."""
+        _ = _held.pop((service, user_id), None)

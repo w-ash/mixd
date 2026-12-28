@@ -53,6 +53,19 @@ class FakeTokenStorage:
         self.token = token_data
         self.saved.append((service, user_id, token_data))
 
+    async def renew_token(
+        self,
+        service: str,
+        user_id: str,
+        token_data: StoredToken,
+        *,
+        refreshed_with: str,
+    ) -> bool:
+        if self.token is None or self.token.get("refresh_token") != refreshed_with:
+            return False
+        await self.save_token(service, user_id, token_data)
+        return True
+
     async def update_extra_data(
         self,
         service: str,

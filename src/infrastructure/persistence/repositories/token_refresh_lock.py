@@ -65,6 +65,7 @@ from src.infrastructure.persistence.repositories._shared.advisory_lock import (
 )
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
+    count_write,
 )
 
 logger = get_logger(__name__)
@@ -191,3 +192,4 @@ async def single_flight_token_refresh(
                 )
                 rotated = stored
             yield TokenRefreshGuard(rotated, session, service, user_id, storage)
+    count_write(service, user_id)

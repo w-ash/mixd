@@ -172,11 +172,30 @@ class SpotifyTokenManager:
             return None
         return cast(SpotifyTokenCache, stored)
 
-    async def _save_to_storage(self, token_info: SpotifyTokenCache) -> None:
-        """Persist token to storage."""
-        await self.storage.save_token(
-            "spotify", self.user_id, cast(StoredToken, token_info)
-        )
+    async def _keep_renewed(
+        self, renewed: SpotifyTokenCache, refresh_token: str
+    ) -> SpotifyTokenCache:
+        """Store a renewed token, and give the one that counts now.
+
+        That is the stored one, if the user has signed in again during the refresh.
+
+        Raises:
+            ConnectorAuthRequiredError: The user has disconnected during the refresh.
+        """
+        if await self.storage.renew_token(
+            "spotify",
+            self.user_id,
+            cast(StoredToken, renewed),
+            refreshed_with=refresh_token,
+        ):
+            return renewed
+        self._token_info = None
+        stored = await self._load_from_storage()
+        if stored is None:
+            raise sign_in_required("spotify", "not_connected")
+        if not stored.get("access_token"):
+            raise sign_in_required("spotify")
+        return stored
 
     # -------------------------------------------------------------------------
     # OAUTH FLOWS
@@ -344,10 +363,10 @@ class SpotifyTokenManager:
 
             if token_expired(cast("StoredToken", self._token_info)):
                 logger.debug("Spotify access token expired — refreshing")
-                self._token_info = await self._refresh_token(
-                    self._require_refresh_token(self._token_info)
+                refresh_token = self._require_refresh_token(self._token_info)
+                self._token_info = await self._keep_renewed(
+                    await self._refresh_token(refresh_token), refresh_token
                 )
-                await self._save_to_storage(self._token_info)
 
             return self._token_info["access_token"]
 
@@ -379,18 +398,16 @@ class SpotifyTokenManager:
                 return None
             if not token_expired(cast("StoredToken", self._token_info)):
                 return self._token_info
+            refresh_token = self._require_refresh_token(self._token_info)
             try:
-                self._token_info = await self._refresh_token(
-                    self._require_refresh_token(self._token_info)
-                )
+                renewed = await self._refresh_token(refresh_token)
             except ConnectorAuthRequiredError:
                 raise
             except Exception:
                 logger.warning("Silent token refresh failed", exc_info=True)
                 return None
-            else:
-                await self._save_to_storage(self._token_info)
-                return self._token_info
+            self._token_info = await self._keep_renewed(renewed, refresh_token)
+            return self._token_info
 
     async def force_refresh(self) -> str:
         """Force-refresh the access token regardless of its current expiry state.
@@ -413,10 +430,10 @@ class SpotifyTokenManager:
             if self._token_info is None:
                 raise sign_in_required("spotify", "not_connected")
             logger.debug("Force-refreshing Spotify access token after 401")
-            self._token_info = await self._refresh_token(
-                self._require_refresh_token(self._token_info)
+            refresh_token = self._require_refresh_token(self._token_info)
+            self._token_info = await self._keep_renewed(
+                await self._refresh_token(refresh_token), refresh_token
             )
-            await self._save_to_storage(self._token_info)
             return self._token_info["access_token"]
 
 
