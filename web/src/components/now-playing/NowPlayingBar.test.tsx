@@ -745,6 +745,19 @@ describe("marks", () => {
     expect(toastTitles()).toEqual([]);
   });
 
+  it("sends the first mark without asking the library again", async () => {
+    show(nowPlaying());
+    await markElsewhere();
+    await pass(31_000);
+    const letGo = holdLookup(() =>
+      HttpResponse.json({ track: api.library["song-a"] }),
+    );
+    await rate(/Nah/);
+
+    await waitFor(() => expect(api.firstMarks).toHaveLength(1));
+    letGo();
+  });
+
   it("asks the library again when the user comes back after a while", async () => {
     const comeBack = async () => {
       hasFocus.mockReturnValue(false);

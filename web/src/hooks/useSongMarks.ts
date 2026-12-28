@@ -109,7 +109,8 @@ export function useSongMarks(song: PlayingSong) {
     mutationKey: [EARLY_MARKS],
     scope: { id: EARLY_MARKS },
     mutationFn: async ({ song, mark }: SongMark) => {
-      const lookup = await queryClient.fetchQuery(lookupOf(song));
+      // However old the answer is: the POST finds the track if there is one by now.
+      const lookup = await queryClient.ensureQueryData(lookupOf(song));
       const known = lookup.status === 200 ? lookup.data.track : null;
       if (known) return { track: known, before: null };
 
