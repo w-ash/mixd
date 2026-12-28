@@ -306,6 +306,63 @@ describe("seeking", () => {
   });
 });
 
+const pressRight = async () => {
+  (await screen.findByRole("slider")).focus();
+  await userEvent.keyboard("{ArrowRight}");
+};
+const wait = (ms: number) =>
+  act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+it("seeks with the keyboard after a touch was cut off", async () => {
+  show(nowPlaying({ state: "paused" }));
+  fireEvent.pointerCancel(await screen.findByRole("slider"));
+  await pressRight();
+
+  await waitFor(() => expect(api.steered).toEqual(["seek"]));
+});
+
+describe("a seek that comes too late", () => {
+  it("does not reach the next song", async () => {
+    const { play } = show(nowPlaying({ state: "paused" }));
+    await pressRight();
+    await play({ ...SONG_B, state: "paused" });
+    await wait(600);
+
+    expect(api.steered).toEqual([]);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      "0:42 of 3:20",
+    );
+  });
+
+  it("shows where the song is when another action is out", async () => {
+    const answered = Promise.withResolvers<void>();
+    server.use(
+      http.post("*/api/v1/now-playing/:action", async ({ params }) => {
+        api.steered.push(String(params.action));
+        await answered.promise;
+        return HttpResponse.json({
+          outcome: "done",
+          message: null,
+          retry_after_seconds: null,
+        });
+      }),
+    );
+    show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
+    await pressRight();
+    await waitFor(() => expect(api.steered).toEqual(["seek"]));
+    await pressRight();
+    await wait(600);
+
+    expect(api.steered).toEqual(["seek"]);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      "0:45 of 3:20",
+    );
+    answered.resolve();
+  });
+});
+
 const rate = async (name: RegExp) => {
   await userEvent.click(await findButton(/^Preference for/));
   await userEvent.click(await screen.findByRole("menuitemradio", { name }));
@@ -339,6 +396,11 @@ describe("marks", () => {
     hasFocus.mockReturnValue(true);
     fireEvent.focus(window);
     await findButton("Preference for Harbor Lights: Star");
+    hasFocus.mockReturnValue(false);
+    fireEvent.blur(window);
+    hasFocus.mockReturnValue(true);
+    fireEvent.focus(window);
+    await wait(100);
     expect(api.lookups).toEqual(["song-a"]);
   });
 
@@ -390,6 +452,40 @@ describe("marks", () => {
     await waitFor(() => expect(api.tagged).toEqual([[TRACK.id, "dusk"]]));
     expect(api.firstMarks).toHaveLength(1);
   });
+
+  it.each([
+    ["the next song", async (next: () => Promise<void>) => next()],
+    ["a fold", () => userEvent.click(button("Fold the player"))],
+  ])(
+    "delivers a mark made before the lookup answered, after %s",
+    async (_, moveOn) => {
+      const held = Promise.withResolvers<void>();
+      server.use(
+        http.get("*/api/v1/now-playing/track", async () => {
+          await held.promise;
+          return HttpResponse.json({ track: null });
+        }),
+      );
+      const { play } = show(nowPlaying());
+      await rate(/Star/);
+      await moveOn(() => play(SONG_B));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: /for Harbor Lights/ }),
+        ).toBeNull(),
+      );
+      held.resolve();
+
+      await screen.findByText("Harbor Lights set to Star");
+      expect(api.firstMarks).toEqual([
+        { service: "spotify", song_id: "song-a", preference: "star" },
+      ]);
+      await userEvent.click(button("Undo"));
+      await waitFor(() =>
+        expect(api.rated).toEqual([{ track_id: TRACK.id, state: null }]),
+      );
+    },
+  );
 
   it("takes the first mark back with Undo", async () => {
     show(nowPlaying());

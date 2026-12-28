@@ -195,8 +195,8 @@ export function NowPlayingBar({ className }: { className?: string }) {
             ? [
                 "grid-cols-[minmax(0,1fr)_auto_auto] py-2",
                 "[grid-template-areas:'song_controls_controls'_'seek_marks_fold']",
-                "@3xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)_minmax(0,1fr)_auto] @3xl:gap-x-4 @3xl:px-4",
-                "@3xl:[grid-template-areas:'song_controls_marks_fold'_'song_seek_marks_fold']",
+                "@min-[60rem]:grid-cols-[minmax(0,1fr)_minmax(0,26rem)_minmax(0,1fr)_auto] @min-[60rem]:gap-x-4 @min-[60rem]:px-4",
+                "@min-[60rem]:[grid-template-areas:'song_controls_marks_fold'_'song_seek_marks_fold']",
               ]
             : [
                 "grid-cols-[minmax(0,1fr)_auto_auto] [grid-template-areas:'song_controls_fold']",

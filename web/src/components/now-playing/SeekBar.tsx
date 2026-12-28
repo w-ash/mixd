@@ -21,6 +21,14 @@ export function SeekBar({ playing, onSeek, disabledReason }: SeekBarProps) {
   /** Where the user moved to, until it is sent. */
   const [target, setTarget] = useState<number>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const isCutOff = useRef(false);
+  const startAnew = () => {
+    isCutOff.current = false;
+  };
+  const stopTimer = () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+  };
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const position = target ?? positionAt(playing, now);
@@ -45,12 +53,25 @@ export function SeekBar({ playing, onSeek, disabledReason }: SeekBarProps) {
         step={STEP_MS}
         disabledReason={disabledReason}
         onValueChange={(next) => {
-          clearTimeout(timer.current);
+          stopTimer();
           setTarget(next);
         }}
+        // A touch that the system takes away is no wish to seek, though Radix
+        // commits it.
+        onPointerDown={startAnew}
+        onKeyDown={startAnew}
+        onPointerCancel={() => {
+          isCutOff.current = true;
+        }}
+        // A drag that ends where it began commits nothing.
+        onLostPointerCapture={() => {
+          if (timer.current === undefined) setTarget(undefined);
+        }}
         onValueCommit={(next) => {
-          clearTimeout(timer.current);
+          if (isCutOff.current) return;
+          stopTimer();
           timer.current = setTimeout(() => {
+            timer.current = undefined;
             setTarget(undefined);
             onSeek(next);
           }, SETTLE_MS);

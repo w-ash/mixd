@@ -12,7 +12,7 @@ export function SuggestedQuestions({
   onSelect: (question: string) => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 text-center animate-fade-up">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-6 overflow-y-auto overscroll-contain px-4 py-4 text-center animate-fade-up">
       <p className="max-w-xs font-body text-sm text-text-muted">
         Ask the assistant to shape a playlist from your listening history.
       </p>

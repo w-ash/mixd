@@ -1,6 +1,8 @@
 import {
+  queryOptions,
   useMutation,
   useMutationState,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 
@@ -8,10 +10,8 @@ import type { PreferenceState } from "#/api/generated/model";
 import type { PlayingTrackSchema } from "#/api/generated/model/playingTrackSchema";
 import {
   getGetPlayingTrackApiV1NowPlayingTrackGetQueryKey,
-  getGetPlayingTrackApiV1NowPlayingTrackGetQueryOptions,
-  type getPlayingTrackApiV1NowPlayingTrackGetResponse,
+  getPlayingTrackApiV1NowPlayingTrackGet,
   markPlayingSongApiV1NowPlayingTrackPost,
-  useGetPlayingTrackApiV1NowPlayingTrackGet,
 } from "#/api/generated/now-playing/now-playing";
 import { useIsWindowFocused } from "#/hooks/useIsWindowFocused";
 import {
@@ -48,6 +48,19 @@ const lookupParams = ({ service, songId }: PlayingSong) => ({
   song_id: songId,
 });
 
+/**
+ * The lookup of the library's track, once for each song. It leaves out the abort
+ * signal: with it, a mark that waits for the lookup is lost when the bar moves on.
+ */
+const lookupOf = (song: PlayingSong) =>
+  queryOptions({
+    queryKey: getGetPlayingTrackApiV1NowPlayingTrackGetQueryKey(
+      lookupParams(song),
+    ),
+    queryFn: () => getPlayingTrackApiV1NowPlayingTrackGet(lookupParams(song)),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 /** Spelled as the server stores it. */
 const spelled = (tag: string) => tag.trim().toLowerCase().replace(/\s+/g, " ");
 
@@ -73,10 +86,7 @@ export function useSongMarks(song: PlayingSong) {
   const queryClient = useQueryClient();
   // This read wakes the database, so only a user who is here causes it.
   const isFocused = useIsWindowFocused();
-  const { data } = useGetPlayingTrackApiV1NowPlayingTrackGet(
-    lookupParams(song),
-    { query: { enabled: isFocused, staleTime: Number.POSITIVE_INFINITY } },
-  );
+  const { data } = useQuery({ ...lookupOf(song), enabled: isFocused });
   const track = data?.status === 200 ? data.data.track : null;
 
   const setPreference = useTrackPreference();
@@ -93,12 +103,7 @@ export function useSongMarks(song: PlayingSong) {
     mutationKey: [EARLY_MARKS],
     scope: { id: EARLY_MARKS },
     mutationFn: async ({ song, mark }: SongMark) => {
-      const lookup = await queryClient.fetchQuery({
-        ...getGetPlayingTrackApiV1NowPlayingTrackGetQueryOptions(
-          lookupParams(song),
-        ),
-        staleTime: Number.POSITIVE_INFINITY,
-      });
+      const lookup = await queryClient.fetchQuery(lookupOf(song));
       const known = lookup.status === 200 ? lookup.data.track : null;
       if (known) return { track: known, isNew: false };
 
@@ -123,9 +128,9 @@ export function useSongMarks(song: PlayingSong) {
       const { track, isNew } = result;
       if (!isNew) return markTrack(track, mark);
 
-      queryClient.setQueryData<getPlayingTrackApiV1NowPlayingTrackGetResponse>(
-        getGetPlayingTrackApiV1NowPlayingTrackGetQueryKey(lookupParams(song)),
-        (old) => old && { ...old, status: 200, data: { track } },
+      queryClient.setQueryData(
+        lookupOf(song).queryKey,
+        (old) => old && { ...old, status: 200 as const, data: { track } },
       );
       if (mark.kind === "preference") {
         offerPreferenceUndo([track], mark.state, [

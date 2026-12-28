@@ -62,8 +62,8 @@ export function SongMarks({ song, onMarking }: SongMarksProps) {
         <Tag />
         {tags.length > 0 && (
           <>
-            <span className="font-mono @3xl:hidden">{tags.length}</span>
-            <span className="truncate py-1 font-mono [text-box:normal] @max-3xl:hidden">
+            <span className="font-mono @min-[60rem]:hidden">{tags.length}</span>
+            <span className="truncate py-1 font-mono [text-box:normal] @max-[60rem]:hidden">
               {tags.join(", ")}
             </span>
           </>
