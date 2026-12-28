@@ -5,6 +5,7 @@
  * what differs from {@link populatedApp}. Run it with `--grep "page/state"`.
  */
 import type { Locator, Page } from "@playwright/test";
+import { NOTHING_PLAYS } from "../../src/test/now-playing";
 import {
   albumMocks,
   albumStates,
@@ -22,7 +23,7 @@ import {
 import { fixtureId } from "./atoms";
 import { ASK, chatMocks, chatStates, HALF_REPLY, longTalk } from "./chat";
 import { dashboardMocks, emptyDashboard } from "./dashboard";
-import { NOW_PLAYING, NOTHING_PLAYS, playingMocks } from "./now-playing";
+import { NOW_PLAYING, playerBar, playingMocks } from "./now-playing";
 import {
   LONG_NAME,
   linkStates,
@@ -84,9 +85,6 @@ interface Scenario {
   /** Widths to capture, when the state exists only at some of them. */
   widths?: readonly number[];
 }
-
-const playerBar = (page: Page) =>
-  page.getByRole("region", { name: "Now playing" });
 
 /** What the scenario changes, made anew for each test. */
 export const mocksOf = ({ mocks }: Scenario): ApiMocks =>

@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MarkPlayingSongRequest } from "#/api/generated/model/markPlayingSongRequest";
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
 import type { PlayingTrackSchema } from "#/api/generated/model/playingTrackSchema";
-import type { SteerOutcome } from "#/api/generated/model/steerOutcome";
 import { Toaster } from "#/components/ui/sonner";
-import { NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
+import { DONE, NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
 import { preferenceWrites } from "#/test/preference-writes";
 import { seedQuery, wasInvalidated } from "#/test/query-utils";
 import { server } from "#/test/setup";
@@ -35,7 +34,7 @@ const api = {
   playing: NOTHING_PLAYS as NowPlayingSchema,
   /** The library's tracks, by the service's song id. */
   library: {} as Record<string, PlayingTrackSchema>,
-  outcome: "done" as SteerOutcome,
+  steerResult: DONE,
   steered: [] as string[],
   lookups: [] as string[],
   firstMarks: [] as MarkPlayingSongRequest[],
@@ -95,6 +94,8 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const findButton = (name: string | RegExp) =>
   screen.findByRole("button", { name });
 
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
 const SONG_B = nowPlaying({
   item: { song_id: "song-b", title: "Low Tide", artists: ["Ines Vane"] },
 });
@@ -102,11 +103,12 @@ const SONG_B = nowPlaying({
 let hasFocus: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   localStorage.clear();
   hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   Object.assign(api, {
     library: {},
-    outcome: "done",
+    steerResult: DONE,
     steered: [],
     lookups: [],
     firstMarks: [],
@@ -125,12 +127,7 @@ beforeEach(() => {
     ),
     http.post("*/api/v1/now-playing/:action", ({ params }) => {
       api.steered.push(String(params.action));
-      return HttpResponse.json({
-        outcome: api.outcome,
-        message:
-          api.outcome === "done" ? null : "Spotify can't control this device.",
-        retry_after_seconds: null,
-      });
+      return HttpResponse.json(api.steerResult);
     }),
     http.get("*/api/v1/tags", () => HttpResponse.json([])),
     http.post("*/api/v1/tracks/:id/tags", async ({ params, request }) => {
@@ -148,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
   toast.dismiss();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -276,7 +274,11 @@ describe("a button that can't work", () => {
   });
 
   it("gives the reason of a device that takes no commands", async () => {
-    api.outcome = "cannot_control";
+    api.steerResult = {
+      ...DONE,
+      outcome: "cannot_control",
+      message: "Spotify can't control this device.",
+    };
     show(nowPlaying());
     await userEvent.click(await findButton("Next"));
 
@@ -300,7 +302,7 @@ describe("a button that can't work", () => {
     await userEvent.keyboard("{ArrowRight}{End}");
 
     expect(slider).toHaveAttribute("aria-valuetext", "0:42 of 3:20");
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await pass(600);
     expect(api.steered).toEqual([]);
   });
 });
@@ -311,11 +313,7 @@ describe("seeking", () => {
     server.use(
       http.post("*/api/v1/now-playing/seek", async ({ request }) => {
         positions.push(await request.json());
-        return HttpResponse.json({
-          outcome: "done",
-          message: null,
-          retry_after_seconds: null,
-        });
+        return HttpResponse.json(DONE);
       }),
     );
     show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
@@ -334,8 +332,6 @@ const pressRight = async () => {
   (await screen.findByRole("slider")).focus();
   await userEvent.keyboard("{ArrowRight}");
 };
-const wait = (ms: number) =>
-  act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
 it("seeks with the keyboard after a touch was cut off", async () => {
   show(nowPlaying({ state: "paused" }));
@@ -350,7 +346,7 @@ describe("a seek that comes too late", () => {
     const { play } = show(nowPlaying({ state: "paused" }));
     await pressRight();
     await play({ ...SONG_B, state: "paused" });
-    await wait(600);
+    await pass(600);
 
     expect(api.steered).toEqual([]);
     expect(screen.getByRole("slider")).toHaveAttribute(
@@ -365,18 +361,14 @@ describe("a seek that comes too late", () => {
       http.post("*/api/v1/now-playing/:action", async ({ params }) => {
         api.steered.push(String(params.action));
         await answered.promise;
-        return HttpResponse.json({
-          outcome: "done",
-          message: null,
-          retry_after_seconds: null,
-        });
+        return HttpResponse.json(DONE);
       }),
     );
     show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
     await pressRight();
     await waitFor(() => expect(api.steered).toEqual(["seek"]));
     await pressRight();
-    await wait(600);
+    await pass(600);
 
     expect(api.steered).toEqual(["seek"]);
     expect(screen.getByRole("slider")).toHaveAttribute(
@@ -442,7 +434,7 @@ describe("marks", () => {
     fireEvent.blur(window);
     hasFocus.mockReturnValue(true);
     fireEvent.focus(window);
-    await wait(100);
+    await pass(100);
     expect(api.lookups).toEqual(["song-a"]);
   });
 
@@ -590,7 +582,7 @@ describe("marks", () => {
     );
     held.resolve();
     await screen.findByText("Failed to add tag");
-    await wait(100);
+    await pass(100);
 
     expect(asked).toEqual([
       { service: "spotify", song_id: "song-a", preference: "star" },
@@ -648,7 +640,7 @@ describe("marks", () => {
         })
         .execute(undefined);
     });
-    await wait(50);
+    await pass(50);
 
     expect(button("Preference for Harbor Lights: not set")).toBeInTheDocument();
   });

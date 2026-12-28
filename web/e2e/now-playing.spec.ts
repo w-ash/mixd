@@ -2,11 +2,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import type { NowPlayingSchema } from "../src/api/generated/model/nowPlayingSchema";
-import {
-  NOTHING_PLAYS,
-  NOW_PLAYING,
-  playingMocks,
-} from "./fixtures/now-playing";
+import { DONE, NOTHING_PLAYS } from "../src/test/now-playing";
+import { NOW_PLAYING, playerBar, playingMocks } from "./fixtures/now-playing";
 import { json } from "./fixtures/route-mock";
 import { populatedApp } from "./fixtures/scenarios";
 import { LIBRARY, writableLibrary } from "./fixtures/tracks";
@@ -15,12 +12,6 @@ import { openPage, THEMES } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const LAPTOP = { width: 1280, height: 800 };
-
-/** The answer to an action that worked. */
-const DONE = { outcome: "done", message: null, retry_after_seconds: null };
-
-const player = (page: Page) =>
-  page.getByRole("region", { name: "Now playing" });
 
 const boxOf = async (locator: Locator) => {
   const box = await locator.boundingBox();
@@ -59,7 +50,7 @@ for (const [device, viewport] of [
       });
       if (device === "phone") {
         await expectAbove(
-          player(page),
+          playerBar(page),
           page.getByRole("navigation", { name: "Mobile navigation" }),
         );
       }
@@ -68,13 +59,13 @@ for (const [device, viewport] of [
         .filter({ visible: true })
         .click();
       const selection = page.getByRole("region", { name: "Bulk selection" });
-      await expectAbove(selection, player(page));
+      await expectAbove(selection, playerBar(page));
 
       await selection.getByRole("button", { name: "Clear selection" }).click();
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
       await expectAbove(
         page.getByText(LIBRARY[LIBRARY.length - 1].title).last(),
-        player(page),
+        playerBar(page),
       );
     });
 
@@ -84,9 +75,9 @@ for (const [device, viewport] of [
         theme: "dark",
         mocks: { ...populatedApp, ...playingMocks() },
       });
-      const open = await boxOf(player(page));
+      const open = await boxOf(playerBar(page));
       await page.getByRole("button", { name: "Fold the player" }).click();
-      const folded = await boxOf(player(page));
+      const folded = await boxOf(playerBar(page));
       expect(folded.height).toBeLessThan(open.height);
       expect(folded.bottom).toBeCloseTo(open.bottom, 0);
 
@@ -113,7 +104,7 @@ test("a toast on a laptop opens above the player", async ({ page }) => {
   await expect(toast).toBeVisible();
   await expect
     .poll(async () => (await boxOf(toast)).bottom)
-    .toBeLessThanOrEqual((await boxOf(player(page))).y);
+    .toBeLessThanOrEqual((await boxOf(playerBar(page))).y);
 });
 
 test.describe("touch", () => {
@@ -268,14 +259,14 @@ for (const [width, height] of [
     const field = page.getByRole("textbox", {
       name: "Message to the assistant",
     });
-    await expectAbove(field, player(page));
+    await expectAbove(field, playerBar(page));
     await expectFillsScreen(page);
     const last = page.getByRole("button", { name: /^Make an upbeat/ });
     await last.scrollIntoViewIfNeeded();
     await expectAbove(last, field);
 
     await page.getByRole("button", { name: "Fold the player" }).click();
-    await expectAbove(field, player(page));
+    await expectAbove(field, playerBar(page));
     await expectFillsScreen(page);
   });
 }
@@ -288,7 +279,7 @@ for (const width of [600, 768, 820]) {
       theme: "dark",
       mocks: { ...populatedApp, ...playingMocks() },
     });
-    const title = player(page).getByTitle(/^The Long Way Down/);
+    const title = playerBar(page).getByTitle(/^The Long Way Down/);
     expect((await boxOf(title)).width).toBeGreaterThan(300);
   });
 }
@@ -317,7 +308,7 @@ test.describe("Visual Regression", () => {
           theme,
           mocks: { ...populatedApp, ...playingMocks() },
         });
-        await expect(player(page)).toBeVisible();
+        await expect(playerBar(page)).toBeVisible();
         if (slug === "editor" || slug === "chat") await expectFillsScreen(page);
         await expect(page).toHaveScreenshot(`${slug}-${theme}.png`, {
           clip: {
@@ -339,6 +330,6 @@ test("takes no room when nothing plays", async ({ page }) => {
     theme: "dark",
     mocks: { ...populatedApp, "GET /now-playing": json(NOTHING_PLAYS) },
   });
-  await expect(player(page)).toHaveCount(0);
+  await expect(playerBar(page)).toHaveCount(0);
   await expectFillsScreen(page);
 });

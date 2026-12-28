@@ -1,5 +1,6 @@
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
 import type { PlayingItemSchema } from "#/api/generated/model/playingItemSchema";
+import type { SteerResultSchema } from "#/api/generated/model/steerResultSchema";
 
 /** What the API says when the service has nothing to play. */
 export const NOTHING_PLAYS: NowPlayingSchema = {
@@ -37,3 +38,10 @@ export function nowPlaying({
     },
   };
 }
+
+/** The API's answer to an action that worked. */
+export const DONE: SteerResultSchema = {
+  outcome: "done",
+  message: null,
+  retry_after_seconds: null,
+};

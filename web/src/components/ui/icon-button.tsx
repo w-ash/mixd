@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { type ComponentProps, type MouseEvent, useState } from "react";
+import type { ComponentProps, MouseEvent } from "react";
 
 import { Button } from "#/components/ui/button";
 import {
@@ -8,6 +8,8 @@ import {
   TooltipTrigger,
 } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
+
+import { useDisabledReason } from "./use-disabled-reason";
 
 interface IconButtonProps
   extends Omit<
@@ -62,16 +64,11 @@ export function IconButton({
   children,
   ...props
 }: IconButtonProps) {
-  const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+  const disabled = useDisabledReason(disabledReason);
   const ignoreClick = (event: MouseEvent) => event.preventDefault();
-  // Preventing the event also keeps Radix from closing the tooltip on a click.
-  const explain = (event: MouseEvent) => {
-    event.preventDefault();
-    setIsTooltipOpen(true);
-  };
 
   return (
-    <Tooltip open={isTooltipOpen} onOpenChange={setIsTooltipOpen}>
+    <Tooltip {...disabled.tooltip}>
       <TooltipTrigger asChild>
         <TriggerButton
           isDescribed={tooltip !== undefined}
@@ -81,18 +78,17 @@ export function IconButton({
           size={size}
           aria-label={label}
           aria-busy={pending || undefined}
-          aria-disabled={pending || disabledReason !== undefined || undefined}
-          // Under touch no tooltip opens for a screen reader to find.
-          aria-description={disabledReason}
-          onClick={disabledReason ? explain : pending ? ignoreClick : onClick}
+          {...disabled.aria}
+          aria-disabled={pending || disabled.isDisabled || undefined}
+          onClick={disabled.explain ?? (pending ? ignoreClick : onClick)}
           onKeyDown={(event) => {
             // The hint has served, and would cover what the key changes.
-            setIsTooltipOpen(false);
+            disabled.tooltip.onOpenChange(false);
             onKeyDown?.(event);
           }}
           className={cn(
             "mobile-tap-area",
-            disabledReason && "opacity-50 active:scale-100",
+            disabled.isDisabled && "opacity-50 active:scale-100",
             className,
           )}
           {...props}

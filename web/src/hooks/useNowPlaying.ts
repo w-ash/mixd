@@ -116,7 +116,7 @@ const unreachable = (last: NowPlayingSchema): NowPlayingSchema => ({
   ...last,
   state: "unavailable",
   item: null,
-  message: null,
+  message: "mixd can't tell what plays right now.",
 });
 
 const FAILED: Record<PlaybackAction, string> = {

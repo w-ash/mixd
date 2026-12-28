@@ -1,4 +1,4 @@
-import { CircleDashed, Heart, MoreHorizontal } from "lucide-react";
+import { Heart, MoreHorizontal } from "lucide-react";
 import { Fragment, memo } from "react";
 import { Link } from "react-router";
 
@@ -9,11 +9,7 @@ import { ArtistCredits } from "#/components/shared/ArtistCredits";
 import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcons } from "#/components/shared/ConnectorIcon";
 import { GoToAlbumItem } from "#/components/shared/GoToAlbumItem";
-import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
-import {
-  PreferenceBadge,
-  preferenceName,
-} from "#/components/shared/PreferenceToggle";
+import { PreferenceButton } from "#/components/shared/PreferenceButton";
 import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import type { TableSort } from "#/components/shared/SortableHead";
 import { SortableHead } from "#/components/shared/SortableHead";
@@ -103,24 +99,14 @@ const PreferenceControl = memo(function PreferenceControl({
   track,
   setPreference,
 }: PreferenceControlProps) {
-  const state = track.preference ?? null;
   return (
-    <PreferenceMenu
-      value={state}
+    <PreferenceButton
+      title={track.title}
+      value={track.preference ?? null}
       onChange={(next) => setPreference([track], next)}
-    >
-      <IconButton
-        label={`Preference for ${track.title}: ${state ? preferenceName(state) : "not set"}`}
-        size="icon-xs"
-        className={ROW_BUTTON}
-      >
-        {state ? (
-          <PreferenceBadge state={state} decorative />
-        ) : (
-          <CircleDashed className="size-3.5" />
-        )}
-      </IconButton>
-    </PreferenceMenu>
+      size="icon-xs"
+      className={cn(ROW_BUTTON, "[&_svg:not([class*='size-'])]:size-3.5")}
+    />
   );
 });
 

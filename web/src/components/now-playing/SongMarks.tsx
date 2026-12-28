@@ -1,14 +1,9 @@
-import { CircleDashed, Tag } from "lucide-react";
+import { Tag } from "lucide-react";
 import { useState } from "react";
 
-import { PreferenceMenu } from "#/components/shared/PreferenceMenu";
-import {
-  PreferenceBadge,
-  preferenceName,
-} from "#/components/shared/PreferenceToggle";
+import { PreferenceButton } from "#/components/shared/PreferenceButton";
 import { TagsDialog } from "#/components/shared/TagsDialog";
 import { Button } from "#/components/ui/button";
-import { IconButton } from "#/components/ui/icon-button";
 import { type PlayingSong, useSongMarks } from "#/hooks/useSongMarks";
 import { pluralize } from "#/lib/pluralize";
 
@@ -31,22 +26,13 @@ export function SongMarks({ song, onMarking }: SongMarksProps) {
 
   return (
     <>
-      <PreferenceMenu
+      <PreferenceButton
+        title={title}
         value={preference}
         onChange={setPreference}
         onOpenChange={onMarking}
-      >
-        <IconButton
-          label={`Preference for ${title}: ${preference ? preferenceName(preference) : "not set"}`}
-          tooltipSide="top"
-        >
-          {preference ? (
-            <PreferenceBadge state={preference} decorative />
-          ) : (
-            <CircleDashed />
-          )}
-        </IconButton>
-      </PreferenceMenu>
+        tooltipSide="top"
+      />
       <Button
         variant="ghost"
         size="sm"

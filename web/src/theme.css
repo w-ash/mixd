@@ -181,10 +181,15 @@
 :root {
   --radius: 0.5rem;
 
-  /* Room that the page keeps free at the bottom. `NowPlayingBar` sets its own
-     height while it shows, and `MobileBottomNav` is a row of 56px and a border. */
+  /* Room that the page keeps free at the bottom, for all that is docked there.
+     `NowPlayingBar` sets its own height while it shows, and `MobileBottomNav` is
+     a row of 56px and a border. */
   --now-playing-height: 0px;
   --mobile-nav-height: calc(57px + env(safe-area-inset-bottom));
+  --docked-height: var(--now-playing-height);
+  @media (width < 64rem) {
+    --docked-height: calc(var(--mobile-nav-height) + var(--now-playing-height));
+  }
 
   /* Mixd surface tokens — warm off-whites */
   --mixd-surface: oklch(0.97 0.005 60);
@@ -344,13 +349,7 @@
   }
   /* What takes the focus scrolls clear of what is docked at the bottom. */
   html {
-    scroll-padding-bottom: var(--now-playing-height);
-    @media (width < 64rem) {
-      scroll-padding-bottom: calc(
-        var(--mobile-nav-height) +
-        var(--now-playing-height)
-      );
-    }
+    scroll-padding-bottom: var(--docked-height);
   }
   body {
     font-family: var(--font-body);
